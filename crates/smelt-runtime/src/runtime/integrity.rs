@@ -70,7 +70,7 @@ fn smelt_integrity_guard(id: Option<usize>, refusal: impl FnOnce(u8) -> Option<S
     let level = id.map_or(0, |id| smelt_integrity_level(Some(id)));
     if level == 0 { return Ok(()); }
     let Some(message) = refusal(level) else { return Ok(()) };
-    Err(smelt_throw(SmeltUnknown::Object(SmeltObject::new(Vec::from([("__smelt_error".to_owned(), SmeltUnknown::String("TypeError".into())), ("message".to_owned(), SmeltUnknown::String(message.into())), ("stack".to_owned(), SmeltUnknown::Undefined), ("cause".to_owned(), SmeltUnknown::Undefined)])))))
+    Err(smelt_throw(smelt_error_object("TypeError", message)))
 }
 
 /// Node's message when an object of `level` refuses a change of its property `key`:

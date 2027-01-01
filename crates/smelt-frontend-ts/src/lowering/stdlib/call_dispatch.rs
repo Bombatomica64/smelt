@@ -2,6 +2,7 @@
 //! and the builtin registry that routes a call to its standard-library family.
 
 use crate::SmeltError;
+use crate::lowering::assertion_views::asserted_operand;
 use crate::lowering::body_arena::BodyArena;
 use crate::lowering::peel::{Wrappers, peel};
 use crate::lowering::{ModuleBuilder, stdlib_dispatch};
@@ -853,28 +854,74 @@ impl<'builder> ModuleBuilder<'builder> {
         let Expression::StaticMemberExpression(member) = &call.callee else {
             return Ok(None);
         };
-        if self.imported_utility_object(&member.object)
-            || !self.receiver_is_statically_erased(&member.object, body)
-        {
+        if self.imported_utility_object(&member.object) {
+            return Ok(None);
+        }
+        let is_cast = self.casts_to_builtin(&member.object, body);
+        if !is_cast && !self.receiver_is_statically_erased(&member.object, body) {
             return Ok(None);
         }
         let receiver = self.expression(&member.object, body)?;
+        // The cast itself says nothing about the value, so the check is the value's.
+        if let Some(value) = body.written_cast(receiver) {
+            let target = Self::expr_ty(body, receiver);
+            let checked = self.method_receiver(value, call, member, body);
+            let span = self.span(member.object.span().start, member.object.span().end);
+            let cast = body.push_expr(Expr {
+                kind: ExprKind::UnknownCast {
+                    value: checked,
+                    target,
+                },
+                ty: target,
+                span,
+            });
+            self.keep_receiver(&member.object, cast, body);
+            return Ok(Some((std::ptr::from_ref(&member.object).addr(), receiver)));
+        }
         let ty = Self::expr_ty(body, receiver);
         if self.ctx.krate.types.get(ty) != Some(&Type::Unknown) {
             self.keep_receiver(&member.object, receiver, body);
             return Ok(None);
         }
-        let checked = body.push_expr(Expr {
+        let checked = self.method_receiver(receiver, call, member, body);
+        self.keep_receiver(&member.object, checked, body);
+        Ok(Some((std::ptr::from_ref(&member.object).addr(), receiver)))
+    }
+
+    /// The erased `receiver` of `call`, checked to have the method it calls.
+    fn method_receiver(
+        &self,
+        receiver: smelt_hir::ExprId,
+        call: &oxc::ast::ast::CallExpression<'_>,
+        member: &oxc::ast::ast::StaticMemberExpression<'_>,
+        body: &mut Body,
+    ) -> smelt_hir::ExprId {
+        body.push_expr(Expr {
             kind: ExprKind::MethodReceiver {
                 receiver,
                 method: member.property.name.as_str().to_owned(),
                 callee: super::present_callee::callee_text(&call.callee, &self.source),
             },
-            ty,
+            ty: Self::expr_ty(body, receiver),
             span: self.span(member.object.span().start, member.object.span().end),
-        });
-        self.keep_receiver(&member.object, checked, body);
-        Ok(Some((std::ptr::from_ref(&member.object).addr(), receiver)))
+        })
+    }
+
+    /// Whether `object` is an expression of no static type, cast to a type whose methods
+    /// are JavaScript's own: a primitive or an array.
+    fn casts_to_builtin(&mut self, object: &Expression<'_>, body: &Body) -> bool {
+        let Some((operand, annotation)) = asserted_operand(object) else {
+            return self.is_written_cast(object, body);
+        };
+        let read = peel(operand, Wrappers::Casts).span();
+        self.checker_types_as_erased(read.start, read.end)
+            && self.ts_type_to_hir(annotation).is_ok_and(|target| {
+                let types = &self.ctx.krate.types;
+                matches!(
+                    types.get(smelt_hir::type_normalize::peel_optional(types, target).0),
+                    Some(Type::String | Type::Float | Type::Bool | Type::BigInt | Type::List(_))
+                )
+            })
     }
 
     /// Whether the value a member call dispatches on declares that member.
@@ -1344,6 +1391,7 @@ impl<'builder> ModuleBuilder<'builder> {
             Self::dispatch_headers_method,
             Self::dispatch_url_search_params_method,
             Self::dispatch_form_data_method,
+            Self::dispatch_abort_method,
             Self::dispatch_text_encoder_method,
             Self::dispatch_text_decoder_method,
             Self::dispatch_node_hash_method,
@@ -1500,9 +1548,9 @@ impl<'builder> ModuleBuilder<'builder> {
             | RuleId::TsCryptoImportKey
             | RuleId::TsCryptoSign
             | RuleId::TsCryptoVerify => self.crypto_call(rule, call, body),
-            RuleId::TsAbortSignalAbort | RuleId::TsAbortSignalTimeout => {
-                self.abort_signal_static_call(rule, call, body)
-            }
+            RuleId::TsAbortSignalAbort
+            | RuleId::TsAbortSignalTimeout
+            | RuleId::TsAbortSignalAny => self.abort_signal_static_call(rule, call, body),
             _ => Ok(None),
         }
     }

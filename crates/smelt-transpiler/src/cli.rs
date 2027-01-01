@@ -4,7 +4,7 @@
 //! frontend, codegen and report pipelines.
 
 use std::{
-    io,
+    fs, io,
     io::Write as _,
     path::{Path, PathBuf},
 };
@@ -26,7 +26,7 @@ use crate::{
     report::{self, ReportFormat, write_report},
     sharing_report,
     source_files::SourceLang,
-    test_report, typedness_report, unknown_report,
+    test_report, tune, typedness_report, unknown_report,
 };
 
 /// CLI entry point: one dispatch over every subcommand.
@@ -46,6 +46,15 @@ fn run_command(args: Args) -> CliResult<()> {
     );
     match args.command {
         Command::Serve => serve::serve(run_command)?,
+        Command::RuntimeByNeed { folder } => {
+            fs::create_dir_all(&folder)?;
+            for (need, text) in smelt_codegen_rust::runtimes_by_need() {
+                let file = Path::new(&folder).join(format!("{need}.rs"));
+                if fs::read_to_string(&file).ok().as_ref() != Some(&text) {
+                    fs::write(file, text)?;
+                }
+            }
+        }
         Command::DumpSchema => {
             let schema = schemars::schema_for!(Config);
             let mut stdout = io::stdout().lock();
@@ -267,9 +276,11 @@ fn run_command(args: Args) -> CliResult<()> {
             define,
             erasure,
             allow_type_errors,
+            source_comments,
         } => {
             let mut config = load_config(&manifest_path)?;
             config.extend_defines(define.values);
+            config.override_source_comments(source_comments);
             let type_errors = TypeErrorPolicy::resolve(config.type_errors(), allow_type_errors);
             if let Some(mode) = hir.mode() {
                 let lowered = ManifestLowering::for_manifest(&config, &manifest_path)?
@@ -286,6 +297,31 @@ fn run_command(args: Args) -> CliResult<()> {
                     type_errors,
                 )?;
             }
+        }
+        Command::Tune {
+            define,
+            allow_type_errors,
+            run,
+            recorded,
+            recording,
+            args: program_args,
+        } => {
+            let mut config = load_config(&manifest_path)?;
+            config.extend_defines(define.values);
+            let type_errors = TypeErrorPolicy::resolve(config.type_errors(), allow_type_errors);
+            pipeline::build_rust_crate(&config, &manifest_path, type_errors)?;
+            let training = match &run {
+                _ if recorded => None,
+                Some(line) => Some(tune::Training::Command(line)),
+                None => Some(tune::Training::Arguments(&program_args)),
+            };
+            let program = tune::tune(&tune::TuneOptions {
+                config: &config,
+                manifest_path: &manifest_path,
+                recording: recording.as_deref(),
+                training,
+            })?;
+            writeln!(io::stderr().lock(), "Built {}", program.display())?;
         }
         Command::New { name, python } => {
             let language = if python {

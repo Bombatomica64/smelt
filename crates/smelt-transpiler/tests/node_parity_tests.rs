@@ -13,7 +13,7 @@ mod node_parity;
 use std::fs;
 
 use common::{
-    CachedCrateCheck, TempProject, TestResult, cargo_run_manifest_with_env, ensure,
+    BUILD, CachedCrateCheck, TempProject, TestResult, cargo_run_manifest_with_env, ensure,
     ensure_build_prints, ensure_eq, ensure_node_agrees, ensure_node_agrees_in_zone, ensure_stores,
     ensure_stores_among, generated_fn, smelt_in, some_record_stores, stored_fields,
     verify_generated_crate_stdout, with_generated_binary, workspace_root,
@@ -153,7 +153,7 @@ build = false
 "#
         ),
     )?;
-    smelt_in(root, &["build"])?;
+    smelt_in(root, BUILD)?;
     Ok((files, project))
 }
 
@@ -395,6 +395,13 @@ fn string_method_semantics() -> TestResult {
 #[test]
 fn regexp_semantics() -> TestResult {
     verify_node_parity("regexp_semantics")
+}
+
+/// Searches with `u` or `v` that start between the halves of a surrogate pair,
+/// and back references to one half.
+#[test]
+fn regexp_start_inside_a_pair() -> TestResult {
+    verify_node_parity("regexp_start_inside_a_pair")
 }
 
 /// Date parsing, setters and ISO output, and URL host accessors.
@@ -740,7 +747,7 @@ crate-name = "node_parity"
 build = false
 "#,
         )?;
-        smelt_in(root, &["build"])?;
+        smelt_in(root, BUILD)?;
         with_generated_binary(root, |binary| {
             let output = std::process::Command::new(binary).output()?;
             ensure_eq(
@@ -1379,7 +1386,7 @@ fn generic_record_result_alias() -> TestResult {
         root.join("Smelt.toml"),
         "[project]\nname = \"generic-record\"\nversion = \"0.1.0\"\n\n[sources]\nentries = [\"src/main.ts\"]\n\n[output]\ntarget = \"./dist\"\nbuild = false\n",
     )?;
-    smelt_in(root, &["build"])?;
+    smelt_in(root, BUILD)?;
     let mut source = String::new();
     for entry in fs::read_dir(root.join("dist/src"))? {
         source.push_str(&fs::read_to_string(entry?.path())?);
@@ -1457,7 +1464,7 @@ fn ts_pattern_test_shapes() -> TestResult {
         root.join("Smelt.toml"),
         "[project]\nname = \"ts-pattern-shapes\"\nversion = \"0.1.0\"\n\n[sources]\nentries = [\"src/main.ts\"]\n\n[output]\ntarget = \"./dist\"\nbuild = false\n",
     )?;
-    smelt_in(root, &["build"])?;
+    smelt_in(root, BUILD)?;
     let mut source = String::new();
     for entry in fs::read_dir(root.join("dist/src"))? {
         source.push_str(&fs::read_to_string(entry?.path())?);
@@ -1963,7 +1970,7 @@ fn awaiting_module_of_several_entries_is_a_build_error() -> TestResult {
         root.join("Smelt.toml"),
         "[project]\nname = \"entries\"\nversion = \"0.1.0\"\n\n[sources]\nentries = [\"src/app.ts\", \"src/other.ts\"]\n\n[output]\ntarget = \"./dist\"\nbuild = false\n",
     )?;
-    let Err(error) = smelt_in(root, &["build"]) else {
+    let Err(error) = smelt_in(root, BUILD) else {
         return Err("a build whose imported module awaits at top level succeeded".into());
     };
     ensure(
@@ -2316,6 +2323,33 @@ fn cell_fields_in_a_hierarchy() -> TestResult {
     verify_node_parity("cell_fields_in_a_hierarchy")
 }
 
+/// Members named like the methods of a `Cell` or of an object's storage (`deref`,
+/// `borrow`, `swap`, `smelt_cells`), and classes named like the storage of another.
+#[test]
+fn cell_fields_named_like_storage() -> TestResult {
+    verify_node_parity("cell_fields_named_like_storage")
+}
+
+/// The object a write goes to is chosen before its value is computed, and the fields of a
+/// literal are computed in the order written, whichever of them have a `Cell`.
+#[test]
+fn cell_fields_order() -> TestResult {
+    verify_node_parity("cell_fields_order")
+}
+
+/// A function with properties, also as the copy that a call with a `this` is made on.
+#[test]
+fn cell_fields_of_callables() -> TestResult {
+    verify_node_parity("cell_fields_of_callables")
+}
+
+/// A record marked `@columns` that is a shared object keeps its rows and its `Cell`s, and
+/// an object with `Cell`s holds a list that is stored as columns.
+#[test]
+fn cell_fields_beside_columns() -> TestResult {
+    verify_node_parity("cell_fields_beside_columns")
+}
+
 /// The same written through a wider type of the object, which may leave a value of
 /// another type there: a wider instance of a generic class, a union, an interface and
 /// a base class. Every read that takes any value finds it, also where the field is not
@@ -2526,7 +2560,7 @@ fn inferred_method_returns() -> TestResult {
         root.join("Smelt.toml"),
         "[project]\nname = \"inferred-returns\"\nversion = \"0.1.0\"\n\n[sources]\nentries = [\"src/main.ts\"]\n\n[output]\ntarget = \"./dist\"\nbuild = false\n",
     )?;
-    smelt_in(root, &["build"])?;
+    smelt_in(root, BUILD)?;
     let mut source = String::new();
     for entry in fs::read_dir(root.join("dist/src"))? {
         source.push_str(&fs::read_to_string(entry?.path())?);
@@ -2576,7 +2610,7 @@ fn discriminated_union_narrowing() -> TestResult {
         root.join("Smelt.toml"),
         "[project]\nname = \"du-narrowing\"\nversion = \"0.1.0\"\n\n[sources]\nentries = [\"src/main.ts\"]\n\n[output]\ntarget = \"./dist\"\nbuild = false\n",
     )?;
-    smelt_in(root, &["build"])?;
+    smelt_in(root, BUILD)?;
     let program = fs::read_to_string(root.join("dist/src/source_main.rs"))?;
     for line in program.lines() {
         ensure(
@@ -2654,7 +2688,7 @@ fn iterator_protocol_inferred() -> TestResult {
         root.join("Smelt.toml"),
         "[project]\nname = \"inferred-iterators\"\nversion = \"0.1.0\"\n\n[sources]\nentries = [\"src/main.ts\"]\n\n[output]\ntarget = \"./dist\"\nbuild = false\n",
     )?;
-    smelt_in(root, &["build"])?;
+    smelt_in(root, BUILD)?;
     let dist = root.join("dist/src");
     let program = fs::read_dir(&dist)?
         .map(|entry| fs::read_to_string(entry?.path()))
@@ -2698,7 +2732,7 @@ fn async_generic_callbacks() -> TestResult {
         root.join("Smelt.toml"),
         "[project]\nname = \"async-generic-callbacks\"\nversion = \"0.1.0\"\n\n[sources]\nentries = [\"src/main.ts\"]\n\n[output]\ntarget = \"./dist\"\nbuild = false\n",
     )?;
-    smelt_in(root, &["build"])?;
+    smelt_in(root, BUILD)?;
     let mut source = String::new();
     for entry in fs::read_dir(root.join("dist/src"))? {
         source.push_str(&fs::read_to_string(entry?.path())?);
@@ -2754,7 +2788,7 @@ fn ensure_fixture_program_typed(name: &str) -> TestResult {
         root.join("Smelt.toml"),
         "[project]\nname = \"typed-fixture\"\nversion = \"0.1.0\"\n\n[sources]\nentries = [\"src/main.ts\"]\n\n[output]\ntarget = \"./dist\"\nbuild = false\n",
     )?;
-    smelt_in(root, &["build"])?;
+    smelt_in(root, BUILD)?;
     let program = fs::read_to_string(root.join("dist/src/source_main.rs"))?;
     for line in program.lines() {
         ensure(
@@ -2829,7 +2863,7 @@ fn optional_discriminant_presence() -> TestResult {
         root.join("Smelt.toml"),
         "[project]\nname = \"presence\"\nversion = \"0.1.0\"\n\n[sources]\nentries = [\"src/main.ts\"]\n\n[output]\ntarget = \"./dist\"\nbuild = false\n",
     )?;
-    smelt_in(root, &["build"])?;
+    smelt_in(root, BUILD)?;
     let program = fs::read_to_string(root.join("dist/src/source_main.rs"))?;
     let types = fs::read_to_string(root.join("dist/src/main.rs"))?;
     let all = format!("{types}\n{program}");
@@ -2884,7 +2918,7 @@ fn callback_return_from_the_checker() -> TestResult {
         root.join("Smelt.toml"),
         "[project]\nname = \"callback-return-from-the-checker\"\nversion = \"0.1.0\"\n\n[sources]\nentries = [\"src/main.ts\"]\n\n[output]\ntarget = \"./dist\"\nbuild = false\n",
     )?;
-    smelt_in(root, &["build"])?;
+    smelt_in(root, BUILD)?;
     let mut source = String::new();
     for entry in fs::read_dir(root.join("dist/src"))? {
         source.push_str(&fs::read_to_string(entry?.path())?);
@@ -3065,6 +3099,12 @@ fn keyof_indexed_access() -> TestResult {
 #[test]
 fn structured_clone_typed() -> TestResult {
     verify_node_parity("structured_clone_typed")
+}
+
+/// `structuredClone` in a program that has no string.
+#[test]
+fn structured_clone_without_strings() -> TestResult {
+    verified_program("structured_clone_without_strings", &[]).map(drop)
 }
 
 /// A `static get`/`static set` pair runs on `Class.name` reads and on
@@ -6825,10 +6865,87 @@ fn number_remainder() -> TestResult {
     verified_program("number_remainder", &[]).map(drop)
 }
 
+/// Lists of records marked `@columns`, stored as one array per field:
+/// every kind of loop, a list that grows while it is walked, a second name of one, and
+/// the same lists beside conversions, clones, classes and other types.
+#[test]
+fn record_columns() -> TestResult {
+    for (name, record) in [
+        ("record_columns", "Reading"),
+        ("record_columns_conversions", "Sample"),
+        ("record_columns_classes", "Hit"),
+        ("record_columns_marks", "Step"),
+        ("record_columns_strings", "Reading"),
+        ("record_columns_ends", "Row"),
+    ] {
+        let source = verified_program(name, &[])?;
+        ensure(
+            source.contains(&format!("SmeltColumns<{record}>")),
+            format!("{name}: the lists of `{record}` keep whole records"),
+        )?;
+    }
+    Ok(())
+}
+
+/// Lists whose records are sorted, removed, copied, compared or given to a generic
+/// function keep whole records, marked or not.
+#[test]
+fn record_columns_kept_whole() -> TestResult {
+    let source = verified_program("record_columns_kept_whole", &[])?;
+    ensure(
+        !source.contains("SmeltColumns"),
+        "a list whose records are used whole is stored by field",
+    )
+}
+
 /// A call that answers its own receiver does the same with its answer unused.
 #[test]
 fn unused_receivers() -> TestResult {
     verified_program("unused_receivers", &[]).map(drop)
+}
+
+/// Every kind of value cast to a text (`value as T`), in each kind of use.
+#[test]
+fn cast_to_string() -> TestResult {
+    verify_decided_difference("cast_to_string")
+}
+
+/// Every kind of value cast to a number (`value as T`), in each kind of use.
+#[test]
+fn cast_to_number() -> TestResult {
+    verify_decided_difference("cast_to_number")
+}
+
+/// Every kind of value cast to a truth value (`value as T`), in each kind of use.
+#[test]
+fn cast_to_boolean() -> TestResult {
+    verified_program("cast_to_boolean", &[]).map(drop)
+}
+
+/// A `const` that holds a cast throws for `null` at the first read that needs the type, not
+/// where it is declared: a loop, a closure, a branch or a throw may come before it.
+#[test]
+fn cast_read_later() -> TestResult {
+    verified_program("cast_read_later", &[]).map(drop)
+}
+
+/// A method that changes a list, called on a cast of an untyped name of it, changes the
+/// list every name has, and a value without the method throws.
+#[test]
+fn cast_list_changed() -> TestResult {
+    verified_program("cast_list_changed", &[]).map(drop)
+}
+
+/// Every kind of value cast to a list (`value as T`), in each kind of use.
+#[test]
+fn cast_to_list() -> TestResult {
+    verify_decided_difference("cast_to_list")
+}
+
+/// Every kind of value cast to a object (`value as T`), in each kind of use.
+#[test]
+fn cast_to_object() -> TestResult {
+    verify_decided_difference("cast_to_object")
 }
 
 /// The value a `Map` has for a key, with the `Map` written in each way and by each

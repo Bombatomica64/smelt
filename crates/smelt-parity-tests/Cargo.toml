@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 authors.workspace = true
-description = "The parity suites of smelt-transpiler, built without the compiler for the local edit loop."
+description = "The parity suites and command-line tests of smelt-transpiler, built without the compiler, and which of them an edit of the runtime concerns."
 publish = false
 autotests = false
 
@@ -16,7 +16,9 @@ workspace = true
 [features]
 # Off by default, so `--workspace` builds, clippy and CI's test archive take each
 # suite once, from `smelt-transpiler`.
-standalone = []
+standalone = ["ty"]
+# As in smelt-transpiler, where it is a default: the tests that need the Python checker.
+ty = []
 
 [[test]]
 name = "node_parity_tests"
@@ -33,11 +35,24 @@ name = "import_binding_tests"
 path = "../smelt-transpiler/tests/import_binding_tests.rs"
 required-features = ["standalone"]
 
+[[test]]
+name = "cli"
+path = "../smelt-transpiler/tests/cli/main.rs"
+required-features = ["standalone"]
+
+[[bin]]
+name = "runtime-edit"
+path = "src/bin/runtime_edit.rs"
+
 [dependencies]
 hex = { workspace = true }
+nix = { version = "0.32.0", default-features = false, features = ["ptrace", "signal"] }
+object = { version = "0.39.1", default-features = false, features = ["read", "std"] }
+proc-macro2 = { version = "1.0", features = ["span-locations"] }
 serde = { workspace = true }
 serde_json = { workspace = true, features = ["preserve_order", "raw_value"] }
 sha2 = { workspace = true }
 smelt-specialize = { path = "../smelt-specialize", version = "0.1.1" }
 smelt-stdlib = { path = "../smelt-stdlib", version = "0.1.1" }
+syn = { version = "2.0.119", features = ["full"] }
 workspace-hack.workspace = true

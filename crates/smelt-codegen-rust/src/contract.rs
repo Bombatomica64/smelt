@@ -6,7 +6,10 @@
 pub use smelt_stdlib::PRELUDE_END_MARKER;
 
 /// Header line that opens every generated module file, followed by the path of
-/// the source file the module lowers.
+/// the source file the module lowers, unless `EmitOptions::source_comments` is off.
+///
+/// It is the path `emit_crate_with_modules` is given, which `smelt build` spells
+/// from the folder of `Smelt.toml`.
 ///
 /// A module file holds the lowering of one source file and nothing of the
 /// runtime: the prelude lives in the crate root, above
@@ -33,6 +36,10 @@ pub const VALUE_ERASURE_HELPER_PREFIX: &str = "__smelt_erase_value_";
 /// Name prefix of the hoisted record-to-record adapters
 /// (`EmitContext::record_adapter_helpers`).
 pub const RECORD_ADAPTER_HELPER_PREFIX: &str = "__smelt_adapt_record_";
+
+/// Name prefix of the functions that show a record at other type arguments, for one that
+/// holds itself (`EmitContext::record_view_helpers`).
+pub const RECORD_VIEW_HELPER_PREFIX: &str = "__smelt_view_record_";
 
 /// Name of the prelude helper that reads an optional erased value at the
 /// erased carrier: `Option<SmeltUnknown>` to `SmeltUnknown`, absence becoming

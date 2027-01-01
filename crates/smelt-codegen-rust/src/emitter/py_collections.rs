@@ -83,12 +83,11 @@ impl FunctionEmitter<'_> {
             .is_ok())
     }
 
-    /// Whether `ty` is a `collections` container whose `repr` the runtime
-    /// writes: every type argument has a Python `repr` of its own.
-    pub(super) fn py_collection_has_repr(&self, ty: TypeId) -> bool {
-        self.py_collection_class(ty).is_ok_and(|(class, args)| {
-            class != StdlibClass::PyRange && args.iter().all(|arg| self.type_has_py_repr(*arg))
-        })
+    /// The types whose `SmeltPyRepr` the one of the standard collection `ty` needs; `None`
+    /// for another type, and for one without.
+    pub(super) fn py_collection_repr_parts(&self, ty: TypeId) -> Option<Vec<TypeId>> {
+        let (class, args) = self.py_collection_class(ty).ok()?;
+        (class != StdlibClass::PyRange).then(|| args.clone())
     }
 
     /// `<Container<..>>::new(..)`: a new container of the destination type.
@@ -167,26 +166,31 @@ impl FunctionEmitter<'_> {
                 PyCollectionMethod::MostCommon | PyCollectionMethod::Slice
             ) {
                 self.py_collection_optional_int(arg)?
+            } else if self.holds_function(self.operand_ty(arg)?) {
+                self.function_value_at_slot(arg, self.operand_ty(arg)?)?
+                    .delimited()
+                    .to_owned()
             } else {
                 self.operand_expr(arg)?.delimited().to_owned()
             });
         }
-        // A value of a type parameter compares by its type argument.
-        let compared = if matches!(class, StdlibClass::PyDeque | StdlibClass::PyTuple) {
-            items.first()
-        } else if method == PyCollectionMethod::Equals && class != StdlibClass::PyCounter {
-            items.get(1)
-        } else {
-            None
-        };
-        let typed = method.compares_values()
-            && compared.is_some_and(|item| self.asks_argument_equality(*item));
+        // A mapping is asked for a key, and compares its values only with another.
+        let compares_items = method == PyCollectionMethod::Equals
+            || matches!(class, StdlibClass::PyDeque | StdlibClass::PyTuple);
+        if method.compares_values()
+            && compares_items
+            && let Some(item) = self.compared_collection_item(receiver_ty)
+            && let [other] = args
+            && let Some(text) = self.comparison_by_test(method, item, (&receiver_text, other))?
+        {
+            return Ok((text, source_ty));
+        }
         // The type argument of a key writes the text of a `KeyError`.
         let names_key = method.names_missing_key()
             && items
                 .first()
                 .is_some_and(|key| self.text_needs_type_argument(*key));
-        let prefix = if typed || names_key { "typed_" } else { "" };
+        let prefix = if names_key { "typed_" } else { "" };
         // `len` of a view is the machine length the steps of a loop compare.
         let name = match (class, method) {
             (StdlibClass::PyDictView, PyCollectionMethod::Len) => "count",
@@ -196,6 +200,46 @@ impl FunctionEmitter<'_> {
             receiver_text.postfix(format!(".{prefix}{name}({})", rendered.join(", "))),
             source_ty,
         ))
+    }
+
+    /// The type of what two containers of this class compare beside their keys:
+    /// the items of a sequence, the values of a mapping.
+    pub(super) fn compared_collection_item(&self, ty: TypeId) -> Option<TypeId> {
+        let (class, args) = self.py_collection_class(ty).ok()?;
+        if matches!(class, StdlibClass::PyDeque | StdlibClass::PyTuple) {
+            return args.first().copied();
+        }
+        let is_mapping = matches!(
+            class,
+            StdlibClass::PyDefaultDict | StdlibClass::PyOrderedDict
+        );
+        args.get(1).copied().filter(|_| is_mapping)
+    }
+
+    /// `receiver.method(other)`, a method that compares items of type `item`,
+    /// where Rust has no `==` for two of them.
+    fn comparison_by_test(
+        &self,
+        method: PyCollectionMethod,
+        item: TypeId,
+        (receiver, other): (&RustExpr, &Operand),
+    ) -> Result<Option<RustExpr>, EmitError> {
+        let (left, right) = (RustExpr::path("smelt_item"), RustExpr::path("smelt_other"));
+        let Some(test) = self.item_test(item, &left, &right)? else {
+            return Ok(None);
+        };
+        let compared = self.operand_borrow_expr(other)?.looked_at();
+        let (with, name) = (compared.delimited(), method.rust_name());
+        Ok(Some(if method == PyCollectionMethod::Equals {
+            receiver.postfix(format!(
+                ".{name}_by({with}, |smelt_item, smelt_other| {test})"
+            ))
+        } else {
+            RustExpr::atom(format!(
+                "{{ let smelt_other = {with}; {}.{name}_by(|smelt_item| {test}) }}",
+                receiver.tight()
+            ))
+        }))
     }
 
     /// An optional machine-integer operand (a deque bound, a `most_common`
@@ -241,6 +285,7 @@ impl FunctionEmitter<'_> {
             | PyCollectionMethod::Rotate
             | PyCollectionMethod::Clear
             | PyCollectionMethod::SetIndex
+            | PyCollectionMethod::DeleteIndex
             | PyCollectionMethod::Remove
             | PyCollectionMethod::Reverse
             | PyCollectionMethod::Set

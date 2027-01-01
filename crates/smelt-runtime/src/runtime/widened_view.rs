@@ -16,7 +16,7 @@
 // its value back into the source cell when it is dropped (a list field is
 // spliced into the source's own array, so the array keeps its identity).
 
-// @smelt:item SmeltFieldRead when widened_views
+// @smelt:item SmeltFieldRead when field_guards
 /// A field read through a handle that may be a converting view.
 #[allow(dead_code)]
 enum SmeltFieldRead<'a, T> {
@@ -28,7 +28,7 @@ enum SmeltFieldRead<'a, T> {
 impl<T> ::std::ops::Deref for SmeltFieldRead<'_, T> { type Target = T; fn deref(&self) -> &T { match self { Self::Cell(guard) => guard, Self::Owned(value) => value } } }
 // @smelt:item-end
 
-// @smelt:item SmeltFieldWrite when widened_views
+// @smelt:item SmeltFieldWrite when field_guards
 /// A field written through a handle that may be a converting view.
 //~
 //~ The converted variant writes its value back into the view's source when it

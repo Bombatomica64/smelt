@@ -536,9 +536,7 @@ fn erased_functions_are_called_like_javascript() -> TestResult {
 
 /// Building through `--manifest-path <symlink>/Smelt.toml` emits the crate the
 /// real directory does (sources, erasure and typedness sidecars), and that
-/// crate runs. The only difference allowed is the project directory as the
-/// command spelled it, which reported paths (a test file's `// source:`, an
-/// assertion message) keep: identity is canonical, output is not.
+/// crate runs.
 #[cfg(unix)]
 #[test]
 fn a_symlinked_project_builds_like_its_real_directory() -> TestResult {
@@ -576,10 +574,8 @@ fn a_symlinked_project_builds_like_its_real_directory() -> TestResult {
     for ((real_path, real_bytes), (link_path, link_bytes)) in through_real.iter().zip(&through_link)
     {
         ensure_eq(link_path, real_path, "the symlinked build's file list")?;
-        let link_text =
-            String::from_utf8_lossy(link_bytes).replace("linked_project/", "real_project/");
         ensure(
-            *real_bytes == link_text.into_bytes(),
+            real_bytes == link_bytes,
             format!(
                 "{} differs between the real and the symlinked build",
                 real_path.display()

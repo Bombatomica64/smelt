@@ -41,15 +41,20 @@
 //! A variable that a closure writes is such a place, and what a test excluded may be
 //! an absence alone: `v = 2; clear(); show(v)`, where `clear` sets `v` to `undefined`.
 //!
-//! Only reads lowering marked as narrowed by flow analysis are looked at
-//! ([`smelt_hir::Body::push_flow_narrowing`]): `o.v as string` is what the source
-//! asked for, and keeps its check. A property that may hold a value its declared
+//! A cast of an erased value (`value as string`) is such a read too: it does nothing at
+//! run time, so a use that takes any value reads `value`, an arithmetic operator converts
+//! it as JavaScript does, and one that needs the `string` converts it to one.
+//!
+//! Only reads lowering marked are looked at: those that flow analysis narrowed
+//! ([`smelt_hir::Body::push_flow_narrowing`]) and those casts
+//! ([`smelt_hir::Body::push_written_cast`]). A property that may hold a value its declared
 //! type does not have asks the same question of its uses ([`super::kept_reads`]).
 
 use std::collections::{HashMap, HashSet};
 
 use smelt_hir::{
-    Absence, AsyncOp, BinOp, PrimitiveCastOp, Symbol, Type, TypeArgumentValue, TypeId,
+    Absence, AsyncOp, BinOp, Known, PrimitiveCastOp, Rewrite, Step, Symbol, Type,
+    TypeArgumentValue, TypeId, rewritten,
     type_normalize::{is_checked_at_once, peel_optional},
 };
 use smelt_stdlib::is_typed_array_class_name;
@@ -167,8 +172,8 @@ fn read_as(
     };
     for (owner, (mut reads, literals)) in widened {
         type_literals(mir, owner, &literals, &mut reads);
-        if let Some((locals, blocks)) = body_mut(mir, owner) {
-            widen(locals, blocks, &reads, how);
+        if let Some(body) = body_mut(mir, owner) {
+            widen(body, &reads, how);
         }
     }
 }
@@ -179,10 +184,11 @@ fn answers_claimed(blocks: &[BasicBlock]) -> HashSet<LocalId> {
     let is_claim = |value: &Rvalue| {
         matches!(
             value,
-            Rvalue::ClaimedRead {
-                missing: Some(_),
-                ..
-            }
+            Rvalue::UnknownCast { .. }
+                | Rvalue::ClaimedRead {
+                    missing: Some(_),
+                    ..
+                }
         )
     };
     blocks
@@ -1443,7 +1449,7 @@ impl Uses<'_> {
         };
         answer.ty = answer
             .ty
-            .filter(|ty| !crate::stray_properties::mentions_param(&self.mir.types, *ty));
+            .filter(|ty| !self.mir.types.mentions_type_param(*ty));
         let tested = Arms {
             ty: answer.ty.and_then(|_| {
                 self.tested_absences(dest, replaced)
@@ -1558,16 +1564,16 @@ impl Uses<'_> {
     /// Whether the text of a value of `ty` is the same whatever type it is read
     /// at: that of a primitive, or the joined texts of an array of them. A value of a
     /// type parameter is asked for its text as one without a type is.
+    #[expect(
+        clippy::wildcard_enum_match_arm,
+        reason = "a walk names the types it is about"
+    )]
     fn has_own_text(&self, ty: TypeId) -> bool {
-        let present = self.present(ty);
-        match self.mir.types.get(present) {
-            Some(Type::Symbol | Type::TypeParam { .. }) => true,
-            Some(Type::List(item)) => self.has_own_text(*item),
-            Some(Type::Tuple(items) | Type::Union(items)) => {
-                items.iter().all(|item| self.has_own_text(*item))
-            }
-            _ => self.is_plain_text(present),
-        }
+        !self.mir.types.search(ty, |part, kind| match kind {
+            Type::Symbol | Type::TypeParam { .. } => Step::Past,
+            Type::Optional(..) | Type::List(_) | Type::Tuple(_) | Type::Union(_) => Step::Into,
+            _ => Step::found(!self.is_plain_text(part)),
+        })
     }
 
     /// The object `operand` reads a kept property of, with the type the property
@@ -1628,8 +1634,12 @@ impl Uses<'_> {
         match operand.place()? {
             Place::Local(local) => self.local_type(*local),
             Place::Field { base, field } => {
-                let (ty, binding) =
-                    self.field_type(self.local_type(*base)?, |own| own == *field)?;
+                let object = self.local_type(*base)?;
+                let Some((ty, binding)) = self.field_type(object, |own| own == *field) else {
+                    let (types, symbols) = (&self.mir.types, &self.mir.symbols);
+                    return super::erased_reads::is_error_text(types, symbols, object, *field)
+                        .then(|| types.lookup(&Type::String))?;
+                };
                 self.instance(ty, Some(&binding))
             }
             Place::Index { .. } | Place::Global { .. } => None,
@@ -1762,14 +1772,15 @@ impl Uses<'_> {
         let Some(bound) = binding else {
             return Some(ty);
         };
-        match self.mir.types.get(ty)? {
-            Type::TypeParam { name } => bound.get(name).map(|own| self.mir.types.settled(*own)),
-            kind if kind.children().next().is_none() => Some(ty),
-            kind => {
-                let replaced = kind.try_map_children(|child| self.instance(child, binding))?;
-                self.mir.types.lookup(&replaced)
-            }
-        }
+        let types = &self.mir.types;
+        rewritten(&mut Known(types), ty, |_, _, kind| {
+            let Some(name) = kind.param() else {
+                return Rewrite::Parts;
+            };
+            bound
+                .get(&name)
+                .map_or(Rewrite::Fail, |own| Rewrite::To(types.settled(*own)))
+        })
     }
 
     /// Whether `arms` admits every value that `wide` has and `narrow` has not: an
@@ -1790,12 +1801,7 @@ impl Uses<'_> {
 
 /// Has each of `reads` take the value its uses ask for: at its wide type, in its
 /// declaration too, which is `whole` when it is the declared one; or as a number.
-fn widen(
-    locals: &mut [LocalDecl],
-    blocks: &mut [BasicBlock],
-    reads: &DeclaredTypes,
-    (asks, whole): (Asks, bool),
-) {
+fn widen((locals, blocks): BodyParts<'_>, reads: &DeclaredTypes, (asks, whole): (Asks, bool)) {
     if asks == Asks::Value {
         for (local, wide) in reads {
             if let Some(decl) = locals.get_mut(local.index()) {
@@ -1803,21 +1809,29 @@ fn widen(
             }
         }
     }
-    let read_wide = |read: &mut Rvalue, wide: TypeId| {
-        let (Rvalue::UnknownCast { value, .. } | Rvalue::ClaimedRead { value, .. }) = read else {
+    let read_wide = |read: &mut Rvalue, dest: LocalId, wide: TypeId| {
+        let (Rvalue::UnknownCast { value: held, .. } | Rvalue::ClaimedRead { value: held, .. }) =
+            &*read
+        else {
             return;
         };
+        let value = held.clone();
         if whole {
-            *read = Rvalue::Use(value.clone());
+            *read = Rvalue::Use(value);
         } else if asks == Asks::Number {
             *read = Rvalue::PrimitiveCast {
                 op: PrimitiveCastOp::ToJsNumber,
-                operand: value.clone(),
+                operand: value,
             };
-        } else if let Rvalue::ClaimedRead { adds, .. } = read
-            && asks == Asks::Addend
-        {
-            *adds = true;
+        } else if asks == Asks::Addend {
+            if let Some(number) = locals.get(dest.index()) {
+                *read = Rvalue::ClaimedRead {
+                    value,
+                    target: number.ty,
+                    missing: None,
+                    adds: true,
+                };
+            }
         } else if let Rvalue::UnknownCast { target, .. } | Rvalue::ClaimedRead { target, .. } = read
         {
             *target = wide;
@@ -1826,10 +1840,9 @@ fn widen(
     for block in blocks {
         for statement in &mut block.statements {
             if let Statement::Assign { dest, value } = statement
-                && matches!(value, Rvalue::ClaimedRead { .. })
                 && let Some(wide) = reads.get(dest)
             {
-                read_wide(value, *wide);
+                read_wide(value, *dest, *wide);
             }
         }
         // Inside a `try` the narrowing is a call of its own, for its throw. One
@@ -1846,7 +1859,7 @@ fn widen(
             )
             && let Some(wide) = reads.get(dest)
         {
-            read_wide(op, *wide);
+            read_wide(op, *dest, *wide);
             if whole {
                 let next = Terminator::Goto(*target);
                 let answer = Statement::Assign {

@@ -479,12 +479,16 @@ pub(crate) fn emit_reference_from_smelt_unknown_impl(
         format!("impl{impl_generics} SmeltFromUnknown for {name}{type_args}"),
         |impl_writer| {
             impl_writer.line("const HOLDS_RECORD: bool = true;");
+            let members = crate::emitter::record_coercion::builtin_member_keys(mir, fields);
+            if members.is_none() {
+                crate::emitter::record_coercion::write_refusal(impl_writer, context);
+            }
             impl_writer.block("fn smelt_from_unknown(value: SmeltUnknown) -> Self", |fn_writer| {
                 let carried = crate::emitter::python_value::takes_back_carried_text(context.demand());
                 if !carried.is_empty() {
                     fn_writer.line(carried);
                 }
-                if let Some(keys) = crate::emitter::record_coercion::builtin_member_keys(mir, fields) {
+                if let Some(keys) = members {
                     let source = crate::emitter::record_coercion::record_source_expr(context, name, "&value", &keys);
                     fn_writer.line(format!("let smelt_object = {source};"));
                 } else {

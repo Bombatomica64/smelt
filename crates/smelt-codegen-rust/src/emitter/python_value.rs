@@ -466,6 +466,11 @@ impl FunctionEmitter<'_> {
             ),
         };
         let equal = left.postfix(format!(".{method}({})", right.looked_at().delimited()));
+        let asks_builtin = matches!(rule, PythonValueEquality::Contents)
+            && self.context.demand().has(Need::PyBuiltinUnequal);
+        if negated && asks_builtin {
+            return Ok(left.postfix(format!(".py_ne({})", right.looked_at().delimited())));
+        }
         Ok(if negated {
             RustExpr::loose(format!("!{}", equal.tight()))
         } else {
@@ -1009,6 +1014,18 @@ pub(crate) fn python_typed_class_impl_text(
         );
         fields.push_str(&format!(", also: {also}"));
     }
+    if context.demand().has(Need::PyNamedTuple) {
+        let items = crate::dataclass_equality::named_tuple_of(mir, class.name).map_or_else(
+            || "|_| None".to_owned(),
+            |tuple| {
+                format!(
+                    "|smelt_value| Some({})",
+                    field_values_text(mir, context, class, &tuple.fields)
+                )
+            },
+        );
+        fields.push_str(&format!(", items: {items}"));
+    }
     if context.demand().has(Need::PyObjectEq) {
         fields.push_str(&format!(
             ", asks: {}",
@@ -1021,7 +1038,8 @@ pub(crate) fn python_typed_class_impl_text(
             crate::class_keys::dynamic_hash(mir, context, class)?
         ));
     }
-    let from_key = crate::int_enums::key_text(mir, context, class);
+    let from_key = named_tuple_key_text(class)
+        .unwrap_or_else(|| crate::int_enums::key_text(mir, context, class));
     let equality = generic_equality_text(&emitter, class)?;
     if context.demand().has(Need::PyTypedParams) {
         fields.push_str(&format!(
@@ -1097,13 +1115,41 @@ fn generic_equality_text(
 /// The function answering the fields `==` compares of a generic dataclass, as
 /// Python values.
 fn compared_fields_text(mir: &Mir, context: &EmitContext, class: &smelt_mir::MirClass) -> String {
+    let fields = crate::dataclass_equality::compared_fields(mir, class.name)
+        .unwrap_or_else(|| crate::classes::effective_class_fields(mir, class));
+    let values = field_values_text(mir, context, class, &fields);
+    format!("Some(|smelt_value| {values})")
+}
+
+/// `SmeltPyTyped::from_py_key` of a named tuple: the tuple of its fields finds
+/// it among the members of a set. `None` for any other class.
+fn named_tuple_key_text(class: &smelt_mir::MirClass) -> Option<String> {
+    let mut protocols = class.protocols.iter();
+    if !protocols.any(|protocol| matches!(protocol, MirClassProtocol::PyNamedTuple)) {
+        return None;
+    }
+    let count = class.fields.len();
+    let read = "SmeltPyTyped::from_py_key(smelt_items.next()?)?";
+    let fields = vec![read; count].join(", ");
+    Some(format!(
+        "    fn from_py_key(value: &SmeltPyValue) -> Option<Self> {{\n        value.stored_as::<Self>().or_else(|| match value.parts()? {{ SmeltPyParts::Tuple(smelt_items) if smelt_items.len() == {count} => {{ let mut smelt_items = smelt_items.iter(); Some(Self::new({fields})) }}, _ => None }})\n    }}\n"
+    ))
+}
+
+/// The values of `fields` of `smelt_value`, an instance of `class`, each at its
+/// dynamic value.
+fn field_values_text(
+    mir: &Mir,
+    context: &EmitContext,
+    class: &smelt_mir::MirClass,
+    fields: &[smelt_mir::MirField],
+) -> String {
     let cell = if context.is_reference_class(class.name) {
         crate::record_cell::hold(context, class.name, "smelt_value.0", "smelt_held")
     } else {
         "let smelt_held = smelt_value; ".to_owned()
     };
-    let values = crate::dataclass_equality::compared_fields(mir, class.name)
-        .unwrap_or_else(|| crate::classes::effective_class_fields(mir, class))
+    let values = fields
         .iter()
         .map(|field| {
             let place = crate::record_cell::held_place(
@@ -1117,7 +1163,7 @@ fn compared_fields_text(mir: &Mir, context: &EmitContext, class: &smelt_mir::Mir
         })
         .collect::<Vec<_>>()
         .join(", ");
-    format!("Some(|smelt_value| {{ {cell}vec![{values}] }})")
+    format!("{{ {cell}vec![{values}] }}")
 }
 
 /// `class` and every program class above it, itself first.

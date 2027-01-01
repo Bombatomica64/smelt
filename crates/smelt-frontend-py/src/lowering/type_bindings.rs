@@ -120,7 +120,7 @@ impl ModuleBuilder<'_> {
     /// `ty`, a type written in the instantiated declaration, with each bound
     /// parameter replaced by its binding.
     fn instantiate(&mut self, ty: TypeId, instantiation: &Instantiation) -> TypeId {
-        if instantiation.bound.is_empty() {
+        if instantiation.bound.is_empty() || self.ctx.krate.types.is_closed_recursion(ty) {
             return ty;
         }
         let Some(kind) = self.ctx.krate.types.get(ty).cloned() else {
@@ -221,13 +221,9 @@ impl ModuleBuilder<'_> {
     /// Whether `ty`, written in the instantiated declaration, still mentions a
     /// parameter `instantiation` has not bound.
     fn mentions_unbound(&self, ty: TypeId, instantiation: &Instantiation) -> bool {
-        match self.ctx.krate.types.get(ty) {
-            Some(Type::TypeParam { name }) => {
-                instantiation.params.contains(name) && instantiation.binding(*name).is_none()
-            }
-            Some(kind) => kind.children().any(|child| self.mentions_unbound(child, instantiation)),
-            None => false,
-        }
+        self.ctx.krate.types.holds(ty, |kind| {
+            kind.param().is_some_and(|name| instantiation.params.contains(&name) && instantiation.binding(name).is_none())
+        })
     }
 
     /// Record what matching `declared` (written in the instantiated
@@ -295,13 +291,30 @@ impl ModuleBuilder<'_> {
                 }
                 self.collect_type_evidence(declared_fn.return_ty, supplied_fn.return_ty, position, instantiation);
             }
+            // The items of a tuple of a written length for one of any length.
+            (Type::Class { .. }, Type::Tuple(items)) if let Some(item) = self.any_length_item(declared) => {
+                for supplied_item in items {
+                    self.collect_type_evidence(item, *supplied_item, position, instantiation);
+                }
+            }
             // A value that no arm without parameters takes is of the one arm
             // of its kind: a function given for `str | Callable[[T], bool]`.
             (Type::Union(arms), _) if !matches!(supplied_ty, Type::Union(_)) && !arms.contains(&supplied) => {
-                let is_of_kind = |arm: &&TypeId| self.ctx.krate.types.get(**arm).is_some_and(|ty| std::mem::discriminant(ty) == std::mem::discriminant(&supplied_ty));
+                let is_of_kind = |arm: &&TypeId| match (self.ctx.krate.types.get(**arm), &supplied_ty) {
+                    (Some(Type::Class { name, .. }), Type::Class { name: given, .. }) => name == given,
+                    (Some(Type::Class { .. }), Type::Tuple(_)) => self.any_length_item(**arm).is_some(),
+                    (Some(ty), _) => std::mem::discriminant(ty) == std::mem::discriminant(&supplied_ty),
+                    (None, _) => false,
+                };
                 let mut alike = arms.iter().filter(is_of_kind).copied();
-                if let (Some(arm), None) = (alike.next(), alike.next()) {
-                    self.collect_type_evidence(arm, supplied, position, instantiation);
+                if let (Some(arm), other) = (alike.next(), alike.next()) {
+                    if other.is_none() {
+                        self.collect_type_evidence(arm, supplied, position, instantiation);
+                    }
+                } else if self.is_range(supplied) {
+                    // It is given as the list of its numbers.
+                    let numbers = self.viewed_type(supplied);
+                    self.collect_type_evidence(declared, numbers, position, instantiation);
                 }
             }
             // An instance can store what a parameter of its class types, as a
@@ -459,9 +472,22 @@ impl ModuleBuilder<'_> {
     /// `b: Base = Leaf()`). A union is one when each of its arms is, with the
     /// representation the arm already has.
     pub(crate) fn is_value_of(&mut self, value: TypeId, target: TypeId) -> bool {
-        if value == target {
+        if value == target || self.conforming.contains(&(target, value)) {
             return true;
         }
+        let types = &self.ctx.krate.types;
+        // A union that is part of itself asks this again.
+        if types.is_part_of_itself(value) && types.is_part_of_itself(target) {
+            self.conforming.push((target, value));
+            let is_value = self.is_value_by_shape(value, target);
+            self.conforming.pop();
+            return is_value;
+        }
+        self.is_value_by_shape(value, target)
+    }
+
+    /// The rule of [`Self::is_value_of`] for two different types.
+    fn is_value_by_shape(&mut self, value: TypeId, target: TypeId) -> bool {
         let types = &self.ctx.krate.types;
         let (Some(target_ty), Some(value_ty)) = (types.get(target).cloned(), types.get(value).cloned()) else {
             return false;
@@ -571,18 +597,23 @@ impl ModuleBuilder<'_> {
     /// Whether a container of type `given` is one of type `slot` but for the parts that
     /// either says nothing of.
     fn is_shared_at(&self, given: TypeId, slot: TypeId) -> bool {
+        self.is_shared_within(given, slot, &mut smelt_hir::Relation::default())
+    }
+
+    /// [`Self::is_shared_at`] inside the question `asked`.
+    fn is_shared_within(&self, given: TypeId, slot: TypeId, asked: &mut smelt_hir::Relation) -> bool {
         let types = &self.ctx.krate.types;
         given == slot
-            || match (types.get(given), types.get(slot)) {
+            || asked.ask(types, (given, slot), |inside| match (types.get(given), types.get(slot)) {
                 (Some(Type::PyValue), _) | (_, Some(Type::PyValue)) => true,
-                (Some(Type::List(item)), Some(Type::List(wanted))) | (Some(Type::Set(item)), Some(Type::Set(wanted))) => self.is_shared_at(*item, *wanted),
-                (Some(Type::Dict(key, item)), Some(Type::Dict(wanted_key, wanted))) => self.is_shared_at(*key, *wanted_key) && self.is_shared_at(*item, *wanted),
-                (Some(Type::Union(arms)), _) => arms.iter().all(|arm| self.is_shared_at(*arm, slot)),
-                (_, Some(Type::Union(arms))) => arms.iter().any(|arm| self.is_shared_at(given, *arm)),
-                (Some(Type::Optional(item, _)), Some(Type::Optional(wanted, _))) => self.is_shared_at(*item, *wanted),
-                (_, Some(Type::Optional(wanted, _))) => self.is_shared_at(given, *wanted),
+                (Some(Type::List(item)), Some(Type::List(wanted))) | (Some(Type::Set(item)), Some(Type::Set(wanted))) => self.is_shared_within(*item, *wanted, inside),
+                (Some(Type::Dict(key, item)), Some(Type::Dict(wanted_key, wanted))) => self.is_shared_within(*key, *wanted_key, inside) && self.is_shared_within(*item, *wanted, inside),
+                (Some(Type::Union(arms)), _) => arms.iter().all(|arm| self.is_shared_within(*arm, slot, inside)),
+                (_, Some(Type::Union(arms))) => arms.iter().any(|arm| self.is_shared_within(given, *arm, inside)),
+                (Some(Type::Optional(item, _)), Some(Type::Optional(wanted, _))) => self.is_shared_within(*item, *wanted, inside),
+                (_, Some(Type::Optional(wanted, _))) => self.is_shared_within(given, *wanted, inside),
                 _ => false,
-            }
+            })
     }
 
     /// `value` at the type `target` it is a value of, or whose items its items are;

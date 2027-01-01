@@ -121,6 +121,14 @@ impl ModuleBuilder<'_> {
             return Ok(given);
         }
         let whole = self.whole_tuple(given, body);
+        // A range where only a list of its numbers is taken.
+        let whole_ty = Self::expr_ty(body, whole);
+        if self.is_range(whole_ty) && !self.is_value_of(whole_ty, slot) {
+            let numbers = self.viewed_type(whole_ty);
+            if self.is_value_of(numbers, slot) {
+                return Ok(self.items_view(whole, None, body));
+            }
+        }
         if let Some(declared) = self.declared_frozen_set(slot)
             && self.frozen_members(Self::expr_ty(body, whole)).is_some()
         {
@@ -135,19 +143,30 @@ impl ModuleBuilder<'_> {
         if held == Some(item) || is_arm {
             return Ok(whole);
         }
-        // Each of several tuples of a written length: `path` in `for path in [(1,), (1, 2)]`.
-        if let Some(Type::Union(members)) = self.ctx.krate.types.get(given_ty)
-            && !members.is_empty()
-            && members.iter().all(|member| matches!(self.ctx.krate.types.get(*member), Some(Type::Tuple(_))))
-        {
-            return self.union_member_dispatch(whole, Self::expr_span(body, whole), body, |this, member, inner| this.tuple_at_slot(member, slot, inner));
+        // The one of several values that is a tuple: `path` in
+        // `for path in [(1,), (1, 2)]`, `xs` in `for xs in ([1], (1, 2))`.
+        if let Some(Type::Union(members)) = self.ctx.krate.types.get(given_ty).cloned() {
+            let (tuples, others): (Vec<_>, Vec<_>) = members.into_iter().partition(|member| matches!(self.ctx.krate.types.get(*member), Some(Type::Tuple(_))) || self.any_length_item(*member).is_some());
+            if tuples.is_empty() || !others.iter().all(|other| self.is_value_of(*other, slot)) {
+                return Ok(whole);
+            }
+            let span = Self::expr_span(body, whole);
+            return self.union_member_dispatch(whole, span, body, |this, member, inner| {
+                let put = this.tuple_at_slot(member, slot, inner)?;
+                Ok(if others.is_empty() || Self::expr_ty(inner, put) == slot { put } else { inner.push_expr(HirExpr { kind: ExprKind::TypeAssert { value: put }, ty: slot, span }) })
+            });
         }
         let list = self.intern_type(Type::List(item));
-        let own_items = if held.is_some() { Some(given) } else { self.items_of_tuple(whole, item, body)? };
+        let own_items = if held.is_some() { Some(self.items_view(whole, None, body)) } else { self.items_of_tuple(whole, item, body)? };
         let Some(items) = own_items else {
             return Ok(whole);
         };
-        let stored = self.numbers_at_slot(items, list, body)?;
+        let mut stored = self.numbers_at_slot(items, list, body)?;
+        // Each item of a `tuple[int, ...]` is one of a `tuple[int | str, ...]`.
+        if Self::expr_ty(body, stored) != list && held.is_some_and(|narrower| self.is_value_of(narrower, item)) {
+            let span = Self::expr_span(body, stored);
+            stored = body.push_expr(HirExpr { kind: ExprKind::TypeAssert { value: stored }, ty: list, span });
+        }
         Ok(if Self::expr_ty(body, stored) == list { self.tuple_of_items(stored, body) } else { whole })
     }
 
@@ -158,7 +177,7 @@ impl ModuleBuilder<'_> {
         let Some(Type::Tuple(parts)) = self.ctx.krate.types.get(ty).cloned() else {
             return Ok(None);
         };
-        if !parts.iter().all(|part| self.is_value_of(*part, item)) {
+        if !parts.iter().all(|part| self.is_item_of(*part, item)) {
             return Ok(None);
         }
         let list = self.intern_type(Type::List(item));
@@ -176,6 +195,16 @@ impl ModuleBuilder<'_> {
         }
         let all = body.push_expr(HirExpr { kind: ExprKind::ListLit(items), ty: list, span });
         Self::block_result(Some(block), all, body).map(Some)
+    }
+
+    /// Whether a value of type `part` can be an item of type `item`: it is one, or it is a
+    /// tuple of a written length of such items where a tuple of any length is declared.
+    fn is_item_of(&mut self, part: TypeId, item: TypeId) -> bool {
+        let inner = match self.ctx.krate.types.get(part) {
+            Some(Type::Tuple(parts)) => self.declared_tuple(item).map(|items| (parts.clone(), items)),
+            _ => None,
+        };
+        self.is_value_of(part, item) || inner.is_some_and(|(parts, items)| parts.iter().all(|own| self.is_item_of(*own, items)))
     }
 
     /// The operands of `left op right` where one is a tuple of any length: two

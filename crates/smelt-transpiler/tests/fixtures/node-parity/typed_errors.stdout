@@ -1,0 +1,28 @@
+HttpError no /x HttpError: no /x true true false true
+{"status":404,"name":"HttpError"} status,name true true
+status 405
+again 500
+TypeError bad TypeError: bad false false true true
+{}  false true
+AggregateError many AggregateError: many false false false true
+{}  true true
+2 two
+Error plain Error: plain false false false true
+{}  true true
+Error:a TypeError:b HttpError:no c true 0 false
+true true
+true
+changed changed
+Renamed Renamed: changed Renamed: changed Renamed: changed
+number 5
+threw true
+b TypeError
+no c true
+true true
+b true
+2 true
+true Renamed
+no boxed true
+RangeError Error
+TypeErrorasync
+1

@@ -106,7 +106,7 @@ impl ModuleBuilder<'_> {
                 {
                     let puts = self.scope.puts.get(target_name.id.as_str()).cloned();
                     let placed = self.placed_container_type(&s.value, puts.as_ref(), body);
-                    let filled = placed.or_else(|| self.empty_container_type(&s.value, puts.as_ref())).or_else(|| self.refilled_display_type(&s.value, puts.as_ref()));
+                    let filled = placed.or_else(|| self.empty_container_type(&s.value, puts.as_ref())).or_else(|| self.refilled_display_type(&s.value, puts.as_deref()));
                     let given = self.expression_with_hint(&s.value, body, filled)?;
                     let value = self.whole_tuple(given, body);
                     let kept = self.kept_binding(target_name.range, Self::expr_ty(body, value))?;
@@ -138,7 +138,7 @@ impl ModuleBuilder<'_> {
                 if let Some(result) = self.class_variable_assign(target_expr, &s.value, body, block) {
                     return result;
                 }
-                if let Some(result) = self.union_attribute_store(stmt, target_expr, body, block) {
+                if let Some(result) = self.union_store(stmt, target_expr, body, block) {
                     return result;
                 }
                 if self.py_collection_subscript_assign(target_expr, &s.value, body, block)? {
@@ -149,6 +149,9 @@ impl ModuleBuilder<'_> {
                 let slot = self.place_value_type(element, body);
                 let written = self.expression_with_hint(&s.value, body, Some(slot))?;
                 let given = self.at_dynamic_slot(written, slot, body)?;
+                if target_expr.is_subscript_expr() {
+                    self.require_none(Self::expr_ty(body, given), slot, self.span(s.value.range()))?;
+                }
                 let value = self.stored_in(given, target, body);
                 body.push_stmt_to_block(block, HirStmt::Assign { target, value });
                 Ok(())
@@ -156,10 +159,11 @@ impl ModuleBuilder<'_> {
 
             // `x += value` — augmented assignment.
             Stmt::AugAssign(aug) if self.typed_dict_in_place(aug, body, block)? => Ok(()),
+            Stmt::AugAssign(aug) if self.union_update(aug, body, block)? => Ok(()),
             Stmt::AugAssign(aug) => self
                 .module_variable_aug_assign(aug, body, block)
                 .or_else(|| self.class_variable_aug_assign(aug, body, block))
-                .or_else(|| self.union_attribute_store(stmt, &aug.target, body, block))
+                .or_else(|| self.union_store(stmt, &aug.target, body, block))
                 .unwrap_or_else(|| self.aug_assign(aug, body, block)),
 
             Stmt::Global(global) => self.global_statement(global),
@@ -345,7 +349,8 @@ impl ModuleBuilder<'_> {
         } else {
             // The right side is drained into a list before the target is
             // touched (`drained_iterable`; a generator object is collected).
-            let drained = self.drained_iterable(value, body)?;
+            let slot = self.static_receiver_type(&sub.value, body).filter(|&ty| matches!(self.ctx.krate.types.get(ty), Some(Type::List(_))));
+            let drained = self.drained_iterable_at(value, slot, body)?;
             let collected = self.generator_as_list(drained, body).unwrap_or(drained);
             let items = self.iterable_as_list(collected, body);
             let items_ty = Self::expr_ty(body, items);
@@ -411,7 +416,7 @@ impl ModuleBuilder<'_> {
                     "only `del dict[key]` deletion is supported",
                 ));
             };
-            if self.item_method_delete(sub, body, block)? || self.py_collection_delete(sub, body, block)? {
+            if self.item_method_delete(sub, body, block)? || self.union_container_delete(sub, body, block)? || self.py_collection_delete(sub, body, block)? {
                 continue;
             }
             if let Expr::Slice(slice) = sub.slice.as_ref() {
@@ -799,10 +804,7 @@ impl ModuleBuilder<'_> {
 
     /// The base-class symbol declared by a lowered class, if it has one.
     fn class_base_symbol(&self, class_sym: Symbol) -> Option<Symbol> {
-        self.ctx.krate.items.iter().find_map(|item| match item {
-            Item::Class(class) if class.name == class_sym => class.base,
-            _ => None,
-        })
+        self.class_item_named(class_sym)?.base
     }
 
     /// The instance fields a derived class inherits, walking the base chain so

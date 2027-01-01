@@ -105,10 +105,15 @@ fn library_subprocess() -> TestResult {
 
 /// Behaviour, against `CPython`: the command lines that `argparse` reads into
 /// typed options, its actions, commands and help, and the status and the text of
-/// one that is refused.
+/// one that is refused. The words stay text: no option of the command line is
+/// read as a value of no static type.
 #[test]
 fn library_argparse() -> TestResult {
-    verified_program("library_argparse").map(drop)?;
+    let source = verified_program("library_argparse")?;
+    ensure(
+        !source.contains("into_py_value((smelt_py_list_read("),
+        "a word is read as a value of no static type",
+    )?;
     with_fixture_binary("library_argparse", |binary| {
         let output = Command::new(binary)
             .args(["a", "--mode", "other"])
@@ -135,6 +140,12 @@ tool: error: argument --mode: invalid choice: 'other' (choose from 'fast', 'slow
 #[test]
 fn library_shutil() -> TestResult {
     verified_program("library_shutil").map(drop)
+}
+
+/// A path of `shutil` that is a literal, in a program that needs nothing else of it.
+#[test]
+fn library_shutil_literal_paths() -> TestResult {
+    verified_program("library_shutil_literal_paths").map(drop)
 }
 
 /// Behaviour, against `CPython`: a change of `os.environ` reaches `shutil.which`, the

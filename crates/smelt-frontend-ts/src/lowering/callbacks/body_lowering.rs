@@ -4,6 +4,7 @@
 
 use super::super::support::{arrow_block_statements, statement_terminates};
 use crate::lowering::body_arena::BodyArena;
+use crate::lowering::checker_types::iterator_shape::arrow_returned_spans;
 use crate::lowering::erasure::NotNewErasure;
 use crate::lowering::param_prelude::BoundParam;
 use crate::lowering::record_reads::source_span;
@@ -17,6 +18,7 @@ use crate::lowering::{
     ForStatementLeft, FunctionType, HashMap, HashSet, LocalDecl, ModuleBuilder, ObjectPropertyKind,
     Param, SimpleAssignmentTarget, SmeltError, Span, Statement, Stmt, Type,
 };
+use oxc::span::GetSpan;
 use smelt_hir::{ErasureReason, TypeParamDef};
 /// The body form of a callback lowered through a real HIR closure body.
 ///
@@ -433,7 +435,7 @@ impl ModuleBuilder<'_> {
         param: &oxc::ast::ast::FormalParameter<'_>,
     ) -> Option<smelt_hir::TypeId> {
         let default = param.initializer.as_deref()?;
-        self.infer_module_global_initializer_type(default)
+        self.declared_initializer_type(default, param.pattern.span())
             .ok()
             .filter(|ty| !matches!(self.ctx.krate.types.get(*ty), Some(Type::Unknown)))
     }
@@ -603,14 +605,31 @@ impl ModuleBuilder<'_> {
         return_ty: smelt_hir::TypeId,
         outer_body: &mut Body,
     ) -> Result<smelt_hir::ExprId, SmeltError> {
+        let declares_erased_return =
+            self.declares_erased_return(arrow.return_type.as_deref(), return_ty)?;
+        self.arrow_closure_body_answering(
+            arrow,
+            param_tys,
+            (return_ty, declares_erased_return),
+            outer_body,
+        )
+    }
+
+    /// [`Self::arrow_closure_body_expr`], with whether an erased return is what the
+    /// arrow answers and no missing hint ([`Self::declares_erased_return`]).
+    pub(in crate::lowering) fn arrow_closure_body_answering(
+        &mut self,
+        arrow: &oxc::ast::ast::ArrowFunctionExpression<'_>,
+        param_tys: &[smelt_hir::TypeId],
+        (return_ty, declares_erased_return): (smelt_hir::TypeId, bool),
+        outer_body: &mut Body,
+    ) -> Result<smelt_hir::ExprId, SmeltError> {
         let span = self.span(arrow.span.start, arrow.span.end);
         let body_kind = if arrow.is_expression() {
             ClosureBodyKind::ArrowExpression(arrow)
         } else {
             ClosureBodyKind::Statements(arrow_block_statements(arrow))
         };
-        let declares_erased_return =
-            self.declares_erased_return(arrow.return_type.as_deref(), return_ty)?;
         self.closure_body_expr_from_parts(
             &arrow.params,
             body_kind,
@@ -919,9 +938,7 @@ impl ModuleBuilder<'_> {
             saved_locals.push(("this".to_owned(), prior));
         }
         let mut capture_names = Vec::new();
-        for initializer in bound_params.iter().filter_map(BoundParam::default) {
-            self.collect_expression_capture_names(initializer, &param_names, &mut capture_names);
-        }
+        self.collect_parameter_capture_names(&bound_params, &param_names, &mut capture_names);
         match body_kind {
             ClosureBodyKind::ArrowExpression(arrow) => {
                 let return_expression = self.arrow_return_expression(arrow)?;
@@ -949,49 +966,8 @@ impl ModuleBuilder<'_> {
         // closure, as TypeScript's own control flow does: the type the guard
         // established still holds whenever the closure runs.
         let mut captured_narrowings = HashMap::new();
-        // A name standing for a statics-frame field is reached through the
-        // frame's local, which the closure captures once for every such name.
-        let mut captured_frames: Vec<(smelt_hir::LocalId, smelt_hir::LocalId)> = Vec::new();
-        for name in &capture_names {
-            let Some(alias) = self.scope.alias(name.as_str()) else {
-                continue;
-            };
-            let body_base = if let Some((_, inner)) = captured_frames
-                .iter()
-                .find(|(outer, _)| *outer == alias.base)
-            {
-                *inner
-            } else {
-                let Some(source_decl) = outer_body.local_at(alias.base) else {
-                    continue;
-                };
-                let symbol = source_decl
-                    .name
-                    .unwrap_or_else(|| self.ctx.krate.symbols.intern("__smelt_frame"));
-                let inner = closure_body.push_local(LocalDecl {
-                    name: Some(symbol),
-                    ty: source_decl.ty,
-                    mutable: false,
-                    span: source_decl.span,
-                });
-                captures.push(ClosureCapture {
-                    source_local: alias.base,
-                    body_local: Some(inner),
-                    symbol,
-                    ty: source_decl.ty,
-                    mode: CaptureMode::ByRef,
-                });
-                captured_frames.push((alias.base, inner));
-                inner
-            };
-            self.scope.bind_alias(
-                name.clone(),
-                crate::lowering::state::local_scope::FrameAlias {
-                    base: body_base,
-                    ..alias
-                },
-            );
-        }
+        let frames = self.scope.aliases_of(&capture_names);
+        captures.extend(self.capture_frames(frames, outer_body, &mut closure_body));
         for name in capture_names {
             let Some(source_local) = saved_locals
                 .iter()
@@ -1209,11 +1185,7 @@ impl ModuleBuilder<'_> {
                 self.scope.unbind(name.as_str());
             }
         }
-        for (name, alias) in saved_aliases {
-            if self.scope.lookup(name.as_str()).is_none() {
-                self.scope.bind_alias(name, alias);
-            }
-        }
+        self.scope.restore_aliases(saved_aliases);
         lowering_result?;
         let may_throw = Self::body_contains_uncaught_throw(&closure_body);
         let body_id = self.ctx.krate.push_body(closure_body);
@@ -1460,7 +1432,11 @@ impl ModuleBuilder<'_> {
             let explicit_return_ty = arrow
                 .return_type
                 .as_ref()
-                .map(|annotation| self.ts_type_to_hir(&annotation.type_annotation))
+                .map(|annotation| {
+                    self.body_answer_type(&annotation.type_annotation, || {
+                        arrow_returned_spans(arrow)
+                    })
+                })
                 .transpose()?;
             let contextual_return =
                 self.closure_contextual_return(contextual_function.as_ref(), arrow.r#async);
@@ -1484,6 +1460,11 @@ impl ModuleBuilder<'_> {
             }
             let mark = self.speculation_mark(body);
             let mut closure = self.arrow_closure_body_expr(arrow, &params, return_ty, body)?;
+            let slot = contextual_function.as_ref();
+            if no_return_hint && self.casts_for_untyped_slot(closure, slot, mark, body) {
+                self.roll_back_to(mark, body);
+                return self.arrow_closure_body_answering(arrow, &params, (return_ty, true), body);
+            }
             if no_return_hint && self.closure_return_erased(closure, body) {
                 // With neither an annotation nor any contextual signature (a
                 // callback handed to an erased or `any`-typed parameter,
@@ -1518,6 +1499,36 @@ impl ModuleBuilder<'_> {
         })();
         self.pop_type_parameter_scope();
         result.inspect(|closure| self.close_signature(*closure, &own_type_params, body))
+    }
+
+    /// Whether `closure`, lowered since `mark`, answers a cast (`() => value as string`)
+    /// where `slot` takes any value. The cast does nothing there, so the closure is
+    /// lowered again to answer `value` itself.
+    pub(in crate::lowering) fn casts_for_untyped_slot(
+        &self,
+        closure: smelt_hir::ExprId,
+        slot: Option<&FunctionType>,
+        mark: SpeculationMark,
+        body: &Body,
+    ) -> bool {
+        let takes_any = slot.is_some_and(|function| {
+            self.ctx.krate.types.get(function.return_ty) == Some(&Type::Unknown)
+        });
+        if !takes_any || self.speculation_declared_items(mark) {
+            return false;
+        }
+        let Some(ExprKind::Closure(own)) = body.expr_at(closure).map(|expr| &expr.kind) else {
+            return false;
+        };
+        let answers = smelt_hir::static_calls::produced_values(&self.ctx.krate, own.body);
+        let own = usize::try_from(own.body.0)
+            .ok()
+            .and_then(|index| self.ctx.krate.bodies.get(index));
+        own.is_some_and(|own| {
+            answers
+                .iter()
+                .any(|answer| own.written_cast(*answer).is_some())
+        })
     }
 
     /// The checker's inferred return for the unhinted `arrow` (its
@@ -1751,42 +1762,22 @@ impl ModuleBuilder<'_> {
                 }
             }
             Expression::ArrowFunctionExpression(arrow) => {
-                let mut nested_params = param_names.clone();
-                for param in &arrow.params.items {
-                    if let BindingPattern::BindingIdentifier(binding) = &param.pattern {
-                        nested_params.insert(binding.name.as_str().to_owned());
-                    }
-                }
+                let nested = self.collect_nested_parameter_capture_names(
+                    &arrow.params,
+                    param_names,
+                    captures,
+                );
                 // A concise body carries the expression directly (oxc 0.147),
                 // so it must be walked too or its captures are missed.
                 if let Some(body_expression) = arrow.get_expression() {
-                    self.collect_expression_capture_names(
-                        body_expression,
-                        &nested_params,
-                        captures,
-                    );
+                    self.collect_expression_capture_names(body_expression, &nested, captures);
                 }
                 for statement in arrow_block_statements(arrow) {
-                    self.collect_statement_capture_names(statement, &nested_params, captures);
+                    self.collect_statement_capture_names(statement, &nested, captures);
                 }
             }
             Expression::FunctionExpression(function) => {
-                let mut nested_params = param_names.clone();
-                for param in &function.params.items {
-                    if let BindingPattern::BindingIdentifier(binding) = &param.pattern {
-                        nested_params.insert(binding.name.as_str().to_owned());
-                    }
-                }
-                if let Some(rest) = &function.params.rest
-                    && let BindingPattern::BindingIdentifier(binding) = &rest.rest.argument
-                {
-                    nested_params.insert(binding.name.as_str().to_owned());
-                }
-                if let Some(body) = &function.body {
-                    for statement in &body.statements {
-                        self.collect_statement_capture_names(statement, &nested_params, captures);
-                    }
-                }
+                self.collect_function_capture_names(function, param_names, captures);
             }
             Expression::TSAsExpression(as_expr) => {
                 self.collect_expression_capture_names(&as_expr.expression, param_names, captures);
@@ -1849,6 +1840,9 @@ impl ModuleBuilder<'_> {
                     captures,
                 );
             }
+            Expression::ClassExpression(class) => {
+                self.collect_class_capture_names(class, param_names, captures);
+            }
             Expression::PrivateInExpression(private_in) => {
                 self.collect_expression_capture_names(&private_in.right, param_names, captures);
                 self.collect_tested_frame(private_in.left.name.as_str(), captures);
@@ -1860,6 +1854,22 @@ impl ModuleBuilder<'_> {
             }
             _ => {}
         }
+    }
+
+    /// Collect the outer names a class reads: it is evaluated in the function it is
+    /// written in.
+    fn collect_class_capture_names(
+        &self,
+        class: &oxc::ast::ast::Class<'_>,
+        param_names: &HashSet<String>,
+        captures: &mut Vec<String>,
+    ) {
+        let read = Self::class_free_names(class);
+        let mut read = (read.into_iter())
+            .filter(|name| !param_names.contains(name) && self.scope.is_bound(name))
+            .collect::<Vec<_>>();
+        read.sort_unstable();
+        captures.extend(read);
     }
 
     /// Collect captures of a use of a private member (`object.#name`).
@@ -1895,44 +1905,6 @@ impl ModuleBuilder<'_> {
         match argument {
             Argument::SpreadElement(spread) => {
                 self.collect_expression_capture_names(&spread.argument, param_names, captures);
-            }
-            Argument::ArrowFunctionExpression(arrow) => {
-                let mut nested_params = param_names.clone();
-                for param in &arrow.params.items {
-                    if let BindingPattern::BindingIdentifier(binding) = &param.pattern {
-                        nested_params.insert(binding.name.as_str().to_owned());
-                    }
-                }
-                // A concise body carries the expression directly (oxc 0.147),
-                // so it must be walked too or its captures are missed.
-                if let Some(body_expression) = arrow.get_expression() {
-                    self.collect_expression_capture_names(
-                        body_expression,
-                        &nested_params,
-                        captures,
-                    );
-                }
-                for statement in arrow_block_statements(arrow) {
-                    self.collect_statement_capture_names(statement, &nested_params, captures);
-                }
-            }
-            Argument::FunctionExpression(function) => {
-                let mut nested_params = param_names.clone();
-                for param in &function.params.items {
-                    if let BindingPattern::BindingIdentifier(binding) = &param.pattern {
-                        nested_params.insert(binding.name.as_str().to_owned());
-                    }
-                }
-                if let Some(rest) = &function.params.rest
-                    && let BindingPattern::BindingIdentifier(binding) = &rest.rest.argument
-                {
-                    nested_params.insert(binding.name.as_str().to_owned());
-                }
-                if let Some(body) = &function.body {
-                    for statement in &body.statements {
-                        self.collect_statement_capture_names(statement, &nested_params, captures);
-                    }
-                }
             }
             other => {
                 if let Some(expression) = other.as_expression() {
@@ -2015,6 +1987,70 @@ impl ModuleBuilder<'_> {
                 }
             }
         }
+    }
+
+    /// Collect the outer names that the parameters `bound` read when a call starts:
+    /// in their defaults, and in the keys and defaults of their patterns.
+    pub(in crate::lowering) fn collect_parameter_capture_names(
+        &self,
+        bound: &[BoundParam<'_>],
+        param_names: &HashSet<String>,
+        captures: &mut Vec<String>,
+    ) {
+        for parameter in bound {
+            if let Some(default) = parameter.default() {
+                self.collect_expression_capture_names(default, param_names, captures);
+            }
+            let pattern = DestructuringPattern::Declared(parameter.destructured());
+            self.collect_pattern_capture_names(pattern, param_names, captures);
+        }
+    }
+
+    /// Collect the outer names that `function`, written in the body walked, reads.
+    fn collect_function_capture_names(
+        &self,
+        function: &oxc::ast::ast::Function<'_>,
+        param_names: &HashSet<String>,
+        captures: &mut Vec<String>,
+    ) {
+        let nested =
+            self.collect_nested_parameter_capture_names(&function.params, param_names, captures);
+        for statement in function.body.iter().flat_map(|body| &body.statements) {
+            self.collect_statement_capture_names(statement, &nested, captures);
+        }
+    }
+
+    /// Collect the outer names that the defaults and patterns of `params`, those
+    /// of a function written in the body walked, read. Returns the names its own
+    /// body doesn't capture: `param_names` and what `params` binds.
+    fn collect_nested_parameter_capture_names(
+        &self,
+        params: &oxc::ast::ast::FormalParameters<'_>,
+        param_names: &HashSet<String>,
+        captures: &mut Vec<String>,
+    ) -> HashSet<String> {
+        let rest = params.rest.as_ref().map(|rest| &rest.rest.argument);
+        let patterns = || params.items.iter().map(|param| &param.pattern).chain(rest);
+        let mut nested = param_names.clone();
+        for pattern in patterns() {
+            let bound = pattern.get_binding_identifiers();
+            nested.extend(bound.iter().map(|name| name.name.as_str().to_owned()));
+        }
+        for default in params
+            .items
+            .iter()
+            .filter_map(|param| param.initializer.as_deref())
+        {
+            self.collect_expression_capture_names(default, &nested, captures);
+        }
+        for pattern in patterns() {
+            self.collect_pattern_capture_names(
+                DestructuringPattern::Declared(pattern),
+                &nested,
+                captures,
+            );
+        }
+        nested
     }
 
     /// Collect captured locals a destructuring assignment writes, and those its
@@ -2210,6 +2246,9 @@ impl ModuleBuilder<'_> {
             Statement::LabeledStatement(labeled) => {
                 self.collect_statement_capture_names(&labeled.body, param_names, captures);
             }
+            Statement::ClassDeclaration(class) => {
+                self.collect_class_capture_names(class, param_names, captures);
+            }
             Statement::FunctionDeclaration(function) => {
                 // A nested `function` declaration is lowered into a closure of
                 // this frame, so every enclosing binding ITS body reads is a
@@ -2220,25 +2259,11 @@ impl ModuleBuilder<'_> {
                 // collide on one source local id. Walked exactly like a
                 // function EXPRESSION, plus the declaration's own name, which
                 // is bound by this statement rather than captured.
-                let mut nested_params = param_names.clone();
+                let mut own = param_names.clone();
                 if let Some(id) = &function.id {
-                    nested_params.insert(id.name.as_str().to_owned());
+                    own.insert(id.name.as_str().to_owned());
                 }
-                for param in &function.params.items {
-                    if let BindingPattern::BindingIdentifier(binding) = &param.pattern {
-                        nested_params.insert(binding.name.as_str().to_owned());
-                    }
-                }
-                if let Some(rest) = &function.params.rest
-                    && let BindingPattern::BindingIdentifier(binding) = &rest.rest.argument
-                {
-                    nested_params.insert(binding.name.as_str().to_owned());
-                }
-                if let Some(body) = &function.body {
-                    for statement in &body.statements {
-                        self.collect_statement_capture_names(statement, &nested_params, captures);
-                    }
-                }
+                self.collect_function_capture_names(function, &own, captures);
             }
             _ => {}
         }

@@ -406,6 +406,14 @@ impl FunctionEmitter<'_> {
                 bindings: None,
             });
         }
+        // Rung 5b for a record that names a type parameter the callee erases beside
+        // one it keeps.
+        if let Some(bindings) = callee_bindings
+            && let Some(record) =
+                self.record_with_erased_params(function, target_ty, source_ty, bindings)?
+        {
+            return Ok(StaticArgumentKind::AtType(record));
+        }
         // Rung 5b: the same parameter where the argument is a value of another
         // type, which the call converts to the instantiated one.
         if let Some(bindings) = callee_bindings
@@ -444,15 +452,11 @@ impl FunctionEmitter<'_> {
         // Rung 6b: a record of the callee's own type parameters, which it erases, or
         // which this call erases (`store<unknown>(holder, "text")`): the caller's record
         // has the types its object was made with.
-        if self.is_one_type_at_other_arguments(source_ty, target_ty)
-            && self.mentions_own_type_params(function, target_ty)
-            && (callee_bindings.is_none()
-                || !self.type_mentions_any(target_ty, free_function_type_params))
-            && let Some(erased) = crate::generic_bindings::substituted_type_id_interning(
-                self.mir,
-                target_ty,
-                &Self::erased_bindings(function).erased_pinned_to(self.type_id(Type::Unknown)?),
-            )
+        if (callee_bindings.is_none()
+            || !self.type_mentions_any(target_ty, free_function_type_params))
+            && let Some(erased) = self.record_at_erased_params(function, (source_ty, target_ty))?
+            && (self.record_in(source_ty) == self.flatten_optional_inner(source_ty)
+                || self.keeps_the_record(arg, source_ty, erased))
         {
             return Ok(StaticArgumentKind::AtType(erased));
         }
@@ -465,9 +469,39 @@ impl FunctionEmitter<'_> {
         Ok(StaticArgumentKind::Coerced { target_ty })
     }
 
+    /// The parameter type `target` of `function` with the function's type parameters
+    /// erased, where a record of type `source` is that record at other type arguments.
+    pub(super) fn record_at_erased_params(
+        &self,
+        function: &MirFunction,
+        (source, target): (TypeId, TypeId),
+    ) -> Result<Option<TypeId>, EmitError> {
+        if !self.holds_one_type_at_other_arguments(source, target)
+            || !self.mentions_own_type_params(function, target)
+        {
+            return Ok(None);
+        }
+        let erased = Self::erased_bindings(function).erased_pinned_to(self.type_id(Type::Unknown)?);
+        Ok(crate::generic_bindings::substituted_type_id_interning(
+            self.mir, target, &erased,
+        ))
+    }
+
+    /// [`Self::is_one_type_at_other_arguments`], for a record itself or the items of a list.
+    fn holds_one_type_at_other_arguments(&self, source: TypeId, target: TypeId) -> bool {
+        let item = |ty| match self.mir.types.get(self.flatten_optional_inner(ty)) {
+            Some(Type::List(item)) => Some(*item),
+            _ => None,
+        };
+        item(source).zip(item(target)).map_or_else(
+            || self.is_one_type_at_other_arguments(source, target),
+            |(from, to)| self.holds_one_type_at_other_arguments(from, to),
+        )
+    }
+
     /// Whether `source` and `target` are one generic record or class, optional or
     /// not, at different type arguments.
-    fn is_one_type_at_other_arguments(&self, source: TypeId, target: TypeId) -> bool {
+    pub(super) fn is_one_type_at_other_arguments(&self, source: TypeId, target: TypeId) -> bool {
         let named = |ty| match self.mir.types.get(self.flatten_optional_inner(ty)) {
             Some(Type::Class { name, args }) => Some((*name, args.as_slice())),
             _ => None,

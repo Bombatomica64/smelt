@@ -130,15 +130,18 @@ mod catch_region;
 mod cfg_queries;
 mod claimed_answer;
 mod class_getter_slot;
+mod class_items;
 mod class_keyed_read;
 mod class_keyed_write;
 pub(crate) mod class_receivers;
 mod closure_call;
 mod closures;
 mod coercion;
+mod columns;
 pub(crate) mod counted_calls;
 mod element_ref;
 mod enumeration;
+mod errors;
 mod looked_up;
 mod part_ref;
 mod proto_argument;
@@ -206,6 +209,7 @@ mod instance_of;
 mod instance_view;
 mod js_order;
 mod json_decode;
+mod keyed_functions;
 mod keyed_record;
 mod list;
 mod list_link;
@@ -218,7 +222,7 @@ mod local_analysis;
 mod local_declaration;
 mod local_use;
 mod map;
-mod map_key_bounds;
+pub(crate) mod map_key_bounds;
 mod mut_list_call;
 mod numeric;
 pub(crate) mod object_equality;
@@ -293,6 +297,7 @@ pub(crate) mod untyped_reads;
 /// Property writes through an erased view of a reference-class instance.
 pub(crate) mod view_write_through;
 mod virtual_slots;
+pub(crate) use virtual_slots::ViewedMethod;
 mod vitest_mock;
 pub(crate) mod weak_receiver;
 pub(crate) mod wide_operation;
@@ -305,6 +310,7 @@ pub(crate) use console_format::{
 };
 pub(crate) use console_inspect::emit_console_inspect_support;
 pub(crate) use json_decode::emit_json_decoders;
+pub(crate) use keyed_functions::emit_key_texts;
 pub(crate) use list_link::emit_linked_function_impls;
 use list_link::{absent_erasure, is_container_of_functions};
 pub(crate) use literals::method_mutates_this;
@@ -395,6 +401,8 @@ pub(crate) struct EmitContext {
     /// (`Rvalue::ConstructLike`), which is what a class's erased `constructor`
     /// entry is for; computed on first ask.
     pub(crate) constructs_like: std::cell::OnceCell<bool>,
+    /// See [`class_items`].
+    class_constructors: std::cell::OnceCell<class_items::ClassConstructors>,
     /// The closure each function-typed slot provably holds, computed on first
     /// ask ([`slot_function_names`]).
     slot_functions: std::cell::OnceCell<slot_function_names::SlotFunctions>,
@@ -439,6 +447,9 @@ pub(crate) struct EmitContext {
     /// element; empty until the representation plan is made
     /// ([`smelt_mir::sharing`]).
     references: std::rc::Rc<smelt_mir::sharing::References>,
+    /// How lists of records are stored ([`crate::columns`]); all as rows until the
+    /// representation plan is made.
+    columns: std::rc::Rc<crate::columns::ListStorage>,
     /// What each call decided, once the representation plan is made
     /// ([`call_decision`]).
     call_decisions: Option<std::rc::Rc<CallDecisions>>,
@@ -617,7 +628,10 @@ impl EmitContext {
         let stored = self
             .union_instance(mir, ty)
             .map_or(ty, |instance| instance.generic);
-        format!("SmeltUnion{}", stored.0)
+        self.names().recursive_union(stored).map_or_else(
+            || format!("SmeltUnion{}", stored.0),
+            |name| name.as_str().to_owned(),
+        )
     }
 
     /// The flattened field layout of `class` in `mir` (the MIR this context
@@ -820,6 +834,7 @@ impl EmitContext {
             initializes_again: std::cell::OnceCell::new(),
             record_storages: std::cell::OnceCell::new(),
             constructs_like: ::std::cell::OnceCell::new(),
+            class_constructors: ::std::cell::OnceCell::new(),
             linked_functions: HashSet::new(),
             slot_functions: ::std::cell::OnceCell::new(),
             shared_locals: ::std::cell::OnceCell::new(),
@@ -827,9 +842,10 @@ impl EmitContext {
             lifting_facts: crate::generic_lifting::LiftingFacts::of(mir),
             generics: RefCell::default(),
             generic_candidates: std::rc::Rc::default(),
-            map_key_bounds: map_key_bounds::plan(mir),
+            map_key_bounds: map_key_bounds::plan(mir).params,
             body_analyses: std::rc::Rc::default(),
             references: std::rc::Rc::default(),
+            columns: std::rc::Rc::default(),
             call_decisions: None,
             absences: std::rc::Rc::default(),
             weak_receivers,
@@ -901,6 +917,11 @@ impl EmitContext {
     /// Set the module bodies `main` runs at start.
     pub(crate) fn set_startup(&mut self, startup: crate::startup::Startup) {
         self.startup = startup;
+    }
+
+    /// Whether lists of `record` are stored as one array per field.
+    pub(crate) fn stores_columns_of(&self, record: Symbol) -> bool {
+        self.columns.has_columns(record)
     }
 
     /// Every declared item's Rust name.
@@ -1038,6 +1059,11 @@ impl EmitContext {
         !(self.live_records.is_empty()
             && self.map_viewed_classes.is_empty()
             && self.live_classes.is_empty())
+    }
+
+    /// The record types whose values are shared handles.
+    pub(crate) const fn reference_classes(&self) -> &HashSet<Symbol> {
+        &self.reference_classes
     }
 
     /// Which types sit on a possible reference cycle and are traced by the

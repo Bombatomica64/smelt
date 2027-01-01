@@ -133,7 +133,12 @@ impl crate::lowering::ModuleBuilder<'_> {
         graph
             .module(module)
             .and_then(|record| record.js_names().get(name))
-            .map_or_else(|| name.to_owned(), Clone::clone)
+            // A binding renamed in a copy (`crate::class_copies`) has its own name
+            // before the `#`.
+            .map_or_else(
+                || name.split_once('#').map_or(name, |(own, _)| own).to_owned(),
+                Clone::clone,
+            )
     }
 
     /// Record that function `item`, lifted from a `const declared = () => ..`

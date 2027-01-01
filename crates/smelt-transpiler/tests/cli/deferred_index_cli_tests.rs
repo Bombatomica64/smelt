@@ -364,7 +364,14 @@ fn overload_indexed_access_return_is_typed_at_each_call() -> TestResult {
             ("all", "Vec<f64>"),
         ],
     )?;
-    ensure_claims(&generated, &[("age", "Number"), ("name", "String")])?;
+    ensure_claims(&generated, &[("age", "Number")])?;
+    // `name.length` is that of the value `name` holds, as in JavaScript.
+    ensure(
+        generated.contains(
+            "match &name { SmeltUnknown::String(smelt_value) => SmeltUnknown::Number(smelt_value.len() as f64)",
+        ),
+        format!("`name.length` does not read the value:\n{generated}"),
+    )?;
     ensure(
         generated.contains("    let of_person: SmeltUnion"),
         format!("`first(person)` is not a generated union:\n{generated}"),

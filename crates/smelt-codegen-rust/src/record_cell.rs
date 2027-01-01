@@ -51,7 +51,7 @@ use smelt_mir::{Mir, MirField};
 
 use crate::EmitError;
 use crate::emitter::{EmitContext, FunctionEmitter};
-use crate::rust::CodeWriter;
+use crate::rust::{CodeWriter, FieldInit};
 use crate::type_substitution::TypeSubstitution;
 
 /// The field of a split cell that shares one `RefCell` among the fields that are not
@@ -154,7 +154,7 @@ impl CellFields {
                     }
                     // Whether the class that stores the field, at the type it stores,
                     // has it in a `Cell`.
-                    let stays = |field: &MirField| {
+                    let has_own_cell = |field: &MirField| {
                         let level = crate::class_polymorphism::storing_level(
                             mir,
                             polymorphic,
@@ -174,7 +174,7 @@ impl CellFields {
                     let cells: HashSet<Symbol> = fields
                         .iter()
                         .filter(|field| {
-                            stays(field)
+                            has_own_cell(field)
                                 && !crate::presence_storage::is_presence_field(
                                     mir, record, field.name,
                                 )
@@ -314,15 +314,18 @@ pub(crate) fn store(
     }
 }
 
-/// The cell of a new `record` of the type `name`, from the initializers of its fields
-/// (`"name: value"`). `levels` are the classes whose records nest in it, its own first,
-/// and `inner` renders what is in the `RefCell`.
+/// The cell of a new `record` of the type `name`, from the initializers of its fields in
+/// the order the program evaluates them. `levels` are the classes whose records nest in
+/// it, its own first, and `inner` renders what is in the `RefCell`.
+///
+/// The `Cell`s come before the `RefCell`, and an initializer may read an untyped value,
+/// which runs a getter or throws. Those that would run out of turn are bound before.
 pub(crate) fn literal(
     mir: &Mir,
     context: &EmitContext,
     levels: &[(Symbol, String)],
-    parts: &[String],
-    inner: impl FnOnce(Vec<String>) -> String,
+    parts: &[FieldInit],
+    inner: impl FnOnce(Vec<FieldInit>) -> String,
 ) -> String {
     let Some(&(record, ref name)) = levels.first() else {
         return String::new();
@@ -335,34 +338,77 @@ pub(crate) fn literal(
         .flat_map(|split| &split.cells)
         .map(|field| context.names().field_text(mir, *field))
         .collect();
-    let (own, shared): (Vec<_>, Vec<_>) = parts.iter().partition(|part| {
-        part.split_once(':')
-            .is_some_and(|(field, _)| names.contains(field.trim()))
-    });
-    let rest = format!(
-        "::std::cell::RefCell::new({})",
-        inner(shared.into_iter().cloned().collect())
-    );
+    let (before, in_turn) = bound_in_turn(parts, &names);
+    let (own, shared): (Vec<_>, Vec<_>) = in_turn
+        .into_iter()
+        .partition(|part| names.contains(&part.name));
+    let rest = format!("::std::cell::RefCell::new({})", inner(shared));
     if !cells.splits(record) {
         return rest;
     }
-    let mut fields: Vec<String> = own
+    let mut fields: Vec<FieldInit> = own
         .into_iter()
-        .filter_map(|part| part.split_once(':'))
-        .map(|(field, value)| format!("{field}: ::std::cell::Cell::new({})", value.trim()))
+        .map(|part| {
+            let cell = format!("::std::cell::Cell::new({})", part.value);
+            FieldInit::new(part.name, cell)
+        })
         .collect();
     // No slot: the handle of a class with subclasses is opaque to the cycle collector.
     if cells.nests(record) {
-        let copied = nested_cells(mir, context, levels, &fields);
-        return format!("{name}Shared {{ {CELLS}: {copied}, {REST}: {rest} }}");
+        fields = vec![FieldInit::new(
+            CELLS,
+            nested_cells(mir, context, levels, &fields),
+        )];
     }
     if cells.is_registered(record) {
-        fields.push(format!("{SLOT}: SmeltCcSlot::default()"));
+        fields.push(FieldInit::new(SLOT, "SmeltCcSlot::default()"));
     }
     if cells.has_rest(record) {
-        fields.push(format!("{REST}: {rest}"));
+        fields.push(FieldInit::new(REST, rest));
     }
-    format!("{name}Shared {{ {} }}", fields.join(", "))
+    let made = format!("{name}Shared {{ {} }}", FieldInit::list(&fields));
+    if before.is_empty() {
+        made
+    } else {
+        format!("{{ {before}{made} }}")
+    }
+}
+
+/// The initializers `parts` where those of the `cells` are evaluated first, and the
+/// statements before them that evaluate the ones whose turn comes earlier.
+///
+/// An initializer of the `RefCell` is out of turn when a later one of a `Cell` could tell:
+/// one of the two acts, and the other acts or reads what that may change.
+fn bound_in_turn(parts: &[FieldInit], cells: &HashSet<String>) -> (String, Vec<FieldInit>) {
+    let in_cell = |part: &FieldInit| cells.contains(&part.name);
+    let is_out_of_turn = |at: usize, part: &FieldInit| {
+        !in_cell(part)
+            && part.has_a_turn()
+            && parts
+                .iter()
+                .skip(at)
+                .any(|later| in_cell(later) && later.has_a_turn() && (part.acts() || later.acts()))
+    };
+    let early = parts
+        .iter()
+        .enumerate()
+        .rev()
+        .find(|(at, part)| is_out_of_turn(*at, part))
+        .map_or(0, |(last, _)| last.saturating_add(1));
+    let mut before = String::new();
+    let in_turn = parts
+        .iter()
+        .enumerate()
+        .map(|(at, part)| {
+            if at >= early || !part.has_a_turn() {
+                return part.clone();
+            }
+            let bound = format!("smelt_own_{}", part.name.trim_start_matches("r#"));
+            before.push_str(&format!("let {bound} = {}; ", part.value));
+            FieldInit::new(part.name.as_str(), bound)
+        })
+        .collect();
+    (before, in_turn)
 }
 
 /// The `Cell`s of an object of the hierarchy `levels`, from the `initializers` of all of
@@ -371,7 +417,7 @@ fn nested_cells(
     mir: &Mir,
     context: &EmitContext,
     levels: &[(Symbol, String)],
-    initializers: &[String],
+    initializers: &[FieldInit],
 ) -> String {
     let mut nested = String::new();
     for (level, name) in levels.iter().rev() {
@@ -383,21 +429,18 @@ fn nested_cells(
             .iter()
             .map(|field| context.names().field_text(mir, field.name))
             .collect();
-        let mut parts: Vec<String> = initializers
+        let mut parts: Vec<FieldInit> = initializers
             .iter()
-            .filter(|part| {
-                part.split_once(':')
-                    .is_some_and(|(field, _)| names.contains(field))
-            })
+            .filter(|part| names.contains(&part.name))
             .cloned()
             .collect();
         if !nested.is_empty() {
-            parts.push(format!(
-                "{}: {nested}",
-                crate::class_polymorphism::BASE_FIELD
+            parts.push(FieldInit::new(
+                crate::class_polymorphism::BASE_FIELD,
+                nested,
             ));
         }
-        nested = format!("{} {{ {} }}", cells_type(name), parts.join(", "));
+        nested = format!("{} {{ {} }}", cells_type(name), FieldInit::list(&parts));
     }
     nested
 }
@@ -441,17 +484,56 @@ pub(crate) fn cells_method_impl(cells: &str) -> String {
 }
 
 /// How the cycle collector (`crate::cycle_collection`) goes through the split cell of the
-/// record type `name`: a `Copy` field owns nothing. An object that is `registered` answers
-/// its slot.
-pub(crate) fn trace_impl(name: &str, impl_generics: &str, args: &str, registered: bool) -> String {
-    let slot = if registered {
+/// `record` of the type `name`: a `Copy` field owns nothing, so a record with no other is
+/// never traced. A registered object answers its slot.
+pub(crate) fn trace_impl(
+    context: &EmitContext,
+    record: Symbol,
+    name: &str,
+    impl_generics: &str,
+    args: &str,
+) -> Result<String, EmitError> {
+    if !context.cell_fields().has_rest(record) {
+        return Err(EmitError::new(
+            "internal: a traced record with no field that owns anything",
+        ));
+    }
+    let slot = if context.cell_fields().is_registered(record) {
         format!("    fn smelt_cc_slot(&self) -> Option<&SmeltCcSlot> {{ Some(&self.{SLOT}) }}\n")
     } else {
         String::new()
     };
-    format!(
+    Ok(format!(
         "impl{impl_generics} SmeltCcCell for {name}Shared{args} {{\n    fn smelt_cc_cell_edges(&self, smelt_cc: &mut SmeltCcEdges) -> bool {{ self.{REST}.smelt_cc_cell_edges(smelt_cc) }}\n    fn smelt_cc_cell_clear(&self, smelt_sink: &mut SmeltCcSink) {{ self.{REST}.smelt_cc_cell_clear(smelt_sink); }}\n{slot}}}\n"
-    )
+    ))
+}
+
+/// The `Default` of `ty` from the `defaults` of its fields, and where the program converts
+/// an object that holds itself, the exchange of two: the conversion fills the record it
+/// lent meanwhile (`crate::reference_origin`). The collector's slot belongs to the cell, not
+/// to its content, and stays.
+fn write_default_and_swap(
+    writer: &mut CodeWriter,
+    impl_params: &str,
+    ty: &str,
+    defaults: &[FieldInit],
+    is_swapped: bool,
+) {
+    writer.line(format!(
+        "impl{impl_params} Default for {ty} {{ fn default() -> Self {{ Self {{ {} }} }} }}",
+        FieldInit::list(defaults)
+    ));
+    if is_swapped {
+        let swaps: Vec<String> = defaults
+            .iter()
+            .filter(|field| field.name != SLOT)
+            .map(|field| format!("self.{0}.swap(&smelt_other.{0});", field.name))
+            .collect();
+        writer.line(format!(
+            "#[allow(dead_code)]\nimpl{impl_params} {ty} {{ fn swap(&self, smelt_other: &Self) {{ {} }} }}",
+            swaps.join(" ")
+        ));
+    }
 }
 
 /// What the items of a cell are written with.
@@ -498,7 +580,6 @@ pub(crate) fn emit_items(
     let has_rest = plan.has_rest(record);
     let mut declared = Vec::new();
     let mut defaults = Vec::new();
-    let mut copied = Vec::new();
     let mut printed = Vec::new();
     for field in fields {
         let text = context.names().field_text(mir, field.name);
@@ -509,17 +590,15 @@ pub(crate) fn emit_items(
         let (declaration, default) = cell_items(mir, context, field, scope)?;
         declared.push(declaration);
         defaults.push(default);
-        copied.push(format!("self.{text}.swap(&smelt_other.{text});"));
         printed.push(format!(".field({text:?}, &self.{text}.get())"));
     }
     if plan.is_registered(record) {
         declared.push(format!("{SLOT}: SmeltCcSlot,"));
-        defaults.push(format!("{SLOT}: SmeltCcSlot::default()"));
+        defaults.push(FieldInit::new(SLOT, "SmeltCcSlot::default()"));
     }
     if has_rest {
         declared.push(format!("{REST}: ::std::cell::RefCell<{name}Inner{args}>,"));
-        defaults.push(format!("{REST}: ::std::default::Default::default()"));
-        copied.push(format!("self.{REST}.swap(&smelt_other.{REST});"));
+        defaults.push(FieldInit::new(REST, "::std::default::Default::default()"));
     }
     writer.line("#[allow(dead_code)]");
     writer.block(format!("struct {shared}{params}"), |block| {
@@ -530,18 +609,13 @@ pub(crate) fn emit_items(
     if has_rest {
         writer.line(format!("impl{params} ::std::ops::Deref for {shared}{args} {{ type Target = ::std::cell::RefCell<{name}Inner{args}>; fn deref(&self) -> &Self::Target {{ &self.{REST} }} }}"));
     }
-    writer.line(format!(
-        "impl{impl_params} Default for {shared}{args} {{ fn default() -> Self {{ Self {{ {} }} }} }}",
-        defaults.join(", ")
-    ));
-    // The conversion of an object that holds itself fills the record it lent meanwhile
-    // (`crate::reference_origin`).
-    if context.is_self_holding_record(record) {
-        writer.line(format!(
-            "impl{impl_params} {shared}{args} {{ fn swap(&self, smelt_other: &Self) {{ {} }} }}",
-            copied.join(" ")
-        ));
-    }
+    write_default_and_swap(
+        writer,
+        impl_params,
+        &format!("{shared}{args}"),
+        &defaults,
+        context.is_self_holding_record(record),
+    );
     let print = if prints {
         let hold = if has_rest {
             format!("let smelt_rest = self.{REST}.borrow(); ")
@@ -567,7 +641,7 @@ fn cell_items(
     context: &EmitContext,
     field: &MirField,
     scope: &HashSet<Symbol>,
-) -> Result<(String, String), EmitError> {
+) -> Result<(String, FieldInit), EmitError> {
     let text = context.names().field_text(mir, field.name);
     let substitution = TypeSubstitution::lexical(scope);
     let ty = FunctionEmitter::type_text_for_with_scoped_type_params(
@@ -579,7 +653,10 @@ fn cell_items(
     let value = FunctionEmitter::absent_member_value_for(mir, context, field, &substitution)?;
     Ok((
         format!("{text}: ::std::cell::Cell<{ty}>,"),
-        format!("{text}: ::std::cell::Cell::new({})", value.delimited()),
+        FieldInit::new(
+            text,
+            format!("::std::cell::Cell::new({})", value.delimited()),
+        ),
     ))
 }
 
@@ -615,7 +692,10 @@ fn emit_nested_items(
         }
         if let Some(inherited) = &base {
             declared.push(format!("{base_field}: {inherited},"));
-            defaults.push(format!("{base_field}: ::std::default::Default::default()"));
+            defaults.push(FieldInit::new(
+                base_field,
+                "::std::default::Default::default()",
+            ));
         }
         writer.line("#[derive(Debug)]");
         writer.line("#[allow(dead_code)]");
@@ -624,22 +704,13 @@ fn emit_nested_items(
                 block.line(line);
             }
         });
-        writer.line(format!(
-            "impl Default for {cells} {{ fn default() -> Self {{ Self {{ {} }} }} }}",
-            defaults.join(", ")
-        ));
-        if context.has_self_holding_records() {
-            let swaps = own
-                .iter()
-                .map(|field| context.names().field_text(mir, field.name))
-                .chain(base.iter().map(|_| base_field.to_owned()))
-                .map(|field| format!("self.{field}.swap(&smelt_other.{field});"))
-                .collect::<Vec<_>>();
-            writer.line(format!(
-                "#[allow(dead_code)]\nimpl {cells} {{ fn swap(&self, smelt_other: &Self) {{ {} }} }}",
-                swaps.join(" ")
-            ));
-        }
+        write_default_and_swap(
+            writer,
+            "",
+            &cells,
+            &defaults,
+            context.has_self_holding_records(),
+        );
         if let Some(inherited) = &base {
             writer.line(format!("impl ::std::ops::Deref for {cells} {{ type Target = {inherited}; fn deref(&self) -> &Self::Target {{ &self.{base_field} }} }}"));
         }
@@ -653,11 +724,17 @@ fn emit_nested_items(
         "struct {name}Shared{params} {{ {CELLS}: {cells}, {REST}: ::std::cell::RefCell<{inner}> }}"
     ));
     writer.line(format!("impl{params} ::std::ops::Deref for {name}Shared{args} {{ type Target = ::std::cell::RefCell<{inner}>; fn deref(&self) -> &Self::Target {{ &self.{REST} }} }}"));
-    writer.line(format!("impl{impl_params} Default for {name}Shared{args} {{ fn default() -> Self {{ Self {{ {CELLS}: ::std::default::Default::default(), {REST}: ::std::default::Default::default() }} }} }}"));
+    write_default_and_swap(
+        writer,
+        impl_params,
+        &format!("{name}Shared{args}"),
+        &[
+            FieldInit::new(CELLS, "::std::default::Default::default()"),
+            FieldInit::new(REST, "::std::default::Default::default()"),
+        ],
+        context.has_self_holding_records(),
+    );
     writer.line(format!("impl{params} ::std::fmt::Debug for {name}Shared{args} {{ fn fmt(&self, formatter: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {{ ::std::fmt::Debug::fmt(&self.{CELLS}, formatter)?; ::std::fmt::Debug::fmt(&*self.{REST}.borrow(), formatter) }} }}"));
-    if context.has_self_holding_records() {
-        writer.line(format!("#[allow(dead_code)]\nimpl{impl_params} {name}Shared{args} {{ fn swap(&self, smelt_other: &Self) {{ self.{CELLS}.swap(&smelt_other.{CELLS}); self.{REST}.swap(&smelt_other.{REST}); }} }}"));
-    }
     // The methods of the class's own cell come before those that see it as a base.
     writer.line(format!("#[allow(dead_code)]\nimpl{params} {name}Shared{args} {{ fn {CELLS}(&self) -> &{cells} {{ &self.{CELLS} }} fn borrow(&self) -> ::std::cell::Ref<'_, {inner}> {{ self.{REST}.borrow() }} fn borrow_mut(&self) -> ::std::cell::RefMut<'_, {inner}> {{ self.{REST}.borrow_mut() }} fn try_borrow(&self) -> Result<::std::cell::Ref<'_, {inner}>, ::std::cell::BorrowError> {{ self.{REST}.try_borrow() }} }}"));
     Ok(())

@@ -12,12 +12,15 @@ use crate::emitter::counted_calls::can_hold;
 use crate::enum_writer::{ArmValue, EnumArm, EnumDecl};
 use crate::rust::RustExpr;
 use crate::rust::RustType;
-use smelt_hir::{Absence, type_normalize::peel_optional};
+use smelt_hir::{Absence, Step, type_normalize::peel_optional};
 use std::borrow::Cow;
 use std::collections::BTreeSet;
 
 /// The method of a generated enum that names the arm it holds.
 const UNION_ARM_NAME: &str = "type_name";
+
+/// The method of a generated enum that says whether an untyped value is one of it.
+const UNION_TAKES: &str = "takes";
 
 /// One union member's method, as a call on that member sees it.
 struct UnionMemberMethod {
@@ -125,7 +128,7 @@ impl FunctionEmitter<'_> {
         substitution: &TypeSubstitution<'_>,
     ) -> Result<RustType, EmitError> {
         let mut params = Vec::new();
-        self.collect_union_type_params(argument, &mut params)?;
+        self.collect_union_type_params(argument, &mut params);
         if params
             .iter()
             .any(|param| substitution.resolve(*param).is_err())
@@ -154,31 +157,22 @@ impl FunctionEmitter<'_> {
         };
         let mut params = Vec::new();
         for member in members {
-            self.collect_union_type_params(*member, &mut params)?;
+            self.collect_union_type_params(*member, &mut params);
         }
         Ok(params)
     }
 
     /// Walk one union member type and retain each free parameter once. One of a
     /// function value's own signature is an erased value, not a parameter of the enum.
-    fn collect_union_type_params(
-        &self,
-        ty: TypeId,
-        params: &mut Vec<Symbol>,
-    ) -> Result<(), EmitError> {
-        let Some(kind) = self.mir.types.get(ty) else {
-            return Err(EmitError::new("union member references an unknown type"));
-        };
-        if let Type::TypeParam { name } = kind {
-            if !name.is_own_param() && !params.contains(name) {
+    fn collect_union_type_params(&self, ty: TypeId, params: &mut Vec<Symbol>) {
+        self.mir.types.for_each_part(ty, |_, kind| {
+            if let Type::TypeParam { name } = kind
+                && !name.is_own_param()
+                && !params.contains(name)
+            {
                 params.push(*name);
             }
-        } else {
-            for child in kind.children() {
-                self.collect_union_type_params(child, params)?;
-            }
-        }
-        Ok(())
+        });
     }
 
     /// The overrides a union with an arm that can be absent has of
@@ -265,7 +259,18 @@ impl FunctionEmitter<'_> {
         let bounds = crate::classes::generated_type_param_bounds(self.context.demand());
         let bounded = params
             .iter()
-            .map(|listed| record_absence::bounded_param(listed, bounds))
+            .zip(self.union_type_params(ty)?)
+            .map(|(listed, param)| {
+                // An arm can be a dict keyed by the parameter.
+                if self.context.record_keys().contains(param) {
+                    record_absence::bounded_param(
+                        listed,
+                        &format!("{bounds} + {}", self.context.record_keys().bounds()),
+                    )
+                } else {
+                    record_absence::bounded_param(listed, bounds)
+                }
+            })
             .collect::<Vec<_>>();
         Ok(format!("<{}>", bounded.join(", ")))
     }
@@ -876,6 +881,9 @@ impl FunctionEmitter<'_> {
             Some(Type::Generator { .. }) => {
                 self.erased_marker_test(binder, "__smelt_method:__smelt_generator")
             }
+            Some(Type::Union(arms)) if self.mir.types.is_part_of_itself(ty) => {
+                self.recursive_union_test(ty, arms, binder)
+            }
             Some(Type::Union(arms)) => {
                 let tests = arms
                     .iter()
@@ -906,10 +914,35 @@ impl FunctionEmitter<'_> {
                 )
             }
             Some(_) => {
+                let markers = self.host_class_markers(ty);
+                if !markers.is_empty() {
+                    let tests = markers
+                        .iter()
+                        .map(|marker| self.erased_marker_test(binder, marker))
+                        .collect::<Vec<_>>();
+                    return format!("({})", tests.join(" || "));
+                }
                 let pattern = self.union_member_unknown_pattern(ty);
                 format!("matches!(&{binder}, {pattern})")
             }
         }
+    }
+
+    /// What the erased form of an instance of `ty` carries, when it is a class of the host
+    /// (`File`, `Date`): any of these, as `instanceof` asks.
+    fn host_class_markers(&self, ty: TypeId) -> Vec<&'static str> {
+        let Some(Type::Class { name, .. }) = self.mir.types.get(ty) else {
+            return Vec::new();
+        };
+        if crate::classes::find_class(self.mir, *name).is_some()
+            || self.mir.interface_named(*name).is_some()
+        {
+            return Vec::new();
+        }
+        self.symbol_source_name(*name)
+            .ok()
+            .and_then(instance_of::host_instance_markers)
+            .unwrap_or_default()
     }
 
     /// The test whether the untyped value `binder` is the built-in object whose
@@ -970,8 +1003,9 @@ impl FunctionEmitter<'_> {
     fn union_arm_names(&self, stored: TypeId, members: &[TypeId]) -> Result<(), EmitError> {
         let instance = self.context.union_instance(self.mir, stored);
         let union = instance.map_or(stored, |of| of.generic);
-        let minted = &self.context.minted.union_arm_names;
-        if minted.borrow().contains_key(&union.0) {
+        let key = (union.0, UNION_ARM_NAME);
+        let minted = &self.context.minted.union_methods;
+        if minted.borrow().contains_key(&key) {
             return Ok(());
         }
         let params = self.union_listed_params(union)?;
@@ -995,8 +1029,39 @@ impl FunctionEmitter<'_> {
             "impl{generics} {}{generics} {{\n    /// The JavaScript type name of the value held.\n    pub(crate) const fn {UNION_ARM_NAME}(&self) -> &'static str {{ match self {{ {names} }} }}\n}}\n",
             self.union_name(union)
         );
-        minted.borrow_mut().insert(union.0, method);
+        minted.borrow_mut().insert(key, method);
         Ok(())
+    }
+
+    /// The test whether the untyped value `binder` is one of the union `ty`, which is part
+    /// of itself: a method of its enum, which asks itself about the parts.
+    fn recursive_union_test(&self, ty: TypeId, arms: &[TypeId], binder: &str) -> String {
+        let key = (ty.0, UNION_TAKES);
+        let name = self.union_name(ty);
+        let minted = &self.context.minted.union_methods;
+        if !minted.borrow().contains_key(&key) {
+            // Known before its text, which calls it.
+            minted.borrow_mut().insert(key, String::new());
+            let tests: Vec<String> = arms
+                .iter()
+                .map(|arm| self.erased_shape_test(*arm, "smelt_value", 0))
+                .collect();
+            let method = format!(
+                "impl {name} {{\n    /// Whether `smelt_value` is one of these.\n    fn {UNION_TAKES}(smelt_value: &SmeltUnknown) -> bool {{ {} }}\n}}\n",
+                tests.join(" || ")
+            );
+            minted.borrow_mut().insert(key, method);
+        }
+        format!("{name}::{UNION_TAKES}(&{binder})")
+    }
+
+    /// Whether `ty` is a container of a union that is part of itself.
+    fn holds_recursive_union(&self, ty: TypeId) -> bool {
+        let types = &self.mir.types;
+        let (Some(Type::List(item)) | Some(Type::Dict(_, item))) = types.get(ty) else {
+            return false;
+        };
+        types.is_part_of_itself(peel_optional(types, *item).0)
     }
 
     /// The JavaScript name of what a value of `ty` is, for an error message:
@@ -1224,7 +1289,7 @@ impl FunctionEmitter<'_> {
     }
 
     /// Whether `null` is a value of the union of `members`, as Rust text; `None` when
-    /// it never is. A type parameter answers with its argument.
+    /// it never is, and neither is `undefined`. A type parameter answers with its argument.
     fn union_takes_null(&self, members: &[TypeId]) -> Result<Option<String>, EmitError> {
         let mut parameters = Vec::new();
         for &member in members {
@@ -1281,6 +1346,7 @@ impl FunctionEmitter<'_> {
     /// answers `false` for every member and this reduces to the original body.
     pub(super) fn union_from_smelt_unknown_body_in_scope(
         &self,
+        union: TypeId,
         members: &[TypeId],
         member_scope: &HashSet<Symbol>,
     ) -> Result<String, EmitError> {
@@ -1316,7 +1382,8 @@ impl FunctionEmitter<'_> {
                     && self.union_member_unknown_pattern(*ty)
                         == self.union_member_unknown_pattern(member)
             });
-            if !host_adapter || !shares_tag {
+            // A handle is the object itself, which has no other origin.
+            if !host_adapter || !shares_tag || self.is_object_handle_type(member) {
                 continue;
             }
             let member_text = self.rust_type(member, false, substitution)?.into_string();
@@ -1329,7 +1396,7 @@ impl FunctionEmitter<'_> {
                 continue;
             };
             let mut member_params = Vec::new();
-            self.collect_union_type_params(member, &mut member_params)?;
+            self.collect_union_type_params(member, &mut member_params);
             // A callable member has no `SmeltFromUnknown` impl (an
             // `Rc<dyn Fn>` is rebuilt as an adapter closure around the erased
             // function), so it takes the value-extraction path rendered in the
@@ -1355,6 +1422,17 @@ impl FunctionEmitter<'_> {
                 self.extract_present(&RustExpr::bound("value"), member, &self.render_scope())?
             };
             if Some(position) == order.len().checked_sub(1) {
+                // A list reads what is no array as a list of it, whose item is the same
+                // value again where the union is part of itself.
+                if self.mir.types.is_part_of_itself(union) {
+                    self.context.note_emitted_need(Need::UnionArmExcluded);
+                    self.context.note_emitted_need(Need::Typeof);
+                    body.push_str(&format!(
+                        "        if !matches!(value, {}) {{ smelt_throw_union_arm({:?}, smelt_typeof(&value)) }}\n",
+                        self.union_member_unknown_pattern(member),
+                        self.js_type_name(union),
+                    ));
+                }
                 body.push_str(&format!(
                     "        Self::M{index}({extracted})\n",
                     extracted = extracted.delimited()
@@ -1484,6 +1562,29 @@ impl FunctionEmitter<'_> {
                 ))
             };
         }
+        // A `Map`, a `Set`, a generator and an instance of a host class say what they are,
+        // so one of them among arms of other kinds is told by that.
+        if let Some(own) = self.mir.types.get(member)
+            && (matches!(own, Type::Set(_) | Type::JsMap(..) | Type::Generator { .. })
+                || !self.host_class_markers(member).is_empty())
+        {
+            let is_another = |sibling: &TypeId| match (own, self.mir.types.get(*sibling)) {
+                (Type::Class { name, .. }, Some(Type::Class { name: other, .. })) => name != other,
+                (_, other) => {
+                    other.map(std::mem::discriminant) != Some(std::mem::discriminant(own))
+                }
+            };
+            return siblings
+                .iter()
+                .any(is_another)
+                .then(|| self.erased_shape_test(member, binder, 0));
+        }
+        if std::iter::once(&member)
+            .chain(&siblings)
+            .any(|arm| self.holds_recursive_union(*arm))
+        {
+            return Some(self.erased_shape_test(member, binder, 0));
+        }
         if let Some(Type::List(item)) = self.mir.types.get(member) {
             return self.list_element_guard(*item, &siblings, binder);
         }
@@ -1493,6 +1594,17 @@ impl FunctionEmitter<'_> {
         let Some(Type::Class { name, .. }) = self.mir.types.get(member) else {
             return None;
         };
+        // An error says itself that it is one.
+        if self.is_object_handle_type(member) {
+            return self
+                .single_absence_instance_of_expr(
+                    &RustExpr::bound(binder),
+                    self.type_id(Type::Unknown).ok()?,
+                    *name,
+                )
+                .ok()
+                .map(RustExpr::into_string);
+        }
         if let Some(interface) = self.mir.interface_named(*name) {
             return self.interface_member_structural_guard(interface, &siblings, binder);
         }
@@ -1897,14 +2009,14 @@ impl FunctionEmitter<'_> {
             .collect::<Option<Vec<_>>>()?;
         if presence
             .iter()
-            .any(|arm| matches!(arm, ArmFieldPresence::Optional(_)))
+            .any(|arm| matches!(arm, ArmFieldPresence::Asked(_)))
         {
             let arms = members
                 .iter()
                 .zip(&presence)
                 .enumerate()
                 .map(|(index, (member, arm))| match arm {
-                    ArmFieldPresence::Optional(test) => {
+                    ArmFieldPresence::Asked(test) => {
                         format!("{union_enum_name}::M{index}(smelt_union_arm) => {test}")
                     }
                     ArmFieldPresence::ByTag => format!(
@@ -2832,13 +2944,7 @@ impl FunctionEmitter<'_> {
             } else if let Some(field_ty) = self.class_named_field_ty(*member, field) {
                 UnionArmRead::Field(field_ty)
             } else if let Some(property) = self.host_data_property(*member, field)? {
-                let primitive = match property.ty {
-                    smelt_stdlib::HostPrimitive::Number => Type::Float,
-                    smelt_stdlib::HostPrimitive::Bool => Type::Bool,
-                    smelt_stdlib::HostPrimitive::String => Type::String,
-                    _ => return Ok(None),
-                };
-                let Some(ty) = self.find_type_id(&primitive) else {
+                let Some(ty) = self.host_property_type(property.ty) else {
                     return Ok(None);
                 };
                 UnionArmRead::Host(ty, property)
@@ -3164,6 +3270,9 @@ impl FunctionEmitter<'_> {
         match self.mir.types.get(ty) {
             Some(Type::String | Type::PyStr | Type::List(_) | Type::Tuple(_)) => field == "length",
             Some(Type::Dict(_, _)) => true,
+            Some(_) if self.is_object_handle_type(ty) => {
+                matches!(field, "name" | "message" | "stack" | "cause")
+            }
             Some(Type::Class { name, .. }) => self.mir.classes.iter().any(|class| {
                 class.name == *name
                     && class
@@ -3234,11 +3343,19 @@ impl FunctionEmitter<'_> {
     }
 
     /// How an `in` test answers for union arm `member` and the property
-    /// spelled `field` (source name): by the arm's tag, or, for an interface
+    /// spelled `field` (source name): by the arm's tag, by asking the object of a handle,
+    /// or, for an interface
     /// field stored as an `Option` (an optional property), by reading that
     /// field as `smelt_union_arm`. `None` when the read cannot be spelled,
     /// which declines the presence check.
     fn union_arm_field_presence(&self, member: TypeId, field: &str) -> Option<ArmFieldPresence> {
+        // A handle is any object its class is above: an `Error` may be an instance of
+        // a subclass, or have been given the property.
+        if self.is_object_handle_type(member) {
+            return Some(ArmFieldPresence::Asked(format!(
+                "smelt_has_property(smelt_union_arm.value(), {field:?})"
+            )));
+        }
         let Some(Type::Class { name, .. }) = self.mir.types.get(member) else {
             return Some(ArmFieldPresence::ByTag);
         };
@@ -3261,7 +3378,7 @@ impl FunctionEmitter<'_> {
             } else {
                 ""
             };
-            return Some(ArmFieldPresence::Optional(format!(
+            return Some(ArmFieldPresence::Asked(format!(
                 "smelt_union_arm{cell}.{}.is_present()",
                 self.context.names().field_text(self.mir, declared.name)
             )));
@@ -3275,7 +3392,7 @@ impl FunctionEmitter<'_> {
                 self.context.names().field_text(self.mir, declared.name)
             )
         };
-        Some(ArmFieldPresence::Optional(format!("{read}.is_some()")))
+        Some(ArmFieldPresence::Asked(format!("{read}.is_some()")))
     }
 
     /// Return whether a named MIR interface declares a field (own or inherited).
@@ -3315,20 +3432,15 @@ impl FunctionEmitter<'_> {
 /// Whether `ty` holds a type parameter inside a generated nominal type (a
 /// class or interface argument, or a nested union), where `inside_nominal`
 /// says the walk is already under one. See `emit_union_definitions`.
-fn member_nests_type_param_in_nominal(mir: &Mir, ty: TypeId, inside_nominal: bool) -> bool {
-    match mir.types.get(ty) {
-        Some(Type::TypeParam { .. }) => inside_nominal,
-        Some(Type::Class { args, .. }) => args
-            .iter()
-            .any(|arg| member_nests_type_param_in_nominal(mir, *arg, true)),
-        Some(Type::Union(items)) => items
-            .iter()
-            .any(|item| member_nests_type_param_in_nominal(mir, *item, true)),
-        Some(other) => other
-            .children()
-            .any(|child| member_nests_type_param_in_nominal(mir, child, inside_nominal)),
-        None => false,
-    }
+#[expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "a walk names the types it is about"
+)]
+fn member_nests_type_param_in_nominal(mir: &Mir, ty: TypeId) -> bool {
+    mir.types.search(ty, |part, kind| match kind {
+        Type::Class { .. } | Type::Union(_) => Step::found(mir.types.mentions_type_param(part)),
+        _ => Step::Into,
+    })
 }
 
 /// The `SmeltToPropKey` impl of the union enum `target`, whose arms all name a
@@ -3458,7 +3570,7 @@ pub(crate) fn emit_union_definitions(
         let bounded_clone = !params.is_empty()
             && members
                 .iter()
-                .any(|member| member_nests_type_param_in_nominal(mir, *member, false));
+                .any(|member| member_nests_type_param_in_nominal(mir, *member));
         let mut arms = Vec::with_capacity(members.len());
         for (member_index, member) in members.iter().enumerate() {
             let ty = emitter
@@ -3483,9 +3595,10 @@ pub(crate) fn emit_union_definitions(
             }
             output.push_str("        }\n    }\n}\n");
         }
-        if members
-            .iter()
-            .any(|member| matches!(mir.types.get(*member), Some(Type::Generator { .. })))
+        if !crate::stdlib::is_python(mir)
+            && members
+                .iter()
+                .any(|member| matches!(mir.types.get(*member), Some(Type::Generator { .. })))
         {
             // Generator carriers deliberately cannot cross into
             // `SmeltUnknown`: doing so would erase suspension and the selected
@@ -3530,8 +3643,11 @@ pub(crate) fn emit_union_definitions(
                 context.demand(),
                 !params.is_empty(),
             ));
-            output
-                .push_str(&emitter.union_from_smelt_unknown_body_in_scope(members, &member_scope)?);
+            output.push_str(&emitter.union_from_smelt_unknown_body_in_scope(
+                type_id,
+                members,
+                &member_scope,
+            )?);
             output.push_str("    }\n}\n");
         }
         output.push_str(&format!("impl{impl_generics} PartialEq for {target} {{\n"));
@@ -3546,18 +3662,19 @@ pub(crate) fn emit_union_definitions(
                 "impl PartialOrd for {target} {{\n    fn partial_cmp(&self, other: &Self) -> Option<::std::cmp::Ordering> {{\n        match (self, other) {{\n{compared}        }}\n    }}\n}}\n"
             ));
         }
-        if context.demand().has(Need::PyCollections)
-            && let Some(hashed) = crate::int_enums::union_hash_text(mir, context, members)
-        {
-            output.push_str(&format!(
-                "impl Eq for {target} {{}}\nimpl ::std::hash::Hash for {target} {{\n    fn hash<SmeltHasher: ::std::hash::Hasher>(&self, state: &mut SmeltHasher) {{\n        match self {{\n{hashed}        }}\n    }}\n}}\n"
-            ));
-        }
         // A Python union of members with Python text writes its live member's
         // `str`/`repr` (`print(max(4, 2.5))` is `4`, `max(4.0, 2)` is `4.0`).
-        if emitter.union_has_py_repr(type_id) {
+        if emitter.union_has_py_repr_where(type_id, &params) {
+            let mut bounds = String::new();
+            for param in &params {
+                bounds.push_str(&format!(
+                    " {}: SmeltPyRepr,",
+                    emitter.union_type_param_name(*param)?
+                ));
+            }
+            let clause = if bounds.is_empty() { "" } else { " where" };
             output.push_str(&format!(
-                "impl{impl_generics} SmeltPyRepr for {target} {{\n"
+                "impl{impl_generics} SmeltPyRepr for {target}{clause}{bounds} {{\n"
             ));
             for method in ["py_repr", "py_str"] {
                 output.push_str(&format!(
@@ -3615,10 +3732,12 @@ pub(crate) fn emit_union_definitions(
                     emitter.js_type_name(type_id)
                 ));
             }
-            if context.demand().has(Need::Strays)
-                && let Some(takes_null) = emitter.union_takes_null(members)?
-            {
-                output.push_str(&format!("    const TAKES_NULL: bool = {takes_null};\n"));
+            if context.demand().has(Need::Strays) {
+                let fact = emitter.union_takes_null(members)?.map_or_else(
+                    || "REFUSES_UNDEFINED: bool = true".to_owned(),
+                    |takes_null| format!("TAKES_NULL: bool = {takes_null}"),
+                );
+                output.push_str(&format!("    const {fact};\n"));
             }
             output.push_str(
             "    fn smelt_from_unknown(value: SmeltUnknown) -> Self { Self::from_smelt_unknown(value) }\n",
@@ -3698,10 +3817,6 @@ pub(super) enum UnionArmIndexRead {
 /// How one arm of a concrete union answers a named property read; see
 /// [`FunctionEmitter::concrete_union_member_reads`].
 #[derive(Clone, Copy)]
-#[expect(
-    variant_size_differences,
-    reason = "a 24-byte `Copy` value; boxing `Host` would cost `Copy` and an allocation to save ~16 bytes"
-)]
 pub(super) enum UnionArmRead {
     /// A record arm's declared field, of this type.
     Field(TypeId),
@@ -3718,10 +3833,10 @@ pub(super) enum UnionArmRead {
 enum ArmFieldPresence {
     /// The arm's tag decides: the arm always has the property, or never does.
     ByTag,
-    /// The arm stores the property as an optional field; this boolean test
-    /// of `smelt_union_arm` decides (`is_some()` on an `Option`,
-    /// `is_present()` on a field stored with its presence).
-    Optional(String),
+    /// This boolean test of `smelt_union_arm` decides: `is_some()` on a property
+    /// stored as an `Option`, `is_present()` on one stored with its presence, and
+    /// for a handle the question to its object.
+    Asked(String),
 }
 
 /// A union in a `match` that reads a field, and the arms it is read from.

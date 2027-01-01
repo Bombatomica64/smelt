@@ -909,9 +909,12 @@ impl ModuleBuilder<'_> {
                     };
                     // An `unknown | undefined` value holds its absence as the
                     // `Option`'s or as a tag; erased, it is always a tag.
-                    let erased =
-                        matches!(this.ctx.krate.types.get(present_ty), Some(Type::Unknown));
-                    let (value, value_ty) = if erased && value_ty != present_ty {
+                    let held = body.written_cast(value);
+                    let erased = held.is_some()
+                        || matches!(this.ctx.krate.types.get(present_ty), Some(Type::Unknown));
+                    let (value, value_ty) = if let Some(held) = held {
+                        (held, Self::expr_ty(body, held))
+                    } else if erased && value_ty != present_ty {
                         let kind = ExprKind::TypeAssert { value };
                         let ty = present_ty;
                         (body.push_expr(Expr { kind, ty, span }), ty)

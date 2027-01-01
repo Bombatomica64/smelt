@@ -41,12 +41,13 @@ impl FunctionEmitter<'_> {
         // already produced a `SmeltList` (the blanket `From<T> for T`). A value
         // known to be a `SmeltList` is written without it: the no-op hands on the
         // same list, so the aliasing is the same either way.
-        if matches!(self.mir.types.get(dest_ty), Some(Type::List(_))) {
+        if let Some(Type::List(item)) = self.mir.types.get(dest_ty) {
             if text.is_smelt_list() || self.reads_smelt_list(value, dest_ty)? {
                 return Ok(text);
             }
             return Ok(RustExpr::atom(format!(
-                "Into::<SmeltList<_>>::into({text})",
+                "Into::<{container}<_>>::into({text})",
+                container = self.list_container(*item),
                 text = text.delimited()
             )));
         }
@@ -332,7 +333,7 @@ impl FunctionEmitter<'_> {
             Rvalue::BoundValue { value: held, bound } => {
                 self.bound_value_expr(held, *bound, dest_ty)
             }
-            Rvalue::AbortSignalOp { op, args } => self.abort_signal_op_expr(*op, args, dest_ty),
+            Rvalue::AbortOp { op, args } => self.abort_op_expr(*op, args, dest_ty),
             Rvalue::CryptoOp { op, args } => self.crypto_op_expr(*op, args, dest_ty),
             Rvalue::HostModuleCall { op, args } => self.host_module_rvalue_expr(*op, args),
             // The ONE global object: every reference is a handle on the same
@@ -341,6 +342,23 @@ impl FunctionEmitter<'_> {
                 "{}()",
                 crate::thrown::GLOBAL_OBJECT_FN
             ))),
+            Rvalue::ErrorNew {
+                class_name,
+                message,
+                names,
+                values,
+                options,
+            } => {
+                let made =
+                    self.error_new_expr(class_name, message, names, values, options.as_ref())?;
+                Ok(
+                    if class_name == "DOMException" || self.is_object_handle_type(dest_ty) {
+                        made
+                    } else {
+                        made.postfix(".into_smelt_unknown()")
+                    },
+                )
+            }
             Rvalue::FormDataNew => Ok(RustExpr::atom("SmeltFormData::new()")),
             Rvalue::FormDataOp { op, form, args } => {
                 self.form_data_op_expr(*op, form, args, dest_ty)
@@ -465,10 +483,36 @@ impl FunctionEmitter<'_> {
                 callee,
             } => {
                 let receiver_text = self.operand_borrow_expr(receiver)?;
-                Ok(RustExpr::atom(format!(
+                // The kinds of value that are known to have it, which most calls meet.
+                let kinds = [
+                    (
+                        "String",
+                        smelt_stdlib::erased_string_prototype_method(method),
+                    ),
+                    ("Array", smelt_stdlib::erased_array_prototype_method(method)),
+                    (
+                        "Number",
+                        smelt_stdlib::erased_number_prototype_method(method),
+                    ),
+                ];
+                let having: Vec<_> = kinds
+                    .iter()
+                    .filter(|(_, found)| found.is_some())
+                    .map(|(kind, _)| format!("SmeltUnknown::{kind}(_)"))
+                    .collect();
+                let check = format!(
                     "smelt_check_method(&{receiver_text}, {method:?}, {callee:?})",
                     receiver_text = receiver_text.tight()
-                )))
+                );
+                Ok(RustExpr::atom(if having.is_empty() {
+                    check
+                } else {
+                    format!(
+                        "if !matches!({receiver_text}, {having}) {{ {check} }}",
+                        receiver_text = receiver_text.delimited(),
+                        having = having.join(" | ")
+                    )
+                }))
             }
             // Lowering gives each of these a call terminator (`fallible_op`).
             Rvalue::Base64Transcode { .. }
@@ -501,7 +545,6 @@ impl FunctionEmitter<'_> {
             | Rvalue::GeneratorNext { builtin: false, .. }
             | Rvalue::GeneratorCollect { builtin: false, .. }
             | Rvalue::GeneratorTake { builtin: false, .. }
-            | Rvalue::GeneratorDelegate { .. }
             | Rvalue::ListRemove { .. }
             | Rvalue::PythonListRead { .. }
             | Rvalue::PythonUnpack { .. }
@@ -705,9 +748,12 @@ impl FunctionEmitter<'_> {
                 key,
                 descriptor,
             } => self.reflect_expr("smelt_reflect_define", &[target, descriptor, key], &[], ""),
-            Rvalue::PropertyDescriptor { target, key } => {
-                self.reflect_expr("smelt_own_property_descriptor", &[target, key], &[], "")
-            }
+            Rvalue::PropertyDescriptor { target, key } => match key {
+                Some(asked) => {
+                    self.reflect_expr("smelt_own_property_descriptor", &[target, asked], &[], "")
+                }
+                None => self.reflect_expr("smelt_own_property_descriptors", &[target], &[], ""),
+            },
             Rvalue::ReflectGet {
                 target,
                 key,

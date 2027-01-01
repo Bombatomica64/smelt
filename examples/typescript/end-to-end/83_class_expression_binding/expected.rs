@@ -853,6 +853,8 @@ fn smelt_output_written(written: ::std::io::Result<()>, stderr: bool, console: b
 
 #[allow(dead_code)]
 struct Counter(::std::rc::Rc<dyn CounterSmeltCell>);
+#[allow(dead_code)]
+type CounterShared = ::std::cell::RefCell<CounterInner>;
 #[derive(Debug, Default)]
 #[allow(dead_code)]
 struct CounterInner {
@@ -861,7 +863,7 @@ struct CounterInner {
 /// Any instance of `Counter` or of a class extending it, viewed as a `Counter`.
 #[allow(dead_code, non_snake_case)]
 trait CounterSmeltCell { fn borrow(&self) -> ::std::cell::Ref<'_, CounterInner>; fn borrow_mut(&self) -> ::std::cell::RefMut<'_, CounterInner>; fn try_borrow(&self) -> Result<::std::cell::Ref<'_, CounterInner>, ::std::cell::BorrowError>; fn smelt_any(self: ::std::rc::Rc<Self>) -> ::std::rc::Rc<dyn ::std::any::Any>; fn smelt_class_name(&self) -> &'static str; }
-impl CounterSmeltCell for ::std::cell::RefCell<CounterInner> { fn borrow(&self) -> ::std::cell::Ref<'_, CounterInner> { ::std::cell::Ref::map(::std::cell::RefCell::borrow(self), |smelt_inner| { let smelt_view: &CounterInner = smelt_inner; smelt_view }) } fn borrow_mut(&self) -> ::std::cell::RefMut<'_, CounterInner> { ::std::cell::RefMut::map(::std::cell::RefCell::borrow_mut(self), |smelt_inner| { let smelt_view: &mut CounterInner = smelt_inner; smelt_view }) } fn try_borrow(&self) -> Result<::std::cell::Ref<'_, CounterInner>, ::std::cell::BorrowError> { ::std::cell::RefCell::try_borrow(self).map(|smelt_guard| ::std::cell::Ref::map(smelt_guard, |smelt_inner| { let smelt_view: &CounterInner = smelt_inner; smelt_view })) } fn smelt_any(self: ::std::rc::Rc<Self>) -> ::std::rc::Rc<dyn ::std::any::Any> { self } fn smelt_class_name(&self) -> &'static str { "Counter" } }
+impl CounterSmeltCell for CounterShared { fn borrow(&self) -> ::std::cell::Ref<'_, CounterInner> { ::std::cell::Ref::map(::std::cell::RefCell::borrow(self), |smelt_inner| { let smelt_view: &CounterInner = smelt_inner; smelt_view }) } fn borrow_mut(&self) -> ::std::cell::RefMut<'_, CounterInner> { ::std::cell::RefMut::map(::std::cell::RefCell::borrow_mut(self), |smelt_inner| { let smelt_view: &mut CounterInner = smelt_inner; smelt_view }) } fn try_borrow(&self) -> Result<::std::cell::Ref<'_, CounterInner>, ::std::cell::BorrowError> { ::std::cell::RefCell::try_borrow(self).map(|smelt_guard| ::std::cell::Ref::map(smelt_guard, |smelt_inner| { let smelt_view: &CounterInner = smelt_inner; smelt_view })) } fn smelt_any(self: ::std::rc::Rc<Self>) -> ::std::rc::Rc<dyn ::std::any::Any> { self } fn smelt_class_name(&self) -> &'static str { "Counter" } }
 impl Clone for Counter {
     fn clone(&self) -> Self {
         Counter(::std::rc::Rc::clone(&self.0))
@@ -874,7 +876,7 @@ impl PartialEq for Counter {
 }
 impl Default for Counter {
     fn default() -> Self {
-        Counter(::std::rc::Rc::new(::std::cell::RefCell::new(CounterInner::default())))
+        Counter(::std::rc::Rc::new(CounterShared::default()))
     }
 }
 impl ::std::fmt::Debug for Counter {
@@ -884,7 +886,9 @@ impl ::std::fmt::Debug for Counter {
 }
 
 #[allow(dead_code)]
-struct Reporting(::std::rc::Rc<::std::cell::RefCell<ReportingInner>>);
+struct Reporting(::std::rc::Rc<ReportingShared>);
+#[allow(dead_code)]
+type ReportingShared = ::std::cell::RefCell<ReportingInner>;
 #[derive(Debug, Default)]
 #[allow(dead_code)]
 struct ReportingInner {
@@ -892,7 +896,7 @@ struct ReportingInner {
 }
 impl ::std::ops::Deref for ReportingInner { type Target = CounterInner; fn deref(&self) -> &Self::Target { &self.__smelt_base } }
 impl ::std::ops::DerefMut for ReportingInner { fn deref_mut(&mut self) -> &mut Self::Target { &mut self.__smelt_base } }
-impl CounterSmeltCell for ::std::cell::RefCell<ReportingInner> { fn borrow(&self) -> ::std::cell::Ref<'_, CounterInner> { ::std::cell::Ref::map(::std::cell::RefCell::borrow(self), |smelt_inner| { let smelt_view: &CounterInner = smelt_inner; smelt_view }) } fn borrow_mut(&self) -> ::std::cell::RefMut<'_, CounterInner> { ::std::cell::RefMut::map(::std::cell::RefCell::borrow_mut(self), |smelt_inner| { let smelt_view: &mut CounterInner = smelt_inner; smelt_view }) } fn try_borrow(&self) -> Result<::std::cell::Ref<'_, CounterInner>, ::std::cell::BorrowError> { ::std::cell::RefCell::try_borrow(self).map(|smelt_guard| ::std::cell::Ref::map(smelt_guard, |smelt_inner| { let smelt_view: &CounterInner = smelt_inner; smelt_view })) } fn smelt_any(self: ::std::rc::Rc<Self>) -> ::std::rc::Rc<dyn ::std::any::Any> { self } fn smelt_class_name(&self) -> &'static str { "Reporting" } }
+impl CounterSmeltCell for ReportingShared { fn borrow(&self) -> ::std::cell::Ref<'_, CounterInner> { ::std::cell::Ref::map(::std::cell::RefCell::borrow(self), |smelt_inner| { let smelt_view: &CounterInner = smelt_inner; smelt_view }) } fn borrow_mut(&self) -> ::std::cell::RefMut<'_, CounterInner> { ::std::cell::RefMut::map(::std::cell::RefCell::borrow_mut(self), |smelt_inner| { let smelt_view: &mut CounterInner = smelt_inner; smelt_view }) } fn try_borrow(&self) -> Result<::std::cell::Ref<'_, CounterInner>, ::std::cell::BorrowError> { ::std::cell::RefCell::try_borrow(self).map(|smelt_guard| ::std::cell::Ref::map(smelt_guard, |smelt_inner| { let smelt_view: &CounterInner = smelt_inner; smelt_view })) } fn smelt_any(self: ::std::rc::Rc<Self>) -> ::std::rc::Rc<dyn ::std::any::Any> { self } fn smelt_class_name(&self) -> &'static str { "Reporting" } }
 impl Clone for Reporting {
     fn clone(&self) -> Self {
         Reporting(::std::rc::Rc::clone(&self.0))
@@ -905,7 +909,7 @@ impl PartialEq for Reporting {
 }
 impl Default for Reporting {
     fn default() -> Self {
-        Reporting(::std::rc::Rc::new(::std::cell::RefCell::new(ReportingInner::default())))
+        Reporting(::std::rc::Rc::new(ReportingShared::default()))
     }
 }
 impl ::std::fmt::Debug for Reporting {
@@ -915,7 +919,9 @@ impl ::std::fmt::Debug for Reporting {
 }
 
 #[allow(dead_code)]
-struct DeclaredReporting(::std::rc::Rc<::std::cell::RefCell<DeclaredReportingInner>>);
+struct DeclaredReporting(::std::rc::Rc<DeclaredReportingShared>);
+#[allow(dead_code)]
+type DeclaredReportingShared = ::std::cell::RefCell<DeclaredReportingInner>;
 #[derive(Debug, Default)]
 #[allow(dead_code)]
 struct DeclaredReportingInner {
@@ -923,7 +929,7 @@ struct DeclaredReportingInner {
 }
 impl ::std::ops::Deref for DeclaredReportingInner { type Target = CounterInner; fn deref(&self) -> &Self::Target { &self.__smelt_base } }
 impl ::std::ops::DerefMut for DeclaredReportingInner { fn deref_mut(&mut self) -> &mut Self::Target { &mut self.__smelt_base } }
-impl CounterSmeltCell for ::std::cell::RefCell<DeclaredReportingInner> { fn borrow(&self) -> ::std::cell::Ref<'_, CounterInner> { ::std::cell::Ref::map(::std::cell::RefCell::borrow(self), |smelt_inner| { let smelt_view: &CounterInner = smelt_inner; smelt_view }) } fn borrow_mut(&self) -> ::std::cell::RefMut<'_, CounterInner> { ::std::cell::RefMut::map(::std::cell::RefCell::borrow_mut(self), |smelt_inner| { let smelt_view: &mut CounterInner = smelt_inner; smelt_view }) } fn try_borrow(&self) -> Result<::std::cell::Ref<'_, CounterInner>, ::std::cell::BorrowError> { ::std::cell::RefCell::try_borrow(self).map(|smelt_guard| ::std::cell::Ref::map(smelt_guard, |smelt_inner| { let smelt_view: &CounterInner = smelt_inner; smelt_view })) } fn smelt_any(self: ::std::rc::Rc<Self>) -> ::std::rc::Rc<dyn ::std::any::Any> { self } fn smelt_class_name(&self) -> &'static str { "DeclaredReporting" } }
+impl CounterSmeltCell for DeclaredReportingShared { fn borrow(&self) -> ::std::cell::Ref<'_, CounterInner> { ::std::cell::Ref::map(::std::cell::RefCell::borrow(self), |smelt_inner| { let smelt_view: &CounterInner = smelt_inner; smelt_view }) } fn borrow_mut(&self) -> ::std::cell::RefMut<'_, CounterInner> { ::std::cell::RefMut::map(::std::cell::RefCell::borrow_mut(self), |smelt_inner| { let smelt_view: &mut CounterInner = smelt_inner; smelt_view }) } fn try_borrow(&self) -> Result<::std::cell::Ref<'_, CounterInner>, ::std::cell::BorrowError> { ::std::cell::RefCell::try_borrow(self).map(|smelt_guard| ::std::cell::Ref::map(smelt_guard, |smelt_inner| { let smelt_view: &CounterInner = smelt_inner; smelt_view })) } fn smelt_any(self: ::std::rc::Rc<Self>) -> ::std::rc::Rc<dyn ::std::any::Any> { self } fn smelt_class_name(&self) -> &'static str { "DeclaredReporting" } }
 impl Clone for DeclaredReporting {
     fn clone(&self) -> Self {
         DeclaredReporting(::std::rc::Rc::clone(&self.0))
@@ -936,7 +942,7 @@ impl PartialEq for DeclaredReporting {
 }
 impl Default for DeclaredReporting {
     fn default() -> Self {
-        DeclaredReporting(::std::rc::Rc::new(::std::cell::RefCell::new(DeclaredReportingInner::default())))
+        DeclaredReporting(::std::rc::Rc::new(DeclaredReportingShared::default()))
     }
 }
 impl ::std::fmt::Debug for DeclaredReporting {
@@ -946,7 +952,9 @@ impl ::std::fmt::Debug for DeclaredReporting {
 }
 
 #[allow(dead_code)]
-struct Boxed<T>(::std::rc::Rc<::std::cell::RefCell<BoxedInner<T>>>);
+struct Boxed<T>(::std::rc::Rc<BoxedShared<T>>);
+#[allow(dead_code)]
+type BoxedShared<T> = ::std::cell::RefCell<BoxedInner<T>>;
 #[allow(dead_code)]
 struct BoxedInner<T> {
     items: SmeltList<T>,
@@ -977,7 +985,7 @@ impl<T: Clone + Default + 'static> PartialEq for Boxed<T> {
 }
 impl<T: Clone + Default + 'static> Default for Boxed<T> {
     fn default() -> Self {
-        Boxed(::std::rc::Rc::new(::std::cell::RefCell::new(BoxedInner::default())))
+        Boxed(::std::rc::Rc::new(BoxedShared::default()))
     }
 }
 impl<T: Clone + Default + 'static> ::std::fmt::Debug for Boxed<T> {

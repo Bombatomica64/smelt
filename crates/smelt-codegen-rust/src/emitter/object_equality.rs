@@ -334,38 +334,64 @@ pub(super) fn named_tuple_fields(mir: &Mir, kind: &Type) -> Option<Vec<MirField>
         .then(|| class.fields.clone())
 }
 
-/// Whether `==` of two members of a union with the arms `members` is that of their
-/// types: so are all parts of the arms, each compared with each.
-pub(crate) fn members_compare_typed(
+/// What `==` of two values of the types `members`, the arms of a union or the two
+/// sides, asks: each part of them may be compared with each.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum MembersEquality {
+    /// The types decide it.
+    Typed,
+    /// Some pair is compared as its two objects say.
+    Objects,
+    /// Some part has no type that says what it is.
+    Erased,
+}
+
+/// See [`MembersEquality`]; `handles` are the classes with shared instances.
+pub(crate) fn members_equality(
     mir: &Mir,
     handles: &HashSet<Symbol>,
     members: &[TypeId],
-) -> bool {
+) -> MembersEquality {
     let mut parts = Vec::from(members);
     let mut seen = HashSet::new();
+    let mut asks = false;
     let (mut objects, mut values) = (Vec::new(), Vec::new());
+    let (mut is_dynamic, mut has_function) = (false, false);
     while let Some(ty) = parts.pop() {
         if !seen.insert(ty) {
             continue;
         }
         let Some(kind) = mir.types.get(ty) else {
-            return false;
+            return MembersEquality::Erased;
         };
         if let Type::Optional(..) | Type::Union(_) = kind {
             parts.extend(kind.children());
             continue;
         }
+        // A value of no static type compares itself with any that holds no function.
+        if *kind == Type::PyValue {
+            is_dynamic = true;
+            continue;
+        }
+        if matches!(kind, Type::Function(_)) {
+            has_function = true;
+        }
         let Some(held) = Held::at(mir, |name| handles.contains(&name), kind) else {
-            return false;
+            // An object of a class outside the program: an exception, a date.
+            if !matches!(kind, Type::Class { .. }) {
+                return MembersEquality::Erased;
+            }
+            asks = true;
+            continue;
         };
         if is_builtin_value(kind) {
             parts.extend(kind.children());
             values.push(held);
         } else if held.is_of_library {
-            let Some(held_parts) = library_parts(mir, kind) else {
-                return false;
-            };
-            parts.extend(held_parts);
+            match library_parts(mir, kind) {
+                Some(held_parts) => parts.extend(held_parts),
+                None => asks = true,
+            }
             objects.push(held);
         } else {
             let fields = named_tuple_fields(mir, kind).into_iter().flatten();
@@ -373,13 +399,21 @@ pub(crate) fn members_compare_typed(
             objects.push(held);
         }
     }
-    objects.iter().enumerate().all(|(at, one)| {
+    if is_dynamic && has_function {
+        return MembersEquality::Erased;
+    }
+    let is_typed = objects.iter().enumerate().all(|(at, one)| {
         let mut others = objects.iter().skip(at.saturating_add(1)).chain(&values);
         others.all(|other| {
             one.compared_with(other) != ObjectEquality::Asks
                 || one.is_plain_value() && other.is_plain_value()
         })
-    })
+    });
+    if asks || !is_typed {
+        MembersEquality::Objects
+    } else {
+        MembersEquality::Typed
+    }
 }
 
 /// Whether `==` of a value of `kind` with one of another builtin type is decided by

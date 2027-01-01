@@ -190,12 +190,9 @@ fn smelt_erased_object_to_string(object: &SmeltObject) -> String {
         return smelt_erased_to_js_string(&primitive).to_string();
     }
 // @smelt:end
-    if let Some(class) = object.get("__smelt_error") {
-        let name = match (object.get("name"), class) {
-            (Some(SmeltUnknown::String(name)), _) | (_, SmeltUnknown::String(name)) => name.to_string(),
-            _ => "Error".to_owned(),
-        };
-        let message = match object.get("message") { Some(SmeltUnknown::String(message)) => message.to_string(), _ => String::new() };
+    if object.contains_key("__smelt_error") {
+        let text = |property: &str, absent: &str| match smelt_get_object_field(object, property) { SmeltUnknown::Undefined => absent.to_owned(), held => smelt_erased_to_js_string(&held).to_string() };
+        let (name, message) = (text("name", "Error"), text("message", ""));
         return if message.is_empty() { name } else if name.is_empty() { message } else { format!("{name}: {message}") };
     }
 // @smelt:if date_timezone_context
@@ -249,7 +246,7 @@ fn smelt_call_erased(callee: SmeltUnknown, args: Vec<SmeltUnknown>, name: &str) 
 //~ The frontend's ambiguity rule and this lookup read the same rows, so a
 //~ method is dispatched at run time exactly when the frontend defers it.
 /// `Array.prototype` methods an erased array answers (see `smelt_array_prototype_apply`).
-const SMELT_ERASED_ARRAY_METHODS: [&str; 32] = ["map", "filter", "forEach", "reduce", "reduceRight", "some", "every", "find", "findIndex", "findLast", "findLastIndex", "includes", "indexOf", "lastIndexOf", "join", "slice", "concat", "at", "flat", "flatMap", "push", "pop", "shift", "unshift", "splice", "reverse", "sort", "fill", "keys", "values", "entries", "toString"];
+const SMELT_ERASED_ARRAY_METHODS: [&str; 37] = ["map", "filter", "forEach", "reduce", "reduceRight", "some", "every", "find", "findIndex", "findLast", "findLastIndex", "includes", "indexOf", "lastIndexOf", "join", "slice", "concat", "at", "flat", "flatMap", "push", "pop", "shift", "unshift", "splice", "reverse", "sort", "fill", "copyWithin", "toReversed", "toSorted", "toSpliced", "with", "keys", "values", "entries", "toString"];
 /// `String.prototype` methods an erased string answers (see `smelt_string_prototype_apply`).
 const SMELT_ERASED_STRING_METHODS: [&str; 21] = ["at", "charAt", "charCodeAt", "codePointAt", "concat", "endsWith", "includes", "indexOf", "lastIndexOf", "padEnd", "padStart", "repeat", "slice", "startsWith", "substring", "toLowerCase", "toUpperCase", "trim", "trimEnd", "trimStart", "toString"];
 /// `Number.prototype` methods an erased number answers (see `smelt_prototype_method_apply`).
@@ -269,10 +266,10 @@ impl SmeltPrototypeFamily {
 /// The `length` of `family.prototype[name]`.
 fn smelt_prototype_method_length(family: SmeltPrototypeFamily, name: &str) -> f64 {
     match (family, name) {
-        (_, "slice" | "splice" | "substring") => 2.0,
+        (_, "slice" | "splice" | "substring" | "copyWithin" | "toSpliced" | "with") => 2.0,
         (SmeltPrototypeFamily::Number, "valueOf") => 0.0,
         (SmeltPrototypeFamily::Number, _) => 1.0,
-        (_, "flat" | "pop" | "shift" | "reverse" | "keys" | "values" | "entries" | "toString" | "toLowerCase" | "toUpperCase" | "trim" | "trimEnd" | "trimStart") => 0.0,
+        (_, "flat" | "pop" | "shift" | "reverse" | "toReversed" | "keys" | "values" | "entries" | "toString" | "toLowerCase" | "toUpperCase" | "trim" | "trimEnd" | "trimStart") => 0.0,
         _ => 1.0,
     }
 }
@@ -327,7 +324,7 @@ fn smelt_unbound_prototype_method(family: SmeltPrototypeFamily, receiver: &Smelt
 }
 
 /// A JavaScript `TypeError` value from a prototype method called on the wrong receiver.
-fn smelt_prototype_type_error(message: String) -> Box<dyn ::std::error::Error> { smelt_throw(SmeltUnknown::Object(SmeltObject::new(Vec::from([("__smelt_error".to_owned(), SmeltUnknown::String("TypeError".into())), ("message".to_owned(), SmeltUnknown::String(message.into())), ("stack".to_owned(), SmeltUnknown::Undefined), ("cause".to_owned(), SmeltUnknown::Undefined)])))) }
+fn smelt_prototype_type_error(message: String) -> Box<dyn ::std::error::Error> { smelt_throw(smelt_error_object("TypeError", message)) }
 
 /// Run `family.prototype[name]` with `receiver` as its `this`.
 //~
@@ -464,6 +461,25 @@ fn smelt_array_prototype_apply(receiver: &SmeltArray, name: &str, args: Vec<Smel
             array()
         }
         "fill" => { let value = arg(0); let start = smelt_erased_relative_position(args.get(1), len, 0); let end = smelt_erased_relative_position(args.get(2), len, len); for index in start..end { receiver.set_index(index, value.clone()); } array() }
+        "copyWithin" => {
+            let (target, start, end) = (smelt_erased_relative_position(args.first(), len, 0), smelt_erased_relative_position(args.get(1), len, 0), smelt_erased_relative_position(args.get(2), len, len));
+            let moved = (start..end.max(start)).take(len - target).map(item).collect::<Vec<_>>();
+            for (index, value) in (target..).zip(moved) { receiver.set_index(index, value); }
+            array()
+        }
+        //~ A changed copy: the change is made to a new array.
+        "toReversed" | "toSorted" | "toSpliced" => {
+            let copy = SmeltArray::from(receiver.clone().into_vec());
+            let change = match name { "toReversed" => "reverse", "toSorted" => "sort", _ => "splice" };
+            smelt_array_prototype_apply(&copy, change, args);
+            SmeltUnknown::Array(copy)
+        }
+        "with" => {
+            let Some(index) = smelt_erased_at_index(args.first(), len) else { smelt_throw_builtin_error("RangeError", format!("Invalid index : {}", smelt_number_to_string(smelt_erased_integer(&arg(0))))) };
+            let copy = SmeltArray::from(receiver.clone().into_vec());
+            copy.set_index(index, arg(1));
+            SmeltUnknown::Array(copy)
+        }
         "keys" | "values" | "entries" => smelt_erased_array_iterator(receiver.clone(), if name == "keys" { 0 } else if name == "values" { 1 } else { 2 }),
         _ => SmeltUnknown::Undefined,
     }
@@ -564,7 +580,7 @@ fn smelt_string_prototype_apply(text: impl SmeltJsText, name: &str, args: Vec<Sm
 //~ so a `catch` sees `e instanceof TypeError` and `e.message` exactly as for a
 //~ source-level throw.
 /// Throw a JavaScript error of builtin class `class` through the error channel.
-fn smelt_throw_builtin_error(class: &str, message: String) -> ! { smelt_panic_throw(smelt_throw(SmeltUnknown::Object(SmeltObject::new(Vec::from([("__smelt_error".to_owned(), SmeltUnknown::String(class.into())), ("message".to_owned(), SmeltUnknown::String(message.into())), ("stack".to_owned(), SmeltUnknown::Undefined), ("cause".to_owned(), SmeltUnknown::Undefined)]))))) }
+fn smelt_throw_builtin_error(class: &str, message: String) -> ! { smelt_panic_throw(smelt_throw(smelt_error_object(class, message))) }
 /// Throw JavaScript's `TypeError: <callee> is not a function`.
 //~
 //~ `callee` is the source spelling of what was called (`x.map`), as V8 words it.
@@ -582,7 +598,7 @@ fn smelt_value_not_callable() -> ! { smelt_throw_not_callable("value") }
 //~ it: the `Object.prototype` member of that name, else `undefined`. The
 //~ conversion of a lazy result reads every optional field, most absent, and
 //~ that read re-looked the key up and re-probed the markers per field.
-fn smelt_erased_member(object: &SmeltObject, key: &str) -> Option<SmeltUnknown> { match object.get(key) { Some(SmeltUnknown::Undefined) => None, Some(SmeltUnknown::Object(accessor)) if smelt_is_accessor(&accessor) => Some(smelt_resolve_accessor(SmeltUnknown::Object(accessor), || SmeltUnknown::Object(object.clone()))), Some(value) => Some(value), None if !object.store.borrow().has_internal_keys() => match smelt_plain_object_field(None, key, || SmeltUnknown::Undefined) { SmeltUnknown::Undefined => None, value => Some(value) }, None => match smelt_get_unknown_field(&SmeltUnknown::Object(object.clone()), key) { SmeltUnknown::Undefined => None, value => Some(value) } } }
+fn smelt_erased_member(object: &SmeltObject, key: &str) -> Option<SmeltUnknown> { if key == "stack" && let Some(stack) = smelt_first_stack(object) { return Some(stack); } match object.get(key) { Some(SmeltUnknown::Undefined) => None, Some(SmeltUnknown::Object(accessor)) if smelt_is_accessor(&accessor) => Some(smelt_resolve_accessor(SmeltUnknown::Object(accessor), || SmeltUnknown::Object(object.clone()))), Some(value) => Some(value), None if !object.store.borrow().has_internal_keys() => match smelt_plain_object_field(None, key, || SmeltUnknown::Undefined) { SmeltUnknown::Undefined => None, value => Some(value) }, None => match smelt_get_unknown_field(&SmeltUnknown::Object(object.clone()), key) { SmeltUnknown::Undefined => None, value => Some(value) } } }
 /// [`smelt_erased_member`] on a string-keyed record view of an erased object.
 fn smelt_erased_record_member(record: &SmeltRecord<JsString, SmeltUnknown>, key: &str) -> Option<SmeltUnknown> { smelt_erased_member(&SmeltObject::from_unknown_record(record.clone()), key) }
 /// The placeholder an erased class view holds for a method it cannot bridge
@@ -645,6 +661,48 @@ fn smelt_record_source(expected: &str, value: &SmeltUnknown, members: &[&str]) -
 }
 // @smelt:item-end
 
+// @smelt:item SmeltSharedErasure when shared_erasure
+/// The erased form a container of values of this type shows, which is the value itself.
+//~
+//~ Asked of what a container holds, when an untyped container becomes a view of
+//~ the typed one. Every value with an `IntoSmeltUnknown` has it. A function has
+//~ none, since the erased form is written where the signature is known: the
+//~ program writes this one for each function type that converts back, and for
+//~ the containers of them (`emitter::emit_linked_function_impls`).
+pub trait SmeltSharedErasure: Sized { fn smelt_shared_erasure(self) -> SmeltUnknown; }
+impl<T: SmeltFromUnknown + IntoSmeltUnknown> SmeltSharedErasure for T { fn smelt_shared_erasure(self) -> SmeltUnknown { self.smelt_into_shared_unknown() } }
+/// Whether `typed`, the erased form of what `value` was converted to, is `value` itself
+/// and not another object that says the same.
+fn smelt_is_linked(value: &SmeltUnknown, typed: &SmeltUnknown) -> bool {
+    match (value, typed) {
+        (SmeltUnknown::Object(object), _) => {
+            /*@if linked_stores*/if object.store.is_live() || object.store.origin().is_some() { return true; }/*@end*/
+            /*@if live_containers*/if object.contains_key(SMELT_LIVE_HOOK) { return true; }/*@end*/
+            false
+        }
+        (SmeltUnknown::Array(array), SmeltUnknown::Array(list)) => array.live_view().is_some() || ::std::rc::Rc::ptr_eq(&array.values, &list.values),
+        _ => true,
+    }
+}
+// @smelt:if fits_entries
+/// Whether `typed`, the erased form of what `value` was converted to, is what `value` is.
+/// Where typed code `reads` it, the text of a number or a boolean will do, which prints the
+/// same, and `false` for `null`, which a condition takes the same way.
+//~ An object says so itself: its conversion throws, or it is the typed one's view.
+//~ A list with a converted element would be another list, and a typed write to it be lost.
+fn smelt_entry_fits(value: &SmeltUnknown, typed: &SmeltUnknown, reads: bool) -> bool {
+    match (value, typed) {
+        (SmeltUnknown::Number(_) | SmeltUnknown::Bool(_), SmeltUnknown::String(_)) | (SmeltUnknown::Null, SmeltUnknown::Bool(_)) => reads,
+        //~ An absent `V` erases as `undefined`, whichever absent value its type has.
+        (SmeltUnknown::Null, SmeltUnknown::Undefined) => true,
+        (SmeltUnknown::Array(array), SmeltUnknown::Array(list)) => smelt_is_linked(value, typed) || { let (items, held) = (array.clone().into_vec(), list.clone().into_vec()); items.len() == held.len() && items.iter().zip(&held).all(|(item, held)| smelt_entry_fits(item, held, false)) },
+        (SmeltUnknown::Object(_) | SmeltUnknown::Function(_), _) => matches!(typed, SmeltUnknown::Object(_) | SmeltUnknown::Function(_)),
+        _ => smelt_live_same_content(value, typed, 0),
+    }
+}
+// @smelt:end
+// @smelt:item-end
+
 // @smelt:item smelt_adopt_containers when unknown & argument_aliases
 thread_local! {
     //~ The method and argument number whose containers are being adopted, and
@@ -677,15 +735,6 @@ fn smelt_adopt_containers(method: &'static str, argument: usize, copies: bool) -
 /// A container the typed one cannot stand for: the method would write a copy
 /// of it, so the call throws, unless `copies` says a copy does.
 fn smelt_refuse_copied_argument() { if let Some((method, argument, false)) = SMELT_ADOPTS.with(::std::cell::Cell::get) { smelt_throw_builtin_error("TypeError", format!("{method}: argument {argument} holds a value its type does not declare")) } }
-/// The erased form a container of values of this type shows, which is the value itself.
-//~
-//~ Asked of what a container holds, when an untyped container becomes a view of
-//~ the typed one. Every value with an `IntoSmeltUnknown` has it. A function has
-//~ none, since the erased form is written where the signature is known: the
-//~ program writes this one for each function type that converts back, and for
-//~ the containers of them (`emitter::emit_linked_function_impls`).
-pub trait SmeltSharedErasure: Sized { fn smelt_shared_erasure(self) -> SmeltUnknown; }
-impl<T: SmeltFromUnknown + IntoSmeltUnknown> SmeltSharedErasure for T { fn smelt_shared_erasure(self) -> SmeltUnknown { self.smelt_into_shared_unknown() } }
 /// Whether `typed`, the erased form of what `value` was converted to, says all `value` does.
 //~
 //~ A record, class instance or container that is a view already is the typed
@@ -697,31 +746,7 @@ fn smelt_adopts_whole(value: &SmeltUnknown, typed: &SmeltUnknown) -> bool {
         _ => smelt_live_same_content(value, typed, 0),
     }
 }
-/// Whether `typed`, the erased form of what `value` was converted to, is `value` itself
-/// and not another object that says the same.
-fn smelt_is_linked(value: &SmeltUnknown, typed: &SmeltUnknown) -> bool {
-    match (value, typed) {
-        (SmeltUnknown::Object(object), _) => object.store.is_live() || object.store.origin().is_some() || object.contains_key(SMELT_LIVE_HOOK),
-        (SmeltUnknown::Array(array), SmeltUnknown::Array(list)) => array.live_view().is_some() || ::std::rc::Rc::ptr_eq(&array.values, &list.values),
-        _ => true,
-    }
-}
 // @smelt:if mixed_entries
-/// Whether `typed`, the erased form of what `value` was converted to, is what `value` is.
-/// Where typed code `reads` it, the text of a number or a boolean will do, which prints the
-/// same, and `false` for `null`, which a condition takes the same way.
-//~ An object says so itself: its conversion throws, or it is the typed one's view.
-//~ A list with a converted element would be another list, and a typed write to it be lost.
-fn smelt_entry_fits(value: &SmeltUnknown, typed: &SmeltUnknown, reads: bool) -> bool {
-    match (value, typed) {
-        (SmeltUnknown::Number(_) | SmeltUnknown::Bool(_), SmeltUnknown::String(_)) | (SmeltUnknown::Null, SmeltUnknown::Bool(_)) => reads,
-        //~ An absent `V` erases as `undefined`, whichever absent value its type has.
-        (SmeltUnknown::Null, SmeltUnknown::Undefined) => true,
-        (SmeltUnknown::Array(array), SmeltUnknown::Array(list)) => smelt_is_linked(value, typed) || { let (items, held) = (array.clone().into_vec(), list.clone().into_vec()); items.len() == held.len() && items.iter().zip(&held).all(|(item, held)| smelt_entry_fits(item, held, false)) },
-        (SmeltUnknown::Object(_) | SmeltUnknown::Function(_), _) => matches!(typed, SmeltUnknown::Object(_) | SmeltUnknown::Function(_)),
-        _ => smelt_live_same_content(value, typed, 0),
-    }
-}
 /// `value`, an entry of an untyped object, as the dictionary of `V`s that sees the object
 /// reads it by `convert`: a `TypeError` where it is none. `undefined` is converted: a list
 /// of every value has a place for it (`smelt_entry_seen` is the read of one key).
@@ -772,7 +797,7 @@ impl SmeltArray {
         let Some(cell) = self.live.as_ref().filter(|cell| cell.borrow().is_none() && ::std::rc::Rc::strong_count(cell) == handles) else { smelt_refuse_copied_argument(); return list; };
         let whole = { let (values, items) = (self.values.borrow(), list.borrow()); values.len() == items.len() && values.iter().zip(items.iter()).all(|(value, item)| smelt_adopts_whole(value, &erase(item.clone()))) };
         if !whole { smelt_refuse_copied_argument(); return list; }
-        *cell.borrow_mut() = Some(::std::rc::Rc::new(SmeltLiveListWith { list: list.clone(), erase }));
+        *cell.borrow_mut() = Some(smelt_live_list(list.clone(), erase));
         self.values.borrow_mut().clear();
         list
     }
@@ -821,6 +846,7 @@ impl SmeltObject {
         self.smelt_adopt_dictionary(dictionary)
     }
 // @smelt:end
+// @smelt:if live_containers
     /// Make this untyped `Map` or `Set` a view of the typed one just converted
     /// from it, whose live erased form is `typed`.
     //~
@@ -841,6 +867,7 @@ impl SmeltObject {
         if held || !whole { smelt_refuse_copied_argument(); return; }
         if let Some(hook) = typed.get(SMELT_LIVE_HOOK) { self.insert(SMELT_LIVE_HOOK, hook); }
     }
+// @smelt:end
 }
 // @smelt:item-end
 

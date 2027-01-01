@@ -5,6 +5,7 @@ use crate::SmeltError;
 use crate::lowering::ModuleBuilder;
 use crate::lowering::RestParam;
 use crate::lowering::body_arena::BodyArena;
+use crate::lowering::checker_types::iterator_shape::arrow_returned_spans;
 use crate::lowering::erasure::NotNewErasure;
 use crate::lowering::param_prelude::BoundParam;
 use crate::lowering::state::fn_ctx::BodyKind;
@@ -58,7 +59,11 @@ impl ModuleBuilder<'_> {
             let return_ty = arrow
                 .return_type
                 .as_ref()
-                .map(|annotation| self.ts_type_to_hir(&annotation.type_annotation))
+                .map(|annotation| {
+                    self.body_answer_type(&annotation.type_annotation, || {
+                        arrow_returned_spans(arrow)
+                    })
+                })
                 .transpose()?;
             // The binding's annotation is the type every reader of the binding
             // sees, `unknown` included: TypeScript infers a call through
@@ -75,6 +80,7 @@ impl ModuleBuilder<'_> {
             } else {
                 None
             };
+            let is_annotated = return_ty.is_some();
             let no_return_hint =
                 return_ty.is_none() && declared_return.is_none() && checker_return.is_none();
             let mut return_ty = return_ty
@@ -96,7 +102,14 @@ impl ModuleBuilder<'_> {
                 is_async: arrow.r#async,
                 ..FunctionType::new(params.clone(), return_ty)
             }));
-            let value = self.arrow_closure_body_expr(arrow, &params, return_ty, body)?;
+            let mark = self.speculation_mark(body);
+            let mut value = self.arrow_closure_body_expr(arrow, &params, return_ty, body)?;
+            let slot = contextual_function.as_ref();
+            if !is_annotated && self.casts_for_untyped_slot(value, slot, mark, body) {
+                self.roll_back_to(mark, body);
+                value =
+                    self.arrow_closure_body_answering(arrow, &params, (return_ty, true), body)?;
+            }
             self.close_signature(value, &own, body);
             if no_return_hint {
                 self.record_unhinted_closure_return(value, arrow.span, body);
@@ -530,10 +543,12 @@ impl ModuleBuilder<'_> {
             for statement in &function_body.statements {
                 this.collect_statement_capture_names(statement, &param_names, &mut capture_names);
             }
+            this.collect_parameter_capture_names(&bound_params, &param_names, &mut capture_names);
             capture_names.sort();
             capture_names.dedup();
 
-            let mut captures = Vec::new();
+            let frames = this.scope.aliases_of(&capture_names);
+            let mut captures = this.capture_frames(frames, outer_body, &mut closure_body);
             for name in capture_names {
                 let Some(source_local) = this.scope.lookup(name.as_str()) else {
                     continue;
@@ -729,7 +744,9 @@ impl ModuleBuilder<'_> {
         let return_ty = arrow
             .return_type
             .as_ref()
-            .map(|annotation| self.ts_type_to_hir(&annotation.type_annotation))
+            .map(|annotation| {
+                self.body_answer_type(&annotation.type_annotation, || arrow_returned_spans(arrow))
+            })
             .transpose()?
             .or_else(|| {
                 contextual_function

@@ -487,7 +487,7 @@ impl ModuleBuilder<'_> {
             });
             added.push(("requireStack", stack));
         }
-        self.error_object_with(message, &added, span, body)
+        self.error_object_with(message, "Error", added, None, span, body)
     }
 
     /// The call of a function that throws `error`, where a `require` of a

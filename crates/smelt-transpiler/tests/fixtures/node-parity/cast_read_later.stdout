@@ -1,0 +1,28 @@
+A:6
+skipped
+8
+0
+abc
+bc
+none
+skipped
+-1
+0
+caught
+null
+none
+skipped
+-1
+0
+caught
+Cannot read properties of undefined (reading 'slice')
+ abc!
+30
+abc
+no text
+abc
+took,took,before,after,before,after,before,after,took,took,took
+A:6 none none
+skipped skipped t!
+6 -1 -1 -1
+empty a

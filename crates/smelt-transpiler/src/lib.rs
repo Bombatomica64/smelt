@@ -70,6 +70,7 @@ mod timing;
 mod ts7_parity;
 mod ts7_parity_report;
 mod ts_facts;
+mod tune;
 pub mod type_gate;
 mod typedness_report;
 mod typescript_resolution;

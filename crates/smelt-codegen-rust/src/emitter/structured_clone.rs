@@ -42,7 +42,7 @@ use std::collections::{HashMap, HashSet};
 
 use crate::rust::RustExpr;
 use smelt_hir::{Symbol, Type, TypeId};
-use smelt_mir::{Mir, MirField, Operand};
+use smelt_mir::{Mir, MirField, Operand, Rvalue};
 
 use super::{EmitContext, EmitError, FunctionEmitter};
 use crate::runtime_demand::Need;
@@ -207,9 +207,68 @@ fn hierarchy_cells(mir: &Mir, context: &EmitContext, class: Symbol) -> Vec<Symbo
     }
 }
 
-/// The per-program `SmeltStructuredClone` impls: one per copyable record
-/// struct and concrete union enum. Empty unless a typed `structuredClone`
-/// is in the program.
+/// What the typed clones of a program copy: the types of their operands, and every
+/// type a value of one may hold.
+struct Copied {
+    /// The types.
+    types: HashSet<TypeId>,
+    /// The records among them.
+    records: HashSet<Symbol>,
+    /// Whether one is typed by a type parameter, whose arguments may be any type.
+    any: bool,
+}
+
+impl Copied {
+    /// Those of `mir`, whose records are `records`.
+    fn of(mir: &Mir, records: &HashMap<Symbol, CloneRecord>) -> Self {
+        let mut pending: Vec<TypeId> = Vec::new();
+        for body in mir.bodies() {
+            for value in body.blocks.iter().flat_map(smelt_mir::BasicBlock::values) {
+                if let Rvalue::StructuredClone {
+                    operand,
+                    typed: true,
+                    ..
+                } = value
+                    && let Some(place) = operand.place()
+                {
+                    pending.extend(crate::untyped_records::place_type(mir, body.locals, place));
+                }
+            }
+        }
+        let is_param = |ty: &Type| matches!(ty, Type::TypeParam { .. });
+        let mut copied = Self {
+            any: pending.iter().any(|ty| mir.types.holds(*ty, is_param)),
+            types: HashSet::new(),
+            records: HashSet::new(),
+        };
+        while let Some(ty) = pending.pop() {
+            let Some(found) = mir.types.get(ty).filter(|_| copied.types.insert(ty)) else {
+                continue;
+            };
+            // A function has no copy.
+            if matches!(found, Type::Function(_)) {
+                continue;
+            }
+            pending.extend(found.children());
+            let Type::Class { name, .. } = found else {
+                continue;
+            };
+            let mut seen = vec![*name];
+            while let Some(symbol) = seen.pop() {
+                if let Some(record) = records.get(&symbol)
+                    && copied.records.insert(symbol)
+                {
+                    pending.extend(record.fields.iter().map(|field| field.ty));
+                    seen.extend(record.viewed.iter().chain(&record.cells));
+                }
+            }
+        }
+        copied
+    }
+}
+
+/// The per-program `SmeltStructuredClone` impls: one for each record struct and
+/// concrete union enum that a typed `structuredClone` of the program may copy.
 pub(crate) fn emit_structured_clone_support(
     mir: &Mir,
     context: &EmitContext,
@@ -222,7 +281,10 @@ pub(crate) fn emit_structured_clone_support(
     };
     let emitter = FunctionEmitter::new(mir, context, function)?;
     let records = clone_records(mir, context);
-    let mut ordered: Vec<(&Symbol, &CloneRecord)> = records.iter().collect();
+    let reached = Copied::of(mir, &records);
+    let mut ordered: Vec<(&Symbol, &CloneRecord)> = (records.iter())
+        .filter(|(symbol, _)| reached.any || reached.records.contains(symbol))
+        .collect();
     ordered.sort_by(|left, right| left.1.rust_name.cmp(&right.1.rust_name));
     let mut text = String::new();
     for (symbol, record) in ordered {
@@ -267,6 +329,9 @@ pub(crate) fn emit_structured_clone_support(
             index,
             "union type index does not fit u32",
         )?);
+        if !reached.any && !reached.types.contains(&ty) {
+            continue;
+        }
         let Some(members) = emitter.concrete_union_members(ty) else {
             continue;
         };
@@ -651,6 +716,7 @@ impl FunctionEmitter<'_> {
             // ([`Self::held_bounds`]): the frontend leaves a value typed by one of a
             // function to the erased helper.
             Type::TypeParam { .. } => true,
+            Type::Union(_) if self.mir.types.is_part_of_itself(ty) && !visiting.insert(ty) => true,
             Type::Union(members) if self.concrete_union_members(ty).is_some() => {
                 self.all_cloneable(members, records, visiting)?
             }
@@ -658,7 +724,7 @@ impl FunctionEmitter<'_> {
                 let text = rendered()?;
                 if matches!(
                     text.as_str(),
-                    "SmeltDate" | "SmeltRegExp" | "SmeltTypedArray"
+                    "SmeltDate" | "SmeltRegExp" | "SmeltTypedArray" | "SmeltError"
                 ) {
                     return Ok(true);
                 }

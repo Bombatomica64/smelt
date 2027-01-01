@@ -20,7 +20,9 @@
 //! So is an optional property that a view declares and the record does not, when
 //! the record is untyped (`crate::untyped_records`): `{ a: number }` read from an
 //! `any` and seen as `{ a: number; b?: string }` may have a `b` of any type
-//! ([`StrayPlan::may_be_undeclared`]).
+//! ([`StrayPlan::may_be_undeclared`]). So is the `message` of an `Error`, once the
+//! program writes one through an object without a type, or asserts a value without a
+//! type to be an error.
 //!
 //! An `int32` property seen as a `number` is one of them: `1.5` is a `number`
 //! its `i32` does not have, and is not cut to fit.
@@ -68,11 +70,11 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::rc::Rc;
 
 use smelt_hir::type_normalize::peel_optional;
-use smelt_hir::{Absence, Symbol, Type, TypeArgumentValue, TypeId};
+use smelt_hir::{Absence, AsyncOp, Symbol, Type, TypeArgumentValue, TypeId};
 use smelt_mir::stray_properties::{
     OpenKeys, PropertyKey, StrayProperties, instance_writes, only_absence, property_writes,
 };
-use smelt_mir::{Callee, Mir, MirField, Operand, Place, Rvalue, Statement, Terminator};
+use smelt_mir::{Callee, Mir, MirBody, MirField, Operand, Place, Rvalue, Statement, Terminator};
 
 use crate::{
     EmitError,
@@ -87,6 +89,61 @@ use crate::{
     },
     viewed_handles::viewed_handles,
 };
+
+/// Whether `class` is `Error` or another error class of the language.
+fn is_error(mir: &Mir, class: Symbol) -> bool {
+    crate::stdlib::stdlib_class_of_class_symbol(mir, class)
+        == Some(smelt_stdlib::StdlibClass::Error)
+}
+
+/// Whether the program takes a value without a type to be an error: it asserts one
+/// (`e as Error`) where no `instanceof` found it to be, or gives what a promise rejects
+/// with to a function of an error.
+fn asserts_errors(mir: &Mir) -> bool {
+    let holds_error = |ty: TypeId| {
+        crate::untyped_records::records_within(mir, std::iter::once(ty))
+            .into_iter()
+            .any(|class| is_error(mir, class))
+    };
+    let has_type = |body: MirBody<'_>, operand: &Operand, holds: &dyn Fn(TypeId) -> bool| {
+        operand
+            .place()
+            .map_or_default(|place| crate::untyped_records::place_type(mir, body.locals, place))
+            .into_iter()
+            .any(holds)
+    };
+    let from_untyped = |body: MirBody<'_>, value: &Operand, target: TypeId| {
+        holds_error(target)
+            && has_type(body, value, &|ty| {
+                mir.types.get(peel_optional(&mir.types, ty).0) == Some(&Type::Unknown)
+            })
+    };
+    let extends_error =
+        |class: Symbol| (mir.class_mro(class).into_iter()).any(|base| is_error(mir, base));
+    if smelt_mir::asserts_class(mir, &from_untyped, &extends_error) {
+        return true;
+    }
+    mir.bodies().any(|body| {
+        let takes_error = |reaction: &Operand| {
+            has_type(body, reaction, &|ty| {
+                matches!(mir.types.get(ty), Some(Type::Function(function))
+                    if function.params.first().is_some_and(|given| holds_error(*given)))
+            })
+        };
+        let is_moved = |statement: &Statement| {
+            matches!(statement, Statement::Assign { dest, value: Rvalue::Use(value) }
+                if crate::classify::declared_local_type(body.locals, *dest)
+                    .is_some_and(|target| from_untyped(body, value, target)))
+        };
+        body.blocks.iter().any(|block| {
+            block.statements.iter().any(is_moved)
+                || block.values().any(|computed| {
+                    matches!(computed, Rvalue::AsyncOp { op: AsyncOp::Then | AsyncOp::Catch, args }
+                        if args.iter().any(takes_error))
+                })
+        })
+    })
+}
 
 /// Every property written or deleted through a record type, by record and name.
 /// A key computed at run time may name any property.
@@ -215,9 +272,9 @@ fn stated_parameters(mir: &Mir, callee: &Callee) -> Vec<(usize, TypeId, TypeId)>
 }
 
 /// Each generic record with the concrete type arguments the program sees it at:
-/// those a type names, and those a call's type arguments give a parameter of
-/// its callee.
-fn instances(mir: &Mir) -> HashMap<Symbol, Vec<Vec<TypeId>>> {
+/// those a type names, those a call's type arguments give a parameter of its callee, and
+/// those of a slot over type parameters that the callee erases.
+fn instances(mir: &Mir, views: &StructuralViews) -> HashMap<Symbol, Vec<Vec<TypeId>>> {
     let mut found: HashMap<Symbol, Vec<Vec<TypeId>>> = HashMap::new();
     let mut see = |ty: TypeId| {
         let payload = peel_optional(&mir.types, ty).0;
@@ -247,6 +304,7 @@ fn instances(mir: &Mir) -> HashMap<Symbol, Vec<Vec<TypeId>>> {
             }
         }
     }
+    views.erased_instances().for_each(see);
     found
 }
 
@@ -302,9 +360,9 @@ pub(crate) struct StrayPlan {
     mistyped: bool,
     /// The classes that the program writes such a value through an instance of.
     through_instances: HashSet<Symbol>,
-    /// The methods with a slot in their object that the program never assigns, when it
-    /// writes such a value through an instance: the slot holds the method itself.
-    unassigned_slots: HashSet<Symbol>,
+    /// The methods with a slot in their object that the program assigns, when it writes
+    /// such a value through an instance: the slot may hold another function.
+    assigned_slots: HashSet<Symbol>,
     /// The records some of these properties hold, and the types they are seen as
     /// ([`records`]).
     records: BTreeSet<u32>,
@@ -330,7 +388,7 @@ impl StrayPlan {
             .collect();
         if !targets.is_empty() && views.has_converted_fields() {
             let written = written_properties(mir);
-            let named = instances(mir);
+            let named = instances(mir, views);
             for target in targets.iter().copied().map(Symbol) {
                 let at = named.get(&target).map_or(&[][..], Vec::as_slice);
                 plan.find(mir, views, target, &written, (at, &named));
@@ -341,11 +399,11 @@ impl StrayPlan {
         let keys = OpenKeys::of(mir);
         if plan.writes_through_instances() {
             let writes = property_writes(mir);
-            plan.unassigned_slots = mir
+            plan.assigned_slots = mir
                 .classes
                 .iter()
                 .flat_map(|class| crate::classes::own_virtual_slot_names(mir, class))
-                .filter(|slot| !keys.assign(*slot, &writes))
+                .filter(|slot| keys.assign(*slot, &writes))
                 .collect();
         }
         plan.find_in_open_records(mir, &keys);
@@ -359,6 +417,7 @@ impl StrayPlan {
         }
         plan.mistyped = !plan.stored.is_empty();
         plan.keep_undeclared(mir, views, &targets);
+        plan.keep_error_texts(mir, &keys);
         plan.find_in_sides(mir, views);
         let stored: Vec<(u32, u32)> = plan.stored.iter().copied().collect();
         for (record, field) in stored {
@@ -414,6 +473,40 @@ impl StrayPlan {
                     self.stored.insert((source.0, field.name.0));
                 }
             }
+        }
+    }
+
+    /// Adds the texts of the error classes of the language that may be something else:
+    /// the program may overwrite one through an object without a type, or asserts a
+    /// value without a type to be an error, which it need not be. Every value of such a
+    /// class is that object.
+    fn keep_error_texts(&mut self, mir: &Mir, keys: &OpenKeys<'_>) {
+        let is_asserted = asserts_errors(mir);
+        if !is_asserted && !keys.has_untyped_writes() {
+            return;
+        }
+        let classes: Vec<Symbol> = (mir.types.all().iter())
+            .filter_map(|ty| {
+                let Type::Class { name, .. } = ty else {
+                    return None;
+                };
+                is_error(mir, *name).then_some(*name)
+            })
+            .collect();
+        let Some(text) = mir
+            .types
+            .lookup(&Type::String)
+            .filter(|_| !classes.is_empty())
+        else {
+            return;
+        };
+        let texts = ["name", "message", "stack"]
+            .into_iter()
+            .filter_map(|name| mir.symbols.lookup_rendered(name, name))
+            .filter(|field| is_asserted || keys.write_untyped(*field, text));
+        for field in texts {
+            self.undeclared
+                .extend(classes.iter().map(|class| (class.0, field.0)));
         }
     }
 
@@ -687,10 +780,15 @@ impl StrayPlan {
         self.stored.contains(&(owner.0, field.0))
     }
 
-    /// Whether the slot of the method `slot` holds the method in every object, in a
+    /// Whether the slot of the method `slot` holds another function in some object, in a
     /// program that writes one through a view of an instance.
-    pub(crate) fn holds_the_method(&self, slot: Symbol) -> bool {
-        self.unassigned_slots.contains(&slot)
+    pub(crate) fn replaces_method(&self, slot: Symbol) -> bool {
+        self.assigned_slots.contains(&slot)
+    }
+
+    /// Whether the slot of any method does ([`Self::replaces_method`]).
+    pub(crate) fn replaces_methods(&self) -> bool {
+        !self.assigned_slots.is_empty()
     }
 
     /// Whether the program writes one through a view of an instance.

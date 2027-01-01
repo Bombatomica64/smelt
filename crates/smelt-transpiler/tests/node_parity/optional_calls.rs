@@ -60,7 +60,7 @@ fn optional_calls_on_host_objects() -> TestResult {
     let listen = generated_fn(&program, "listen")?;
     ensure(
         matches!(
-            (listen.find("signal.as_ref().map_or(true"), listen.find("next__module_main()")),
+            (listen.find("signal.is_none()"), listen.find("next__module_main()")),
             (Some(tested), Some(argument)) if tested < argument
         ),
         format!("the receiver is not tested before the call:\n{listen}"),

@@ -181,7 +181,7 @@ fn global_interfaces() -> TestResult {
         ("Extra", "z: f64, own: Option<Local>, w: Option<JsString>,"),
         ("Env", "host: JsString, port: f64,"),
         ("Deep_Leaf", "n: f64, m: f64,"),
-        ("global_Mine", "g: f64,"),
+        ("Global_Mine", "g: f64,"),
         ("Mine", "l: JsString,"),
     ] {
         ensure_stores(&program, record, fields)?;

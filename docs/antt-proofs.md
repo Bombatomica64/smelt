@@ -59,6 +59,7 @@ integers, for any number of variables. A fact is `x - y <= c`; variable 0 is the
 | `Integers` | `Range` in `integer_range/arithmetic.rs` | On top of `Int32`: `quotient_sound`: the integer division is `Math.floor(a / b)` for `0 <= a < 2^53` and `b >= 1`. `imul_sound`, `shifted_left_sound`, `or_sound`, `xor_sound`, `shifted_right_sound`: the range holds what JavaScript gives. `imul_exact`, `shl_exact`: where the exact result is an int32, nothing wraps. `unsigned_form`: `(x & 4294967295) >> c` is `x >>> c` |
 | `Copies` | `integer_range/allocated.rs`: which locals hold the same number, and what `new Array(n)` says of `n` | `copy_sound`, `forget_sound`, `merge_sound_left`, `merge_sound_right`: locals known to be equal are. `allocated_length`: once the allocation has returned, `n` is a whole number up to 2^32 - 1. `sum_same`, `difference_same`: a sum of `n` and a constant other than 0 is that of its length, for `-0` too |
 | `Turns` | `callbacks` in `integer_range/callbacks.rs`: which callbacks get their index from a list operation alone, and what the parameter holds | `position_sound`: where the answer is `position`, every call gives a whole number from 0 to 2^32 - 2, never `-0`, whatever order the statements run in and however often. Nothing is said of the length the list has at the call, which the callback may have changed. `parameter_sound`: that range joined with what is known of the values the body assigns holds every value of the parameter. The Rust asks for more: each local that holds the closure is read once |
+| `Counted` | `integer_range/counters.rs`: a counter that nothing compares, bounded by how often its steps can run | `visits_of_sound`: where a clock steps one way on every turn and is between two numbers whenever it does, the head of the loop runs at most once more than there are numbers between them. `runs_of_sound`: in loops in loops these counts multiply. `stretched_sound`: what the rule claims of the counter is so at every point of every run, in doubles, whichever steps run and in what order. `before_sound`: where it is about to step there is room for that step. `down_is_up`: `c - d` is `c + -d`, for 0 too. The values, the length of a list that grows while it is walked and the end of a loop are any at run time. That the graph has the shape the rule asks for (a step on every turn, one way into each loop) is tested, not proved |
 | `Exact` | `integer_range/related.rs`: ranges from bounds between `number`s that are only integers if those bounds hold | `stays_exact`: if every step makes an exact integer wherever the bounds hold, then no step of a machine that computes in doubles makes anything else, and the bounds hold all along |
 | `View` | `absent_edges_refused` in `structural_views.rs`, `keep_undeclared` in `stray_storage.rs`, `read_kept_values` in `wide_reads.rs` | `answers_sound`: where a record is seen as one with a property the record does not declare, every object that gets there was built with a type that the property's type widens, if it had one, and whatever was written to it through a type since is of a type that fits: one of the two widens the other. Where code without a type may have written it, the view keeps the value. `loose_is_read`: a use that takes any value then reads the value the object holds, of whatever type. `narrow_reads_it`, `narrow_throws`: a use that needs the declared type gets such a value, or throws |
 | `Handles` | `viewed_handles` and `built_handles` in `viewed_handles.rs`: which handles of a generic class are read as the object itself | `viewed_sound`: a place whose type no conversion ends at never holds a view. `built_sound`: nor does one that only gets objects built here, or what another such place holds. `record_sound`: so where the answer is `record_itself`, no run leaves a view in the place, whatever the order of its assignments. For `instance_writes` in `instance_writes.rs` and `find_in_instances` in `stray_storage.rs`, `written_sound`: where a property is not marked for the objects of an instantiation (`Holder<number>`), whatever handle the program writes it through (`Holder<unknown>`), the value is of a kind the property has there |
@@ -73,13 +74,14 @@ integers, for any number of variables. A fact is `x - y <= c`; variable 0 is the
 | `Called` | `SlotFunctions::functions` in `slot_function_names.rs` and the groups of `untyped_fields.rs`: which functions a called or converted value can be | `known_sound`: at every read of a slot, a member, an answer, or what a local or a closure took from one earlier, whatever has run before, the function found is in the set, or the set is not known. `only_sound`: so where all of the set take the arguments as the call gives them, the function called does. It is what `class_receivers.rs` leaves the receiver of a static call out by: all of the set ask for none. `unknown_refused`: where the set is not known, the answer is no. `one_item_sound`: where all of the set are values of one generic function, so is the function found; a read that finds none is not spoken of, so an absent value stays absent. `open_sound`: an object that code without types has is open at every record type it is seen as |
 | `Answer` | a whole query | `answer_proved`, `answer_unproved`, `answer_unreachable`: what each answer means |
 | `Cycle` | `traced_components` in `cycle_collection.rs`: which types carry the cycle collector | `early_only`: references made while nothing points to their source never close a cycle. `plain_sound`: an object of a type the program answers `plain` is on no cycle of references. `late_closes`: a run with a late reference can make a cycle, so the model does not rule them all out |
+| `Relate` | `Relation` in `relation.rs` of `smelt-hir`, and `known_union` in `recursive_union.rs`: does one type that is part of itself relate to another (is one assignable to the other, are they one type), when the question comes back to the same two types? | `relates_sound`: after a yes, which may rest on itself, the accepted pairs carry each other, and `depth_sound`: so the two types relate at every depth. `refused_sound`: a no has a finite reason, whatever was assumed around it. `never_both`: so each answer is the only right one. `carried_sound`: this holds after every question asked of one `Relation`, since a refused pair takes back what was accepted inside it |
 | `Registry` | `SmeltCcGraph` and the slots in `runtime/cycle_collector.rs`: which objects a collection frees | `freed_is_unreached`: no reference from outside the registry, and none that an object has without reporting it, leads to an object that is freed; one that could not be read is kept with what it reaches. `unreached_is_freed` and `garbage_is_found`: after any run that makes, links, unlinks, copies, drops and frees, each object that nothing leads to is at its slot and is freed. `slots_name_one`: a slot used again never names two live objects. `edges_of_a_slot`: the edges counted for a slot are those to its object. `part_of_owner`, `buffer_of_owner`, `no_more_kept`: counting a buffer with one handle as part of its owner frees nothing more and keeps nothing more |
 | `Endless` | `find` in `endless_params.rs` of `smelt-hir`, with `edges_on_cycles` in `strong_components.rs`: which type parameters of records and classes have no end of instances (`interface Nest<T> { next?: Nest<T[]> }`), so that they are erased | `kept_ends`: from an instance of a parameter that is kept, each step to an instance it holds grows no more often than the parameter has others below it, so it needs finitely many. `erased_grows`: an erased one comes back to itself having grown as often as one likes, so nothing is erased that Rust could write out |
 | `Default` | `fields_to_unset` and `settle_literals` in `smelt-mir`'s `unset_fields`: which class fields are options, and which are in the struct literal | `defaults_end`: when a field stays plain only if every record its default makes was finished earlier in the walk, the default of every record ends. `settled_stored`: a field stored on every way to the literal is stored in every state past it, so no default stands in for it |
 | `Promised` | `with_loaded` in `absent_reads.rs`, `takes_namespace` in `module_graph.rs`: does a read through the namespace of a module that code asks for find what the module assigns? | `promised_sound`: where nothing imports the namespace itself, code that has it finds every binding assigned that evaluating the module assigns. `imported_early`: one import of it is enough to have it before. That the walk of the body finds what it assigns is tested, not proved |
 | `Seen` | `seen_as` in `record_views.rs`: is an object seen at another record type one object there, though its properties hold records that are seen at others in turn? | `viewed_sound`: where the plan answers `viewed`, no chain of reads through the view, however long, comes to a property the object does not answer. So a type that holds itself may be taken for a view while it is asked, and nothing is copied at any depth |
 | `Open` | `keep_open` and `store_open` in `stray_properties.rs`: may a read of a named property take what its field holds, when the type has an index signature beside it (`{ [k: string]: number \| string; count: number }`)? | `direct_sound`: where the answer is `direct`, every run leaves the property's value in the field, and it fits. `checked_sound`: a read that asks first gives what JavaScript's object holds, at the declared type, or throws. `place_sound`: whatever ran, the field and the value kept beside the record are together what the object holds, so no write is lost. `entry_sound`: with nothing beside the record, what the dictionary of the undeclared properties has under a key is the property, which `SmeltKeyed` (`keyed_record.rs`) relies on; `open_key_sound`: a key that is no declared name is there or nowhere; `named_key_sound`: a declared name is its field; `part_stays_open`: a write never puts a declared name there. `whole_sound`: a use that takes any value (`kept_reads.rs`) gets what the object holds and never throws; `either_sound`: it does so too when it takes the field's value of an object that keeps nothing for the property (`Rvalue::PropertyKept`), and `plain_sound`: that value is of the declared type; `wider_sound`: a slot of a wider type gets it where its type has the value, or throws; `fallback_sound` and `fallback_typed`: `o.v ?? other`, or a default, of a value read at the answer's type and the absences it replaces (`Uses::fallback_slots`) answers what JavaScript does, of the answer's type, and `default_keeps_null`: the two differ where a `null` is kept; `answer_sound`: an answer taken from the declared type (`typeof o.v`) is the value's own, because `asking_kept_properties` in `prepared.rs`, through `Crate::asking_values` in `krate.rs`, keeps it only for a `direct` read. A `TypedDict` (`typed_dicts.rs` of the Python front end) rests on `named_key_sound`, `open_key_sound` and `part_stays_open` with nothing beside the record: a declared key is its field and any other is in `smelt_rest`. `order_sound`: whatever keys were added and removed, `smelt_order` lists each key the fields say is there once, and no other, so its text and a loop agree with a read. `opens_sound`: a record whose signature holds exactly the property's type needs the question only where the program deletes by a key that may be the name (`OpenKeys::leave_stray`), since every other computed write then fits the field |
-| `Names` | `of` in `untyped_names.rs`: which records' objects can have a name without a type, so that a write through `any` may put any value in their properties | `typed_sound`: where the names that meet are in one group, a property has one group whichever of the object's records it is read or written by, and what an untyped object holds is untyped, no object with a name outside the untyped group ever gets a name without a type, whatever the program did before. `marked_sound`: the same for the answer, which checks its groups |
+| `Names` | `of` in `untyped_names.rs`: which records' objects can have a name without a type, so that a write through `any` may put any value in their properties | `typed_sound`: where the names that meet are in one group, a property has one group whichever of the object's records it is read or written by, and what an untyped object holds is untyped, no object with a name outside the untyped group ever gets a name without a type, whatever the program did before. `marked_sound`: the same for the answer, which checks its groups. `wider_sound`, `wider_typed`: where the answer for a `Map` or `Set` type is no, nobody ever has such a container at another type, or at none, so the program needs no runtime for one seen wider |
 | `Plain` | `is_plain` and `marked_places` in `plain_text.rs`: can the first text of a `console` call hold a `%`, which makes it a format? | `plain_sound`: where the plan answers `printed`, the variable holds no `%` at any point of any run, whatever order the assignments run in and however often. `slice_taken`: a slice of a text holds no `%` of its own |
 | `Added` | `Groups::settle_calls` in `added_properties.rs`: where is an object seen that code without its type adds a property to? | `written_sound`: with the marks of the functions taken up to their callers first and down into the functions after, every place such an object is seen at is marked, whatever the calls hand on and give back. That the statements of one function join what they move is tested, not proved |
 | `Variants` | `held_texts` and `holds_only` in `literal_variants.rs`, `Places` in `places.rs` and the `moves` lines of the op table: which variables, properties, list elements, map keys, parameters and results of a union of string literals may be a Rust enum | `variants_sound`: where the plan answers `variants`, whatever is stored there, under any other name it has, is one of the texts of its union, at every point of every run, for any run-time data and whatever order the statements run in and however often. `decide_sound`: the same for the texts the compiler finds. `grouped_sound`: the same for the groups of places it finds, where a place is a position in a type and a group is what holds the same storage. `line_covers`: what an operation such as `push` stores is among the definitions its line in the op table stands for. `taken_covers`: where a union is told apart, what is in an arm that enters the other type is among the definitions there. `viewed_follows`: an object that goes through a record that does not declare the property is still followed, however many records come before it. A text a program casts, reads from outside or writes through a wider type is not taken on trust: it makes the variable a string. `spelled_back`: an enum value gives its text back, and `same_variant`: two are the same exactly where the texts are, so `===`, `switch` and keys may use the enum |
@@ -87,6 +89,7 @@ integers, for any number of variables. A fact is `x - y <= c`; variable 0 is the
 | `Moved` | `move_to_row` and `giving_back` in `py_wide.rs`: a dictionary with no static type that is read as a `TypedDict` leaves its entries in the struct and works on them there | `one_sound`: whatever is read and written, through either name, both find the entries CPython's one dictionary has, and a write that raises changes nothing. `row_sound`: the struct always holds a value of the declared type for each required key, so a typed read needs no check |
 | `Installed` | when a call of a member added to a built-in's prototype needs no check: `early_reads` and `uninstalled_reads` in `module_graph.rs` | `installed_sound`: if `early` has every function named before the assignment, and what those name, then code that can call any other function finds the member. `direct_sound`: `decide` says `direct` only for such a function, in every run and at each point of it |
 | `Receiver` | `Graph::clearing` in `this_channel/entered.rs`: which frames clear the channel that carries `this` to a call | `takes_its_own`: a function that reads `this` finds what the call that entered it supplied, a receiver (its own frame's, handed on, too) or none, whatever calls came before and however they ended. The sets the rule reads are not trusted: the theorem holds for any that `settled` accepts |
+| `Rows` | `columns.rs` in `smelt-mir`: which lists of records are stored as one array for each field | `run_once`: no object is in two places of a list or two lists. `run_same`: each stored record is what JavaScript's object is, whatever is made, moved, dropped and written. `name_reads`: a name that holds the position of an element finds its object. `copy_reads`: a copy of an element answers every read as the object does, as long as nothing writes that object. Conditions 1 to 3 of [the rule](design/columns.md) are what makes a program such a run without a write; the split into fields itself is `soa-rs`'s and is trusted |
 | `Requests` | `grows_from` and `embeds` in `instances.rs`: a body that asks for its own function at a type one asked for before is embedded in does not get it | `asking_ends`: every way of asking ends, whatever the bodies ask for. `taken_sound`: what the check takes is what the theorem calls taken |
 
 `close`, `step`, `merge`, `implies`, `covers` and `answer` are programs. The theorems are about
@@ -127,7 +130,8 @@ There is no axiom and no hole. Notes on the edges:
 | `Places` | what the paths of fields add to `Sharing` | `whole_valid`, `whole_reads_same`: a program that names whole variables only is asked what the model without paths asked, so what was proved for it still holds. `beside_owned`, `beside_lent`: parts beside each other are never in each other's way. `overlap_owned`, `overlap_lent`: a part and one inside it always are, whichever way round. `stored_unused`: after a store into a part nothing uses what was there. `lent_part_changed`, `lent_part_stored`, `lent_part_moved`, `moved_part_read`, `stored_through`, `moved_through`: without the clash named, a program that reads a wrong value would pass, for any two paths that overlap |
 | `Fewest` | what a right answer costs at least | `at_least`: conflicts with no site in common add up, for any weights. `fewest`: an answer that costs as much is the cheapest of its class. `clash_stays`: a clash is there under every answer that makes the same choices |
 | `Objects` | `object_equality.rs`: what Python's `==` says of two values of different types where one is an instance of a class, so that no erased copy of the two is compared | `pair_sound`: what the classes of two objects say of them is so, whatever their `__eq__` returns, whichever is asked first. `decide_sound`: so is the verdict on two slots, for any objects of the classes below theirs. `never` means unequal, `object` equal exactly when they are one object, and `asks` says nothing. `inside_sound`: the same in a container, where one object equals itself. `itself_sound`: an object held by handle equals itself by its own `==`, unless `may_differ_from_itself` says it may not, so a search of a list needs no other test |
-| `Crossed` | the casts of `for_each_erased_flow` in `classify.rs`, asked by `elements_crossing_from` in `list_links.rs`: which lists are taken out of erased values | `crosses_sound`: a value whose type is made of nothing erased gives up no erased array, and every list that is taken out of another value is recorded. `plan_sound`: the same for all casts of a program |
+| `Unread` | `void_results.rs` in `smelt-ts-types`: may a program drop what its functions answer through a type that says `void`? | `quiet_sound`: functions whose returns give nothing, or what another of them answers, answer nothing, however they call each other. `unread_sound`: where every call of type `void` that is read runs such a function, the program shows the same without the answers. `reading_differs`: one other read is enough for the two to differ. Which calls are read, and that a name holds the function it was declared with, are tested, not proved |
+| `Crossed` | what `for_each_erased_crossing` in `classify.rs` hands from one type to another, asked by `elements_crossing_from` in `list_links.rs`: which lists are taken out of erased values | `crosses_sound`: a value whose type is made of nothing erased gives up no erased array, and every list that is taken out of another value is recorded. `plan_sound`: the same for all that a program hands on |
 
 ## What stays trusted
 
@@ -259,7 +263,10 @@ The proofs do not show that the Rust is correct. Trusted are:
   none of their operands, what a call hands on, `Taken` (a value of which only the properties are taken), and that a
   value fresh from `JSON.parse` which is only moved has no second name (`fresh_values`). Also that a value of type `A`
   in a slot of type `A | B` is not read as a `B`: a test of the program tells them apart. A mistake there reads an old
-  value: a **wrong value**;
+  value: a **wrong value**. For containers: that `differs` in `untyped_names/containers.rs` compares a
+  container's type wherever it goes, and that the op table's `moves` lines say what an operation does with one. A
+  mistake there leaves out a runtime that the program calls: the generated crate **does not compile**, or a container
+  is copied where it is seen wider: a **wrong value**;
 - for `Moved`: that every access to the dictionary asks the struct first or takes the entries back (`js_map.rs`), and that
   `stores_through_a_wider_name` (`seen_at.rs`) finds every place where a dictionary may be read as a `TypedDict`,
   a call of the program's own code through a dynamic value included. In a program where it finds none the read makes a
@@ -297,10 +304,14 @@ The proofs do not show that the Rust is correct. Trusted are:
   The front end says of a written `__eq__` that it takes nothing for equal but related classes
   (`asks_only_relatives`), and marks a `TypedDict` and a named tuple. That a slot of a class type holds no object
   of a class that is not below it, a named tuple or an `IntEnum` included. A mistake there is a **wrong value**;
-- for `Crossed`: that the type of a cast's operand is the type of the place it was stored in (`stored_type`), and that the
-  parts of a type are its arguments, its children and the fields of its record. Only casts are proved. A value that
-  is *moved* to a slot of another record type counts as erased only where the whole of it is, so a list in an
-  erased field of it is copied: `const tight: Tight = loose as Tight` loses a push;
+- for `Crossed`: that the type of a value that is handed on is the type of the place it was stored in (`stored_type`),
+  that the parts of a type are its arguments, its children and the fields of its record, and that
+  `for_each_value_flow_into_parts` names every place a value goes to. A value that goes from a union to one of its own
+  arms, or back, is not taken apart (`is_arm_of`), so no list is taken out of it. Nor is one where the
+  two types are the same once a type parameter of either stands for what the other has in its place
+  (`is_an_instance_of`): what a body does with those is asked of each body (`elements_of_type_parameters`). A function is
+  not proved: its parameters cross the other way (`Crossing::turned`), and the array of a rest parameter is new at each
+  call, so only its items cross, both of which `tests/list_crossing_tests.rs` pins;
 - **AnTT**: its kernel, its elaborator, and its native big-number arithmetic (the extension `nat`).
   It is a young tool, and its own documents list known ways to a false statement;
 - that the statements say what we mean. Review them as you would a specification.
@@ -397,6 +408,20 @@ has sorted `thresholds`. A Rust test skips `mul` until `Interval` has one.
 - `endless`: those without an end of instances. One missing is a **compiler that does not stop**.
 
 The Rust test is `the_endless_parameters_are_those_of_the_shared_cases` in `endless_params/tests.rs`.
+
+### `relations.json`
+
+```json
+{"name": "taken_back_with_what_it_rests_on", "pairs": {"A-B": ["all", "C-D", false], "C-D": "A-B"},
+ "asks": [["A-B", "refused"], ["C-D", "refused"]]}
+```
+
+- `pairs`: what each pair of types needs to relate: `true`, `false`, another pair, or `["all", x, y]` (every arm) and
+  `["any", x, y]` (one of the arms) of such needs.
+- `asks`: questions put to one `Relation`, one after the other, and the answers. `"relates"` for a pair that does not is a
+  value read **as a type it is not**; `"refused"` for one that does refuses a program that is right.
+
+The Rust test is `the_answers_are_those_of_the_shared_cases` in `relation.rs`.
 
 ### `defaults.json`
 
@@ -754,9 +779,10 @@ The Rust test is `the_groups_are_those_of_the_proof` in `untyped_names/tests.rs`
 {"name": "held_by_value", "classes": {"A": [], "B": ["A"]}, "by_value": ["A", "B"], "pair": ["A", "B"], "answer": "asks"}
 ```
 
-- `classes` gives the bases of each class, `says` its own `__eq__` where it has one: `fields` (a dataclass), `relatives` (a
-  written one that takes only related classes for equal), `written` (any other), or `int`, `tuple`, `dict` (an `IntEnum`,
-  a named tuple, a `TypedDict`).
+- `classes` gives the bases of each class, where `int` and `tuple` make it an `IntEnum` or a named tuple.
+- `says` gives the `__eq__` of its own, where it has one: `fields` (a dataclass), `relatives` (a written one that takes only
+  related classes for equal), `written` (any other), or `int`, `tuple`, `dict` (an `IntEnum`, a named tuple, a `TypedDict`).
+  What `relatives` declines in an `IntEnum` or a named tuple is left to the builtin type, so there it counts as `written`.
 - `by_value` names the classes whose instances a slot holds by value.
 - `pair`: the types of the two values, classes or `int`, `tuple`, `dict`.
 - `answer`: `"never"` if no two such values are equal, `"object"` if they are when they are one object, else `"asks"`.
@@ -765,6 +791,16 @@ The Rust test is `the_groups_are_those_of_the_proof` in `untyped_names/tests.rs`
   is not equal to itself, else `"itself"`. `"itself"` where the file says `"differs"` is a **wrong value**.
 
 `tests/object_equality_tests.rs` writes each case as a Python program.
+
+### `counted.json`
+
+```json
+{"name": "loops_multiply", "starts": [0, 0], "steps": [{"adds": [1, 1], "clocks": [[0, 3], [1, 2]]}], "result": [0, 15]}
+```
+
+What a counter can hold that is set to a number in `starts` and changed by `steps`. Each step adds a number in
+`adds`, in loops whose clocks are in `clocks` before each of their steps, the outermost first. `result` is the
+range of the counter, or `null` where it may pass 2^53. `integer_range/counters/tests.rs` runs the cases.
 
 ### `crossed.json`
 
@@ -775,11 +811,11 @@ The Rust test is `the_groups_are_those_of_the_proof` in `untyped_names/tests.rs`
 
 - `types`: `"erased"`, `{"list": item}`, `{"record": [part, ..]}` or `{"union": [part, ..]}`. A name that is not there is a type
   without parts.
-- `casts`: the type of each value that is cast, and the type it is cast to.
+- `casts`: the type of each value that is handed on, by a cast or by a plain assignment, and the type it gets there.
 - `answer`: `"linked"` if a list of items of the type `ask` is taken out of an erased value, else `"copied"`. `"copied"` where the
   file says `"linked"` loses a write: a **wrong value**.
 
-`tests/list_crossing_tests.rs` writes the types as a TypeScript program and adds the casts to its MIR.
+`tests/list_crossing_tests.rs` writes the types as a TypeScript program and adds to its MIR the casts, then the assignments.
 
 ## How to write one
 
@@ -1022,6 +1058,17 @@ For what is written through a handle (2026-12-31). Refused by the lemma under `w
 And in the Rust, by the shared cases: a copy that always counts as built (6 cases), and an assignment in a closure
 of a closure that is not seen (2).
 
+In `Counted` (2027-01-01). Each was refused by the theorem or lemma named; those marked `*` by a shared case too.
+
+| Planted | Refused at |
+| --- | --- |
+| a head that runs no more often than its clock steps `*` | `visits_of_sound` |
+| a step that counts by its smallest amount upwards `*` | `step_above` |
+| steps down that do not count `*` | `step_below` |
+| a range past 2^53 `*` | `stretched_sound` |
+| loops in loops that do not multiply `*` | `product_nonneg` |
+| a clock that may stand still | `seen` |
+
 In `Tuples` (2026-12-25). Each was refused by the theorem named; those marked `*` by a shared case too.
 
 | Planted | Refused at |
@@ -1167,6 +1214,9 @@ In `Names` (2026-12-29):
 | the answer is always "never"; it is given without the check | `marked_sound`, both | 10; none |
 | the groups are found without the types of a shared property | | 3 |
 | the groups are found without what a record holds | | `what_it_holds` |
+| `wider` does not ask for a name without a type (2026-12-31) | `wider_sound`, `wider_typed` | 1 |
+| `wider` does not ask for another name in the group | `wider_sound`, `wider_typed` | 2 |
+| `wider` asks the groups as they were before anything met | `wider_sound` | 2 |
 
 And in the Rust (2026-12-30), where the programs of `untyped_names/tests.rs` or a fixture see it:
 
@@ -1185,6 +1235,12 @@ And in the Rust (2026-12-30), where the programs of `untyped_names/tests.rs` or 
 | a thrown value keeps its type | "a thrown value" |
 | a computed key names no property (`OpenKeys::names`) | `untyped_writes`, `open_records` |
 | a value of no known type always fits (`OpenKeys::write_untyped`) | `assigned_through_any` |
+| a `Map` or `Set` beside others in an operation is not asked about (2027-01-01) | "one put into an untyped entry", "one pushed to a list", "one that an operation nobody described gives" |
+| a container that goes to a slot of another type is not compared | "an argument", "a wider entry type" and 16 more; shared cases |
+| an operation nobody described leaves a container its type | "one that an operation nobody described gives" |
+| a union that is no enum leaves a container its type | "one in a union with a function of a value that may be absent" |
+| a property that holds nothing but a container is left out of its record | "a property at two records" |
+| what an object without a type holds is not asked about | "an object that holds one" and others |
 
 A closure that goes to a slot of another function type meets it too. No test of codegen has
 one there, so nothing sees that condition planted.

@@ -612,44 +612,30 @@ impl ModuleBuilder<'_> {
     /// value can be an exception constructor argument and the operand of
     /// `str()`, `repr()` and an f-string interpolation.
     fn has_python_text(&self, ty: TypeId) -> bool {
-        match self.ctx.krate.types.get(ty) {
-            // The type argument writes the text of a type parameter's value.
-            Some(Type::PyInt | Type::Float | Type::Bool | Type::PyStr | Type::PyValue | Type::None(_) | Type::TypeParam { .. }) => true,
-            Some(Type::Optional(item, _) | Type::List(item) | Type::Set(item)) => self.has_python_text(*item),
-            // A union of such members writes its live member's text (the
-            // emitter's `union_has_py_repr` holds the same condition).
-            Some(Type::Union(union_members)) => {
-                let members = union_members.clone();
-                members.iter().any(|member| self.is_python_only_type(*member))
-                    && members.iter().all(|member| {
-                        !matches!(self.ctx.krate.types.get(*member), Some(Type::Union(_))) && self.has_python_text(*member)
-                    })
+        let types = &self.ctx.krate.types;
+        !types.search(ty, |part, kind| match kind {
+            Type::PyInt | Type::Float | Type::Bool | Type::PyStr | Type::PyValue | Type::None(_) | Type::TypeParam { .. } => Step::Past,
+            Type::Optional(..) | Type::List(_) | Type::Set(_) | Type::Dict(..) => Step::Into,
+            Type::Union(members) => {
+                let is_printed = members.iter().any(|member| self.is_python_only_type(*member))
+                    && !members.iter().any(|member| matches!(types.get(*member), Some(Type::Union(_))));
+                Step::found_or_into(!is_printed)
             }
-            // The runtime writes the `repr` of a tuple of up to six elements.
-            Some(Type::Tuple(items)) => {
-                items.len() <= 6 && items.iter().all(|item| self.has_python_text(*item))
-            }
-            Some(Type::Dict(key, value)) => self.has_python_text(*key) && self.has_python_text(*value),
-            // A class instance shows its `__repr__` inside a container, or
-            // what `object` writes: its class and its address.
-            Some(Type::Class { args, .. }) if self.py_collection_item_type(ty).is_some() || self.is_read_as_items(ty) => {
-                let items = args.clone();
-                items.iter().all(|arg| self.has_python_text(*arg))
-            }
-            Some(Type::Class { name, .. }) if self.repr_being_written == Some(*name) => true,
-            // The object held at a protocol writes it.
-            Some(Type::Class { .. }) if self.is_protocol_value(ty) || self.library_class_of(ty).is_some() => true,
-            Some(Type::Class { .. }) if self.class_text_method(ty, true).is_some() || self.has_object_text(ty) => true,
-            Some(Type::Class { name, .. }) => matches!(
+            Type::Tuple(items) => Step::found_or_into(items.len() > 6),
+            Type::Class { .. } if self.py_collection_item_type(part).is_some() || self.is_read_as_items(part) => Step::Into,
+            Type::Class { name, .. } if self.repr_being_written == Some(*name) => Step::Past,
+            Type::Class { .. } if self.is_protocol_value(part) || self.library_class_of(part).is_some() => Step::Past,
+            Type::Class { .. } if self.class_text_method(part, true).is_some() || self.has_object_text(part) => Step::Past,
+            Type::Class { name, .. } => Step::found(!matches!(
                 self.ctx.krate.symbols.get(*name),
                 Some(
                     smelt_stdlib::PY_EXCEPTION_CLASS_NAME
                         | smelt_stdlib::PY_EXCEPTION_ARGS_CLASS_NAME
                         | smelt_stdlib::PY_EXCEPTION_VALUE_CLASS_NAME
                 )
-            ),
-            _ => false,
-        }
+            )),
+            _ => Step::Found,
+        })
     }
 
     /// Whether `print` asks for the text of a `ty` as `str(x)` does, instead of
@@ -661,7 +647,7 @@ impl ModuleBuilder<'_> {
             || self.has_object_text(ty)
             || self.py_collection_item_type(ty).is_some()
             || self.is_read_as_items(ty)
-            || self.holds_type_param(ty) && self.has_python_text(ty)
+            || self.ctx.krate.types.mentions_type_param(ty) && self.has_python_text(ty)
     }
 
     /// Whether `ty` is a class of the program that leaves its `repr` to
@@ -676,13 +662,6 @@ impl ModuleBuilder<'_> {
             self.class_mro(name).into_iter().filter_map(|owner| self.class_item_named(owner)).any(|class| matches!(class.kind, ClassKind::DataclassLike { .. }))
         };
         self.class_item_named(name).is_some() && !is_exception && self.class_text_method(ty, true).is_none() && !has_generated_text()
-    }
-
-    /// Whether a value of type `ty` is, or holds, one of a type parameter.
-    fn holds_type_param(&self, ty: TypeId) -> bool {
-        self.ctx.krate.types.get(ty).is_some_and(|kind| {
-            matches!(kind, Type::TypeParam { .. }) || kind.children().any(|child| self.holds_type_param(child))
-        })
     }
 
     /// The method that answers `repr(x)` (`repr`) or `str(x)` for a class

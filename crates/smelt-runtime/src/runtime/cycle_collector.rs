@@ -641,7 +641,7 @@ impl<T: SmeltCcTrace + 'static> SmeltCcTrace for SmeltJsSet<T> {
 
 impl<T: SmeltCcTrace + 'static> SmeltCcTrace for SmeltJsSetStore<T> {
     fn smelt_cc_edges(&self, edges: &mut SmeltCcEdges) { for value in self.entries.iter() { value.smelt_cc_edges(edges); } }
-    fn smelt_cc_clear(&mut self, sink: &mut SmeltCcSink) { sink.keep(::std::mem::replace(self, Self::new()).entries.into_vec()); }
+    fn smelt_cc_clear(&mut self, sink: &mut SmeltCcSink) { sink.keep(::std::mem::replace(self, Self::new())); }
 }
 
 // @smelt:item-end

@@ -75,7 +75,7 @@ use smelt_mir::{Mir, MirClass, MirField};
 
 use crate::classes::{effective_class_fields, find_class};
 use crate::generic_bindings;
-use crate::rust::RustExpr;
+use crate::rust::{FieldInit, RustExpr};
 
 /// The Rust field of a nested inner record that holds its base's inner record.
 pub(crate) const BASE_FIELD: &str = "__smelt_base";
@@ -287,6 +287,9 @@ pub(crate) struct CellImpl {
     /// The method that says whether a closure stored on the instance is shared,
     /// for a class with such closures (`emitter::weak_receiver`).
     pub(crate) closure_check: Option<Method>,
+    /// Which function is the class's method, for each slot that may hold another
+    /// ([`slot_methods`]).
+    pub(crate) slot_methods: Vec<Method>,
     /// In a multiple-inheritance hierarchy, the `impl <A>SmeltFields for
     /// <C>Inner` the trait's field view needs ([`fields_impl_text`]).
     pub(crate) fields_impl: Option<String>,
@@ -620,6 +623,7 @@ pub(crate) fn class_layout(
                 (trait_class, class.name),
                 "::std::cell::RefCell::try_borrow(self)",
             ),
+            slot_methods: slot_methods(mir, context, (trait_class, class.name))?,
             fields_impl,
         });
     }
@@ -677,6 +681,11 @@ pub(crate) fn cell_trait_declaration(
             .as_ref()
             .map(Method::item),
     );
+    methods.extend(
+        slot_methods(mir, context, (class.name, class.name))?
+            .iter()
+            .map(|method| format!("{};", method.signature)),
+    );
     if needs_unknown {
         methods.push(
             "fn into_smelt_unknown_as_concrete(self: ::std::rc::Rc<Self>) -> SmeltUnknown;"
@@ -711,6 +720,46 @@ pub(crate) fn cell_trait_declaration(
         cell_trait_name(&type_name),
         methods.join(" ")
     ))
+}
+
+/// The method of a cell that says which function is the method of the slot `field` (its
+/// Rust name).
+pub(crate) fn slot_method_name(field: &str) -> String {
+    format!("smelt_method_of_{}", field.trim_start_matches("r#"))
+}
+
+/// The methods the cell trait of `class` has for the slots a view asks about
+/// (`crate::emitter::ViewedMethod::Asked`): each answers the method an instance of
+/// `concrete` was built with, its class's own or the one it inherits.
+fn slot_methods(
+    mir: &Mir,
+    context: &crate::emitter::EmitContext,
+    (class, concrete): (Symbol, Symbol),
+) -> Result<Vec<Method>, crate::EmitError> {
+    let Some(own) = find_class(mir, class).filter(|_| context.is_widened_class(class)) else {
+        return Ok(Vec::new());
+    };
+    crate::classes::own_virtual_slot_names(mir, own)
+        .into_iter()
+        .filter(|slot| context.strays().replaces_method(*slot))
+        .map(|slot| {
+            let function = implementing_method(mir, concrete, slot)
+                .and_then(|id| mir.functions.get(usize::try_from(id.0).ok()?));
+            let identity = match function {
+                Some(found) => crate::class_proto::method_identity_expr(mir, found)?,
+                None => None,
+            };
+            let name = slot_method_name(&context.names().field_text(mir, slot));
+            Ok(Method::new(
+                format!("fn {name}(&self) -> SmeltFunctionIdentity"),
+                // An abstract one is no function's.
+                identity.map_or_else(
+                    || "SmeltFunctionIdentity::default()".to_owned(),
+                    RustExpr::into_string,
+                ),
+            ))
+        })
+        .collect()
 }
 
 /// The conversions the cell trait of polymorphic `class` carries toward the
@@ -772,6 +821,7 @@ pub(crate) fn cell_impl_text(
         cells_view,
         upcasts,
         closure_check,
+        slot_methods,
         fields_impl: _,
     } = cell_impl;
     let mut methods = vec![
@@ -800,6 +850,7 @@ pub(crate) fn cell_impl_text(
             .map(crate::record_cell::cells_method_impl),
     );
     methods.extend(closure_check.as_ref().map(Method::item));
+    methods.extend(slot_methods.iter().map(Method::item));
     if let Some(erase_call) = erase {
         methods.push(format!(
             "fn into_smelt_unknown_as_concrete(self: ::std::rc::Rc<Self>) -> SmeltUnknown {{ {}{erase_call} }}",
@@ -1197,7 +1248,7 @@ pub(crate) fn subclass_origins_at(
 }
 
 /// The inner-record literal of reference class `class` from its flat field
-/// initializers `parts` (`"name: value"`, in any order, as every record
+/// initializers `parts` (in any order, as every record
 /// literal of the emitter builds them).
 ///
 /// A class that nests its base (`crate::class_polymorphism`) distributes the
@@ -1209,7 +1260,7 @@ pub(crate) fn inner_literal(
     mir: &Mir,
     context: &crate::emitter::EmitContext,
     class: Symbol,
-    parts: &[String],
+    parts: &[FieldInit],
 ) -> Result<String, crate::EmitError> {
     let type_name = |symbol: Symbol| -> Result<String, crate::EmitError> {
         Ok(context.names().type_name(symbol)?.as_str().to_owned())
@@ -1217,14 +1268,14 @@ pub(crate) fn inner_literal(
     let polymorphic = context.polymorphic_classes();
     // A widened level's record holds its view slot, empty on every record a
     // literal builds (`crate::class_widening`).
-    let slot_part = format!("{}: None", crate::class_widening::VIEW_SLOT_FIELD);
+    let slot_part = FieldInit::new(crate::class_widening::VIEW_SLOT_FIELD, "None");
     if nested_base(mir, polymorphic, class).is_none() {
         let mut flat_parts = parts.to_vec();
         if context.is_widened_class(class) {
             flat_parts.push(slot_part);
         }
         let name = type_name(class)?;
-        let inner = |rest: Vec<String>| format!("{name}Inner {{ {} }}", rest.join(", "));
+        let inner = |rest: Vec<FieldInit>| format!("{name}Inner {{ {} }}", FieldInit::list(&rest));
         return Ok(crate::record_cell::literal(
             mir,
             context,
@@ -1245,8 +1296,7 @@ pub(crate) fn inner_literal(
         }
         levels.push(base);
     }
-    let part_name = |part: &str| part.split(':').next().unwrap_or("").trim().to_owned();
-    let mut level_parts: Vec<Vec<String>> = vec![Vec::new(); levels.len()];
+    let mut level_parts: Vec<Vec<FieldInit>> = vec![Vec::new(); levels.len()];
     let mut owner_of: HashMap<String, usize> = HashMap::new();
     for (index, level) in levels.iter().enumerate() {
         let Some(level_class) = find_class(mir, *level) else {
@@ -1261,7 +1311,10 @@ pub(crate) fn inner_literal(
                 .emits_phantom(level_class.name, level_class.type_params.len())
             && let Some(bucket) = level_parts.get_mut(index)
         {
-            bucket.push("_smelt_phantom: ::std::marker::PhantomData".to_owned());
+            bucket.push(FieldInit::new(
+                "_smelt_phantom",
+                "::std::marker::PhantomData",
+            ));
         }
         if context.is_widened_class(level_class.name)
             && let Some(bucket) = level_parts.get_mut(index)
@@ -1273,9 +1326,9 @@ pub(crate) fn inner_literal(
         .into_iter()
         .map(|level| Ok((level, type_name(level)?)))
         .collect::<Result<Vec<_>, crate::EmitError>>()?;
-    let inner = |rest: Vec<String>| {
+    let inner = |rest: Vec<FieldInit>| {
         for part in rest {
-            let index = owner_of.get(&part_name(&part)).copied().unwrap_or(0);
+            let index = owner_of.get(&part.name).copied().unwrap_or(0);
             if let Some(bucket) = level_parts.get_mut(index) {
                 bucket.push(part);
             }
@@ -1284,10 +1337,10 @@ pub(crate) fn inner_literal(
         for ((_, name), own) in named_levels.iter().zip(level_parts).rev() {
             let mut fields = Vec::new();
             if !literal.is_empty() {
-                fields.push(format!("{BASE_FIELD}: {literal}"));
+                fields.push(FieldInit::new(BASE_FIELD, literal));
             }
             fields.extend(own);
-            literal = format!("{name}Inner {{ {} }}", fields.join(", "));
+            literal = format!("{name}Inner {{ {} }}", FieldInit::list(&fields));
         }
         literal
     };
@@ -1483,7 +1536,7 @@ fn with_erased_unions(
     use smelt_hir::Type;
     match mir.types.get(declared) {
         Some(Type::Union(_))
-            if crate::deep_equality::mentions_type_param(mir, declared, 0)
+            if mir.types.mentions_type_param(declared)
                 && !context.is_stored_union(mir, declared) =>
         {
             mir.types.intern_late(Type::Unknown)

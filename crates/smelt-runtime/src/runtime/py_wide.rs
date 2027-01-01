@@ -530,7 +530,7 @@ fn smelt_py_dynamic_dict(id: usize, entries: SmeltSlots<(SmeltPyValue, SmeltPyVa
     let mut index = SmeltJsSlotIndex::new();
     for slot in 0..entries.slot_count() { if let Some((key, _)) = entries.get(slot) { index.remember(slot, key.key_hash()); } }
     let dict = SmeltJsMap { id, ..SmeltJsMap::new() };
-    drop(dict.store.store.replace(SmeltJsMapStore { entries, index: SmeltMapIndex::General(index) }));
+    drop(dict.store.store.replace(SmeltJsMapStore { entries, index: SmeltMapIndex::General(index)/*@if live_containers*/, seen: None/*@end*/ }));
     dict
 }
 
@@ -626,7 +626,7 @@ impl<T> SmeltPyWideSet<T> {
 fn smelt_py_dynamic_set(id: usize, entries: SmeltSlots<SmeltPyValue>) -> SmeltPrimSet<SmeltPyValue> {
     let index = (0..entries.slot_count()).filter_map(|slot| Some((entries.get(slot)?.clone(), slot))).collect();
     let set = SmeltPrimSet::with_id(id);
-    drop(set.store.store.replace(SmeltPrimSetStore { entries, index }));
+    drop(set.store.store.replace(SmeltPrimSetStore { entries, index/*@if live_containers*/, seen: None/*@end*/ }));
     set
 }
 

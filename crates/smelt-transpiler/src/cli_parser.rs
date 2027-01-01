@@ -1,5 +1,7 @@
 //! CLI argument parsing and command definitions.
 
+use std::path::PathBuf;
+
 use clap::{ArgGroup, Args as ClapArgs, Parser, Subcommand, ValueEnum};
 
 use crate::report::ReportFormat;
@@ -51,6 +53,46 @@ pub enum Command {
         /// `[check] type-errors = "allow"`; errors print as warnings.
         #[arg(long)]
         allow_type_errors: bool,
+
+        /// Whether each generated module names the file it comes from in a
+        /// `// source:` comment; overrides `[output] source-comments`.
+        #[arg(long, value_name = "BOOL")]
+        source_comments: Option<bool>,
+    },
+    /// Build a program tuned to how it really runs
+    #[command(long_about = "Build the project, run it once on your input while \
+        it counts which code runs, and build it again from those counts \
+        (profile-guided optimization). The arguments after `--` go to the \
+        program; `--run` runs a command instead, for a server and the load it \
+        gets. What the run recorded is kept in `<crate name>.profdata` beside \
+        Smelt.toml: `--recorded` builds from it without a run, in CI for one. \
+        An old recording is safe: code that changed since is built as usual. \
+        Needs Rust's `llvm-tools` component, except with `--recorded`.")]
+    Tune {
+        /// `--define KEY=VALUE`.
+        #[command(flatten)]
+        define: DefineArgs,
+
+        /// Lower a program the type checkers reject; see `build --allow-type-errors`.
+        #[arg(long)]
+        allow_type_errors: bool,
+
+        /// Record this shell command, which runs the program that
+        /// `$SMELT_PROGRAM` names, instead of one run of the program.
+        #[arg(long, value_name = "COMMAND", conflicts_with = "args")]
+        run: Option<String>,
+
+        /// Build from the recording of an earlier run.
+        #[arg(long, conflicts_with_all = ["run", "args"])]
+        recorded: bool,
+
+        /// The file the recording is kept in.
+        #[arg(long, value_name = "PATH")]
+        recording: Option<PathBuf>,
+
+        /// Arguments of the program.
+        #[arg(last = true, value_name = "ARGS")]
+        args: Vec<String>,
     },
     /// Type-check and validate without generating Rust
     ///
@@ -82,6 +124,13 @@ pub enum Command {
     /// Run the commands standard input lists, one JSON array per line
     #[command(hide = true)]
     Serve,
+
+    /// Write the runtime each need brings alone, as `<folder>/<need>.rs`
+    #[command(hide = true)]
+    RuntimeByNeed {
+        /// Folder to write to. A file that already has the text is left alone.
+        folder: String,
+    },
 
     /// Scaffold a new smelt project in a directory of that name
     New {

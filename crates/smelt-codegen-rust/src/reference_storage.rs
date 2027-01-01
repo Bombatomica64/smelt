@@ -425,7 +425,7 @@ pub(crate) fn emit_reference_record_storage(
             type_args,
             *declared_name,
             &level_fields,
-        ));
+        )?);
     }
 
     // The polymorphic layout (`crate::class_polymorphism`): a nested record
@@ -552,6 +552,7 @@ pub(crate) fn emit_reference_record_storage(
                     .is_some_and(|found| !found.cell_impls.is_empty()),
                 own_trait: polymorphic,
                 upcasts,
+                object_views: crate::structural_views::object_views(mir, context, *declared_name)?,
                 needs_unknown,
                 has_proto_entries: *has_proto_entries,
                 viewable: crate::class_widening::viewable_instantiations(

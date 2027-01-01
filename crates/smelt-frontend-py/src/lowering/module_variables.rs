@@ -118,6 +118,9 @@ impl ModuleBuilder<'_> {
         }
         self.module_rebound = Self::rebound_names(&stores, &module.body);
         let puts = puts_of(&module.body);
+        // A name the module body gives another value is another variable from there on.
+        let is_kept = |put: &Put| !matches!(put, Put::Whole(_));
+        self.scope.puts = puts.iter().map(|(name, all)| (name.clone(), all.iter().filter(|put| is_kept(put)).cloned().collect())).collect();
         // Candidates in source order: the first plain binding of each name.
         let mut candidates: Vec<(&str, TypeId, &Expr, Option<Literal>, TextRange)> = Vec::new();
         for stmt in &module.body {
@@ -145,7 +148,7 @@ impl ModuleBuilder<'_> {
                     Ok(ty) => ty,
                     Err(_) => continue,
                 },
-                None => match self.refilled_display_type(value, puts.get(name)).or_else(|| self.literal_value_type(value)).or_else(|| self.resolved_binding_type(stmt)).or_else(|| self.rebound_instance_type(stmt, &classes)).or_else(|| self.empty_container_type(value, puts.get(name))) {
+                None => match self.refilled_display_type(value, puts.get(name).map(Vec::as_slice)).or_else(|| self.literal_value_type(value)).or_else(|| self.resolved_binding_type(stmt)).or_else(|| self.rebound_instance_type(stmt, &classes)).or_else(|| self.empty_container_type(value, puts.get(name))) {
                     Some(ty) => {
                         let kept = match stmt {
                             Stmt::Assign(assign) => assign.targets.first().and_then(|target| self.kept_binding(target.range(), ty).ok()),
@@ -665,17 +668,9 @@ impl ModuleBuilder<'_> {
         let span = self.span(aug.range);
         let ty = Self::expr_ty(body, current);
         self.note_operand(&aug.value);
-        let rhs = self.expression(&aug.value, body)?;
+        let rhs = self.updating_value(&aug.value, ty, body)?;
         let in_place = !self.is_reflected_by(aug.op, rhs, body);
-        if in_place && let Some(update) = self.set_in_place_update(aug.op, current, rhs, span, body)? {
-            body.push_stmt_to_block(block, HirStmt::Expr(update));
-            return Ok(None);
-        }
-        if in_place && let Some(update) = self.dict_in_place_update(aug.op, (current, rhs), span, body)? {
-            body.push_stmt_to_block(block, HirStmt::Expr(update));
-            return Ok(None);
-        }
-        if in_place && self.list_in_place_update(aug.op, current, rhs, span, body, block)? {
+        if in_place && self.in_place_update(aug.op, (current, rhs), body, (span, block))? {
             return Ok(None);
         }
         if let Some(frozen) = self.frozen_set_update(aug.op, current, rhs, span, body)? {

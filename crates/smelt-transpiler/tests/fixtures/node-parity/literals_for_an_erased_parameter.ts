@@ -14,3 +14,7 @@ for (const n of [1, 2]) console.log(clear({ value: `${n}` }, ["x"], [n]));
 // A generic function keeps the literal's type.
 function read<T>(box: Box<T>): T { return box.value; }
 console.log(read({ value: 3 }) + 1, read({ value: "t" }).length);
+// A record that holds others in a list: nobody else has the literal.
+interface Page<V> { boxes: Box<V>[] }
+function wipe<T, U>(page: Page<T>, items: T[], into: U[]): string { for (const box of page.boxes) box.value = items[items.length]!; crosses(items[9]!, into); return page.boxes.map((box) => (box.value === undefined ? "absent" : "there")).join(); }
+console.log(wipe({ boxes: [{ value: "a" }, { value: "b" }] }, ["a"], ["b"]));

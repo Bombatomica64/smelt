@@ -9,7 +9,7 @@ use oxc::ast::ast::{Argument, Expression};
 use oxc::span::GetSpan;
 use smelt_hir::{
     BinOp, Body, ErasureReason, Expr, ExprKind, FunctionType, Literal, LocalDecl, Pattern,
-    PropertyLookup, Span, Stmt, Type, UnaryOp, UnknownKind,
+    PropertyLookup, Span, Step, Stmt, Type, UnaryOp, UnknownKind,
 };
 
 /// An `expect(...)` actual value that has already been lowered to HIR.
@@ -2317,21 +2317,17 @@ impl ModuleBuilder<'_> {
         &self,
         ty: smelt_hir::TypeId,
     ) -> bool {
-        match self.ctx.krate.types.get(ty) {
-            Some(Type::Unknown | Type::TypeParam { .. } | Type::Mapped(_)) => true,
-            Some(
-                Type::Optional(item, _) | Type::List(item) | Type::Set(item) | Type::Future(item),
-            ) => self.assertion_type_contains_unknown(*item),
-            Some(Type::Dict(key, value)) => {
-                self.assertion_type_contains_unknown(*key)
-                    || self.assertion_type_contains_unknown(*value)
-            }
-            Some(Type::Tuple(items) | Type::Union(items)) => items
-                .iter()
-                .copied()
-                .any(|item| self.assertion_type_contains_unknown(item)),
-            _ => false,
-        }
+        self.ctx.krate.types.search(ty, |_, kind| match kind {
+            Type::Unknown | Type::TypeParam { .. } | Type::Mapped(_) => Step::Found,
+            Type::Optional(..)
+            | Type::List(_)
+            | Type::Set(_)
+            | Type::Future(_)
+            | Type::Dict(..)
+            | Type::Tuple(_)
+            | Type::Union(_) => Step::Into,
+            _ => Step::Past,
+        })
     }
 
     /// Create a length expression for synthesized test assertions.

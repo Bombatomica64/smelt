@@ -14,3 +14,11 @@ const yes: any = new Boolean(false);
 console.log(Number(yes), yes ? "truthy" : "falsy", `${yes}`);
 const seven: any = Object(7);
 console.log(seven - 1, String(seven), JSON.stringify({ seven }));
+// Read at a type that a cast or a type argument claims for it.
+const held: Record<string, unknown> = { n: Object.assign(new Number(4), { unit: "px" }), s: new String("abc"), no: new Boolean(false) };
+function get<T>(key: string): T { return held[key] as T; }
+const half = (n: number): number => n / 2;
+const pick = (b: boolean): string => (b ? "yes" : "no");
+console.log(half(get<number>("n")), get<number>("n") + 1, get<string>("s").toUpperCase(), pick(get<boolean>("no")));
+const four: any = held.n, no: any = held.no;
+console.log((four as number) + 1, half(four as number), pick(no as boolean), (no as number) + 1);

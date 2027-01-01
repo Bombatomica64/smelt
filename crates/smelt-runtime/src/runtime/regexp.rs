@@ -121,27 +121,34 @@ impl SmeltRegExp {
         let _ = self.compiled.set(compiled.clone());
         compiled
     }
-    //~ The first match starting at or after code unit `start`.
-    fn find_from(&self, regex: &regress::Regex, units: &[u16], start: usize) -> Option<regress::Match> {
-        if start > units.len() { return None; }
-        if self.is_unicode() { regex.find_from_utf16(units, start).next() } else { regex.find_from_ucs2(units, start).next() }
+    //~ The first match starting at or after code unit `start`, or exactly
+    //~ there for a `sticky` search. Under `u` or `v` a `start` inside a
+    //~ surrogate pair is the start of the pair, as in Node, so the match may
+    //~ begin one unit before it.
+    fn find_from(&self, regex: &regress::Regex, units: &[u16], start: usize, sticky: bool) -> Option<regress::Match> {
+        match (self.is_unicode(), sticky) {
+            (true, true) => regex.match_at_utf16(units, start),
+            (true, false) => regex.find_from_utf16(units, start).next(),
+            (false, true) => regex.match_at_ucs2(units, start),
+            (false, false) => regex.find_from_ucs2(units, start).next(),
+        }
     }
     //~ Every match from code unit `start` on, left to right, as a global
     //~ search finds them. A sticky one stops where the next match does not
     //~ start right after the last.
     fn find_all(&self, regex: &regress::Regex, units: &[u16], start: usize) -> Vec<regress::Match> {
-        if start > units.len() { return Vec::new(); }
         if !self.has_flag('y') { return if self.is_unicode() { regex.find_from_utf16(units, start).collect() } else { regex.find_from_ucs2(units, start).collect() }; }
         let (mut matches, mut next) = (Vec::new(), start);
-        while let Some(found) = self.find_from(regex, units, next).filter(|found| found.start() == next) {
-            next = if found.end() > next { found.end() } else { next.saturating_add(self.character_width(units, next)) };
+        while let Some(found) = self.find_from(regex, units, next, true) {
+            next = if found.range().is_empty() { self.next_character(units, found.end()) } else { found.end() };
             matches.push(found);
         }
         matches
     }
-    //~ The units of the character at `index`: two for a surrogate pair under `u` or `v`.
-    fn character_width(&self, units: &[u16], index: usize) -> usize {
-        if self.is_unicode() && JsStr::from_units(units).code_point_at(index).is_some_and(|point| point > 0xFFFF) { 2 } else { 1 }
+    //~ Where the character at `index` ends: two units on for a surrogate pair under `u` or `v`.
+    fn next_character(&self, units: &[u16], index: usize) -> usize {
+        let pair = self.is_unicode() && JsStr::from_units(units).code_point_at(index).is_some_and(|point| point > 0xFFFF);
+        index.saturating_add(if pair { 2 } else { 1 })
     }
     //~ The next match of a search that keeps its place: a `g` or `y` regex
     //~ starts at `lastIndex` and moves it past the match, or back to 0 when
@@ -149,7 +156,7 @@ impl SmeltRegExp {
     fn find_next(&self, regex: &regress::Regex, units: &[u16]) -> Option<regress::Match> {
         let stateful = self.is_stateful();
         let start = if stateful { *self.last_index.borrow() } else { 0 };
-        let found = self.find_from(regex, units, start).filter(|found| !self.has_flag('y') || found.start() == start);
+        let found = self.find_from(regex, units, start, self.has_flag('y'));
         if stateful { *self.last_index.borrow_mut() = found.as_ref().map_or(0, regress::Match::end); }
         found
     }
@@ -168,9 +175,8 @@ impl SmeltRegExp {
     //~ regex resets `lastIndex` to 0 and answers every whole match; no match
     //~ at all is `None` (`null`).
     pub fn match_string(&self, haystack: impl SmeltJsText) -> Option<SmeltMatch> {
-        let haystack = haystack.as_js_str();
         if !self.has_flag('g') { return self.exec(haystack); }
-        self.match_all_strings(haystack).map(|matches| SmeltMatch::from_global_matches(matches, haystack))
+        self.match_all_strings(&haystack).map(|matches| SmeltMatch::from_global_matches(matches, &haystack))
     }
     //~ Every whole match of a GLOBAL String.prototype.match, or `None` (`null`).
     //~
@@ -195,13 +201,13 @@ impl SmeltRegExp {
         let regex = self.compiled();
         let units = haystack.units();
         let piece = |range: ::std::ops::Range<usize>| JsString::from_units(units.get(range).unwrap_or(&[]));
-        if units.is_empty() { return if self.find_from(&regex, units, 0).is_some() { Vec::new() } else { vec![JsString::new()] }; }
+        if units.is_empty() { return if self.find_from(&regex, units, 0, false).is_some() { Vec::new() } else { vec![JsString::new()] }; }
         let (mut pieces, mut start, mut cursor) = (Vec::new(), 0usize, 0usize);
         while cursor < units.len() {
-            let Some(found) = self.find_from(&regex, units, cursor) else { break; };
+            let Some(found) = self.find_from(&regex, units, cursor, false) else { break; };
             let (match_start, match_end) = (found.start(), found.end().min(units.len()));
             if match_start >= units.len() { break; }
-            if match_end == start { cursor = match_start.saturating_add(1); continue; }
+            if match_end == start { cursor = self.next_character(units, match_start); continue; }
             pieces.push(piece(start..match_start));
             pieces.extend(found.captures.iter().map(|group| group.clone().map_or_else(JsString::new, piece)));
             start = match_end;
@@ -215,9 +221,9 @@ impl SmeltRegExp {
     //~ The text is a PATTERN (`$&`, `` $` ``, `$'`, `$$`, `$n`, `$<name>`;
     //~ see `smelt_js_substitution`), expanded per match.
     pub fn replace_string(&self, haystack: impl SmeltJsText, replacement: impl SmeltJsText) -> JsString {
-        let haystack = haystack.as_js_str(); let replacement = replacement.as_js_str();
+        let replacement = replacement.as_js_str();
         let units = haystack.units();
-        self.replace_found(units, |matched, output| {
+        self.replace_found(&haystack, |matched, output| {
             let named = |name: &str| matched.named_group(name);
             let has_names = matched.named_groups().next().is_some();
             smelt_js_substitution(replacement.units(), units, matched.range(), &matched.captures, has_names.then_some(&named as &dyn Fn(&str) -> Option<::std::ops::Range<usize>>), output);
@@ -226,14 +232,17 @@ impl SmeltRegExp {
     //~ `String.prototype.replace` with a replacer function: each match is
     //~ replaced by what `replacer` answers for it.
     pub fn replace_with(&self, haystack: impl SmeltJsText, mut replacer: impl FnMut(&SmeltMatch) -> JsString) -> JsString {
-        let haystack = haystack.as_js_str();
-        self.replace_found(haystack.units(), |matched, output| output.extend_from_slice(replacer(&SmeltMatch::from_regress(matched, haystack, false)).units()))
+        self.replace_found(&haystack, |matched, output| output.extend_from_slice(replacer(&SmeltMatch::from_regress(matched, &haystack, false)).units()))
     }
-    //~ `units` with each replaced match written by `write`.
-    fn replace_found(&self, units: &[u16], mut write: impl FnMut(&regress::Match, &mut Vec<u16>)) -> JsString {
+    //~ `haystack` with each replaced match written by `write`; the same text
+    //~ when there is none.
+    fn replace_found(&self, haystack: impl SmeltJsText, mut write: impl FnMut(&regress::Match, &mut Vec<u16>)) -> JsString {
+        let units = haystack.units();
+        let matches = self.find_replaced(units);
+        if matches.is_empty() { return haystack.to_js_string(); }
         let mut output = Vec::with_capacity(units.len());
         let mut last_end = 0usize;
-        for matched in &self.find_replaced(units) {
+        for matched in &matches {
             output.extend_from_slice(units.get(last_end..matched.start()).unwrap_or(&[]));
             write(matched, &mut output);
             last_end = matched.end();
@@ -248,9 +257,7 @@ impl SmeltRegExp {
     //~ over "aa" answer true, true, false and then true again. A `y` match
     //~ must start exactly at `lastIndex`.
     pub fn exec(&self, haystack: impl SmeltJsText) -> Option<SmeltMatch> {
-        let haystack = haystack.as_js_str();
-        let units = haystack.units();
-        let found = self.find_next(&self.compiled(), units)?;
+        let found = self.find_next(&self.compiled(), haystack.units())?;
         Some(SmeltMatch::from_regress(&found, haystack, self.has_flag('d')))
     }
     //~ Return concrete `SmeltMatch` results for String.prototype.matchAll.
@@ -258,15 +265,14 @@ impl SmeltRegExp {
     //~ The search runs on a copy of the regex: it starts at this one's
     //~ `lastIndex` and does not move it.
     pub fn match_all_indices(&self, haystack: impl SmeltJsText) -> Vec<SmeltMatch> {
-        let haystack = haystack.as_js_str();
         let regex = self.compiled();
-        self.find_all(&regex, haystack.units(), *self.last_index.borrow()).iter().map(|found| SmeltMatch::from_regress(found, haystack, self.has_flag('d'))).collect::<Vec<_>>()
+        self.find_all(&regex, haystack.units(), *self.last_index.borrow()).iter().map(|found| SmeltMatch::from_regress(found, &haystack, self.has_flag('d'))).collect::<Vec<_>>()
     }
     //~ `String.prototype.search`: the code unit index of the first match, if any.
     pub fn search_index(&self, haystack: impl SmeltJsText) -> Option<usize> {
         let haystack = haystack.as_js_str();
         let regex = self.compiled();
-        self.find_from(&regex, haystack.units(), 0).map(|found| found.start()).filter(|start| *start == 0 || !self.has_flag('y'))
+        self.find_from(&regex, haystack.units(), 0, self.has_flag('y')).map(|found| found.start())
     }
     //~ Whether the pattern matches anywhere, ignoring `lastIndex`: `test` on
     //~ a regex without `g` or `y`, whose `lastIndex` stays 0.
@@ -276,8 +282,7 @@ impl SmeltRegExp {
     }
     //~ Test this RegExp against a string with JavaScript lastIndex updates.
     pub fn test(&self, haystack: impl SmeltJsText) -> bool {
-        let haystack = haystack.as_js_str();
-        self.exec(haystack).is_some()
+        self.find_next(&self.compiled(), haystack.units()).is_some()
     }
 }
 

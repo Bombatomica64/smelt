@@ -1224,7 +1224,7 @@ struct Mutated(::std::rc::Rc<MutatedShared>);"
 
 /// A class extending a host `Error` constructor gets the base constructor's
 /// observable behaviour: `message` from the first argument and `name` from the
-/// base constructor's own name.
+/// base constructor's own name, then the `stack` that begins with both.
 ///
 /// The rule is keyed on the resolved base type, not on the subclass name, so
 /// the same lowering covers `extends Error` and every standard error subclass.
@@ -1245,10 +1245,11 @@ const failure = new ParseFailure('bad input');
         rust_items(&source, &["impl ParseFailure {"]),
         r#"impl ParseFailure {
 fn new(message: JsString) -> Self {
-let mut this: Self = ParseFailure { name: JsString::new(), message: JsString::new(), stack: None::<JsString>, cause: SmeltUnknown::Undefined };
+let mut this: Self = ParseFailure { name: JsString::new(), message: JsString::new(), stack: None, cause: None };
 this.name = smelt_text!("TypeError").clone();
 this.message = message;
 this.stack = Some(smelt_text!("").clone());
+if this.stack.as_ref().is_some_and(JsString::is_empty) { let smelt_stack = smelt_error_stack(&this.name, &this.message); this.stack = Some(smelt_stack); }
 return this;
 }
 }"#
@@ -1281,7 +1282,7 @@ const failure = new ParseFailure('bad input');
 name: JsString,
 message: JsString,
 stack: Option<JsString>,
-cause: SmeltUnknown,
+cause: Option<SmeltUnknown>,
 }"
     );
 }
@@ -1862,7 +1863,7 @@ export class Holder {
         r#"fn __smelt_get_active(&self) -> Result<JsString, Box<dyn std::error::Error>> {
 let _smelt_tmp_1: bool = self.inner == "";
 if _smelt_tmp_1 {
-return Err::<_, Box<dyn std::error::Error>>(smelt_throw(SmeltUnknown::Object(SmeltObject::from_unknown_record(SmeltRecord::from([(smelt_text!("__smelt_error").clone(), SmeltUnknown::String(smelt_text!("Error").clone())), (smelt_text!("message").clone(), SmeltUnknown::String(smelt_text!("empty").clone())), (smelt_text!("stack").clone(), SmeltUnknown::Undefined), (smelt_text!("cause").clone(), SmeltUnknown::Undefined)])))));
+return Err::<_, Box<dyn std::error::Error>>(smelt_throw(SmeltError::new("Error", smelt_text!("empty").clone()).into_smelt_unknown()));
 }
 return Ok(self.inner.clone());
 }
@@ -1901,9 +1902,9 @@ export class Holder {
 ",
     );
     let rethrow = rust_items(&source, &["fn rethrow"]);
-    assert!(rethrow.contains("let _smelt_tmp_4: JsString;"), "{rethrow}");
+    assert!(rethrow.contains("let _smelt_tmp_3: JsString;"), "{rethrow}");
     assert!(
-        rethrow.contains("_smelt_tmp_4 = self.__smelt_get_active()?;"),
+        rethrow.contains("_smelt_tmp_3 = self.__smelt_get_active()?;"),
         "{rethrow}"
     );
 }

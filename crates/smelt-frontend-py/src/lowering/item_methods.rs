@@ -56,8 +56,21 @@ impl ModuleBuilder<'_> {
         self.expression(&call, body).map(Some)
     }
 
-    /// `thing[i] = value` as `thing.__setitem__(i, value)`. Whether it is one.
+    /// `thing[i] = value` as `thing.__setitem__(i, value)`, and the attribute of a value
+    /// of no static type by the method that stores it. Whether it is one.
     fn item_method_store(&mut self, target: &Expr, value: &Expr, body: &mut Body, block: smelt_hir::BlockId) -> Result<bool, SmeltError> {
+        if let Expr::Attribute(attribute) = target
+            && self.is_dynamic(&attribute.value, body)
+        {
+            self.require_asked_attribute(attribute.attr.as_str(), self.span(attribute.range))?;
+            let mut stored = value.clone();
+            if !self.may_swap(value, &attribute.value) {
+                self.hold_value(&mut stored, block, body)?;
+            }
+            let call = self.expression(&method_call_expr(&attribute.value, &format!("{STORES}{}", attribute.attr), vec![stored], attribute.range), body)?;
+            body.push_stmt_to_block(block, HirStmt::Expr(call));
+            return Ok(true);
+        }
         let Expr::Subscript(sub) = target else {
             return Ok(false);
         };
@@ -94,6 +107,14 @@ impl ModuleBuilder<'_> {
     /// `thing[i] op= value`: the item read, updated and stored again, with
     /// `thing` and `i` evaluated once. Whether it is one.
     fn item_method_update(&mut self, aug: &StmtAugAssign, body: &mut Body, block: smelt_hir::BlockId) -> Result<bool, SmeltError> {
+        if let Expr::Attribute(attribute) = aug.target.as_ref()
+            && self.is_dynamic(&attribute.value, body)
+        {
+            let mut place = attribute.clone();
+            self.hold_argument(&mut place.value, block, body)?;
+            place.ctx = ruff_python_ast::ExprContext::Load;
+            return self.update_through(aug, &Expr::Attribute(place), body, block);
+        }
         let Expr::Subscript(sub) = aug.target.as_ref() else {
             return Ok(false);
         };
@@ -109,18 +130,23 @@ impl ModuleBuilder<'_> {
         let mut place = sub.clone();
         self.hold_argument(&mut place.value, block, body)?;
         self.hold_argument(&mut place.slice, block, body)?;
-        let read = self.expression(&Expr::Subscript(place.clone()), body)?;
+        self.update_through(aug, &Expr::Subscript(place), body, block)
+    }
+
+    /// `place op= value`: what `place` gives read, updated and stored by a call.
+    fn update_through(&mut self, aug: &StmtAugAssign, place: &Expr, body: &mut Body, block: smelt_hir::BlockId) -> Result<bool, SmeltError> {
+        let read = self.expression(place, body)?;
         let (ty, span) = (Self::expr_ty(body, read), self.span(aug.range));
         let local = body.push_local(LocalDecl { name: None, ty, mutable: true, span });
         let name = format!("__smelt_held_{}", local.0);
         self.scope.locals.insert(name.clone(), local);
         let pat = body.push_pattern(HirPattern::Binding(local));
         body.push_stmt_to_block(block, HirStmt::Let { pat, ty, value: Some(read) });
-        let item = name_expr(&name, sub.range);
+        let item = name_expr(&name, place.range());
         let mut update = aug.clone();
         *update.target = item.clone();
         self.aug_assign(&update, body, block)?;
-        self.item_method_store(&Expr::Subscript(place), &item, body, block)
+        self.item_method_store(place, &item, body, block)
     }
 
     /// `del thing[i]` as `thing.__delitem__(i)`. Whether it is one.

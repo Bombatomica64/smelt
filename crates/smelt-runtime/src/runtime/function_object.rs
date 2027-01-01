@@ -352,7 +352,7 @@ fn smelt_instance_of_value(value: &SmeltUnknown, target: &SmeltUnknown) -> bool 
 
 /// Throw the `TypeError` `instanceof` raises for a right-hand side it cannot
 /// test against, through the panic route.
-fn smelt_instance_of_type_error(message: &str) -> ! { smelt_panic_throw(smelt_throw(SmeltUnknown::Object(SmeltObject::new(Vec::from([("__smelt_error".to_owned(), SmeltUnknown::String("TypeError".into())), ("message".to_owned(), SmeltUnknown::String(message.into())), ("stack".to_owned(), SmeltUnknown::Undefined), ("cause".to_owned(), SmeltUnknown::Undefined)]))))) }
+fn smelt_instance_of_type_error(message: &str) -> ! { smelt_panic_throw(smelt_throw(smelt_error_object("TypeError", message))) }
 
 /// Whether two prototype-chain links are the same link, so a walk that reached
 /// one has made no progress and must stop.
@@ -391,6 +391,10 @@ fn smelt_instance_of_object(value: &SmeltUnknown) -> bool {
 //~ is one value, except a class with per-evaluation statics, which is a new
 //~ class at every evaluation of its declaration.
 fn smelt_class_value(tag: &str, covered: &str, constructor: SmeltUnknown, statics: Vec<(String, SmeltUnknown)>) -> SmeltUnknown { let mut entries = Vec::from([("name".to_owned(), SmeltUnknown::String(/*@if shared_class_names*/smelt_class_display_name(/*@end*/tag/*@if shared_class_names*/)/*@end*/.into())), ("__smelt_class_value".to_owned(), SmeltUnknown::String(covered.into())), ("__smelt_call".to_owned(), constructor)]); let per_evaluation = statics.iter().any(|(key, _)| key == "__smelt_method:__smelt_class_frame"); entries.extend(statics); let value = SmeltUnknown::Object(SmeltObject::new(entries)); if per_evaluation || smelt_program_class(tag).is_none() { value } else { smelt_intern_class_value(tag, value) } }
+
+/// What an abstract class constructs through: TypeScript lets nothing call it.
+#[allow(dead_code)]
+fn smelt_abstract_constructor(name: &'static str) -> SmeltUnknown { SmeltUnknown::Function(::std::rc::Rc::new(move |_| smelt_throw_builtin_error("TypeError", format!("{name} is abstract and is not a constructor")))) }
 
 //~ A class's MUTABLE static fields are live storage the program reads and
 //~ writes directly (`Box.PI`), so a class value cannot hold copies of them:

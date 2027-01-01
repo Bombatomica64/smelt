@@ -36,6 +36,16 @@ enum Put {
 /// The puts of a scope, by the name of the container.
 type Puts = HashMap<String, Vec<Put>>;
 
+/// The types of what one [`Put`] stores.
+struct StoredTypes {
+    /// The key, in a dictionary.
+    key: Option<TypeId>,
+    /// The value or item.
+    item: Option<TypeId>,
+    /// Whether it stores a value whose type is not known.
+    is_unknown: bool,
+}
+
 /// The kind of a container that is made empty.
 #[derive(Debug, Clone)]
 enum EmptyContainer {
@@ -60,88 +70,130 @@ struct PutCollector {
     others: Vec<(String, String)>,
 }
 
-impl PutCollector {
-    /// Record `put` of the container that `place` reads.
-    fn record(&mut self, place: &Expr, put: Put) {
-        match place {
-            Expr::Name(name) if !self.own.iter().any(|names| names.contains(name.id.as_str())) => {
-                self.found.entry(name.id.to_string()).or_default().push(put);
+/// Takes the puts that [`put_by_statement`] and [`put_by_expression`] find.
+trait PutSink {
+    /// Record `put` of the container that `place`, a name or an attribute, reads.
+    fn put(&mut self, place: &Expr, put: Put);
+}
+
+/// Record in `sink` that `place` is given `put`: the container itself or, for a place in
+/// it, something under a key.
+fn put_in(sink: &mut impl PutSink, place: &Expr, put: Put) {
+    match place {
+        Expr::Subscript(sub) if !sub.slice.is_slice_expr() => put_in(sink, &sub.value, Put::Inside(sub.slice.as_ref().clone(), Box::new(put))),
+        // `groups.setdefault(key, []).append(line)`
+        Expr::Call(call) => {
+            if let (Expr::Attribute(method), [key, ..]) = (call.func.as_ref(), call.arguments.args.as_ref())
+                && method.attr.as_str() == "setdefault"
+            {
+                put_in(sink, &method.value, Put::Inside(key.clone(), Box::new(put)));
             }
-            Expr::Subscript(sub) if !sub.slice.is_slice_expr() => self.record(&sub.value, Put::Inside(sub.slice.as_ref().clone(), Box::new(put))),
-            // `groups.setdefault(key, []).append(line)`
-            Expr::Call(call) => {
-                if let (Expr::Attribute(method), [key, ..]) = (call.func.as_ref(), call.arguments.args.as_ref())
-                    && method.attr.as_str() == "setdefault"
-                {
-                    self.record(&method.value, Put::Inside(key.clone(), Box::new(put)));
-                }
+        }
+        _ => sink.put(place, put),
+    }
+}
+
+/// Record in `sink` what `value` puts in a container when `target` is given it.
+fn put_by_target(sink: &mut impl PutSink, target: &Expr, value: &Expr) {
+    match (target, value) {
+        (Expr::Name(_), _) => put_in(sink, target, Put::Whole(value.clone())),
+        // `row["a"], row["b"] = 1, 2`
+        (Expr::Tuple(targets), Expr::Tuple(values)) if targets.len() == values.len() && !targets.iter().chain(values).any(Expr::is_starred_expr) => {
+            for (each, given) in targets.iter().zip(values) {
+                put_by_target(sink, each, given);
             }
+        }
+        _ => {
+            if value.is_name_expr() {
+                put_in(sink, value, Put::Into(target.clone()));
+            }
+            if let Expr::Subscript(sub) = target {
+                put_in(sink, &sub.value, if sub.slice.is_slice_expr() { Put::Items(value.clone()) } else { Put::Entry(sub.slice.as_ref().clone(), value.clone()) });
+            }
+        }
+    }
+}
+
+/// Record in `sink` what the assignment `stmt` puts in a container.
+fn put_by_statement(sink: &mut impl PutSink, stmt: &Stmt) {
+    match stmt {
+        Stmt::Assign(assign) => {
+            for target in &assign.targets {
+                put_by_target(sink, target, &assign.value);
+            }
+        }
+        Stmt::AugAssign(aug) => match aug.target.as_ref() {
+            Expr::Subscript(sub) if !sub.slice.is_slice_expr() => {
+                put_in(sink, &sub.value, Put::Combined(sub.slice.as_ref().clone(), aug.value.as_ref().clone()));
+            }
+            place if matches!(aug.op, Operator::Add | Operator::BitOr) => put_in(sink, place, Put::Items(aug.value.as_ref().clone())),
             _ => {}
+        },
+        _ => {}
+    }
+}
+
+/// Record in `sink` what the method call `expr` puts in a container.
+fn put_by_expression(sink: &mut impl PutSink, expr: &Expr) {
+    let Expr::Call(call) = expr else { return };
+    let Expr::Attribute(method) = call.func.as_ref() else { return };
+    if method.attr.as_str() == "update" {
+        // `row.update(name=value)`
+        for keyword in &call.arguments.keywords {
+            if let Some(key) = keyword.arg.as_ref().and_then(|name| synthesized_expression(&format!("'{name}'"), name.range)) {
+                put_in(sink, &method.value, Put::Entry(key, keyword.value.clone()));
+            }
+        }
+    }
+    let put = match (method.attr.as_str(), call.arguments.args.as_ref()) {
+        ("append" | "appendleft" | "add", [item]) | ("insert", [_, item]) => Put::Item(item.clone()),
+        ("extend" | "extendleft" | "update", [items]) => Put::Items(items.clone()),
+        ("setdefault", [key, value]) => Put::Entry(key.clone(), value.clone()),
+        _ => return,
+    };
+    if let Put::Item(item) | Put::Entry(_, item) = &put
+        && item.is_name_expr()
+    {
+        put_in(sink, item, Put::Among(method.value.as_ref().clone()));
+    }
+    put_in(sink, &method.value, put);
+}
+
+impl PutSink for PutCollector {
+    fn put(&mut self, place: &Expr, put: Put) {
+        // Its own items say nothing new of it: `words.extend(words)`.
+        let is_itself = matches!(&put, Put::Items(all) if place.is_name_expr() && expr_simple_name(all) == expr_simple_name(place));
+        if let Expr::Name(name) = place
+            && !is_itself
+            && !self.own.iter().any(|names| names.contains(name.id.as_str()))
+        {
+            self.found.entry(name.id.to_string()).or_default().push(put);
         }
     }
 }
 
 impl<'ast> ruff_python_ast::visitor::Visitor<'ast> for PutCollector {
     fn visit_stmt(&mut self, stmt: &'ast Stmt) {
-        match stmt {
-            Stmt::FunctionDef(function) => {
-                let (stored, declared) = ModuleBuilder::own_name_stores(&function.body);
-                let bound = stored.into_keys().filter(|name| !declared.contains(name));
-                let params = function.parameters.iter().map(|param| param.name().as_str());
-                self.own.push(bound.chain(params).map(str::to_owned).collect());
-                ruff_python_ast::visitor::walk_stmt(self, stmt);
-                self.own.pop();
-                return;
-            }
-            Stmt::Assign(assign) => {
-                if let ([Expr::Name(other)], Expr::Name(name), true) = (assign.targets.as_slice(), assign.value.as_ref(), self.own.is_empty()) {
-                    self.others.push((name.id.to_string(), other.id.to_string()));
-                }
-                for target in &assign.targets {
-                    if target.is_name_expr() {
-                        self.record(target, Put::Whole(assign.value.as_ref().clone()));
-                    }
-                    if !target.is_name_expr() && assign.value.is_name_expr() {
-                        self.record(&assign.value, Put::Into(target.clone()));
-                    }
-                    if let Expr::Subscript(sub) = target
-                        && !sub.slice.is_slice_expr()
-                    {
-                        self.record(&sub.value, Put::Entry(sub.slice.as_ref().clone(), assign.value.as_ref().clone()));
-                    }
-                }
-            }
-            Stmt::AugAssign(aug) => match aug.target.as_ref() {
-                Expr::Subscript(sub) if !sub.slice.is_slice_expr() => {
-                    self.record(&sub.value, Put::Combined(sub.slice.as_ref().clone(), aug.value.as_ref().clone()));
-                }
-                place if matches!(aug.op, Operator::Add | Operator::BitOr) => self.record(place, Put::Items(aug.value.as_ref().clone())),
-                _ => {}
-            },
-            _ => {}
+        if let Stmt::FunctionDef(function) = stmt {
+            let (stored, declared) = ModuleBuilder::own_name_stores(&function.body);
+            let bound = stored.into_keys().filter(|name| !declared.contains(name));
+            let params = function.parameters.iter().map(|param| param.name().as_str());
+            self.own.push(bound.chain(params).map(str::to_owned).collect());
+            ruff_python_ast::visitor::walk_stmt(self, stmt);
+            self.own.pop();
+            return;
         }
+        if let Stmt::Assign(assign) = stmt
+            && let ([Expr::Name(other)], Expr::Name(name), true) = (assign.targets.as_slice(), assign.value.as_ref(), self.own.is_empty())
+        {
+            self.others.push((name.id.to_string(), other.id.to_string()));
+        }
+        put_by_statement(self, stmt);
         ruff_python_ast::visitor::walk_stmt(self, stmt);
     }
 
     fn visit_expr(&mut self, expr: &'ast Expr) {
-        if let Expr::Call(call) = expr
-            && let Expr::Attribute(method) = call.func.as_ref()
-        {
-            let put = match (method.attr.as_str(), call.arguments.args.as_ref()) {
-                ("append" | "appendleft" | "add", [item]) | ("insert", [_, item]) => Some(Put::Item(item.clone())),
-                ("extend" | "extendleft" | "update", [items]) => Some(Put::Items(items.clone())),
-                ("setdefault", [key, value]) => Some(Put::Entry(key.clone(), value.clone())),
-                _ => None,
-            };
-            if let Some(found) = put {
-                if let Put::Item(item) | Put::Entry(_, item) = &found
-                    && item.is_name_expr()
-                {
-                    self.record(item, Put::Among(method.value.as_ref().clone()));
-                }
-                self.record(&method.value, found);
-            }
-        }
+        put_by_expression(self, expr);
         ruff_python_ast::visitor::walk_expr(self, expr);
     }
 }
@@ -207,31 +259,37 @@ impl ModuleBuilder<'_> {
 
     /// The type of `value`, a display that is given to a name without an annotation and
     /// that `later` adds values of other types to. `None` where its own items say all.
-    fn refilled_display_type(&mut self, value: &Expr, later: Option<&Vec<Put>>) -> Option<TypeId> {
-        let puts = later?;
-        let given = self.literal_value_type(value)?;
+    fn refilled_display_type(&mut self, value: &Expr, later: Option<&[Put]>) -> Option<TypeId> {
+        self.refilled_type(value, later?, &[])
+    }
+
+    /// [`Self::refilled_display_type`], where `elsewhere` are the puts of other modules,
+    /// each with the types of what it writes.
+    fn refilled_type(&mut self, value: &Expr, puts: &[Put], elsewhere: &[(crate::ty_resolve::ResolvedTypes, Vec<Put>)]) -> Option<TypeId> {
         let span = self.span(value.range());
+        let given = self.literal_value_type(value).or_else(|| self.repeated_type(value, puts, span))?;
         let (mut keys, mut items) = match self.ctx.krate.types.get(given) {
             Some(&(Type::List(item) | Type::Set(item))) => (Vec::new(), vec![item]),
             Some(&Type::Dict(key, item)) => (vec![key], vec![item]),
             _ => return None,
         };
         let is_dict = !keys.is_empty();
-        for put in puts {
-            let (key, item) = match put {
-                Put::Item(item) => (None, self.display_item_type(item)),
-                Put::Items(all) if is_dict => {
-                    let (key, item) = self.put_entries(all, span);
-                    (Some(key), Some(item))
-                }
-                Put::Items(all) => (None, Some(self.put_items(all, span))),
-                Put::Entry(key, item) => (self.display_item_type(key), self.stored_display_type(item, puts, span)),
-                // The value under the key keeps its type, and what is in it is its own.
-                Put::Combined(..) | Put::Inside(..) | Put::Whole(_) | Put::Into(_) | Put::Among(_) => (None, None),
-            };
-            self.add_put(&mut items, item);
+        let mut stored = self.stored_types(puts, is_dict, span);
+        for (types, others) in elsewhere {
+            let own = std::mem::replace(&mut self.resolved_types, types.clone());
+            stored.extend(self.stored_types(others, is_dict, span));
+            self.resolved_types = own;
+        }
+        // A value of no known type is checked where it goes into a known one;
+        // `None` alone is none.
+        let none = self.intern_type(Type::UNDEFINED);
+        if items == [none] && stored.iter().any(|put| put.is_unknown) {
+            items.push(self.put_unknown(span));
+        }
+        for put in stored {
+            self.add_put(&mut items, put.item);
             if is_dict {
-                self.add_put(&mut keys, key);
+                self.add_put(&mut keys, put.key);
             }
         }
         if items.len() == 1 && keys.len() <= 1 {
@@ -244,6 +302,55 @@ impl ModuleBuilder<'_> {
             _ => Type::Dict(self.put_union(keys, span)?, item),
         };
         Some(self.intern_type(ty))
+    }
+
+    /// Refuse an item of type `given` in a container of `slot`s that only has `None`s, or a
+    /// number, `bool` or `str` in one of `None`s and another type: one that no store the
+    /// program makes by a name or an attribute gives this type.
+    fn require_none(&mut self, given: TypeId, slot: TypeId, span: Span) -> Result<(), SmeltError> {
+        let types = &self.ctx.krate.types;
+        let fits = match types.get(slot) {
+            Some(Type::None(_)) => matches!(types.get(given), Some(Type::None(_) | Type::PyValue)),
+            Some(Type::Optional(..)) if matches!(types.get(given), Some(Type::Bool | Type::PyInt | Type::Float | Type::PyStr)) => self.is_value_of(given, slot),
+            _ => true,
+        };
+        if fits {
+            return Ok(());
+        }
+        Err(SmeltError::unsupported(span, "a container of `None`s is given another value where its type is not known to change"))
+    }
+
+    /// The types of what each of `puts` stores in a dictionary, or in a list or set.
+    fn stored_types(&mut self, puts: &[Put], is_dict: bool, span: Span) -> Vec<StoredTypes> {
+        let types = puts.iter().map(|put| {
+            let (key, item) = match put {
+                Put::Item(item) => (None, self.display_item_type(item)),
+                Put::Items(all) if is_dict => {
+                    let (key, item) = self.put_entries(all, span);
+                    (Some(key), Some(item))
+                }
+                Put::Items(all) => (None, Some(self.put_items(all, span))),
+                Put::Entry(key, item) => (self.display_item_type(key), self.stored_display_type(item, puts, span)),
+                // The value under the key keeps its type, and what is in it is its own.
+                Put::Combined(..) | Put::Inside(..) | Put::Whole(_) | Put::Into(_) | Put::Among(_) => (None, None),
+            };
+            StoredTypes { key, item, is_unknown: item.is_none() && matches!(put, Put::Item(_) | Put::Entry(..)) }
+        });
+        types.collect()
+    }
+
+    /// The type of `value`, a comprehension or a `fromkeys`, by what it says itself:
+    /// each item of the first, and the keys and the one value of the other.
+    fn repeated_type(&mut self, value: &Expr, puts: &[Put], span: Span) -> Option<TypeId> {
+        let Some(made) = value.as_call_expr().and_then(|call| self.keyed_alike(call)) else {
+            return self.comprehension_type(value, span);
+        };
+        let key = self.put_items(made.keys, span);
+        let item = match made.value {
+            Some(given) => self.stored_display_type(given, puts, span)?,
+            None => self.intern_type(Type::UNDEFINED),
+        };
+        Some(self.intern_type(Type::Dict(key, item)))
     }
 
     /// The type of a variable without an annotation that is first given `value`, of type

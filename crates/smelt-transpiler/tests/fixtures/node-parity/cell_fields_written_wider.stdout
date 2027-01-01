@@ -8,6 +8,13 @@ text added string 5y number 1 boolean true
 own type number 1 number 4 boolean false
 {"label":"h","count":4,"open":false,"value":1} label,count,open,value
 5 4
+7 false
+number 8 boolean true
+generic as interface number 3 string lots string ajar
+{"label":"h","count":"lots","open":"ajar","value":3} label,count,open,value
+own type number 2 number 1 boolean false
+{"label":"h","count":1,"open":false,"value":2} label,count,open,value
+number 1 boolean false
 not generic string many object null string many object null
 {"label":"s","count":"many","open":null} label,count,open
 not generic number 8 boolean false number 8 boolean false

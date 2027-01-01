@@ -37,7 +37,7 @@ use serde::{Deserialize, Serialize};
 use crate::item::TypeParamDef;
 use crate::op_field_types::OpFieldTypes;
 use crate::symbol::SymbolInterner;
-use crate::{Symbol, Type, TypeId, TypeInterner};
+use crate::{Step, Symbol, Type, TypeId, TypeInterner};
 
 /// Why a type argument is not known.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
@@ -244,17 +244,11 @@ impl TypeArguments {
 
 /// Add every type parameter `ty` mentions to `found`.
 fn add_type_params(types: &TypeInterner, ty: TypeId, found: &mut HashSet<Symbol>) {
-    match types.get(ty) {
-        Some(Type::TypeParam { name }) => {
+    types.for_each_part(ty, |_, kind| {
+        if let Type::TypeParam { name } = kind {
             found.insert(*name);
         }
-        Some(kind) => {
-            for child in kind.children() {
-                add_type_params(types, child, found);
-            }
-        }
-        None => {}
-    }
+    });
 }
 
 /// `<#3 = type 12, #4 = other-signature>` for the parameters of a generic item;
@@ -303,30 +297,22 @@ impl TypeInterner {
         type_params: &[Symbol],
         binding: &mut HashMap<Symbol, TypeId>,
     ) -> bool {
-        let (Some(param_ty), Some(arg_ty)) = (self.get(param), self.get(arg)) else {
-            return false;
-        };
-        if let Type::TypeParam { name } = param_ty
-            && type_params.contains(name)
-        {
-            return *binding.entry(*name).or_insert(arg) == arg;
-        }
-        if param == arg {
-            return true;
-        }
-        // The same constructor with the same non-type parts: compare the two
-        // with every child type blanked out.
-        let blank = |ty: &Type| ty.try_map_children(|_| Some(TypeId(0)));
-        if blank(param_ty) != blank(arg_ty) {
-            return false;
-        }
-        let params = param_ty.children().collect::<Vec<_>>();
-        let args = arg_ty.children().collect::<Vec<_>>();
-        params.len() == args.len()
-            && params
-                .into_iter()
-                .zip(args)
-                .all(|(param, arg)| self.unify(param, arg, type_params, binding))
+        !self.search_pairs((param, arg), |(param, arg), param_ty, arg_ty| {
+            if let Type::TypeParam { name } = param_ty
+                && type_params.contains(name)
+            {
+                return Step::found(*binding.entry(*name).or_insert(arg) != arg);
+            }
+            if param == arg {
+                return Step::Past;
+            }
+            // The same constructor with the same non-type parts: compare the two
+            // with every child type blanked out.
+            let blank = |ty: &Type| ty.try_map_children(|_| Some(TypeId(0)));
+            let is_alike = blank(param_ty) == blank(arg_ty)
+                && param_ty.children().count() == arg_ty.children().count();
+            Step::found_or_into(!is_alike)
+        })
     }
 }
 

@@ -83,39 +83,41 @@ module examples/typescript/end-to-end/91_union_string_concat/input.ts (ModuleId(
     #68: String = Add #67, #66
     #69: String | Float = %5
     #70: String = unknown_cast #69 as String
-    #71: Float = 2.0
-    #72: String = Add #70, #71
-    #73: String | Float = %5
-    #74: String = unknown_cast #73 as String
-    #75: Float = 3.5
-    #76: String = Add #74, #75
-    #77: String | Float = %5
-    #78: String = unknown_cast #77 as String
-    #79: None = @10(console_log)
-    #80: None = call #79(#78)
-    #81: Float = 10.0
-    #82: String | Float = %6
-    #83: String | Float = %6
-    #84: String = "x"
-    #85: String = Add #83, #84
-    #86: String | Float = %6
-    #87: String = unknown_cast #86 as String
-    #88: None = @11(console_log)
-    #89: None = call #88(#87)
-    #90: List<String | Future<String>> = %0
-    #91: Float = 0.0
-    #92: fn(List<String | Future<String>>, Float) -> String = @4(describe)
-    #93: String = call #92(#90, #91)
-    #94: None = @12(console_log)
-    #95: None = call #94(#93)
-    #96: List<String | Future<String>> = %4
-    #97: Float = 0.0
-    #98: fn(List<String | Future<String>>, Float) -> String = @4(describe)
-    #99: String = call #98(#96, #97)
-    #100: None = @13(console_log)
-    #101: None = call #100(#99)
-    #102: Future<None> = async_exit_drain()
-    #103: None = await #102
+    #71: String | Float = %5
+    #72: Float = 2.0
+    #73: String = Add #70, #72
+    #74: String | Float = %5
+    #75: String = unknown_cast #74 as String
+    #76: String | Float = %5
+    #77: Float = 3.5
+    #78: String = Add #75, #77
+    #79: String | Float = %5
+    #80: String = unknown_cast #79 as String
+    #81: None = @10(console_log)
+    #82: None = call #81(#80)
+    #83: Float = 10.0
+    #84: String | Float = %6
+    #85: String | Float = %6
+    #86: String = "x"
+    #87: String = Add #85, #86
+    #88: String | Float = %6
+    #89: String = unknown_cast #88 as String
+    #90: None = @11(console_log)
+    #91: None = call #90(#89)
+    #92: List<String | Future<String>> = %0
+    #93: Float = 0.0
+    #94: fn(List<String | Future<String>>, Float) -> String = @4(describe)
+    #95: String = call #94(#92, #93)
+    #96: None = @12(console_log)
+    #97: None = call #96(#95)
+    #98: List<String | Future<String>> = %4
+    #99: Float = 0.0
+    #100: fn(List<String | Future<String>>, Float) -> String = @4(describe)
+    #101: String = call #100(#98, #99)
+    #102: None = @13(console_log)
+    #103: None = call #102(#101)
+    #104: Future<None> = async_exit_drain()
+    #105: None = await #104
   stmts
     s0: let %0: List<String | Future<String>> = #1
     s1: let %1: String | Future<String> = #4
@@ -130,18 +132,18 @@ module examples/typescript/end-to-end/91_union_string_concat/input.ts (ModuleId(
     s10: #63
     s11: let %5: String | Float = #64
     s12: #65 = #68
-    s13: #70 = #72
-    s14: #74 = #76
-    s15: #80
-    s16: let %6: String | Float = #81
-    s17: #82 = #85
-    s18: #89
-    s19: #95
-    s20: #101
-    s21: #103
+    s13: #70 = #73
+    s14: #75 = #78
+    s15: #82
+    s16: let %6: String | Float = #83
+    s17: #84 = #87
+    s18: #91
+    s19: #97
+    s20: #103
+    s21: #105
   async state machine
     states [state0, state1]
-    suspend #103 on #102 -> state104
+    suspend #105 on #104 -> state106
 
 interned types
   t0 = String

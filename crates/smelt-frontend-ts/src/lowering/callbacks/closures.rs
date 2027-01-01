@@ -3,6 +3,7 @@
 
 use crate::RestParam;
 use crate::lowering::body_arena::BodyArena;
+use crate::lowering::checker_types::iterator_shape::returned_expression_spans;
 use crate::lowering::erasure::NotNewErasure;
 use crate::lowering::param_prelude::BoundParam;
 use crate::lowering::state::fn_ctx::BodyKind;
@@ -525,7 +526,9 @@ impl ModuleBuilder<'_> {
             _ => None,
         };
         let return_ty = if let Some(return_type) = &function.return_type {
-            self.ts_type_to_hir(&return_type.type_annotation)?
+            self.body_answer_type(&return_type.type_annotation, || {
+                returned_expression_spans(function)
+            })?
         } else if let Some(answered) = body_answered_return {
             answered
         } else if let Some((_, function_ty)) = &hint_function
@@ -822,57 +825,14 @@ impl ModuleBuilder<'_> {
                 for statement in &function_body.statements {
                     this.collect_statement_capture_names(statement, &param_names, &mut capture_names);
                 }
-                // A default initializer runs in the callee, so what it reads
-                // from the enclosing scope is captured like a body read.
-                for initializer in bound_params.iter().filter_map(BoundParam::default) {
-                    this.collect_expression_capture_names(initializer, &param_names, &mut capture_names);
-                }
+                this.collect_parameter_capture_names(&bound_params, &param_names, &mut capture_names);
                 this.scope.restore_bindings(function_locals);
                 capture_names.sort();
                 capture_names.dedup();
-                // A name standing for a statics-frame field (`FrameAlias`)
-                // is reached through the frame's local, which the closure
-                // captures once for every such name.
-                let mut captured_frames: Vec<(smelt_hir::LocalId, smelt_hir::LocalId)> = Vec::new();
-                for name in &capture_names {
-                    let Some(alias) = saved_locals.alias(name.as_str()) else {
-                        continue;
-                    };
-                    let body_base = if let Some((_, inner)) =
-                        captured_frames.iter().find(|(outer, _)| *outer == alias.base)
-                    {
-                        *inner
-                    } else {
-                        let Some(source_decl) = outer_body.local_at(alias.base) else {
-                            continue;
-                        };
-                        let symbol = source_decl
-                            .name
-                            .unwrap_or_else(|| this.ctx.krate.symbols.intern("__smelt_frame"));
-                        let inner = body.push_local(LocalDecl {
-                            name: Some(symbol),
-                            ty: source_decl.ty,
-                            mutable: false,
-                            span: source_decl.span,
-                        });
-                        captures.push(ClosureCapture {
-                            source_local: alias.base,
-                            body_local: Some(inner),
-                            symbol,
-                            ty: source_decl.ty,
-                            mode: CaptureMode::ByRef,
-                        });
-                        captured_frames.push((alias.base, inner));
-                        inner
-                    };
-                    this.scope.bind_alias(
-                        name.clone(),
-                        crate::lowering::state::local_scope::FrameAlias {
-                            base: body_base,
-                            ..alias
-                        },
-                    );
-                }
+                let frames = (capture_names.iter())
+                    .filter_map(|name| Some((name.clone(), saved_locals.alias(name)?)))
+                    .collect();
+                captures = this.capture_frames(frames, outer_body, &mut body);
                 for name in capture_names {
                     let Some(source_local) = saved_locals.lookup(name.as_str()) else {
                         continue;
@@ -955,7 +915,9 @@ impl ModuleBuilder<'_> {
         // is what the body reads, so the use converts it to the hint. So are
         // fixed parameters where the hint has a rest list (`function (x) { .. }`
         // at `(...args: number[]) => number`), unless the list and they are all
-        // untyped: the slot passes any arguments on by position.
+        // untyped: the slot passes any arguments on by position. And so is a
+        // parameter with a type where the hint's is untyped
+        // (`function (of: Person) { .. }` at `(of: any) => void`).
         let is_untyped =
             |ty: smelt_hir::TypeId| matches!(self.ctx.krate.types.get(ty), Some(Type::Unknown));
         let is_untyped_list = |list: &smelt_hir::TypeId| matches!(self.ctx.krate.types.get(*list), Some(&Type::List(item)) if is_untyped(item));
@@ -973,6 +935,9 @@ impl ModuleBuilder<'_> {
                     && rest_index.is_none_or(|index| {
                         let own = params.get(index).map(|param| param.ty);
                         hinted.rest == rest_index && hinted.params.get(index).copied() == own
+                    })
+                    && !params.iter().zip(&hinted.params).any(|(own, at)| {
+                        self.type_holds_erased_part(*at) && !self.type_holds_erased_part(own.ty)
                     }) =>
             {
                 ty
