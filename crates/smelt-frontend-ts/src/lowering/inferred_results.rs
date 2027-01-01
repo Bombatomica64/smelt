@@ -29,6 +29,8 @@
 //!   one of the two would be copied;
 //! - a part has no name here (see `checker_types`), or the checker cut it off.
 //!
+//! The type of a generic function names its type parameters, as a written one would.
+//!
 //! What is done to the object afterwards does not matter to the rule: a key that the
 //! type does not declare, written through `any`, `Object.assign` or a second name, goes
 //! into the same object whether its type was written or inferred.
@@ -67,7 +69,7 @@ impl ModuleBuilder<'_> {
         {
             return Some(result);
         }
-        let returned = self.checker_single_return(start, end)?;
+        let returned = self.checker_single_signature(start, end)?.return_type;
         let taken = holds_record(facts, returned, 0)
             && records_are_known(facts, returned, 0)
             && self.ctx.inferred_answers.keep_order(
@@ -77,7 +79,7 @@ impl ModuleBuilder<'_> {
                 returned,
             );
         taken
-            .then(|| self.checker_return_spelled(start, end, true, |_, _| true))
+            .then(|| self.checker_result_spelled(returned, start, end, true))
             .flatten()
     }
 

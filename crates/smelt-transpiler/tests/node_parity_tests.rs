@@ -7112,3 +7112,24 @@ fn inferred_result_members() -> TestResult {
         &["unknown.ts", "this.ts", "generic.ts", "copied.ts"],
     )
 }
+
+/// What a generic function without a written result type returns: its parameters in lists,
+/// maps and functions, generic methods, typed and erased calls, a wider type afterwards,
+/// recursion, constraints, promises, and a write through a second name.
+#[test]
+fn inferred_generic_results() -> TestResult {
+    verify_node_parity_with(
+        "inferred_generic_results",
+        &[
+            "spelled.ts",
+            "inside.ts",
+            "methods.ts",
+            "erased.ts",
+            "widened.ts",
+            "recursion.ts",
+            "arrays.ts",
+            "async.ts",
+            "kept.ts",
+        ],
+    )
+}

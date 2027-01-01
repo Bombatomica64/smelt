@@ -34,6 +34,7 @@ mod generated_build_slot_tests;
 mod generic_lifting_cli_tests;
 mod hir_cli_core_tests;
 mod hir_cli_typescript_tests;
+mod inferred_generic_cli_tests;
 mod literal_record_cli_tests;
 mod name_resolution_cli_tests;
 mod null_undefined_cli_tests;

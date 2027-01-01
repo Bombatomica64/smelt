@@ -59,7 +59,7 @@
     reason = "the classification is shared with the emitter, classify and runtime demand"
 )]
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use smelt_hir::{Symbol, Type, TypeId};
 use smelt_mir::{
@@ -82,7 +82,7 @@ pub(crate) fn adoptable(mir: &Mir, name: Symbol) -> bool {
 #[derive(Debug, Default)]
 pub(crate) struct RecordFlows {
     /// Every adoptable record a string-keyed dictionary of a concrete value
-    /// type is converted to: the record built there ADOPTS the dictionary,
+    /// type is converted to, and every generic one any such dictionary is: the record built there ADOPTS the dictionary,
     /// which becomes a live view of it (`SmeltRecord::smelt_adopt_typed`), so
     /// the record must be a reference record with views.
     pub(crate) adopters: HashSet<Symbol>,
@@ -105,6 +105,7 @@ pub(crate) fn record_flows(mir: &Mir) -> RecordFlows {
             mir,
             locals,
             fresh: fresh_dictionaries(blocks),
+            untyped: untyped_dictionaries(mir, locals, blocks),
             pairs: &mut pairs,
         };
         for block in blocks {
@@ -194,6 +195,8 @@ struct Flows<'a> {
     locals: &'a [LocalDecl],
     /// The body's single-use dictionary literals (see [`fresh_dictionaries`]).
     fresh: HashSet<smelt_mir::LocalId>,
+    /// The body's untyped locals that hold a dictionary (see [`untyped_dictionaries`]).
+    untyped: HashMap<smelt_mir::LocalId, TypeId>,
     /// Where found flows go.
     pairs: &'a mut RecordFlows,
 }
@@ -289,7 +292,13 @@ impl Flows<'_> {
 
     /// Record the pairs of the value `operand` handed to a slot of type `slot`.
     fn operand_into(&mut self, operand: &Operand, slot: TypeId) {
-        if let Some(value) = self.operand_ty(operand) {
+        let held = match operand {
+            Operand::Copy(Place::Local(local)) | Operand::Move(Place::Local(local)) => {
+                self.untyped.get(local).copied()
+            }
+            Operand::Copy(_) | Operand::Move(_) | Operand::Const(_) => None,
+        };
+        if let Some(value) = held.or_else(|| self.operand_ty(operand)) {
             // A dictionary literal read only by this conversion is the
             // record's initializer and nothing else: no one can observe it
             // afterwards, so the record need not adopt it.
@@ -359,6 +368,36 @@ impl Flows<'_> {
             _ => {}
         }
     }
+}
+
+/// The untyped locals of a body that are given a dictionary, each with the dictionary's
+/// type: `const box = { items, put: () => { box.items = [] } }`, whose own type is cut
+/// off where it comes back to itself.
+fn untyped_dictionaries(
+    mir: &Mir,
+    locals: &[LocalDecl],
+    blocks: &[BasicBlock],
+) -> HashMap<smelt_mir::LocalId, TypeId> {
+    let ty = |local: smelt_mir::LocalId| crate::classify::declared_local_type(locals, local);
+    blocks
+        .iter()
+        .flat_map(|block| &block.statements)
+        .filter_map(|statement| {
+            let Statement::Assign {
+                dest,
+                value:
+                    Rvalue::Use(
+                        Operand::Copy(Place::Local(source)) | Operand::Move(Place::Local(source)),
+                    ),
+            } = statement
+            else {
+                return None;
+            };
+            let held = ty(*source)
+                .filter(|held| matches!(mir.types.get(*held), Some(Type::Dict(..))))?;
+            (mir.types.get(ty(*dest)?) == Some(&Type::Unknown)).then_some((*dest, held))
+        })
+        .collect()
 }
 
 /// The locals of a body that hold a dictionary literal read exactly once:
@@ -490,10 +529,12 @@ fn pair_types(
                 }
             }
         }
-        (Some(Type::Dict(key, item)), Some(Type::Class { name, .. }))
+        // Every record without type parameters that has views takes over an untyped one
+        // (`emitter::live_view::live_records`).
+        (Some(Type::Dict(key, item)), Some(Type::Class { name, args }))
             if adopt
                 && matches!(mir.types.get(*key), Some(Type::String | Type::PropKey))
-                && !matches!(mir.types.get(*item), Some(Type::Unknown))
+                && (!args.is_empty() || mir.types.get(*item) != Some(&Type::Unknown))
                 && adoptable(mir, *name) =>
         {
             pairs.adopters.insert(*name);

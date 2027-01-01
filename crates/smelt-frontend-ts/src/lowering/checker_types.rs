@@ -1099,13 +1099,12 @@ impl ModuleBuilder<'_> {
             .or_else(|| self.checker_return_spelled(start, end, false, |_, _| true))
     }
 
-    /// The one result the checker infers for the function at `start..end`, which is not
-    /// generic.
-    pub(in crate::lowering) fn checker_single_return(
+    /// The one signature the checker infers for the function at `start..end`.
+    pub(in crate::lowering) fn checker_single_signature(
         &self,
         start: u32,
         end: u32,
-    ) -> Option<TsTypeId> {
+    ) -> Option<&TsSignature> {
         let facts = self.ts_facts?;
         let id = facts.type_id_at(&self.path, start, end)?;
         let Some(TsTypeKind::Object(object)) = facts.types.get(id).map(|ty| &ty.kind) else {
@@ -1114,14 +1113,12 @@ impl ModuleBuilder<'_> {
         let [signature] = object.call_signatures.as_slice() else {
             return None;
         };
-        signature
-            .type_parameters
-            .is_empty()
-            .then_some(signature.return_type)
+        Some(signature)
     }
 
-    /// [`Self::checker_single_return`] lowered, if it is `wanted`, its plain records
-    /// spelled as type literals when `records` is set.
+    /// The result of [`Self::checker_single_signature`] lowered, if it is `wanted` and the
+    /// function is not generic, its plain records spelled as type literals when `records`
+    /// is set.
     pub(in crate::lowering) fn checker_return_spelled(
         &mut self,
         start: u32,
@@ -1130,10 +1127,24 @@ impl ModuleBuilder<'_> {
         wanted: impl FnOnce(&TsTypeFacts, TsTypeId) -> bool,
     ) -> Option<TypeId> {
         let facts = self.ts_facts?;
-        let return_type = self.checker_single_return(start, end)?;
-        if !wanted(facts, return_type)
-            || checker_type_joins_null_and_undefined(facts, return_type, 0)
-        {
+        let signature = self.checker_single_signature(start, end)?;
+        let returned = signature.return_type;
+        (signature.type_parameters.is_empty() && wanted(facts, returned))
+            .then(|| self.checker_result_spelled(returned, start, end, records))
+            .flatten()
+    }
+
+    /// The result `return_type` of the function at `start..end` lowered as if it were
+    /// written there, its plain records spelled as type literals when `records` is set.
+    pub(in crate::lowering) fn checker_result_spelled(
+        &mut self,
+        return_type: TsTypeId,
+        start: u32,
+        end: u32,
+        records: bool,
+    ) -> Option<TypeId> {
+        let facts = self.ts_facts?;
+        if checker_type_joins_null_and_undefined(facts, return_type, 0) {
             return None;
         }
         // `() => h()` answers what `h` does.
@@ -2070,8 +2081,13 @@ impl ModuleBuilder<'_> {
         let lowered = lowered?;
         match self.ctx.krate.types.get(lowered) {
             Some(Type::Dict(_, _)) => Some(LinkedSlot::View),
-            Some(Type::Class { name, args }) if args.is_empty() => {
-                let record = *name;
+            Some(Type::Class { name, args }) => {
+                // Two records share by the names of their fields, which says
+                // nothing of two with type arguments (`record_types_share`).
+                let (record, generic) = (*name, !args.is_empty());
+                if generic && self.checker_own_record_type(start, end) != Some(lowered) {
+                    return None;
+                }
                 let accessors = self
                     .ctx
                     .krate
@@ -2159,6 +2175,11 @@ impl ModuleBuilder<'_> {
         let Some(TsTypeKind::Object(object)) = facts.types.get(checker).map(|ty| &ty.kind) else {
             return false;
         };
+        // The fields of a record with type arguments are at its parameters.
+        if matches!(self.ctx.krate.types.get(target), Some(Type::Class { args, .. }) if !args.is_empty())
+        {
+            return false;
+        }
         let Some(target_fields) = self.contextual_record_literal_fields(target) else {
             return false;
         };
@@ -2811,9 +2832,9 @@ impl ModuleBuilder<'_> {
     }
 
     /// Whether each expression in `spans` is held as the checker types it: a
-    /// primitive ([`checker_type_is_primitive`]), or an instance of a class
-    /// the program declares, which is one struct wherever it is. `false`
-    /// without checker facts.
+    /// primitive ([`checker_type_is_primitive`]), an instance of a class the
+    /// program declares, which is one struct wherever it is, or a value of a
+    /// type parameter. `false` without checker facts.
     fn checker_types_held(&mut self, spans: &[(u32, u32)]) -> bool {
         spans.iter().all(|&(start, end)| {
             let Some(facts) = self.ts_facts else {
@@ -2822,7 +2843,12 @@ impl ModuleBuilder<'_> {
             let Some(id) = facts.type_id_at(&self.path, start, end) else {
                 return false;
             };
-            checker_type_is_primitive(facts, id, 0) || self.checker_type_is_own_class(facts, id)
+            checker_type_is_primitive(facts, id, 0)
+                || self.checker_type_is_own_class(facts, id)
+                || matches!(
+                    facts.types.get(id).map(|ty| &ty.kind),
+                    Some(TsTypeKind::TypeParameter { .. })
+                )
         })
     }
 
@@ -4154,9 +4180,10 @@ fn checker_slot_is_dictionary(facts: &TsTypeFacts, id: TsTypeId, depth: usize) -
 /// (`ModuleBuilder::checker_linked_slot_type`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum LinkedSlot {
-    /// A plain object type (a non-generic interface or object type with no
-    /// call signature and no accessor): the binding takes it, or shares with
-    /// it, or keeps the map.
+    /// A plain object type (a non-generic interface or an object type with no
+    /// call signature and no accessor; one with type arguments only where it is
+    /// the binding's own): the binding takes it, or shares with it, or keeps
+    /// the map.
     Record(TypeId),
     /// A dictionary the record crosses as a live typed view of itself.
     View,

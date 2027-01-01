@@ -57,8 +57,8 @@
 //!    (or `super`) disqualifies. No spread, computed key, accessor,
 //!    integer-like key (those enumerate first, in numeric order) or
 //!    `__proto__`. A value produced elsewhere (an identifier, a property
-//!    read, a call) is admitted only when the checker types it as a primitive
-//!    or an instance of a class the program declares
+//!    read, a call) is admitted only when the checker types it as a primitive,
+//!    an instance of a class the program declares or a type parameter
 //!    (`checker_literal_binding_type`), which a field of that type holds as
 //!    it is: any other has a representation of its own, which a typed field
 //!    would convert.

@@ -1,0 +1,42 @@
+{ a: 1, b: 'x' } { a: 1, b: 'x' } {"a":[1],"b":{"k":true}} {"a":[1],"b":{"k":true}}
+{"b":"x","a":1} {"b":2,"a":"y"}
+{ first: 3, count: 2, items: [ 3, 4, 5 ] } [ 3, 4, 5 ] true
+3 a
+1,2 2 7 2 [ 's' ] 1 s
+z z true
+{ a: 1, list: [ 1 ] } { a: undefined, list: [] } 1
+{ items: [ 1, 2, 3 ], seen: Set(2) { 'odd', 'even' }, size: 2 }
+{ item: 4, size: 1 } 2 { last: 5, other: 'o' } 1
+n4,n5 2 { results: [ 'n4', 'n5' ], from: [ 4, 5 ] }
+v { item: 'x', size: 3 }
+{"first":{"item":"word","size":1},"again":{"last":"word","other":4}}
+2 2 u 2 4
+{"deep":[1,2,3]} true [{"a":1,"b":"t"},{"a":{"deep":[1,2,3]},"b":"u"},{"a":[1,2,3],"b":2}]
+3 s
+{ a: 'wide', b: 2 } true {"a":"wide","b":2} string
+{ a: [ 1 ], b: 2 } {"a":[1],"b":2}
+[{"a":1,"b":null},{"a":"y","b":true}]
+{ a: 's', b: 2 }
+{ b: 2, c: 3 } b,c
+{ value: 'd', n: 0 }
+{ item: 'c', steps: 2 } { item: 1, steps: 0 }
+{ items: [ 1, 2, 3 ], length: 3 } 1
+{ value: 1, again: false } { value: 't', again: false }
+{ items: [ 1, 2 ], size: 2 } true 2
+{ row: { id: 1, name: 'm' }, id: 1 } m true
+{ key: 'y', value: 's' } 2
+{ q: 1, extra: 2 } {"extra":3,"z":2}
+{ object: { q: 1 }, parts: {} }
+false [ 1 ] true true
+z z true
+[{"value":"q","count":5}] true
+m 1
+{"list":["y"],"count":7} true
+2 1,2,3
+h
+{"first":{"n":9},"second":[2,3]} true
+{"value":"n","list":["m","o"]} null
+{ value: 'v', done: true } 4
+[ { value: 1, done: true }, { value: 2, done: true } ] 2
+[ { item: 1 }, { item: 2 } ]
+3 true
