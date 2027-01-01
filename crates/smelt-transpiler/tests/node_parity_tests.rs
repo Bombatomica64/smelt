@@ -13,13 +13,10 @@ mod node_parity;
 use std::fs;
 
 use common::{
-    CachedCrateCheck, TempProject, TestResult, cargo_run_manifest_with_env, ensure,
+    BUILD, CachedCrateCheck, TempProject, TestResult, cargo_run_manifest_with_env, ensure,
     ensure_build_prints, ensure_eq, ensure_node_agrees, ensure_node_agrees_in_zone, ensure_stores,
     ensure_stores_among, generated_fn, smelt_in, some_record_stores, stored_fields,
     verify_generated_crate_stdout, with_generated_binary, workspace_root,
-    BUILD, CachedCrateCheck, TempProject, TestResult, cargo_run_manifest_with_env, ensure,
-    ensure_build_prints, ensure_eq, ensure_node_agrees, ensure_node_agrees_in_zone, generated_fn,
-    smelt_in, verify_generated_crate_stdout, with_generated_binary, workspace_root,
 };
 
 /// Build fixture `name` and check its stdout against the golden and Node.
