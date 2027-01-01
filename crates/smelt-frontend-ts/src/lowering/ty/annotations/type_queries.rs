@@ -30,6 +30,8 @@ impl ModuleBuilder<'_> {
             Some(Type::Tuple(items)) => items
                 .iter()
                 .any(|item| self.concrete_type_requires_never_value(*item)),
+            // An arm that does not lead back to it is a value of it.
+            Some(Type::Union(_)) if self.ctx.krate.types.is_part_of_itself(ty) => false,
             Some(Type::Union(items)) => items
                 .iter()
                 .all(|item| self.concrete_type_requires_never_value(*item)),

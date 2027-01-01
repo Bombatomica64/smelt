@@ -12,7 +12,7 @@
     reason = "crate-internal module: `pub(crate)` states the visibility the items really have"
 )]
 
-use smelt_hir::{Symbol, Type, TypeId, TypeParamDef};
+use smelt_hir::{Step, Symbol, Type, TypeId, TypeParamDef};
 use smelt_mir::{Mir, MirClass, MirInterface};
 
 use crate::generic_bindings::type_param_occurs;
@@ -101,20 +101,26 @@ impl<'a> KeySearch<'a> {
     }
 
     /// [`type_param_in_dict_key`].
+    #[expect(
+        clippy::wildcard_enum_match_arm,
+        reason = "a walk names the types it is about"
+    )]
     fn ty(&mut self, ty: TypeId, name: Symbol) -> bool {
         let mir = self.mir;
-        match mir.types.get(ty) {
-            Some(Type::Dict(key, value) | Type::JsMap(key, value)) => {
-                type_param_occurs(mir, *key, name) || self.ty(*value, name)
+        mir.types.search(ty, |_, kind| match kind {
+            Type::Dict(key, value) | Type::JsMap(key, value) => {
+                if type_param_occurs(mir, *key, name) {
+                    Step::Found
+                } else {
+                    Step::Each(vec![*value])
+                }
             }
-            Some(Type::Class { name: owner, args }) => {
+            Type::Class { name: owner, args } => Step::found_or_into(
                 python_key(mir, *owner, args).is_some_and(|key| type_param_occurs(mir, key, name))
-                    || args.iter().any(|arg| self.ty(*arg, name))
-                    || self.nominal(*owner, args, name)
-            }
-            Some(other) => other.children().any(|child| self.ty(child, name)),
-            None => false,
-        }
+                    || self.nominal(*owner, args, name),
+            ),
+            _ => Step::Into,
+        })
     }
 
     /// Whether the declaration `owner`, at the type arguments `args`, keys a

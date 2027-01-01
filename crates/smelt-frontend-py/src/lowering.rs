@@ -30,7 +30,7 @@ use smelt_hir::{
     FunctionType, Import, Item, ItemId, Language, ListCallbackOp, Literal, LocalDecl, MatchArm,
     MethodSig, Module, ModuleId, NumericExtremaOp, NumericPredicateOp, NumericRoundOp,
     NumericUnaryFuncOp, Param, ParamSig, Pattern as HirPattern, PrimitiveCastOp, PropertyLookup,
-    PyInstanceTarget, PyNumericOp, PythonDivisionOp, SetProjectionOp, SourceFile, Span,
+    PyInstanceTarget, PyNumericOp, PythonDivisionOp, SetProjectionOp, SourceFile, Span, Step,
     Stmt as HirStmt, StringAffixOp, StringCaseOp, StringPredicateOp, StringReplaceOp,
     StringSearchOp, StringTrimSide, Symbol, Type, TypeId, TypeParamDef, TypedDictMethods, UnaryOp,
     Visibility,

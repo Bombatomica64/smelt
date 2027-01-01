@@ -252,10 +252,8 @@ impl ModuleBuilder<'_> {
     /// Whether `ty` is or holds a type parameter or a class given type
     /// arguments.
     fn names_type_arguments(&self, ty: TypeId) -> bool {
-        self.ctx.krate.types.get(ty).is_some_and(|kind| {
-            matches!(kind, Type::TypeParam { .. })
-                || matches!(kind, Type::Class { args, .. } if !args.is_empty())
-                || kind.children().any(|child| self.names_type_arguments(child))
+        self.ctx.krate.types.holds(ty, |kind| {
+            matches!(kind, Type::TypeParam { .. }) || matches!(kind, Type::Class { args, .. } if !args.is_empty())
         })
     }
 }

@@ -10,7 +10,7 @@ use super::render_scope::RenderScope;
 use super::*;
 use crate::rust::RustExpr;
 use crate::union_arm_fit::{ArmFit, LiteralTest};
-use smelt_hir::type_normalize::peel_optional;
+use smelt_hir::{Step, type_normalize::peel_optional};
 
 /// How a value goes into a union, or a union becomes a value of another type.
 #[derive(Clone, Debug, PartialEq)]
@@ -844,27 +844,31 @@ impl FunctionEmitter<'_> {
     /// value is one of any optional.
     fn elements_may_agree(&self, held: TypeId, wanted: TypeId) -> bool {
         let types = &self.mir.types;
-        let (from, to) = (peel_optional(types, held).0, peel_optional(types, wanted).0);
-        if from == to || to != wanted && matches!(types.get(from), Some(Type::None(_))) {
-            return true;
-        }
-        match (types.get(from), types.get(to)) {
-            (Some(Type::Union(arms)), _) => {
-                arms.iter().any(|arm| self.elements_may_agree(*arm, to))
+        types.search_pairs((held, wanted), |(own, other), _, _| {
+            let (from, to) = (peel_optional(types, own).0, peel_optional(types, other).0);
+            if from == to || to != other && matches!(types.get(from), Some(Type::None(_))) {
+                return Step::Found;
             }
-            (_, Some(Type::Union(arms))) => {
-                arms.iter().any(|arm| self.elements_may_agree(from, *arm))
+            match (types.get(from), types.get(to)) {
+                (Some(Type::Union(arms)), _) => {
+                    Step::Each(arms.iter().map(|arm| (*arm, to)).collect())
+                }
+                (_, Some(Type::Union(arms))) => {
+                    Step::Each(arms.iter().map(|arm| (from, *arm)).collect())
+                }
+                (Some(Type::List(from_item)), Some(Type::List(to_item))) => {
+                    Step::Each(vec![(*from_item, *to_item)])
+                }
+                (Some(Type::Tuple(_)), Some(Type::Tuple(_))) => {
+                    Step::found(self.as_another_array(from, to).is_some())
+                }
+                (Some(Type::Bool), Some(Type::PyInt | Type::Float))
+                | (Some(Type::PyInt), Some(Type::Float)) => {
+                    Step::found(crate::stdlib::is_python(self.mir))
+                }
+                _ => Step::found(self.is_class_below(from, to)),
             }
-            (Some(Type::List(from_item)), Some(Type::List(to_item))) => {
-                self.elements_may_agree(*from_item, *to_item)
-            }
-            (Some(Type::Tuple(_)), Some(Type::Tuple(_))) => {
-                self.as_another_array(from, to).is_some()
-            }
-            (Some(Type::Bool), Some(Type::PyInt | Type::Float))
-            | (Some(Type::PyInt), Some(Type::Float)) => crate::stdlib::is_python(self.mir),
-            _ => self.is_class_below(from, to),
-        }
+        })
     }
 
     /// The single arm of `targets` that instantiates the same named class or

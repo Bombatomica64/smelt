@@ -299,22 +299,17 @@ impl ModuleBuilder<'_> {
 
     /// Whether a value of type `ty` holds a value of no static type.
     pub(crate) fn holds_python_value(&self, ty: TypeId) -> bool {
-        self.ctx.krate.types.get(ty).is_some_and(|kind| {
-            matches!(kind, Type::PyValue) || kind.children().any(|child| self.holds_python_value(child))
-        })
+        self.ctx.krate.types.holds(ty, |kind| matches!(kind, Type::PyValue))
     }
 
     /// Whether `ty` mentions a type parameter the function being lowered does
     /// not declare: the parameter of a callee, which its call has yet to bind.
     fn holds_free_type_param(&self, ty: TypeId) -> bool {
-        self.ctx.krate.types.get(ty).is_some_and(|kind| match kind {
-            Type::TypeParam { name } => !self
-                .ctx
-                .krate
-                .symbols
-                .get(*name)
-                .is_some_and(|text| self.function_type_params.names.iter().any(|param| param == text)),
-            _ => kind.children().any(|child| self.holds_free_type_param(child)),
+        self.ctx.krate.types.holds(ty, |kind| {
+            kind.param().is_some_and(|name| {
+                let text = self.ctx.krate.symbols.get(name);
+                !text.is_some_and(|own| self.function_type_params.names.iter().any(|param| param == own))
+            })
         })
     }
 
@@ -2054,6 +2049,10 @@ impl ModuleBuilder<'_> {
         let local = body.push_local(self.synthetic_local(name, ty, false, span));
         let pat = body.push_pattern(HirPattern::Binding(local));
         body.push_stmt_to_block(block, HirStmt::Let { pat, ty, value: Some(value) });
+        // It holds the same value, so the same members of a union.
+        if let Some(proved) = self.proved_type(value, body) {
+            self.scope.narrowed.prove(&[(NarrowKey::Local(local), Fact::sure(proved))]);
+        }
         local
     }
 
@@ -2495,7 +2494,7 @@ impl ModuleBuilder<'_> {
 
     /// Whether a value of type `ty` has a `float` in it.
     fn holds_float(&self, ty: TypeId) -> bool {
-        self.ctx.krate.types.get(ty).is_some_and(|kind| matches!(kind, Type::Float) || kind.children().any(|child| self.holds_float(child)))
+        self.ctx.krate.types.holds(ty, |kind| matches!(kind, Type::Float))
     }
 
     /// The value `d[k] += 1` reads: the item under the key equal to `k`, which
@@ -2586,7 +2585,7 @@ impl ModuleBuilder<'_> {
         let mut proven: Vec<(NarrowKey, Fact)> = Vec::new();
         let mut previous = first;
         for value in rest {
-            let facts = self.narrowing_facts(previous, body);
+            let facts = self.with_narrowings(&proven, |this| this.narrowing_facts(previous, body));
             if self.runs_program_code(previous) {
                 for (_, fact) in &mut proven {
                     fact.is_doubtful = true;

@@ -400,10 +400,7 @@ pub(crate) fn hashes_dynamic_values(mir: &Mir) -> bool {
 
 /// Whether a value of type `ty` holds a Python value of no static type.
 fn holds_dynamic_value(mir: &Mir, ty: TypeId) -> bool {
-    mir.types.get(ty).is_some_and(|kind| {
-        matches!(kind, Type::PyValue)
-            || kind.children().any(|child| holds_dynamic_value(mir, child))
-    })
+    mir.types.holds(ty, |kind| matches!(kind, Type::PyValue))
 }
 
 /// The function by which an instance of exactly `class`, held as a Python value

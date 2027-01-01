@@ -45,6 +45,7 @@ use crate::console_inspect_prelude::{
 };
 use crate::rust::Lending;
 use crate::structural_views::instance_of::{Tested, test_text};
+use smelt_hir::Step;
 
 /// A generated record struct, as the inspect impl needs to see it.
 struct InspectRecord {
@@ -851,18 +852,8 @@ impl FunctionEmitter<'_> {
     /// Whether the union `ty` has a `SmeltPyRepr` impl where each of `params`, type
     /// parameters, has one.
     pub(super) fn union_has_py_repr_where(&self, ty: TypeId, params: &[Symbol]) -> bool {
-        let Some(Type::Union(members)) = self.mir.types.get(ty) else {
-            return false;
-        };
-        self.concrete_union_members(ty).is_some()
-            && (crate::stdlib::is_python(self.mir)
-                || members
-                    .iter()
-                    .any(|member| self.is_python_only_type(*member)))
-            && members.iter().all(|member| {
-                !matches!(self.mir.types.get(*member), Some(Type::Union(_)))
-                    && self.type_has_py_repr_where(*member, params)
-            })
+        matches!(self.mir.types.get(ty), Some(Type::Union(_)))
+            && self.type_has_py_repr_where(ty, params)
     }
 
     /// Whether `ty` only occurs in a Python crate: Python's own `int` or
@@ -897,33 +888,40 @@ impl FunctionEmitter<'_> {
     }
 
     /// [`Self::type_has_py_repr`] where each of `params`, type parameters, has one.
+    #[expect(
+        clippy::wildcard_enum_match_arm,
+        reason = "a walk names the types it is about"
+    )]
     pub(super) fn type_has_py_repr_where(&self, ty: TypeId, params: &[Symbol]) -> bool {
-        match self.mir.types.get(ty) {
-            Some(Type::TypeParam { name }) => params.contains(name),
-            Some(Type::PyInt | Type::PyValue) => true,
-            Some(scalar) if is_printed_scalar(scalar) => true,
-            Some(Type::Optional(inner, _) | Type::List(inner) | Type::Set(inner)) => {
-                self.type_has_py_repr_where(*inner, params)
-            }
-            Some(Type::Tuple(items)) => {
-                items.len() <= 6
-                    && items
+        !self.mir.types.search(ty, |part, kind| match kind {
+            Type::TypeParam { name } => Step::found(!params.contains(name)),
+            Type::PyInt | Type::PyValue => Step::Past,
+            scalar if is_printed_scalar(scalar) => Step::Past,
+            Type::Optional(..) | Type::List(_) | Type::Set(_) | Type::Dict(..) => Step::Into,
+            Type::Tuple(items) => Step::found_or_into(items.len() > 6),
+            Type::Union(members) => {
+                let is_printed = self.concrete_union_members(part).is_some()
+                    && (crate::stdlib::is_python(self.mir)
+                        || members
+                            .iter()
+                            .any(|member| self.is_python_only_type(*member)))
+                    && !members
                         .iter()
-                        .all(|item| self.type_has_py_repr_where(*item, params))
+                        .any(|member| matches!(self.mir.types.get(*member), Some(Type::Union(_))));
+                Step::found_or_into(!is_printed)
             }
-            Some(Type::Dict(key, value)) => {
-                self.type_has_py_repr_where(*key, params)
-                    && self.type_has_py_repr_where(*value, params)
+            Type::Class { .. } if let Some(parts) = self.py_collection_repr_parts(part) => {
+                Step::Each(parts)
             }
-            Some(Type::Union(_)) => self.union_has_py_repr_where(ty, params),
-            Some(Type::Class { .. }) if self.py_collection_has_repr(ty, params) => true,
-            Some(Type::Class { name, .. })
+            Type::Class { name, .. }
                 if py_text_protocol::class_has_python_repr(self.mir, self.context, *name) =>
             {
-                true
+                Step::Past
             }
-            _ => self.is_py_exception_type(ty) || self.is_py_exception_args_type(ty),
-        }
+            _ => Step::found(
+                !self.is_py_exception_type(part) && !self.is_py_exception_args_type(part),
+            ),
+        })
     }
 
     /// Converts an operand to console.log argument format and returns format string and value.

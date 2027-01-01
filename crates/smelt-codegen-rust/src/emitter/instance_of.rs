@@ -1055,7 +1055,7 @@ impl FunctionEmitter<'_> {
 /// the set from the tag keeps the subclass relation in the registry rather than
 /// hard-coded at this call site, and returns `None` for names that are not
 /// modeled host objects so the caller falls through to its class dispatch.
-fn host_instance_markers(class_name: &str) -> Option<Vec<&'static str>> {
+pub(super) fn host_instance_markers(class_name: &str) -> Option<Vec<&'static str>> {
     let markers = smelt_stdlib::HOST_OBJECTS
         .iter()
         .filter(|entry| entry.class_name == class_name || entry.to_string_tag == class_name)

@@ -51,7 +51,7 @@ use crate::context::{IdentitySlotKey, MutableGlobalRef};
 use crate::lowering::state::const_registry::ConstRegexp;
 use crate::module_graph::runs_code;
 use smelt_hir::{
-    Body, Expr, ExprId, ExprKind, Item, ItemId, MutableGlobalInit, Span, Stmt, Type, TypeId,
+    Body, Expr, ExprId, ExprKind, Item, ItemId, MutableGlobalInit, Span, Step, Stmt, Type, TypeId,
     Visibility,
 };
 
@@ -101,24 +101,20 @@ impl ModuleBuilder<'_> {
 
     /// Whether `ty` holds `unknown` anywhere in its element, entry, field-less
     /// tuple or function signature types (`unknown[]`, `Record<string,
-    /// unknown>`). Bounded so a recursive type terminates.
-    pub(in crate::lowering) fn type_holds_erasure(&self, ty: TypeId, depth: usize) -> bool {
-        if depth > 8 {
-            return false;
-        }
-        let deeper = |inner: TypeId| self.type_holds_erasure(inner, depth + 1);
-        match self.ctx.krate.types.get(ty) {
-            Some(Type::Unknown) => true,
-            Some(Type::List(item) | Type::Set(item) | Type::Optional(item, _)) => deeper(*item),
-            Some(Type::Dict(key, value) | Type::JsMap(key, value)) => {
-                deeper(*key) || deeper(*value)
-            }
-            Some(Type::Tuple(items) | Type::Union(items)) => items.iter().any(|item| deeper(*item)),
-            Some(Type::Function(function)) => {
-                function.params.iter().any(|param| deeper(*param)) || deeper(function.return_ty)
-            }
-            _ => false,
-        }
+    /// unknown>`).
+    pub(in crate::lowering) fn type_holds_erasure(&self, ty: TypeId) -> bool {
+        self.ctx.krate.types.search(ty, |_, kind| match kind {
+            Type::Unknown => Step::Found,
+            Type::List(_)
+            | Type::Set(_)
+            | Type::Optional(..)
+            | Type::Dict(..)
+            | Type::JsMap(..)
+            | Type::Tuple(_)
+            | Type::Union(_)
+            | Type::Function(_) => Step::Into,
+            _ => Step::Past,
+        })
     }
 
     /// A value read of the module-level collection constant `name`: its shared
@@ -137,7 +133,7 @@ impl ModuleBuilder<'_> {
         match collection.site {
             Some(site)
                 if self.has_reference_identity(collection.ty)
-                    && !self.type_holds_erasure(collection.ty, 0) =>
+                    && !self.type_holds_erasure(collection.ty) =>
             {
                 self.identity_slot_read(
                     IdentitySlotKey::Site(site.file, site.start, site.end),

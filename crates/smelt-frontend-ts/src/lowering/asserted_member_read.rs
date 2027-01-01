@@ -582,18 +582,28 @@ impl ModuleBuilder<'_> {
 
     /// `value` where a slot of type `slot` takes it: an erased slot takes the
     /// erased value an assertion was made about, not a copy converted to the
-    /// asserted type and erased again.
+    /// asserted type and erased again. One with room for `undefined` takes that
+    /// for a missing element of a `(string | null)[]`, whose own absence is another; of
+    /// any other list the code generator reads it so.
     pub(in crate::lowering) fn value_at_slot(
         &mut self,
         value: smelt_hir::ExprId,
         slot: Option<smelt_hir::TypeId>,
         body: &mut Body,
     ) -> smelt_hir::ExprId {
-        if slot.is_some_and(|ty| self.ctx.krate.types.get(ty) == Some(&Type::Unknown)) {
-            self.inspected_value(body, value)
-        } else {
-            value
+        let Some(slot) = slot else { return value };
+        let types = &self.ctx.krate.types;
+        if types.get(slot) == Some(&Type::Unknown) {
+            return self.inspected_value(body, value);
         }
+        let reads_list = matches!(body.expr_at(value).map(|expr| &expr.kind), Some(ExprKind::Index { receiver, .. })
+            if matches!(types.get(Self::expr_ty(body, *receiver)), Some(Type::List(_))));
+        let admits = |ty| smelt_hir::type_normalize::peel_optional(types, ty);
+        let (_, holds_undefined, holds_null) = admits(Self::expr_ty(body, value));
+        if reads_list && holds_null && !holds_undefined && admits(slot).1 {
+            return self.optionalize_index_receiver(value, body);
+        }
+        value
     }
 
     /// A class name in a slot of an object type (`const o: { version: number }

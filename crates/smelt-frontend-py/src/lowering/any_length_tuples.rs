@@ -172,7 +172,7 @@ impl ModuleBuilder<'_> {
         let Some(Type::Tuple(parts)) = self.ctx.krate.types.get(ty).cloned() else {
             return Ok(None);
         };
-        if !parts.iter().all(|part| self.is_value_of(*part, item)) {
+        if !parts.iter().all(|part| self.is_item_of(*part, item)) {
             return Ok(None);
         }
         let list = self.intern_type(Type::List(item));
@@ -190,6 +190,16 @@ impl ModuleBuilder<'_> {
         }
         let all = body.push_expr(HirExpr { kind: ExprKind::ListLit(items), ty: list, span });
         Self::block_result(Some(block), all, body).map(Some)
+    }
+
+    /// Whether a value of type `part` can be an item of type `item`: it is one, or it is a
+    /// tuple of a written length of such items where a tuple of any length is declared.
+    fn is_item_of(&mut self, part: TypeId, item: TypeId) -> bool {
+        let inner = match self.ctx.krate.types.get(part) {
+            Some(Type::Tuple(parts)) => self.declared_tuple(item).map(|items| (parts.clone(), items)),
+            _ => None,
+        };
+        self.is_value_of(part, item) || inner.is_some_and(|(parts, items)| parts.iter().all(|own| self.is_item_of(*own, items)))
     }
 
     /// The operands of `left op right` where one is a tuple of any length: two

@@ -83,15 +83,11 @@ impl FunctionEmitter<'_> {
             .is_ok())
     }
 
-    /// Whether `ty` is a `collections` container whose `repr` the runtime
-    /// writes: every type argument has a Python `repr` of its own.
-    pub(super) fn py_collection_has_repr(&self, ty: TypeId, params: &[Symbol]) -> bool {
-        self.py_collection_class(ty).is_ok_and(|(class, args)| {
-            class != StdlibClass::PyRange
-                && args
-                    .iter()
-                    .all(|arg| self.type_has_py_repr_where(*arg, params))
-        })
+    /// The types whose `SmeltPyRepr` the one of the standard collection `ty` needs; `None`
+    /// for another type, and for one without.
+    pub(super) fn py_collection_repr_parts(&self, ty: TypeId) -> Option<Vec<TypeId>> {
+        let (class, args) = self.py_collection_class(ty).ok()?;
+        (class != StdlibClass::PyRange).then(|| args.clone())
     }
 
     /// `<Container<..>>::new(..)`: a new container of the destination type.

@@ -17,7 +17,7 @@
 //! the program puts a `bool` into one and reads an `int` out of one.
 
 use smelt_hir::{
-    PrimitiveCastOp, PyEnumData, PyInstanceTarget, Symbol, Type, TypeId, TypeInterner,
+    PrimitiveCastOp, PyEnumData, PyInstanceTarget, Step, Symbol, Type, TypeId, TypeInterner,
     bools_at_ints, parts_at_ints,
 };
 
@@ -381,10 +381,7 @@ fn present(types: &TypeInterner, ty: TypeId) -> TypeId {
 
 /// Whether `ty` is, or has a part that is, a type `wanted` accepts.
 fn holds(types: &TypeInterner, ty: TypeId, wanted: &dyn Fn(TypeId) -> bool) -> bool {
-    wanted(ty)
-        || types
-            .get(ty)
-            .is_some_and(|found| found.children().any(|child| holds(types, child, wanted)))
+    types.search(ty, |part, _| Step::found_or_into(wanted(part)))
 }
 
 /// Answers, in a program where no `int` holds a `bool` or a member of an `Enum`,

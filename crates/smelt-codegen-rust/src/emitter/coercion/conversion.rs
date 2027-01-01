@@ -760,6 +760,15 @@ impl FunctionEmitter<'_> {
             Conversion::Host(step) => self.write_host_step(step, value, ends, scope),
             Conversion::Container(step) => self.write_container_step(step, value, ends, scope),
             Conversion::Optional(step) => self.write_optional_step(step, value, ends, scope),
+            // Each holds the other again in its arms.
+            Conversion::Union(step)
+                if [source, target].map(|end| self.mir.types.is_part_of_itself(end))
+                    == [true, true] =>
+            {
+                self.hoisted_conversion(&value.cloned_value(), ends, |held, module| {
+                    self.write_union_step(&step, held, ends, module)
+                })
+            }
             Conversion::Union(step) => self.write_union_step(&step, value, ends, scope),
             Conversion::HeldContainer => self
                 .container_from_instance(value, ends, scope)?

@@ -23,7 +23,7 @@
 
 mod op_needs;
 
-use smelt_hir::{PyEnumData, Type};
+use smelt_hir::{PyEnumData, Step, Type};
 use smelt_mir::{
     BasicBlock, Callee, ConsoleArgs, Constant, LocalDecl, LocalId, Mir, Operand, Place, Read,
     Rvalue, Statement, Terminator,
@@ -1468,12 +1468,7 @@ fn assigned_values(blocks: &[BasicBlock]) -> impl Iterator<Item = &Rvalue> {
 
 /// Whether `ty` is, or holds, a type `wanted` accepts.
 pub(crate) fn type_holds(mir: &Mir, ty: &Type, wanted: impl Fn(&Type) -> bool + Copy) -> bool {
-    wanted(ty)
-        || ty.children().any(|child| {
-            mir.types
-                .get(child)
-                .is_some_and(|found| type_holds(mir, found, wanted))
-        })
+    wanted(ty) || ty.children().any(|child| mir.types.holds(child, wanted))
 }
 
 /// Proof that the closed demand holds a need: only [`RuntimeDemand::require`]
@@ -1532,6 +1527,7 @@ pub(crate) const EMITTED_NEEDS: &[Need] = &[
     Need::CallableHandleOf,
     Need::DateFromParts,
     Need::TimeValue,
+    Need::Typeof,
 ];
 
 /// The closed set of everything one program demands of the runtime.
@@ -2533,15 +2529,18 @@ impl RuntimeDemand {
 
     /// Records what a key of type `ty` is found by where it is, or holds, a
     /// function: which one it is.
+    #[expect(
+        clippy::wildcard_enum_match_arm,
+        reason = "a walk names the types it is about"
+    )]
     fn function_keys(&mut self, mir: &Mir, ty: smelt_hir::TypeId) {
-        let kind = mir.types.get(mir.types.stored(ty));
-        if matches!(kind, Some(Type::Function(_))) {
+        let holds_function = mir.types.search(ty, |_, kind| match kind {
+            Type::Function(_) => Step::Found,
+            Type::Mapped(_) | Type::Optional(..) | Type::Tuple(_) | Type::Union(_) => Step::Into,
+            _ => Step::Past,
+        });
+        if holds_function {
             self.add(Need::FunctionIdentity);
-        }
-        if let Some(Type::Optional(..) | Type::Tuple(_) | Type::Union(_)) = kind {
-            for child in kind.into_iter().flat_map(Type::children) {
-                self.function_keys(mir, child);
-            }
         }
     }
 
