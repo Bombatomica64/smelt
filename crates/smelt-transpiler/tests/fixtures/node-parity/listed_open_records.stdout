@@ -1,0 +1,12 @@
+1,2,s x=1,y=2,z=s [ 'x', 'y', 'z' ]
+[ '5.0', '6.0' ] [ [ 'x', 5 ], [ 'w', 6 ] ]
+width:3,height:4,name:rect
+[ 1, 'b', true ] [ 'a', 'b', 'c' ]
+[ 1, 'grown' ] [ 'g', 'extra' ]
+[ null, 1, 'extra' ] [ [ '7', null ], [ 'p', 1 ], [ 'q', 'extra' ] ]
+[ 'text', 2 ]
+[ 'loose' ]
+[ 'b', 'a' ] [ 2, 1 ]
+[ 'version', 'host' ] [ 3, 'h' ]
+[ 3, 1, 'm' ] [ 1, 3, 'm' ] [ 9, 8 ]
+[ 1, 2 ]

@@ -1674,7 +1674,7 @@ pub(crate) fn class_own_names<'mir>(
     }
     // A name that is an index comes first, in order.
     for names in [&mut own, &mut prototype] {
-        names.sort_by_key(|name| crate::json_typed::array_index_key(name).unwrap_or(u32::MAX));
+        names.sort_by_key(|name| smelt_hir::key_order::array_index_key(name).unwrap_or(u32::MAX));
     }
     (own, prototype)
 }

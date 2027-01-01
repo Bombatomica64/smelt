@@ -1328,7 +1328,7 @@ pub(crate) fn in_key_order(mir: &Mir, fields: &mut [MirField]) {
         mir.names
             .get(field.name)
             .or_else(|| mir.symbols.get(field.name))
-            .and_then(crate::json_typed::array_index_key)
+            .and_then(smelt_hir::key_order::array_index_key)
             .unwrap_or(u32::MAX)
     });
 }

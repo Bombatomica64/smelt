@@ -367,6 +367,7 @@ pub fn lower_hir(source: &smelt_hir::Crate) -> Result<Mir, Vec<LowerError>> {
     mir.declared_getters = crate::GetterNames::declared(krate);
     mir.accessor_names = crate::GetterNames::accessors(krate);
     mir.keyed_record_reads.clone_from(&krate.keyed_record_reads);
+    mir.listed_records.clone_from(&krate.listed_records);
     mir.objects_convert_themselves = object_conversion::objects_convert_themselves(krate);
     mir.constructible_function_items = krate
         .constructible_functions

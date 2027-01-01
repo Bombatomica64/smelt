@@ -149,6 +149,8 @@ pub struct Mir {
     /// [`smelt_hir::Crate::keyed_record_reads`].
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub keyed_record_reads: Vec<(TypeId, TypeId)>,
+    /// [`smelt_hir::Crate::listed_records`].
+    pub listed_records: Vec<Symbol>,
     /// Whether an object of the program may convert itself to a primitive: some
     /// class, interface or object literal declares a `toString`, a `valueOf` or
     /// a `[Symbol.toPrimitive]`. Where none does, every object converts by the
@@ -291,6 +293,7 @@ impl Mir {
             declared_getters: crate::GetterNames::default(),
             accessor_names: crate::GetterNames::default(),
             keyed_record_reads: Vec::new(),
+            listed_records: Vec::new(),
             objects_convert_themselves: false,
             presence_fields: Vec::new(),
             json_extras_records: Vec::new(),

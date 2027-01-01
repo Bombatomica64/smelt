@@ -557,7 +557,11 @@ fn lower_agreeing(
         let mir = lowered
             .as_ref()
             .ok()
-            .filter(|whole| !whole.krate.keyed_record_reads.is_empty() || !kept.is_empty())
+            .filter(|whole| {
+                !whole.krate.keyed_record_reads.is_empty()
+                    || !whole.krate.listed_records.is_empty()
+                    || !kept.is_empty()
+            })
             .and_then(|whole| lower(&whole.krate).ok());
         let open_records = mir.as_ref().map_or_default(open_records_of);
         let parted = match &mir {

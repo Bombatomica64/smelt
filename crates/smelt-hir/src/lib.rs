@@ -58,6 +58,7 @@ pub mod ids;
 pub mod instances;
 /// HIR top-level items (functions, classes, interfaces).
 mod item;
+pub mod key_order;
 /// Crate/module metadata and imports.
 mod krate;
 /// How the program asks for its lists of records to be stored.

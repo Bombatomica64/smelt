@@ -343,12 +343,16 @@ pub fn with_facts_of(krate: &smelt_hir::Crate, program: &PlannedMir) -> Option<s
 /// The open records of `mir`, by name: those whose objects may own properties that the type
 /// does not declare.
 ///
-/// None where no open record is read at a computed key ([`Mir::keyed_record_reads`]). An
-/// object has such a property
+/// None where no open record is read at a computed key ([`Mir::keyed_record_reads`]) or
+/// listed by its declared properties ([`Mir::listed_records`]). An object has such a property
 ///
 /// * when it was built with it, from a value without a type or a literal;
 /// * when it is of a wider record, seen as this one;
 /// * when code without its type adds it (`crate::added_properties`).
+///
+/// A listed record is open too where its objects own the declared properties and no others,
+/// but not as declared: in the order of the record they were made as, or with a value the
+/// type of the property does not have.
 ///
 /// What is read at such a key may be anything, although it goes on as what the declared
 /// properties hold, so the records those hold are named too.
@@ -374,11 +378,30 @@ pub fn open_records(mir: &Mir) -> BTreeSet<String> {
                     .any(|own| crate::classify::record_field_type(mir, record, own.name).is_none())
         })
     };
-    let is_open = |record: Symbol| open.contains(&record) || wide(record);
+    let keys = |record: Symbol| {
+        let mut fields = crate::classify::record_fields(mir, record);
+        crate::classes::in_key_order(mir, &mut fields);
+        fields.into_iter().map(|own| own.name).collect::<Vec<_>>()
+    };
+    let strays = (!mir.listed_records.is_empty()).then(|| StrayPlan::of(mir, &views));
+    let listed_otherwise = |record: Symbol| {
+        mir.listed_records.contains(&record)
+            && (!views.static_sides_of(mir, record).is_empty()
+                || views
+                    .implementors(record)
+                    .iter()
+                    .any(|seen| keys(*seen) != keys(record))
+                || strays
+                    .as_ref()
+                    .is_some_and(|plan| plan.stores_any(record) || plan.leaves_any(record)))
+    };
+    let is_open =
+        |record: Symbol| open.contains(&record) || wide(record) || listed_otherwise(record);
     let mut read = mir
         .keyed_record_reads
         .iter()
-        .flat_map(|(record, _)| object_records(&mir.types, *record));
+        .flat_map(|(record, _)| object_records(&mir.types, *record))
+        .chain(mir.listed_records.iter().copied());
     if !read.any(is_open) {
         return BTreeSet::new();
     }

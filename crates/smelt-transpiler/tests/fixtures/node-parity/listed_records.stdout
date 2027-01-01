@@ -1,0 +1,23 @@
+712.5 [ 'food: 12.5', 'rent: 700.0' ] [ 700, 12.5 ]
+[ 1, 2 ] [ [ 'food', 2 ], [ 'rent', 4 ] ] [ 'food', 'rent' ] 3
+2
+A
+1
+[ 'added' ] [ [ 'id', 7 ], [ 'name', 'seven' ], [ 'tags', [ 'added' ] ] ]
+depth depth|limit depth|label
+[ 1, undefined ] [ [ 'depth', 1 ], [ 'label', undefined ] ]
+[ 1, 'now' ]
+[ 1 ] 1
+[ '2', '10', 'b', '01', 'a' ] two,ten,b,one,a
+{ one: { n: 11 }, two: { n: 12 } } true
+[ 'y', 'x' ] [ 2, 1 ]
+[ 'kind', 'sides' ] 2
+[ 'id', 'name' ] [ [ 'id', 3 ], [ 'name', 'three' ] ]
+[ 12.5, 700 ] true
+[ 12.5, 700, 1 ] [ 'food', 'rent' ] 712.5
+0 []
+open opened
+close closed
+[ 8, 4 ]
+[ 10, 5 ] [ [ 'size', 10 ], [ 'base', 5 ] ]
+none [ 4, 8 ] 4

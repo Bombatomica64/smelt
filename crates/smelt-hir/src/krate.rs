@@ -107,6 +107,10 @@ pub struct Crate {
     /// record's fields, and injects each field into this type.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub keyed_record_reads: Vec<(crate::TypeId, crate::TypeId)>,
+    /// The records some `Object.keys`, `values` or `entries` lists by the properties their
+    /// type declares, each read as written. An object of one must own just those.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub listed_records: Vec<Symbol>,
     /// Function items a frontend lowered from a source construct that is a
     /// CONSTRUCTOR in JavaScript (a plain `function` declaration or
     /// expression). Only these own a `prototype` object as a value; an arrow,

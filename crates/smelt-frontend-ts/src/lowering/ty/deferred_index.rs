@@ -593,7 +593,7 @@ impl ModuleBuilder<'_> {
 
     /// The type a read of `field` produces: optional when the property may be
     /// absent.
-    fn field_read_type(&mut self, field: &smelt_hir::Field) -> TypeId {
+    pub(in crate::lowering) fn field_read_type(&mut self, field: &smelt_hir::Field) -> TypeId {
         if field.optional {
             smelt_hir::type_normalize::optional_of(&mut self.ctx.krate.types, field.ty)
         } else {
@@ -604,7 +604,7 @@ impl ModuleBuilder<'_> {
     /// Whether the class or interface `name`, or one it extends, declares a
     /// method: a member `keyof` names whose type the property table of
     /// [`Self::record_source`] may not list.
-    fn record_declares_methods(&self, name: Symbol) -> bool {
+    pub(in crate::lowering) fn record_declares_methods(&self, name: Symbol) -> bool {
         if let Some(interface) = self.find_interface(name) {
             return !interface.methods.is_empty()
                 || interface
@@ -627,7 +627,7 @@ impl ModuleBuilder<'_> {
 
     /// Whether `ty` states a type: it is not `unknown`, and not a union with
     /// an `unknown` arm (which admits every value, so says no more).
-    fn says_something(&self, ty: TypeId) -> bool {
+    pub(in crate::lowering) fn says_something(&self, ty: TypeId) -> bool {
         match self.ctx.krate.types.get(ty) {
             Some(Type::Unknown) | None => false,
             Some(Type::Union(members)) => members
