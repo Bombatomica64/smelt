@@ -12,7 +12,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde::{Deserialize, Serialize};
 use smelt_codegen_rust::{
     PRELUDE_END_MARKER, PYTHON_VALUE_TYPE, PlannedSignature, RECORD_ADAPTER_HELPER_PREFIX,
-    RECORD_CONVERSION_HELPER_PREFIX, VALUE_ERASURE_HELPER_PREFIX,
+    RECORD_CONVERSION_HELPER_PREFIX, RECORD_VIEW_HELPER_PREFIX, VALUE_ERASURE_HELPER_PREFIX,
 };
 
 /// The words an erased value is spelled with.
@@ -180,6 +180,10 @@ fn helper(function: &Function<'_>) -> Option<Helper> {
         (
             RECORD_ADAPTER_HELPER_PREFIX,
             "a record handed to a place of another record type",
+        ),
+        (
+            RECORD_VIEW_HELPER_PREFIX,
+            "a record seen at other type arguments",
         ),
         (
             VALUE_ERASURE_HELPER_PREFIX,

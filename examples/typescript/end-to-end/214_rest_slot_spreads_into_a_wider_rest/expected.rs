@@ -1700,13 +1700,13 @@ impl<F: ?Sized + 'static> SmeltFunctionOrigin for ::std::rc::Rc<F> {
 }
 
 /// Retain typed callback identity while it crosses an erased ABI.
-fn smelt_register_function_origin<T: SmeltFunctionOrigin>(function: &::std::rc::Rc<dyn Fn(Vec<SmeltUnknown>) -> Result<SmeltUnknown, Box<dyn std::error::Error>>>, origin: T) {
+fn smelt_register_function_origin<T: SmeltFunctionOrigin>(function: &::std::rc::Rc<impl ?Sized + 'static>, origin: T) {
     let record = origin.smelt_origin_record();
     smelt_update_callable(function, |meta| meta.wrapped = Some(record));
 }
 
 /// Recover a typed callback previously passed through an erased ABI.
-fn smelt_restore_function_origin<T: SmeltFunctionOrigin>(function: &::std::rc::Rc<dyn Fn(Vec<SmeltUnknown>) -> Result<SmeltUnknown, Box<dyn std::error::Error>>>) -> Option<T> {
+fn smelt_restore_function_origin<T: SmeltFunctionOrigin>(function: &::std::rc::Rc<impl ?Sized + 'static>) -> Option<T> {
     smelt_read_callable(function, |meta| meta.wrapped.as_deref().and_then(T::smelt_from_origin_record))
 }
 
@@ -1730,6 +1730,21 @@ fn smelt_lookup_callable_object<F: ?Sized>(function: &::std::rc::Rc<F>) -> Optio
     smelt_read_callable(function, |meta| meta.callable_object.clone())
 }
 
+/// The erased value of the typed callable `function`, which `forward` makes a
+/// function for and `record_length` gives its length.
+#[allow(dead_code)]
+fn smelt_erase_function<F: ?Sized + 'static>(function: &::std::rc::Rc<F>, record_length: impl FnOnce(&SmeltDynCallable), forward: impl FnOnce() -> SmeltDynCallable) -> SmeltUnknown {
+    let erased = match smelt_lookup_callable_object(function) {
+        Some(SmeltUnknown::Function(wide)) => wide,
+        Some(object) => return object,
+        None => forward(),
+    };
+    smelt_link_function_identity(&erased, function);
+    record_length(&erased);
+    SmeltUnknown::Function(erased)
+}
+
+
 
 /// Whether two callables denote the same JavaScript function value.
 fn smelt_same_function_identity<L: ?Sized, R: ?Sized>(left: &::std::rc::Rc<L>, right: &::std::rc::Rc<R>) -> bool { let left_key = smelt_callable_object_key(left); let right_key = smelt_callable_object_key(right); left_key == right_key || smelt_function_identity_of(left_key) == smelt_function_identity_of(right_key) }
@@ -1745,6 +1760,7 @@ thread_local! {
 fn smelt_method_identity(key: &'static str) -> SmeltFunctionIdentity {
     SMELT_METHOD_IDENTITIES.with(|identities| identities.borrow_mut().entry(key).or_default().clone())
 }
+
 
 /// Record an erased callable's `Function.prototype.length`.
 fn smelt_register_function_length<T: ?Sized + 'static>(function: &::std::rc::Rc<T>, length: f64) { smelt_canonical_function_identity(function).0.length.set(Some(length)); }
@@ -1984,16 +2000,16 @@ impl<K: ::std::fmt::Debug, V: ::std::fmt::Debug> ::std::fmt::Debug for SmeltJsMa
 impl<K, V> SmeltJsMap<K, V> {
     #[allow(dead_code)]
     #[inline]
-    fn smelt_next_position(&self, from: usize) -> usize { self.store.borrow().entries.next_position(from) }
+    fn smelt_next_position(&self, from: usize) -> usize { let found = self.store.borrow().entries.next_position(from); found }
     #[allow(dead_code)]
     #[inline]
-    fn smelt_key_at(&self, position: usize) -> Option<K> where K: Clone { self.store.borrow().entries.at(position).map(|(key, _)| key.clone()) }
+    fn smelt_key_at(&self, position: usize) -> Option<K> where K: Clone { let found = self.store.borrow().entries.at(position).map(|(key, _)| key.clone()); found }
     #[allow(dead_code)]
     #[inline]
-    fn smelt_value_at(&self, position: usize) -> Option<V> where V: Clone { self.store.borrow().entries.at(position).map(|(_, value)| value.clone()) }
+    fn smelt_value_at(&self, position: usize) -> Option<V> where V: Clone { let found = self.store.borrow().entries.at(position).map(|(_, value)| value.clone()); found }
     #[allow(dead_code)]
     #[inline]
-    fn smelt_entry_at(&self, position: usize) -> Option<(K, V)> where K: Clone, V: Clone { self.store.borrow().entries.at(position).cloned() }
+    fn smelt_entry_at(&self, position: usize) -> Option<(K, V)> where K: Clone, V: Clone { let found = self.store.borrow().entries.at(position).cloned(); found }
     fn new() -> Self { Self { id: smelt_next_object_id(), weak: false, store: ::std::rc::Rc::new(::std::cell::RefCell::new(SmeltJsMapStore::new())) } }
     #[allow(dead_code)]
     const fn into_weak(mut self) -> Self { self.weak = true; self }
@@ -2003,11 +2019,17 @@ impl<K, V> SmeltJsMap<K, V> {
 }
 
 impl<K: SmeltKey + Clone, V: Clone> SmeltJsMap<K, V> {
-    fn len(&self) -> usize { self.store.borrow().entries.len() }
-    fn contains_key(&self, key: &K) -> bool { let hash = SmeltJsMapStore::<K, V>::hash_of(key); self.store.borrow().position(key, hash).is_some() }
-    fn get(&self, key: &K) -> Option<V> { let hash = SmeltJsMapStore::<K, V>::hash_of(key); let store = self.store.borrow(); store.entries.get(store.position(key, hash)?).map(|(_, value)| value.clone()) }
+    fn len(&self) -> usize { let found = self.store.borrow().entries.len(); found }
+    #[inline]
+    fn contains_key(&self, key: &K) -> bool { let hash = SmeltJsMapStore::<K, V>::hash_of(key); let store = self.store.borrow(); store.position(key, hash).is_some() }
+    #[inline]
+    fn get(&self, key: &K) -> Option<V> { let hash = SmeltJsMapStore::<K, V>::hash_of(key); let store = self.store.borrow(); { store.position(key, hash).and_then(|slot| store.entries.get(slot)).map(|(_, value)| value.clone()) } }
     fn insert(&self, key: K, value: V) -> Option<V> { let hash = SmeltJsMapStore::<K, V>::hash_of(&key); let mut store = self.store.borrow_mut(); let existing = store.position(&key, hash); if let Some(slot) = existing { Some(store.replace(slot, value)) } else { store.append(key, value, hash); None } }
-    fn remove(&self, key: &K) -> Option<V> { let hash = SmeltJsMapStore::<K, V>::hash_of(key); let mut store = self.store.borrow_mut(); let slot = store.position(key, hash)?; Some(store.remove(slot, hash)) }
+    fn remove(&self, key: &K) -> Option<V> { let hash = SmeltJsMapStore::<K, V>::hash_of(key); let mut store = self.store.borrow_mut(); let Some(slot) = store.position(key, hash) else { return None; }; Some(store.remove(slot, hash)) }
+    #[allow(dead_code)]
+    fn fresh_copy(&self) -> Self where K: 'static, V: 'static { Self { id: smelt_next_object_id(), weak: false, store: ::std::rc::Rc::new(::std::cell::RefCell::new(self.store.borrow().clone())) } }
+    #[allow(dead_code)]
+    fn delete(&self, key: &K) -> bool { self.remove(key).is_some() }
     fn iter(&self) -> ::std::vec::IntoIter<(K, V)> { self.store.borrow().entries.to_vec().into_iter() }
     fn keys(&self) -> ::std::vec::IntoIter<K> { self.store.borrow().entries.iter().map(|(key, _)| key.clone()).collect::<Vec<_>>().into_iter() }
     fn values(&self) -> ::std::vec::IntoIter<V> { self.store.borrow().entries.iter().map(|(_, value)| value.clone()).collect::<Vec<_>>().into_iter() }
@@ -2207,10 +2229,10 @@ impl<T: ::std::fmt::Debug> ::std::fmt::Debug for SmeltJsSet<T> { fn fmt(&self, f
 impl<T> SmeltJsSet<T> {
     #[allow(dead_code)]
     #[inline]
-    fn smelt_next_position(&self, from: usize) -> usize { self.store.borrow().entries.next_position(from) }
+    fn smelt_next_position(&self, from: usize) -> usize { let found = self.store.borrow().entries.next_position(from); found }
     #[allow(dead_code)]
     #[inline]
-    fn smelt_member_at(&self, position: usize) -> Option<T> where T: Clone { self.store.borrow().entries.at(position).cloned() }
+    fn smelt_member_at(&self, position: usize) -> Option<T> where T: Clone { let found = self.store.borrow().entries.at(position).cloned(); found }
     #[allow(dead_code)]
     #[inline]
     fn smelt_entry_at(&self, position: usize) -> Option<(T, T)> where T: Clone { self.smelt_member_at(position).map(|member| (member.clone(), member)) }
@@ -2221,19 +2243,19 @@ impl<T> SmeltJsSet<T> {
     #[allow(dead_code)]
     const fn is_weak(&self) -> bool { self.weak }
     fn clear(&self) { let mut store = self.store.borrow_mut(); store.entries.clear(); store.index = SmeltSetIndex::General(SmeltJsSlotIndex::new()); }
-    fn len(&self) -> usize { self.store.borrow().entries.len() }
-    fn is_empty(&self) -> bool { self.store.borrow().entries.is_empty() }
+    fn len(&self) -> usize { let found = self.store.borrow().entries.len(); found }
+    fn is_empty(&self) -> bool { let found = self.store.borrow().entries.is_empty(); found }
 }
 
 impl<T: SmeltKey + Clone> SmeltJsSet<T> {
     fn member_key(value: &T) -> Option<u64> { value.key_hash() }
-    fn fresh_copy(&self) -> Self { Self { id: smelt_next_object_id(), weak: false, store: ::std::rc::Rc::new(::std::cell::RefCell::new(self.store.borrow().clone())) } }
+    fn fresh_copy(&self) -> Self where T: 'static { Self { id: smelt_next_object_id(), weak: false, store: ::std::rc::Rc::new(::std::cell::RefCell::new(self.store.borrow().clone())) } }
     #[allow(dead_code)]
     fn from_slice(items: &[T]) -> Self {
         let Some(store) = SmeltJsSetStore::dense(items) else { return items.iter().cloned().collect() };
         Self { id: smelt_next_object_id(), weak: false, store: ::std::rc::Rc::new(::std::cell::RefCell::new(store)) }
     }
-    fn contains(&self, value: &T) -> bool { self.store.borrow().contains(value, || Self::member_key(value)) }
+    fn contains(&self, value: &T) -> bool { let store = self.store.borrow(); store.contains(value, || Self::member_key(value)) }
     fn insert(&self, value: T) -> bool {
         let mut key = None;
         if self.store.borrow().contains(&value, || *key.insert(Self::member_key(&value))) { return false; }
@@ -5252,11 +5274,11 @@ impl<K: SmeltFromUnknown + Eq + ::std::hash::Hash + Clone + SmeltPropertyKey + '
     fn smelt_from_unknown(value: SmeltUnknown) -> Self { match smelt_not_null(value, "object") { SmeltUnknown::Object(object) => { if let Some(dictionary) = (&object.smelt_shared_record() as &dyn ::std::any::Any).downcast_ref::<Self>() { return dictionary.clone(); } SmeltRecord::with_id_from_entries(object.id, object.iter().map(|(key, value)| (K::smelt_from_unknown(SmeltUnknown::String(key.into())), V::smelt_from_unknown(value)))) }, _ => SmeltRecord::with_id_from_entries(smelt_next_object_id(), ::std::iter::empty()) } } }
 
 impl<K: SmeltFromUnknown + SmeltKey + Clone + 'static, V: SmeltFromUnknown + Clone + 'static> SmeltFromUnknown for SmeltJsMap<K, V> {
-    fn smelt_from_unknown(value: SmeltUnknown) -> Self { match smelt_not_null(value, "Map") { SmeltUnknown::Object(object) => { let weak = object.contains_key("__smelt_weakmap"); if let Some(SmeltUnknown::Array(pairs)) = object.get(if weak { "__smelt_weakmap" } else { "__smelt_map" }) { let mut map = SmeltJsMap { id: object.id, weak, store: ::std::rc::Rc::new(::std::cell::RefCell::new(SmeltJsMapStore::new())) }; for pair in pairs.into_vec() { if let SmeltUnknown::Array(entry) = pair { let mut entry = entry.into_vec().into_iter(); if let (Some(key), Some(value)) = (entry.next(), entry.next()) { map.insert(K::smelt_from_unknown(key), V::smelt_from_unknown(value)); } } } map } else { object.iter().map(|(key, value)| (K::smelt_from_unknown(SmeltUnknown::String(key.into())), V::smelt_from_unknown(value))).collect() } }, _ => SmeltJsMap::default() } } }
+    fn smelt_from_unknown(value: SmeltUnknown) -> Self { match smelt_not_null(value, "Map") { SmeltUnknown::Object(object) => { let weak = object.contains_key("__smelt_weakmap");  if let Some(SmeltUnknown::Array(pairs)) = object.get(if weak { "__smelt_weakmap" } else { "__smelt_map" }) { let mut map = SmeltJsMap { id: object.id, weak, store: ::std::rc::Rc::new(::std::cell::RefCell::new(SmeltJsMapStore::new())) }; for pair in pairs.into_vec() { if let SmeltUnknown::Array(entry) = pair { let mut entry = entry.into_vec().into_iter(); if let (Some(key), Some(value)) = (entry.next(), entry.next()) { map.insert(K::smelt_from_unknown(key), V::smelt_from_unknown(value)); } } } map } else { object.iter().map(|(key, value)| (K::smelt_from_unknown(SmeltUnknown::String(key.into())), V::smelt_from_unknown(value))).collect() } }, _ => SmeltJsMap::default() } } }
 
 impl<T: SmeltFromUnknown> SmeltFromUnknown for Option<T> { const HOLDS_RECORD: bool = T::HOLDS_RECORD; fn smelt_from_unknown(value: SmeltUnknown) -> Self { match value { SmeltUnknown::Null | SmeltUnknown::Undefined => None, other => Some(T::smelt_from_unknown(other)) } } }
 impl<T: SmeltFromUnknown + SmeltKey + Clone + 'static> SmeltFromUnknown for SmeltJsSet<T> {
-    fn smelt_from_unknown(value: SmeltUnknown) -> Self { match smelt_not_null(value, "Set") { SmeltUnknown::Object(object) => { let weak = object.contains_key("__smelt_weakset"); if let Some(SmeltUnknown::Array(members)) = object.get(if weak { "__smelt_weakset" } else { "__smelt_set" }) { let mut set = SmeltJsSet::with_id(object.id); set.weak = weak; for member in members.into_vec() { set.insert(T::smelt_from_unknown(member)); } set } else { SmeltJsSet::default() } }, SmeltUnknown::Array(members) => { let mut set = SmeltJsSet::new(); for member in members.into_vec() { set.insert(T::smelt_from_unknown(member)); } set }, _ => SmeltJsSet::default() } } }
+    fn smelt_from_unknown(value: SmeltUnknown) -> Self { match smelt_not_null(value, "Set") { SmeltUnknown::Object(object) => { let weak = object.contains_key("__smelt_weakset");  if let Some(SmeltUnknown::Array(members)) = object.get(if weak { "__smelt_weakset" } else { "__smelt_set" }) { let mut set = SmeltJsSet::with_id(object.id); set.weak = weak; for member in members.into_vec() { set.insert(T::smelt_from_unknown(member)); } set } else { SmeltJsSet::default() } }, SmeltUnknown::Array(members) => { let mut set = SmeltJsSet::new(); for member in members.into_vec() { set.insert(T::smelt_from_unknown(member)); } set }, _ => SmeltJsSet::default() } } }
 
 impl<A: SmeltFromUnknown, B: SmeltFromUnknown> SmeltFromUnknown for (A, B) { fn smelt_from_unknown(value: SmeltUnknown) -> Self { let mut items = match smelt_not_null(value, "array") { SmeltUnknown::Array(values) => values.into_vec().into_iter(), _ => Vec::new().into_iter() }; (A::smelt_from_unknown(items.next().unwrap_or(SmeltUnknown::Undefined)), B::smelt_from_unknown(items.next().unwrap_or(SmeltUnknown::Undefined))) } }
 impl<A: SmeltFromUnknown> SmeltFromUnknown for (A,) { fn smelt_from_unknown(value: SmeltUnknown) -> Self { let mut items = match smelt_not_null(value, "array") { SmeltUnknown::Array(values) => values.into_vec().into_iter(), _ => Vec::new().into_iter() }; (A::smelt_from_unknown(items.next().unwrap_or(SmeltUnknown::Undefined)),) } }

@@ -284,6 +284,17 @@ impl Body {
         id
     }
 
+    /// Makes the assertion or cast `expr` an assertion about `value`. A cast the source
+    /// wrote is then no flow narrowing: no test found the value there.
+    pub(crate) fn assert_about(&mut self, expr: ExprId, value: ExprId) {
+        if self.written_cast(expr).is_some() {
+            self.flow_narrowings.remove(&expr);
+        }
+        if let Some(own) = self.exprs.get_mut(expr.0 as usize) {
+            own.kind = ExprKind::TypeAssert { value };
+        }
+    }
+
     /// Makes `expr` a flow narrowing, at its own type, of what it was: a read of
     /// a place whose type is `held`. Answers that read. See
     /// [`Self::push_flow_narrowing`].
@@ -435,9 +446,10 @@ impl Body {
         let ExprKind::UnknownCast { value, .. } = self.expression(expr)?.kind else {
             return None;
         };
-        match self.expression(value)?.kind {
-            ExprKind::PresentValue { value: held, .. } => Some(held),
-            _ => Some(value),
+        if let ExprKind::PresentValue { value: held, .. } = self.expression(value)?.kind {
+            Some(held)
+        } else {
+            Some(value)
         }
     }
 

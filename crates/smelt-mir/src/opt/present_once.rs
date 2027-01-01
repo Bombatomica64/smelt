@@ -107,15 +107,23 @@ fn repeated(
             let Statement::Assign { dest, value } = statement else {
                 continue;
             };
-            let (read, throws) = match value {
-                // A test for an object asks more than an earlier one for presence.
-                Rvalue::PresentValue { value, message } if message.searched.is_none() => {
-                    (value, true)
-                }
-                Rvalue::UnknownCast { value, target } if is_checked_at_once(types, *target) => {
-                    (value, false)
-                }
-                _ => continue,
+            // A test for an object asks more than an earlier one for presence.
+            let (read, throws) = if let Rvalue::PresentValue {
+                value: read,
+                message,
+            } = value
+                && message.searched.is_none()
+            {
+                (read, true)
+            } else if let Rvalue::UnknownCast {
+                value: read,
+                target,
+            } = value
+                && is_checked_at_once(types, *target)
+            {
+                (read, false)
+            } else {
+                continue;
             };
             let Some(local) = read.local() else {
                 continue;
