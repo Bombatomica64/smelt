@@ -1217,7 +1217,7 @@ fn main() {
     let global_re: SmeltRegExp;
     let sticky: SmeltRegExp;
     let built: SmeltRegExp;
-    let mut matched: f64;
+    let mut matched: usize;
     let mut index: usize;
     let mut words: SmeltList<JsString>;
     let _smelt_tmp_9: SmeltRegExp;
@@ -1247,6 +1247,7 @@ fn main() {
     let mut _smelt_tmp_51: JsString;
     let mut _smelt_tmp_54: bool;
     let mut _smelt_tmp_57: bool;
+    let mut _smelt_tmp_59: f64;
     let _smelt_tmp_6: SmeltRegExp = SMELT_GLOBAL_SMELT_IDENTITY__REGEXP_0.with(|smelt_value| smelt_value.borrow().clone());
     let _smelt_tmp_7: bool = _smelt_tmp_6.is_match(smelt_text!("0a1b"));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_7)); };
@@ -1283,7 +1284,7 @@ fn main() {
     _smelt_tmp_39 = built.test(smelt_text!("aa"));
     _smelt_tmp_40 = built.test(smelt_text!("aa"));
     let _ = { smelt_console_log(format_args!("{} {} {}", _smelt_tmp_38, _smelt_tmp_39, _smelt_tmp_40)); };
-    matched = 0.0;
+    matched = 0;
     index = 0;
     loop {
     _smelt_tmp_42 = index < 3;
@@ -1291,13 +1292,14 @@ fn main() {
     _smelt_tmp_43 = smelt_regex!("a", "g");
     _smelt_tmp_44 = _smelt_tmp_43.test(smelt_text!("aa"));
     if _smelt_tmp_44 {
-    matched = matched + 1.0;
+    matched = matched + 1;
     } else {
     }
     index = index + 1;
     continue;
     }
-    let _ = { smelt_console_log(format_args!("{}", smelt_console_number(matched))); };
+    _smelt_tmp_59 = matched as f64;
+    let _ = { smelt_console_log(format_args!("{}", smelt_console_number(_smelt_tmp_59))); };
     words = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![smelt_text!("alpha").clone(), smelt_text!("beta").clone(), smelt_text!("gamma").clone(), smelt_text!("delta").clone()]; smelt_list_items });
     _smelt_tmp_50 = Into::<SmeltList<_>>::into({ let smelt_callback = ::std::rc::Rc::new(|closure_arg_0: JsString, _arg0: f64, _arg1: &SmeltList<JsString>| {
     let _smelt_tmp_1: SmeltRegExp = SMELT_GLOBAL_SMELT_IDENTITY__REGEXP_4.with(|smelt_value| smelt_value.borrow().clone());
