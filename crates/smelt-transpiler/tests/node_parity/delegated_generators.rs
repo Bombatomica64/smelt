@@ -12,3 +12,10 @@ use crate::verified_program;
 fn delegated_generator_ends() -> TestResult {
     verified_program("delegated_generator_ends", &[]).map(drop)
 }
+
+/// Behaviour, against Node: a generator or an iterable instance beside an array
+/// in `?:`, `??` and `||` is still that, neither an array nor already read.
+#[test]
+fn iterables_beside_arrays() -> TestResult {
+    verified_program("iterables_beside_arrays", &[]).map(drop)
+}

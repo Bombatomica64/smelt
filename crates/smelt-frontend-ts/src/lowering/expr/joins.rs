@@ -838,6 +838,24 @@ impl ModuleBuilder<'_> {
         self.literal_can_be(operand, hint).then_some(hint)
     }
 
+    /// [`Self::operand_hint`] where `other` is the type of the operand beside,
+    /// not of a place the value goes to. An iterable going to a place that
+    /// takes an array is drained into one, which a generator or an iterable
+    /// instance beside an array is not: `c ? [1] : steps()` is either.
+    pub(in crate::lowering) fn hint_beside(
+        &mut self,
+        operand: &Expression<'_>,
+        other: TypeId,
+    ) -> Option<TypeId> {
+        let base = peel_optional(&self.ctx.krate.types, other).0;
+        let iterates = matches!(self.ctx.krate.types.get(base), Some(Type::List(_)))
+            && self.checker_gives_generator_or_instance(operand.span());
+        if iterates {
+            return None;
+        }
+        self.operand_hint(operand, other)
+    }
+
     /// The array of what iterating the `Set` or `Map` of type `ty` gives.
     fn collection_as_array(&mut self, ty: TypeId) -> Option<TypeId> {
         let base = peel_optional(&self.ctx.krate.types, ty).0;

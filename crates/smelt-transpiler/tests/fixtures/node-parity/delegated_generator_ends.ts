@@ -140,3 +140,18 @@ console.log("iterators");
   b.next();
   console.log(b.return(4).value);
 }
+{
+  // The same union as a function's answer, one arm of a conditional each.
+  function* inner(): Generator<number, string, unknown> {
+    yield 1;
+    return "r";
+  }
+  function pick(list: boolean): number[] | Generator<number, string, unknown> {
+    return list ? [7, 8] : inner();
+  }
+  function* outer(list: boolean): Generator<number, void, unknown> {
+    const done = yield* pick(list);
+    console.log("done", done);
+  }
+  console.log([...outer(true)], [...outer(false)]);
+}
