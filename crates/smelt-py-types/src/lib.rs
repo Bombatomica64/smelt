@@ -53,11 +53,12 @@
     reason = "Ruff AST statement matches group all non-block variants in one fallback arm"
 )]
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 mod check;
 pub(crate) mod db;
 mod slots;
+mod untyped;
 
 pub use check::{
     CheckDiagnostic, CheckSeverity, CheckSource, check_sources, resolve_program_types,
@@ -69,7 +70,7 @@ use ruff_db::parsed::parsed_module;
 use ruff_db::system::SystemPathBuf;
 use ruff_python_ast::visitor::{Visitor, walk_expr, walk_stmt};
 use ruff_python_ast::{Expr, ExprContext, Stmt, StmtFunctionDef};
-use ruff_text_size::Ranged;
+use ruff_text_size::{Ranged, TextRange};
 use ty_python_core::semantic_index;
 use ty_python_semantic::types::{Type, TypeDefinition, TypeDetail};
 use ty_python_semantic::{HasType, ProgramEnvironment, SemanticModel};
@@ -113,9 +114,28 @@ pub struct ResolvedModuleTypes {
     /// Start offset of an annotation that is an abstract collection → the types of
     /// all that reaches what it annotates ([`slots`]).
     slots: slots::SlotTypes,
+    /// The names of the attributes that the module reads or stores by name on a value
+    /// it has no type for, as `getattr` does.
+    untyped_attributes: BTreeSet<String>,
+    /// What each call of a `Callable[..., R]` answers, by where the call stands.
+    open_answers: HashMap<TextRange, String>,
 }
 
 impl ResolvedModuleTypes {
+    /// The type that the call at `range` answers, one of a function whose type says that
+    /// and not what it takes.
+    #[must_use]
+    pub fn open_answer_at(&self, range: TextRange) -> Option<&str> {
+        self.open_answers.get(&range).map(String::as_str)
+    }
+
+    /// The names of the attributes that the module asks of a value with no type of its
+    /// own, an `Any` or an `object`.
+    #[must_use]
+    pub const fn untyped_attributes(&self) -> &BTreeSet<String> {
+        &self.untyped_attributes
+    }
+
     /// Return the resolved return-type spelling for the function whose
     /// definition starts at byte `offset`, if `ty` resolved one.
     ///
@@ -281,6 +301,7 @@ fn file_types(
             file: index,
         },
         flow,
+        called: HashSet::new(),
         resolved: ResolvedModuleTypes::default(),
     };
     collector.collect_stmts(&parsed.syntax().body);
@@ -306,6 +327,8 @@ struct TypeCollector<'a, 'db> {
     reader: slots::Reader<'a, 'db>,
     /// What reaches the abstract collections of the program.
     flow: &'a slots::Flow,
+    /// Where the attributes stand that the module calls.
+    called: HashSet<TextRange>,
     /// Accumulated resolved return/parameter type spellings.
     resolved: ResolvedModuleTypes,
 }
@@ -552,6 +575,13 @@ impl<'ast> Visitor<'ast> for TypeCollector<'_, '_> {
                 .attribute_stores
                 .insert(expr.start().to_u32(), spelling);
         }
+        self.record_untyped_attribute(expr);
+        self.record_open_answer(expr);
+        if let Expr::Call(call) = expr
+            && let Expr::Attribute(called) = call.func.as_ref()
+        {
+            self.called.insert(called.range());
+        }
         if let Expr::Call(call) = expr
             && !call.arguments.keywords.is_empty()
         {
@@ -713,8 +743,17 @@ fn displayable_type<'db>(
     if matches!(ty, Type::Dynamic(_) | Type::Never | Type::Divergent(_)) {
         return None;
     }
-    let spelling = spelling_with_class_paths(db, environment, ty);
-    normalize_spelling(&without_exclusions(&spelling))
+    normalize_spelling(&whole_spelling(db, environment, ty))
+}
+
+/// How `ty` displays a type, one that is no annotation included, without what a test
+/// proved the value is not.
+fn whole_spelling<'db>(
+    db: &'db SmeltTyDb,
+    environment: &ProgramEnvironment<'db>,
+    ty: Type<'db>,
+) -> String {
+    without_exclusions(&spelling_with_class_paths(db, environment, ty))
 }
 
 /// `spelling` without what a test proved a value is not (`list[str] & ~AlwaysFalsy`

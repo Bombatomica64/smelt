@@ -16,6 +16,12 @@ const DYNAMIC_METHODS: &[&str] = &[
     "union", "update", "upper", "values", "zfill",
 ];
 
+/// What the methods by which a class reads and stores an attribute are called, before
+/// its name (`crate::protocol_accessors`).
+const READS: &str = "__smelt_read_";
+/// The same, of the method that stores one.
+const STORES: &str = "__smelt_store_";
+
 impl ModuleBuilder<'_> {
     /// Whether `expr` has no static type.
     fn is_dynamic(&mut self, expr: &Expr, body: &mut Body) -> bool {
@@ -47,16 +53,11 @@ impl ModuleBuilder<'_> {
         let span = self.span(call.range());
         let (receiver, method) = match call.func.as_ref() {
             Expr::Attribute(attribute) if self.is_dynamic(&attribute.value, body) => (attribute.value.as_ref(), attribute.attr.as_str()),
-            called if self.is_dynamic_function(called, body) => {
-                if let Some(named) = call.arguments.keywords.first() {
-                    return Err(SmeltError::unsupported(self.span(named.range), "an argument by name in a call of a value of type `Any` is not supported: annotate the function's type"));
-                }
-                (called, "__call__")
-            }
+            called if self.is_dynamic_function(called, body) => (called, "__call__"),
             _ => return Ok(None),
         };
         // An attribute that a class may keep a function in is no method.
-        let is_method = method == "__call__" || self.program_classes.writes_method(method) || DYNAMIC_METHODS.contains(&method);
+        let is_method = method == "__call__" || method.starts_with(STORES) || self.program_classes.writes_method(method) || DYNAMIC_METHODS.contains(&method);
         if !is_method || self.class_fields.values().flatten().any(|field| self.ctx.krate.symbols.get(field.name) == Some(method) && self.may_be_called(field.ty)) {
             return Err(SmeltError::unsupported(span, format!("a value of type `Any` has no known method `{method}`: annotate it")));
         }
@@ -69,22 +70,56 @@ impl ModuleBuilder<'_> {
         }
         let is_empty = held.is_empty();
         let object = self.expression(&callee, body)?;
+        if let Some((items, groups)) = self.unpacked_arguments(call, body)? {
+            let ty = self.intern_type(Type::PyValue);
+            let kind = ExprKind::PyCallBinding { step: smelt_hir::PyCallStep::Method { method: method.to_owned() }, args: vec![object, items, groups] };
+            let made = body.push_expr(HirExpr { kind, ty, span });
+            let answer = self.open_answer(call, made, body)?;
+            return Self::block_result((!is_empty).then_some(block), answer, body).map(Some);
+        }
         let mut names = Vec::new();
         let mut args = Vec::new();
         for argument in &call.arguments.args {
             args.extend(self.dynamic_arguments(argument, body)?);
         }
         for keyword in &call.arguments.keywords {
-            let Some(name) = &keyword.arg else {
-                return Err(SmeltError::unsupported(self.span(keyword.range), "`**` in a call on a value of type `Any` is not supported"));
-            };
-            names.push(name.to_string());
+            names.extend(keyword.arg.as_ref().map(ToString::to_string));
             args.push(self.dynamic_argument(&keyword.value, body)?);
         }
         let ty = self.intern_type(Type::PyValue);
         let kind = ExprKind::PyValueMethod { receiver: object, method: method.to_owned(), names, args };
-        let answer = body.push_expr(HirExpr { kind, ty, span });
+        let made = body.push_expr(HirExpr { kind, ty, span });
+        let answer = self.open_answer(call, made, body)?;
         Self::block_result((!is_empty).then_some(block), answer, body).map(Some)
+    }
+
+    /// What `call` answers, `made` when it runs: where the function's type says what it
+    /// answers and not what it takes (`Callable[..., int]`), a value of that type.
+    fn open_answer(&mut self, call: &ruff_python_ast::ExprCall, made: smelt_hir::ExprId, body: &mut Body) -> Result<smelt_hir::ExprId, SmeltError> {
+        let spelled = self.resolved_types.open_answer_at(call.range()).and_then(with_callables_written);
+        let Some(answer) = spelled.and_then(|spelling| self.resolved_spelling_to_hir(&spelling)) else {
+            return Ok(made);
+        };
+        self.at_dynamic_slot(made, answer, body)
+    }
+
+    /// Refuse the attribute `name` of a value of no static type where the classes have no
+    /// methods for it: the checker had a type for the value, so none was asked for.
+    fn require_asked_attribute(&self, name: &str, span: Span) -> Result<(), SmeltError> {
+        if self.program_classes.is_asked_of_values(name) {
+            return Ok(());
+        }
+        Err(SmeltError::unsupported(span, format!("the attribute `{name}` of a value whose type was lost is not supported: annotate the value")))
+    }
+
+    /// `value.name` of a value of no static type: the call of the method by which a
+    /// class reads it.
+    fn untyped_attribute(&mut self, receiver: smelt_hir::ExprId, attr: &ruff_python_ast::ExprAttribute, body: &mut Body) -> Result<smelt_hir::ExprId, SmeltError> {
+        let (span, name) = (self.span(attr.range), attr.attr.as_str());
+        self.require_asked_attribute(name, span)?;
+        let kind = ExprKind::PyValueMethod { receiver, method: format!("{READS}{name}"), names: Vec::new(), args: Vec::new() };
+        let ty = self.intern_type(Type::PyValue);
+        Ok(body.push_expr(HirExpr { kind, ty, span }))
     }
 
     /// Whether Python may call a value of type `ty`.

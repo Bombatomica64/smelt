@@ -1,0 +1,6 @@
+6 3.0
+8 20
+twice() takes from 1 to 2 positional arguments but 3 were given
+6 3.0
+8 20
+Scale.twice() takes from 2 to 3 positional arguments but 4 were given

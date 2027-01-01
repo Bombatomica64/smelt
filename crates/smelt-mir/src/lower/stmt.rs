@@ -845,6 +845,10 @@ impl LoweringCtx<'_> {
         let info = self.hir_expr(expr)?.clone();
         let span = info.span;
         match info.kind {
+            ExprKind::PyCallBinding {
+                step: smelt_hir::PyCallStep::Describe { .. },
+                ..
+            } if !self.descriptions_are_read => Ok(()),
             ExprKind::Block(block) => {
                 let tail = self.hir_block(block)?.tail;
                 self.lower_block_stmts(block)?;

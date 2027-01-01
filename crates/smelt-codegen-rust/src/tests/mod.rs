@@ -354,6 +354,7 @@ mod generic_call_site_tests;
 mod generic_decision_tests;
 mod generic_member_tests;
 mod generics_tests;
+mod held_answer_tests;
 mod host_constructor_and_iteration_tests;
 mod host_override_tests;
 mod keyed_presence_and_receiver_tests;

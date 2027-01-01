@@ -1314,12 +1314,15 @@ fn is_generic(mir: &Mir, name: Symbol) -> bool {
 /// Move into `edges` every pair of `open` one of whose records is shared for
 /// another reason, or through a pair already in `edges`; the others are
 /// answered as copies.
+///
+/// A record of `viewed`, those seen at other type arguments, that is no copy shares the
+/// records its functions give: the view hands on each as the one it is.
 fn settle_open_edges(
     mir: &Mir,
     edges: &mut BTreeSet<(usize, usize)>,
     mut open: BTreeSet<(usize, usize)>,
     name_at: &impl Fn(usize) -> Option<Symbol>,
-    others: &OtherNames,
+    (others, viewed): (&OtherNames, &HashSet<Symbol>),
 ) -> HashSet<(Symbol, Symbol)> {
     if open.is_empty() {
         return HashSet::new();
@@ -1340,7 +1343,12 @@ fn settle_open_edges(
             break;
         }
         for (from, to) in views {
-            shared.extend([name_at(from), name_at(to)].into_iter().flatten());
+            for name in [name_at(from), name_at(to)].into_iter().flatten() {
+                shared.insert(name);
+                if viewed.contains(&name) {
+                    shared.extend(crate::class_widening::given_records(mir, [name]));
+                }
+            }
             edges.insert((from, to));
         }
     }
@@ -1633,10 +1641,18 @@ impl StructuralViews {
         };
         crate::classify::for_each_value_flow_into_parts(mir, &mut see_flow);
         for_each_generic_closure_flow(mir, &mut see_flow);
-        // A view of a generic class sees the records in its fields so too.
+        // A view of a generic class sees the records in its fields so too, and a view of
+        // either kind of record those that its functions give.
+        let mut viewed = crate::class_widening::viewed_records(mir);
+        let seen_again = open_edges
+            .iter()
+            .filter(|(from, to)| from == to)
+            .filter_map(|(index, _)| order.get(*index).copied());
+        viewed.extend(crate::class_widening::given_records(mir, seen_again));
         open_edges.extend(
-            crate::class_widening::viewed_records(mir)
-                .into_iter()
+            viewed
+                .iter()
+                .copied()
                 .filter(|record| wrapped.contains(record))
                 .filter_map(|record| position.get(&record).map(|index| (*index, *index))),
         );
@@ -1652,7 +1668,13 @@ impl StructuralViews {
             open_edges.remove(&refused);
         }
         let other_names = OtherNames::of(mir);
-        let copies = settle_open_edges(mir, &mut edges, open_edges, &name_at, &other_names);
+        let copies = settle_open_edges(
+            mir,
+            &mut edges,
+            open_edges,
+            &name_at,
+            (&other_names, &viewed),
+        );
         let records = nested::Records {
             mir,
             order: &order,
