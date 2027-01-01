@@ -204,7 +204,8 @@ The proofs do not show that the Rust is correct. Trusted are:
   finitely many constructors (`same_label` counts a record the compiler made by the names of its fields), and that a
   record that holds itself is compared as embedded where the two are alike all the way round, which only ever refuses more.
   A mistake there is a compiler that does not stop; a use that gets no body of its own reaches the generic one;
-- for `TestedKeys`: that the two bodies are made from one function and differ only in which properties they match;
+- for `TestedKeys`: that the two bodies are made from one function and differ only in which properties they match, and that a key comes
+  into a body only as an argument, in something an argument holds, or as what a callback answers (`takes_names`);
 - for `TypeTests`: what each type says (`truth`, `member` and `is_kind`), which is a table in the model. It says nothing of a
   property an object type does not declare, as an object can hold more than its type. Also trusted: that reading a property
   it answers for runs no code and does not throw, and that a statement or expression it does not list ends the search;

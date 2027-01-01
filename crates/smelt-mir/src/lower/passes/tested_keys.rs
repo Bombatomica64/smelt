@@ -31,7 +31,8 @@
 //! Those whose argument is not shown to hold only the names
 //! ([`crate::literal_variants::NotedPlaces`]). A list of names is not tested item by item,
 //! because code that runs later may add another: such a call reaches the body of the
-//! declaration. Where every call is shown to give names, nothing changes. Nor does it
+//! declaration. A callback that takes a name is not looked at, because the body gives it
+//! that. Where every call is shown to give names, nothing changes. Nor does it
 //! where the two bodies take other parameters: the key stays a text there, and the access
 //! finds out what it names (`emitter/class_keyed_read.rs`).
 
@@ -39,7 +40,7 @@ use std::collections::HashMap;
 
 use smelt_hir::literal_texts::{LiteralTexts, Notes};
 use smelt_hir::type_normalize::is_checked_at_once;
-use smelt_hir::{Absence, BinOp, Crate, Span, Type, TypeArguments, TypeId};
+use smelt_hir::{Absence, BinOp, Crate, Span, Type, TypeArguments, TypeId, TypeInterner};
 
 use super::checked_reads::push_temp;
 use super::wide_reads::body_mut;
@@ -154,9 +155,9 @@ fn untold_calls(mir: &Mir, declared: &HashMap<FuncId, Declared>) -> Vec<Call> {
             .iter()
             .enumerate()
             .filter_map(|(at, local)| {
-                let span = function.locals.get(local.index())?.span;
-                let noted = notes.only_in(function.origin.body(), span)?;
-                Some((at, *local, noted))
+                let decl = function.locals.get(local.index())?;
+                let noted = notes.only_in(function.origin.body(), decl.span)?;
+                takes_names(&mir.types, decl.ty, noted).then_some((at, *local, noted))
             })
             .collect();
         if !own.is_empty() {
@@ -215,6 +216,27 @@ fn untold_calls(mir: &Mir, declared: &HashMap<FuncId, Declared>) -> Vec<Call> {
         }
     }
     found
+}
+
+/// Whether an argument of type `ty` that `noted` is of can bring a name into the body: as
+/// itself, as something it holds, or as what it answers. A callback that only takes a name
+/// gets it from the body.
+fn takes_names(types: &TypeInterner, ty: TypeId, noted: &LiteralTexts) -> bool {
+    let Some(own) = types.get(ty) else {
+        return true;
+    };
+    let callback = match own {
+        Type::Function(callback) => Some(callback),
+        _ => None,
+    };
+    let parts: Vec<TypeId> = own.children().collect();
+    noted.own.is_some()
+        || noted.inside.iter().any(|(at, inside)| {
+            callback.is_none_or(|function| *at >= function.params.len())
+                && parts
+                    .get(*at)
+                    .is_none_or(|part| takes_names(types, *part, inside))
+        })
 }
 
 /// What the argument `value` at the position `at` gives, where that may be something else

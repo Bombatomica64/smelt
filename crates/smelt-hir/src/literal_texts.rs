@@ -44,9 +44,12 @@ pub enum NotedBody {
 /// The notes of a program.
 pub type LiteralTextNotes = Vec<LiteralTextNote>;
 
+/// What a note is found by: the body it is of, and its declaration.
+type NotedPlace = (NotedBody, Span);
+
 /// The notes of a program, to ask for one.
 #[derive(Debug, Default)]
-pub struct Notes<'krate>(HashMap<(NotedBody, Span), &'krate LiteralTexts>);
+pub struct Notes<'krate>(HashMap<NotedPlace, &'krate LiteralTexts>);
 
 impl<'krate> Notes<'krate> {
     /// Those of `notes`.

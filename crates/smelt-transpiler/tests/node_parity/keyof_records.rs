@@ -8,16 +8,16 @@ use crate::verified_program;
 /// union, a list, a callback. A write to an optional or union field used to be
 /// dropped, and a read of a record with one gave `undefined`.
 ///
-/// Type preservation, on the same source: a generic key is text, a key declared as
-/// some names is their enum, and a read whose key names only some of the fields has
-/// the type of those, though another field holds a callback, whose union with the
-/// rest is erased.
+/// Type preservation, on the same source: a key declared as some names, or taken by a
+/// generic read, is their enum; that of `put`, which is given other text too, stays text. A
+/// read whose key names only some of the fields has the type of those, though another field
+/// holds a callback, whose union with the rest is erased.
 #[test]
 fn keyof_record_keys() -> TestResult {
     let program = verified_program("keyof_record_keys", &[])?;
     for (name, signature) in [
         ("put", "key: JsString"),
-        ("read", "key: &JsString)"),
+        ("read", "key: BothOrIdOrLimitOrMore)"),
         ("some", "key: LimitOrSize) -> Option<f64>"),
         ("plus", "key: Size) -> f64"),
     ] {
