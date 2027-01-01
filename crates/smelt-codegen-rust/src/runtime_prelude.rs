@@ -295,7 +295,8 @@ fn has_regexp_origins(demand: &RuntimeDemand) -> bool {
 /// Whether the program reads the text of a date: where it says so, and where an
 /// erased value that may be a text becomes a `Date`.
 fn has_date_text(demand: &RuntimeDemand) -> bool {
-    demand.has(Need::DateText) || (demand.has(Need::Date) && demand.has(Need::Unknown))
+    demand.has(Need::JsString)
+        && (demand.has(Need::DateText) || (demand.has(Need::Date) && demand.has(Need::Unknown)))
 }
 
 /// Answers a flag named by a runtime marker from a closed `demand` and the
