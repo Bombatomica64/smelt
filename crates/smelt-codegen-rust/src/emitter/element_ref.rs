@@ -82,9 +82,6 @@ pub(super) struct ElementView {
     /// Whether it is the value a `Map` has for a key, or nothing
     /// (`emitter::looked_up`).
     is_looked_up: bool,
-    /// Whether it is a plain reference to the item a loop took from an iterator
-    /// (`emitter::list_chain`).
-    is_walked: bool,
 }
 
 /// The views given back at one statement.
@@ -251,13 +248,6 @@ impl FunctionEmitter<'_> {
         let Some(Type::List(item_ty)) = self.mir.types.get(self.local_decl(*base)?.ty) else {
             return Ok(None);
         };
-        if let Some((item, is_lent)) = self.walked_chain_item(*base)? {
-            return Ok(Some(if is_lent {
-                RustExpr::chain("(*smelt_item)")
-            } else {
-                item
-            }));
-        }
         if self.local_is_vec_list(*base)
             || self.element_borrow(*base) != Some(ElementBorrow::Hold)
             || self.has_columns(*item_ty)
@@ -329,14 +319,6 @@ impl FunctionEmitter<'_> {
     /// copy of the element (see the module docs).
     pub(super) fn is_element_view(&self, local: LocalId) -> bool {
         self.element_views().contains_key(&local)
-    }
-
-    /// Whether `local` refers to an item that a loop takes from an iterator
-    /// (`emitter::list_chain`).
-    pub(super) fn is_walked_view(&self, local: LocalId) -> bool {
-        self.element_views()
-            .get(&local)
-            .is_some_and(|view| view.is_walked)
     }
 
     /// Whether `local` is bound as a view of the value a `Map` has for a key, or
@@ -458,8 +440,7 @@ impl FunctionEmitter<'_> {
                     LoanEnd::After(block, statement) => (block, statement),
                     LoanEnd::Before(block) => (block, 0),
                 };
-                let view = self.element_views().get(&local);
-                if view.is_none_or(|view| view.is_walked) {
+                if !self.is_element_view(local) {
                     continue;
                 }
                 let Some(ending) = self.function.blocks.get(block) else {
@@ -502,9 +483,6 @@ impl FunctionEmitter<'_> {
                 self.rendered_type(*held)?
             ))));
         }
-        if view.is_walked {
-            return Ok(Some(RustType::raw(format!("&{}", self.rendered_type(ty)?))));
-        }
         if self.has_columns(ty) {
             let record = self.rendered_type(ty)?;
             return Ok(Some(RustType::raw(format!("SmeltRow<'_, {record}>"))));
@@ -545,9 +523,6 @@ impl FunctionEmitter<'_> {
         else {
             return Ok(None);
         };
-        if let Some((item, is_lent)) = self.walked_chain_item(*base)? {
-            return Ok(Some(if is_lent { item } else { item.lent() }));
-        }
         let ty = self.local_decl(local)?.ty;
         if view.copied.contains(&std::ptr::from_ref(value)) {
             let copy = self.local_value_expr(local, value, ty)?;
@@ -622,8 +597,6 @@ impl FunctionEmitter<'_> {
                         may_hold: !copied.is_empty() || self.element_read_answers_missing(*local),
                         copied,
                         is_looked_up,
-                        is_walked: (view.lists.iter())
-                            .any(|list| self.walk_of_chain(*list).is_some()),
                     };
                     (*local, held)
                 })
@@ -648,17 +621,6 @@ impl FunctionEmitter<'_> {
         let Some(Type::List(item_ty)) = self.mir.types.get(self.local_decl(list)?.ty) else {
             return Ok(false);
         };
-        if self.walk_of_chain(list).is_some() {
-            // The item is bound in the loop, so a variable declared in front of it
-            // takes a copy.
-            return Ok(self.local_decl(local)?.ty == *item_ty
-                && self.copy_costs(*item_ty)
-                && self.assigned_to(local).count() == 1
-                && !self.predeclared_locals.contains(&local)
-                && !self.local_uses_shared_capture_storage(local)
-                && !self.local_is_maybe_unbound(local)?
-                && !self.lends_mutably(local));
-        }
         Ok(self.local_decl(local)?.ty == *item_ty
             && !self.local_is_vec_list(list)
             && self.copy_costs(*item_ty)

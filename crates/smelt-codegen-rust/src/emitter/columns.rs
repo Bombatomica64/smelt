@@ -53,13 +53,10 @@ impl FunctionEmitter<'_> {
             return Ok(Some(RustExpr::row(self.local_name(local)?)));
         }
         if self.is_element_view(local) {
-            let name = self.local_name(local)?;
-            return Ok(Some(RustExpr::row(if self.is_walked_view(local) {
-                // The item is a record of its own: no list was made.
-                format!("::soa_rs::AsSoaRef::as_soa_ref({name})")
-            } else {
-                format!("{name}.get()")
-            })));
+            return Ok(Some(RustExpr::row(format!(
+                "{}.get()",
+                self.local_name(local)?
+            ))));
         }
         Ok(None)
     }

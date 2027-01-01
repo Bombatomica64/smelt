@@ -25,8 +25,7 @@
 //!
 //! # Turns nobody can tell
 //!
-//! The pieces of a chain are the callbacks of its methods, and at the end of it the
-//! last callback or the body of a loop. What a piece does is its [`Footprint`]; it is
+//! The pieces of a chain are the callbacks of its methods. What a piece does is its [`Footprint`]; it is
 //! *quiet* when it writes nothing, shows nothing and ends. The chain is one loop if
 //! (`proofs/src/Chain.antt`):
 //!
@@ -38,7 +37,7 @@
 //!   through with by then in the source. A first callback may: the source walks the
 //!   list as that one leaves it too. That of `Array.from(xs, f)` writes nothing, since
 //!   the source goes on to the items it adds;
-//! * where the end can stop early (`some`, `every`, `find`, a loop that is left), that
+//! * where the end can stop early (`some`, `every`, `find`), that
 //!   piece is the last: items after the stop never reach the others, whose runs
 //!   would be missing.
 //!
@@ -49,59 +48,28 @@
 //! A chain that breaks a rule is cut at that method: what is in front of the cut is
 //! a list, and a new chain may start from it.
 
-use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 use smelt_hir::{ListCallbackOp, ListWalk, Type};
 
 use crate::footprint::{Footprint, Footprints};
 use crate::list_borrow::ListWrites;
 use crate::{
-    BasicBlock, BlockId, BodyOwner, Constant, LocalId, LocalKind, Mir, MirBody, Operand, Place,
-    Rvalue, Statement, Terminator,
+    BasicBlock, BodyOwner, LocalId, LocalKind, Mir, MirBody, Operand, Place,
+    Rvalue, Statement,
 };
 
 #[cfg(test)]
 mod tests;
 
-/// The header of a loop, with its body.
-type Header = (BodyOwner, BlockId);
-
-/// The lists of a program that need not exist, and the loops over one.
+/// The lists of a program that need not exist.
 #[derive(Debug, Clone, Default)]
 pub struct ListChains {
     /// By body, the lists that are handed on item by item.
     passed_on: HashMap<BodyOwner, HashSet<LocalId>>,
-    /// By body and header, the loops over such a list.
-    walks: HashMap<Header, ChainWalk>,
 }
 
-/// A loop over the items of a list that is not made:
-/// `for (const x of xs.filter(f)) { .. }`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct ChainWalk {
-    /// The list.
-    pub list: LocalId,
-    /// The position in it, which only the loop itself reads.
-    pub index: LocalId,
-    /// What the header works out to see whether there is another item.
-    pub test: [LocalId; 2],
-    /// Where the body of the loop starts.
-    pub inside: BlockId,
-    /// The block that steps to the next item, and does nothing else.
-    pub latch: BlockId,
-    /// Where the program goes on after the loop.
-    pub exit: BlockId,
-}
-
-impl ChainWalk {
-    /// Whether the iterator stands for `local`.
-    #[must_use]
-    pub fn replaces(&self, local: LocalId) -> bool {
-        local == self.index || self.test.contains(&local)
-    }
-}
-
-/// The callback of a method, or the body of a loop.
+/// The callback of a method.
 #[derive(Debug, Clone, Default)]
 struct Piece {
     /// What it does.
@@ -273,28 +241,13 @@ impl ListChains {
         found
     }
 
-    /// Whether `list` of `body` is handed on item by item to the one statement, or
-    /// the loop, that uses it.
+    /// Whether `list` of `body` is handed on item by item to the one statement
+    /// that uses it.
     #[must_use]
     pub fn is_passed_on(&self, body: BodyOwner, list: LocalId) -> bool {
         self.passed_on
             .get(&body)
             .is_some_and(|lists| lists.contains(&list))
-    }
-
-    /// The loop that `header` of `body` starts, if it is over such a list.
-    #[must_use]
-    pub fn walk(&self, body: BodyOwner, header: BlockId) -> Option<&ChainWalk> {
-        self.walks.get(&(body, header))
-    }
-
-    /// The loops of `body` over such a list.
-    pub fn walks_of(&self, body: BodyOwner) -> impl Iterator<Item = &ChainWalk> {
-        let of_body = self
-            .walks
-            .iter()
-            .filter(move |((owner, _), _)| *owner == body);
-        of_body.map(|(_, walk)| walk)
     }
 }
 
@@ -331,7 +284,7 @@ struct Finder<'a> {
     footprints: &'a Footprints<'a>,
 }
 
-impl<'a> Finder<'a> {
+impl Finder<'_> {
     /// Adds the chains of the body to `found`.
     fn find(&self, found: &mut ListChains) {
         let single = self.body.view().single_use_temps();
@@ -374,14 +327,6 @@ impl<'a> Finder<'a> {
                     chain.pieces.push(piece);
                     chains.insert(*dest, chain);
                 }
-            }
-            if let Some((header, walk)) = self.walk(block, &chains) {
-                found
-                    .passed_on
-                    .entry(self.body.owner)
-                    .or_default()
-                    .insert(walk.list);
-                found.walks.insert((self.body.owner, header), walk);
             }
         }
     }
@@ -500,184 +445,6 @@ impl<'a> Finder<'a> {
                 | Statement::StorageLive(_) => false,
             })
     }
-
-    /// The loop that `block` leads to, by its header, if it takes the items of one of
-    /// `chains` as they come.
-    fn walk(
-        &self,
-        block: &BasicBlock,
-        chains: &HashMap<LocalId, Chain>,
-    ) -> Option<(BlockId, ChainWalk)> {
-        let Some(Terminator::Goto(header)) = &block.terminator else {
-            return None;
-        };
-        let walk = self.loop_over_temporary(*header, block.id)?;
-        let chain = chains.get(&walk.list)?;
-        let mut inside = Piece::default();
-        for (at, part) in self.blocks_of(*header, &walk) {
-            let position = u32::try_from(at).ok()?;
-            // A `catch` around the loop is written around its body alone.
-            if matches!(
-                part.terminator,
-                Some(
-                    Terminator::Call {
-                        unwind: Some(_),
-                        ..
-                    } | Terminator::Await { .. }
-                )
-            ) {
-                return None;
-            }
-            // The iterator holds the variables it reads from.
-            let defs = part.statements.iter().filter_map(Statement::defs);
-            if defs
-                .chain(part.terminator.as_ref().and_then(Terminator::defs))
-                .any(|local| chain.read_from.contains(&local))
-            {
-                return None;
-            }
-            inside.does.add(&self.footprints.block(self.body, part));
-            let count = u32::try_from(part.statements.len()).ok()?;
-            let sites = (0..count).chain([u32::MAX]);
-            inside
-                .sites
-                .extend(sites.map(|statement| (position, statement)));
-        }
-        let mut pieces = chain.pieces.clone();
-        pieces.push(inside);
-        (self.nothing_between(chain, block, block.statements.len())
-            && self.take_turns(chain, &pieces, true))
-        .then_some((*header, walk))
-    }
-
-    /// The blocks that run for one item in the loop of `header`.
-    fn blocks_of(&self, header: BlockId, walk: &ChainWalk) -> Vec<(usize, &'a BasicBlock)> {
-        let positions = self.body.positions();
-        let mut seen = HashSet::from([header, walk.exit, walk.inside]);
-        let mut open = VecDeque::from([walk.inside]);
-        let mut found = Vec::new();
-        while let Some(id) = open.pop_front() {
-            let Some(position) = positions.get(&id).copied() else {
-                continue;
-            };
-            let Some(block) = self.body.blocks.get(position) else {
-                continue;
-            };
-            found.push((position, block));
-            let next = block.terminator.iter().flat_map(Terminator::successors);
-            open.extend(next.filter(|target| seen.insert(*target)));
-        }
-        found
-    }
-
-    /// The loop of `header`, entered from `before`, if it goes over a temporary list
-    /// from the first item to the last, and nothing else uses the list or the
-    /// position:
-    ///
-    /// ```text
-    /// header:  length = len(list); more = index < length; if more
-    /// inside:  item = list[index]; ..
-    /// latch:   index = index + 1; goto header
-    /// ```
-    fn loop_over_temporary(&self, header: BlockId, before: BlockId) -> Option<ChainWalk> {
-        let block = |id: BlockId| self.body.blocks.iter().find(|it| it.id == id);
-        let test = block(header)?;
-        let [
-            Statement::Assign {
-                dest: length,
-                value: Rvalue::Len { operand: measured },
-            },
-            Statement::Assign {
-                dest: more,
-                value:
-                    Rvalue::Binary {
-                        op: smelt_hir::BinOp::Lt,
-                        lhs,
-                        rhs,
-                    },
-            },
-        ] = test.statements.as_slice()
-        else {
-            return None;
-        };
-        let Some(Terminator::Switch {
-            cond,
-            then_block,
-            else_block,
-        }) = &test.terminator
-        else {
-            return None;
-        };
-        let (list, index) = (measured.local()?, lhs.local()?);
-        let mut inside = block(*then_block)?.statements.iter();
-        let first = inside.find(|it| !matches!(it, Statement::StorageLive(_)))?;
-        let (Statement::Assign { value, .. }
-        | Statement::AssignPlace {
-            place: Place::Local(_),
-            value,
-        }) = first
-        else {
-            return None;
-        };
-        let Rvalue::Use(Operand::Copy(read) | Operand::Move(read)) = value else {
-            return None;
-        };
-        let Place::Index {
-            base, index: at, ..
-        } = read
-        else {
-            return None;
-        };
-        let leads = |to: BlockId| {
-            let all = self.body.blocks.iter().filter(move |it| {
-                let terminator = it.terminator.as_ref();
-                terminator.is_some_and(|ending| ending.successors().contains(&to))
-            });
-            all.map(|it| it.id).collect::<Vec<_>>()
-        };
-        let back: Vec<BlockId> = leads(header)
-            .into_iter()
-            .filter(|id| *id != before)
-            .collect();
-        let [latch] = back.as_slice() else {
-            return None;
-        };
-        let steps = match block(*latch)?.statements.as_slice() {
-            [step] => step.defs() == Some(index) && adds_one(step.value()?, index),
-            _ => false,
-        };
-        let starts = block(before)?.statements.iter().any(|it| {
-            it.defs() == Some(index)
-                && matches!(
-                    it.value(),
-                    Some(Rvalue::Use(Operand::Const(Constant::Int(0))))
-                )
-        });
-        let view = self.body.view();
-        let is_walk = *base == list
-            && at.local() == Some(index)
-            && rhs.local() == Some(*length)
-            && cond.local() == Some(*more)
-            && steps
-            && starts
-            && matches!(block(*latch)?.terminator, Some(Terminator::Goto(_)))
-            && leads(*then_block) == [header]
-            && view.is_temp(list)
-            && view.assignment_count(list) == 1
-            && view.read_count(list) == 2
-            && view.assignment_count(index) == 2
-            && view.read_count(index) == 3
-            && view.read_count(*length) == 1
-            && view.read_count(*more) == 1;
-        is_walk.then_some(ChainWalk {
-            list,
-            index,
-            test: [*length, *more],
-            inside: *then_block,
-            latch: *latch,
-            exit: *else_block,
-        })
-    }
 }
 
 /// The variables the value of `operand` is read from.
@@ -691,16 +458,4 @@ fn read_from(operand: &Operand) -> impl Iterator<Item = LocalId> {
         };
         base.into_iter().chain(index)
     })
-}
-
-/// Whether `value` is `index + 1`.
-fn adds_one(value: &Rvalue, index: LocalId) -> bool {
-    matches!(
-        value,
-        Rvalue::Binary {
-            op: smelt_hir::BinOp::Add,
-            lhs,
-            rhs: Operand::Const(Constant::Int(1)),
-        } if lhs.local() == Some(index)
-    )
 }

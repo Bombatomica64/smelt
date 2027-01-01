@@ -9,8 +9,7 @@
 //!
 //! [`smelt_mir::list_chains`] says which lists need not be made. The statement that
 //! makes one is not written; the one that uses it starts from [`ListChain::items`]
-//! in place of `list.borrow().iter()`. A `for` loop over one takes its items from the
-//! iterator too, and needs no index.
+//! in place of `list.borrow().iter()`.
 //!
 //! The items are those the list would have: a number list keeps the holes `map` leaves
 //! and has none after `filter`.
@@ -19,7 +18,7 @@ use super::*;
 use crate::rust::RustExpr;
 use smelt_hir::{FunctionType, ListCallbackOp};
 use smelt_mir::list_borrow::ElementBorrow;
-use smelt_mir::list_chains::{ChainWalk, ListChains};
+use smelt_mir::list_chains::ListChains;
 
 /// An iterator over the items a list would have.
 pub(super) struct ListChain {
@@ -83,25 +82,6 @@ impl FunctionEmitter<'_> {
     pub(super) fn is_passed_on(&self, list: LocalId) -> bool {
         self.list_body
             .is_some_and(|body| self.list_chains().is_passed_on(body.into(), list))
-    }
-
-    /// The loop that `header` starts, if it takes the items of such a list.
-    pub(super) fn chain_walk(&self, header: smelt_mir::BlockId) -> Option<&ChainWalk> {
-        self.list_chains().walk(self.list_body?.into(), header)
-    }
-
-    /// The loop over the items of `list`.
-    pub(super) fn walk_of_chain(&self, list: LocalId) -> Option<&ChainWalk> {
-        let mut walks = self.list_chains().walks_of(self.list_body?.into());
-        walks.find(|walk| walk.list == list)
-    }
-
-    /// Whether an iterator stands for the variable of `local`.
-    pub(super) fn is_replaced_by_chain(&self, local: LocalId) -> bool {
-        self.list_body.is_some_and(|body| {
-            let mut walks = self.list_chains().walks_of(body.into());
-            self.is_passed_on(local) || walks.any(|walk| walk.replaces(local))
-        })
     }
 
     /// The items of `list`, if it is not made.
@@ -357,49 +337,5 @@ impl FunctionEmitter<'_> {
             arguments.push(self.callback_index_expr(param_ty)?.into_string());
         }
         Ok(arguments.join(", "))
-    }
-
-    /// The callbacks of the loop over `list`, bound in front of it.
-    pub(super) fn bind_walked_chain(
-        &self,
-        list: LocalId,
-        out: &mut String,
-    ) -> Result<(), EmitError> {
-        if self.walk_of_chain(list).is_some()
-            && let Some(chain) = self.chain_of(&Operand::Copy(Place::Local(list)))?
-        {
-            out.push_str(&format!("    {}\n", chain.steps.trim_end()));
-        }
-        Ok(())
-    }
-
-    /// Opens the loop of `header` over the items of a list that is not made, and answers
-    /// whether it is one.
-    pub(super) fn open_chain_walk(
-        &self,
-        header: smelt_mir::BlockId,
-        out: &mut String,
-    ) -> Result<bool, EmitError> {
-        let Some(walk) = self.chain_walk(header) else {
-            return Ok(false);
-        };
-        let Some(chain) = self.chain_of(&Operand::Copy(Place::Local(walk.list)))? else {
-            return Ok(false);
-        };
-        out.push_str(&format!("    for smelt_item in {} {{\n", chain.items));
-        Ok(true)
-    }
-
-    /// The item that the loop over `list` just bound, if `list` is not made: the
-    /// reference to it, or the item.
-    pub(super) fn walked_chain_item(
-        &self,
-        list: LocalId,
-    ) -> Result<Option<(RustExpr, bool)>, EmitError> {
-        if self.walk_of_chain(list).is_none() {
-            return Ok(None);
-        }
-        let chain = self.chain_of(&Operand::Copy(Place::Local(list)))?;
-        Ok(chain.map(|chain| (RustExpr::path("smelt_item"), chain.is_lent)))
     }
 }

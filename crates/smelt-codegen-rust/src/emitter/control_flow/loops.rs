@@ -80,9 +80,6 @@ impl FunctionEmitter<'_> {
         cond_statement_idx: usize,
         out: &mut String,
     ) -> Result<(), EmitError> {
-        if self.open_chain_walk(block.id, out)? {
-            return Ok(());
-        }
         let has_header_work = block
             .statements
             .iter()
@@ -1463,20 +1460,13 @@ impl FunctionEmitter<'_> {
         let open_loop = self
             .flow
             .open_loop(block.id, None, exit, exit_join, out.len());
+        out.push_str("    loop {\n");
+        for statement in &block.statements {
+            self.emit_statement_for_block(block, statement, out)?;
+        }
         let mut visited = BlockIdSet::default();
         visited.insert(block.id);
-        if let Some(walk) = self.chain_walk(block.id)
-            && self.open_chain_walk(block.id, out)?
-        {
-            let inside = self.block(walk.inside)?;
-            self.emit_loop_branch_inner(inside, block.id, exit, out, &mut visited)?;
-        } else {
-            out.push_str("    loop {\n");
-            for statement in &block.statements {
-                self.emit_statement_for_block(block, statement, out)?;
-            }
-            self.emit_loop_branch_terminator(block, block.id, exit, out, &mut visited)?;
-        }
+        self.emit_loop_branch_terminator(block, block.id, exit, out, &mut visited)?;
         out.push_str("    }\n");
         let used_join = open_loop.close(out);
         loop_declared.close();

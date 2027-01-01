@@ -89,48 +89,6 @@ function throws(xs: Row[]): void {
   }
 }
 
-// Loops over what the methods answer.
-function loops(xs: Row[]): number {
-  let sum = 0;
-  for (const q of xs.filter((r) => r.qty > 1).map((r) => r.qty)) {
-    if (q === 7) continue;
-    sum += q;
-  }
-  for (const r of xs.filter((r) => r.qty > 1)) {
-    if (r.id > 3) break;
-    console.log(r.name, r.tags.length);
-  }
-  const later: (() => string)[] = [];
-  for (const name of xs.map((r) => r.name)) {
-    later.push(() => name + sum);
-  }
-  console.log(later.map((f) => f()).join(" "));
-  outer: for (const a of xs.map((r) => r.id)) {
-    for (const b of xs.filter((r) => r.id !== a).map((r) => r.qty)) {
-      if (b === a) continue outer;
-      if (a + b > 10) break outer;
-      console.log(a, b);
-    }
-  }
-  for (const r of xs.filter((r) => r.qty > 2)) {
-    r.qty += 1;
-  }
-  for (const r of xs.filter((r) => r.id > 2)) {
-    xs.push({ ...r, id: 0 });
-    if (xs.length > 9) break;
-  }
-  console.log(xs.map((r) => `${r.id}:${r.qty}`).join());
-  for (const r of xs.filter((r) => r.id > 0)) {
-    try {
-      if (r.id === 2) throw new Error("two");
-      if (r.id === 3) return r.qty;
-    } catch {
-      console.log("caught");
-    }
-  }
-  return -1;
-}
-
 // A list of numbers with holes.
 function holes(): void {
   const xs: number[] = [1, 2];
@@ -183,7 +141,6 @@ ends(rows(), 2);
 order(rows());
 writes();
 throws(rows());
-console.log(loops(rows()));
 holes();
 const given = rows();
 more(given, { a: 1, b: 2, c: 3 }, (x) => { if (given.length < 20) given.push(given[0]); return x; });
