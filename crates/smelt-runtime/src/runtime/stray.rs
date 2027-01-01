@@ -295,6 +295,7 @@ fn smelt_stray_fits<T: SmeltFromUnknown + IntoSmeltUnknown>(value: &SmeltUnknown
     // @smelt:if !python
     if !T::TAKES_NULL && matches!(value, SmeltUnknown::Null) { return false; }
     // @smelt:end
+    if T::REFUSES_UNDEFINED && matches!(value, SmeltUnknown::Undefined) { return false; }
     if matches!(value, SmeltUnknown::Null | SmeltUnknown::Undefined) { return matches!(T::smelt_from_unknown(value.clone()).into_smelt_unknown(), SmeltUnknown::Null | SmeltUnknown::Undefined); }
     if T::HOLDS_RECORD { return true; }
     let held = T::smelt_from_unknown(value.clone()).into_smelt_unknown();

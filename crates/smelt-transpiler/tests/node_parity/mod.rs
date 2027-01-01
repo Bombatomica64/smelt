@@ -62,6 +62,7 @@ mod erased_arrays;
 mod erased_cycles;
 mod erased_methods;
 mod erased_reads;
+mod erased_records;
 mod evaluated_imports;
 mod function_keys;
 mod function_lengths;

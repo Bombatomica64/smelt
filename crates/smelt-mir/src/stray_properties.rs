@@ -18,7 +18,8 @@
 //! A property `p` of a record `S` is *stray-capable* when the program writes `p`
 //! through another type `W` that an `S` can be seen as ([`Seen::holds`]) and that
 //! declares `p` wider than `S` does ([`property_widens`]). A type parameter
-//! counts at each type the program gives it.
+//! counts at each type the program gives it, and as the erased value: whether the
+//! function keeps it as a Rust generic is decided later.
 //!
 //! So is one that `S` does not declare and `W` has optional: `{ a: number }` seen
 //! as `{ a: number; b?: string }` may be given a `b`, and another view of the
@@ -825,6 +826,8 @@ impl StrayProperties {
             .map(|(name, record)| (*name, record.computed.clone()))
             .collect();
         let stated = stated_views(mir, &mut found.types);
+        let writes = property_writes(mir);
+        intern_erased(&mut found.types, writes.iter().map(|(through, _)| *through));
         for index in 0..found.types.all().len() {
             if let Ok(id) = u32::try_from(index)
                 && let Some(seen) = seen_as(&mut found.types, &records, TypeId(id))
@@ -833,7 +836,7 @@ impl StrayProperties {
             }
         }
         let mut written = WiderTypes::<TypeId>::new();
-        for (through, key) in property_writes(mir) {
+        for (through, key) in writes {
             for view in found.views_of(through, &stated, &records) {
                 found.see_write(&view, key, &records, &mut written);
             }
@@ -1347,6 +1350,30 @@ fn seen_as(
     };
     (types.get(key) == Some(&Type::String) && types.get(value) != Some(&Type::Unknown))
         .then_some(Seen::Dictionary(value))
+}
+
+/// Interns in `types` each of `written` that is over a type parameter with the erased
+/// value for it: a function whose type parameter is no Rust generic writes in a record of
+/// that type, whatever the caller calls its object. Which are is decided later.
+fn intern_erased(types: &mut TypeInterner, written: impl Iterator<Item = TypeId>) {
+    let params: Vec<Symbol> = types
+        .all()
+        .iter()
+        .filter_map(|ty| {
+            let Type::TypeParam { name } = ty else {
+                return None;
+            };
+            Some(*name)
+        })
+        .collect();
+    if params.is_empty() {
+        return;
+    }
+    let erased = types.intern(Type::Unknown);
+    let at = params.into_iter().map(|name| (name, erased)).collect();
+    for ty in written {
+        substitute_and_intern(types, ty, &at);
+    }
 }
 
 /// For each parameter of a generic function, its declared type and what each

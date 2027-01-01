@@ -103,7 +103,6 @@ pub(crate) mod dict_adoption;
 mod emitter;
 mod enum_writer;
 mod erased_list_alias;
-mod erased_literals;
 mod error;
 mod function_arguments;
 pub(crate) mod function_identity;
