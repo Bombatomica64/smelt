@@ -312,7 +312,9 @@ jobs:
   # A generated program that main compiled from the same input is not compiled
   # again (scripts/kept_programs.py): it runs and is compared like every other.
   # Only a push to main stores programs, each shard its own; `hash:` keeps a test
-  # in its shard when others are added. The nightly run reuses none.
+  # in its shard when others are added. The nightly run reuses none. The runner image
+  # is part of a program's key and of the artifact's name: for days GitHub serves the
+  # old and the new image side by side, and a shard finds what its own last left.
   test:
     needs: build
     if: ${{ !cancelled() && needs.build.outputs.archived == 'true' }}
@@ -356,7 +358,7 @@ jobs:
         if: ${{ github.event_name != 'schedule' && !inputs.compile-everything }}
         env:
           GH_TOKEN: ${{ github.token }}
-        run: python3 scripts/kept_programs.py fetch kept-programs-${{ matrix.shard }}
+        run: python3 scripts/kept_programs.py fetch "kept-programs-${{ matrix.shard }}-$ImageVersion"
 
       # Parity checks whose generated crate, inputs, expected output and
       # compiler are byte for byte what main's last FULL run built, ran and
@@ -408,15 +410,18 @@ jobs:
           save: ${{ github.ref == 'refs/heads/main' && matrix.shard == 1 }}
 
       - name: Pack the programs this shard used
+        id: kept
         if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
-        run: python3 scripts/kept_programs.py pack programs.tar.zst
+        run: |
+          python3 scripts/kept_programs.py pack programs.tar.zst
+          echo "ImageVersion=$ImageVersion" >> "$GITHUB_OUTPUT"
 
       # About 0.5 GB, so an artifact: the repository's 10 GB of cache are full.
       - name: Store them for the next runs
         if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
         uses: actions/upload-artifact@v7
         with:
-          name: kept-programs-${{ matrix.shard }}
+          name: kept-programs-${{ matrix.shard }}-${{ steps.kept.outputs.ImageVersion }}
           path: programs.tar.zst
           compression-level: 0
           retention-days: 7
