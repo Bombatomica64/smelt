@@ -2,6 +2,8 @@
 
 Status: designed on 1 January 2027, not built. Decided by the project owner after the numbers below: only where the
 source has the mark `@parallel`, never by itself. A mark that does not hold is a warning and the ordinary loop.
+Also decided, with the numbers of [what a loop pays that is not split](#what-a-loop-pays-that-is-not-split): it is built, and that loss
+is accepted for marked loops. Refusal 5c stays for now. Building starts when train 22 is in main.
 
 A marked loop whose turns do not depend on each other runs on several cores, with the crate `rayon`, and nothing that
 can be seen changes.
@@ -338,7 +340,8 @@ What it costs in an inner loop, in percent of that loop without it, processor ti
 Every round stops `rustc` from using the wide registers, so it is each 1,024 rounds. The 48 % are 3 ns.
 
 A function that is called cannot see the number without a second copy of it, so a turn that calls one with a loop is refused (5c), in
-loops that can stop early only. A second copy for workers would lift that, and is not planned.
+loops that can stop early only. A second copy for workers would lift that. Decided: no second copy for now, and the refusal is a
+warning as all others.
 
 A marked loop reached inside a piece runs on its worker as an ordinary one.
 
@@ -427,14 +430,20 @@ job `corpus-identity` in CI checks that on the corpora, and a test on the comman
 
 ## Order of building
 
-It lands after #1102 and train 22. It is not built unless a marked loop that is not split loses no more than about 5 % on
-any of the five bodies above from 1,000 turns on, and a body that cannot reach 2 ms at its length reads no clock. Measured:
-the second holds. The first holds up to the limit of 80,000 to 133,000 turns, and above it is missed by up to 4 points, so this waits for a decision.
+It starts after train 22 is in main, on one branch and in one pull request with all four steps: none that only warns.
+`WiderLists`, which 2e asks, comes with train 23.
+
+The condition was: a marked loop that is not split loses no more than about 5 % on any of the five bodies above from 1,000 turns
+on, and a body that cannot reach 2 ms at its length reads no clock. The second holds. The first holds up to the limit of 80,000 to
+133,000 turns; above it the worst was 8.6 %, and the project owner accepted that for marked loops.
 
 1. Mark, rule and warnings, nothing split.
 2. `Split.antt` with its shared cases.
 3. Counted loops and walks of lists, with counts, extremes, flags, `map`, `filter`, `push` and `out[i]`, on lists and typed arrays.
 4. New plain objects: 4f, 4g and `objects_sound`. Until then a turn that gives one is refused: `a turn gives a new object, which cannot be split yet`.
+
+The swing of the inner loop is measured once more, on the generated code and not on code changed by hand, and the result goes into
+the pull request as it is.
 
 ## Open questions
 
