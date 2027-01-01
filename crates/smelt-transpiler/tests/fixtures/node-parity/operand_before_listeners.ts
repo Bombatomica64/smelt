@@ -17,13 +17,19 @@ function aborted(): string {
 }
 console.log("abort", aborted());
 
+const heard: Event[] = [];
+const teller = new AbortController();
+teller.signal.addEventListener("abort", (event) => {
+  heard.push(event);
+});
+teller.abort();
 function dispatched(): string {
   let count = 1;
   const controller = new AbortController();
   controller.signal.addEventListener("abort", () => {
     count += 1;
   });
-  const sent = pair(count, controller.signal.dispatchEvent(new Event("abort")));
+  const sent = pair(count, controller.signal.dispatchEvent(heard[0]));
   return `${sent} ${count}`;
 }
 console.log("dispatch", dispatched());
