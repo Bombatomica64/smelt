@@ -44,7 +44,8 @@ use crate::ids::Span;
 #[serde(rename_all = "kebab-case")]
 #[non_exhaustive]
 pub enum ErasureReason {
-    /// The source annotation is `unknown`: the author declared a dynamic value.
+    /// The source annotation is `unknown`: the author declared a dynamic value. So does
+    /// a function type that answers `void` in a program that reads the answer.
     SourceUnknown,
     /// The source annotation is `any` (or `any[]`, `Function`-as-any): the
     /// author opted out of typing, so Smelt has no shape to carry.

@@ -16,17 +16,20 @@ use crate::{build_fixture, run_in_zone, verified_program};
 fn a_write_through_a_union_reaches_the_caller() -> TestResult {
     let program = verified_program("union_write_reaches_the_caller", &[])?;
     for shared in [
-        "struct AAssignInner",
-        "struct BAssignInner",
-        "struct BRuledInner",
-        "struct ALeftInner",
+        "struct AAssign(::std::rc::Rc<",
+        "struct BAssign(::std::rc::Rc<",
+        "struct BRuled(::std::rc::Rc<",
+        "struct ALeft(::std::rc::Rc<",
     ] {
         ensure(
             program.contains(shared),
             format!("expected `{shared}` in the generated program:\n{program}"),
         )?;
     }
-    for ruled_out in ["struct ARuledInner", "struct BLeftInner"] {
+    for ruled_out in [
+        "struct ARuled(::std::rc::Rc<",
+        "struct BLeft(::std::rc::Rc<",
+    ] {
         ensure(
             !program.contains(ruled_out),
             format!("`{ruled_out}` is never written, so it stays a value:\n{program}"),

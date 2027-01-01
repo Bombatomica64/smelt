@@ -105,6 +105,10 @@ impl LiteralVariants {
         reason = "every other kind is treated alike, a new one included"
     )]
     fn typed(&self, types: &mut TypeInterner, place: PlaceId, ty: TypeId) -> TypeId {
+        // Its texts stay strings ([`crate::places::Places::part`]).
+        if types.is_part_of_itself(ty) {
+            return ty;
+        }
         let Some(kind) = types.get(ty).cloned() else {
             return ty;
         };

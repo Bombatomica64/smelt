@@ -955,6 +955,7 @@ impl FunctionEmitter<'_> {
             return Ok(());
         }
         if matches!(self.function.origin, HirOrigin::ClassConstructor { .. }) {
+            self.fill_error_stack(operand, out)?;
             if self.function.can_throw {
                 self.binding_uses.record_early_return();
                 out.push_str(&format!(

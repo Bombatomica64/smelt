@@ -387,6 +387,10 @@ impl ModuleBuilder<'_> {
         object: &Expression<'_>,
         body: &Body,
     ) -> Option<smelt_hir::TypeId> {
+        // `object?.m()`: the call is lowered where `object` is present.
+        if let Some((_, present)) = self.pinned_temp(object) {
+            return Some(present);
+        }
         let ty = match object {
             Expression::Identifier(identifier) => {
                 self.binding_static_type(identifier.name.as_str(), body)?

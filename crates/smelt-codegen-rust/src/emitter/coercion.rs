@@ -1238,8 +1238,18 @@ impl FunctionEmitter<'_> {
             self.extract_generator(&RustExpr::path("smelt_iterator").owned(), target, scope)?;
         let item = self.extract_rendered(&RustExpr::bound("smelt_item"), yield_ty, scope)?;
         let items = self.extract_rendered(iterable, self.type_id(Type::List(yield_ty))?, scope)?;
+        // Erased items are read from the array itself, which may be a view of a list
+        // that grows while it is walked. A typed list is its own array.
+        let array = if self.renders_erased(yield_ty)? {
+            format!(
+                "if let SmeltUnknown::Array(smelt_array) = &smelt_erased_iterable {{ let smelt_array = smelt_array.clone(); {stepper}(move |smelt_at| smelt_array.get(smelt_at).map(|smelt_item| (smelt_at, {}))) }} else ",
+                item.delimited()
+            )
+        } else {
+            String::new()
+        };
         Ok(self.carrier_format(self.carrier()?, format_args!(
-            "if let Some(smelt_iterator) = smelt_own_iterator(&smelt_erased_iterable) {{ {steps} }} else if let Some(mut smelt_steps) = smelt_collection_steps(&smelt_erased_iterable) {{ {stepper}(move |smelt_at| smelt_steps(smelt_at).map(|(smelt_at, smelt_item)| (smelt_at, {item}))) }} else {{ let smelt_items: SmeltList<_> = {items}; {stepper}(move |smelt_at| smelt_items.get_index(smelt_at).map(|smelt_item| (smelt_at, smelt_item))) }}",
+            "if let Some(smelt_iterator) = smelt_own_iterator(&smelt_erased_iterable) {{ {steps} }} else if let Some(mut smelt_steps) = smelt_collection_steps(&smelt_erased_iterable) {{ {stepper}(move |smelt_at| smelt_steps(smelt_at).map(|(smelt_at, smelt_item)| (smelt_at, {item}))) }} else {array}{{ let smelt_items: SmeltList<_> = {items}; {stepper}(move |smelt_at| smelt_items.get_index(smelt_at).map(|smelt_item| (smelt_at, smelt_item))) }}",
             item = item.delimited(), items = items.delimited(), steps = steps.delimited()
         )))
     }

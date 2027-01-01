@@ -458,13 +458,13 @@ pub(crate) fn dump_ast(_file: &str) -> Result<(), Box<dyn std::error::Error>> {
     Err(PYTHON_NOT_COMPILED_MESSAGE.into())
 }
 
-/// Without the Python frontend no Python class is read.
+/// Without the Python frontend no Python enum is read: this stays empty.
 #[cfg(not(feature = "python"))]
-pub(crate) type PyEnumClasses = ();
+pub(crate) type PyEnumClasses = HashMap<String, String>;
 
 /// Without the Python frontend no Python class is read.
 #[cfg(not(feature = "python"))]
-pub(crate) type PyProgramClasses = ();
+pub(crate) type PyProgramClasses = std::rc::Rc<()>;
 
 /// Without the Python frontend no Python module has a name.
 #[cfg(not(feature = "python"))]
@@ -481,6 +481,7 @@ pub(crate) struct ProgramDecorators;
 #[cfg(not(feature = "python"))]
 impl ProgramDecorators {
     /// `source` as it is.
+    #[expect(clippy::unused_self, reason = "the signature is the frontend's")]
     pub(crate) fn without_typed(&self, _name: Option<&str>, source: &str) -> String {
         source.to_owned()
     }
@@ -494,12 +495,13 @@ pub(crate) const fn program_decorators(_sources: &[&ManifestSource]) -> ProgramD
 
 /// Without the Python frontend no Python class is read.
 #[cfg(not(feature = "python"))]
-pub(crate) const fn read_program_classes(
+pub(crate) fn read_program_classes(
     _sources: &[&ManifestSource],
     _project_dir: &std::path::Path,
     _taken: &HashSet<String>,
     _left_out: &BTreeSet<String>,
 ) -> PyProgramClasses {
+    std::rc::Rc::default()
 }
 
 /// Without the Python frontend no container keeps a class.

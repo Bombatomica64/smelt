@@ -20,6 +20,7 @@ mod common;
 
 mod array_copy_cli_tests;
 mod assertion_parity_tests;
+mod build_profile_cli_tests;
 mod call_attribution_cli_tests;
 mod check_cli_tests;
 mod class_hierarchy_cli_tests;
@@ -39,6 +40,7 @@ mod null_undefined_cli_tests;
 mod prerequisite_gate_tests;
 mod probe_diagnostics_tests;
 mod project_cli_tests;
+mod project_folder_cli_tests;
 mod property_key_cli_tests;
 mod record_view_cli_tests;
 mod record_view_copies_cli_tests;

@@ -1001,7 +1001,7 @@ fn smelt_inspect_reduce(ctx: &SmeltInspectContext, output: Vec<String>, referenc
         }
         if fits {
             let joined = output.join(", ");
-            if !joined.contains('\n') {
+            if !joined.contains('\n') && !open.contains('\n') {
                 return format!("{reference}{separator}{open} {joined} {close}");
             }
         }
@@ -1065,6 +1065,12 @@ fn smelt_inspect_object(ctx: &mut SmeltInspectContext, depth: usize, identity: O
     if depth > 2 {
         return format!("[{}]", if constructor.is_empty() { "Object" } else { constructor });
     }
+    let entries = entries.iter().map(|(key, value)| (smelt_inspect_key(key), *value)).collect::<Vec<_>>();
+    smelt_inspect_entries(ctx, depth, identity, &open, &entries)
+}
+
+/// The entries of an object, each with its key as it is drawn, after `open`.
+fn smelt_inspect_entries(ctx: &mut SmeltInspectContext, depth: usize, identity: Option<usize>, open: &str, entries: &[(String, &dyn SmeltInspect)]) -> String {
     let depth = depth + 1;
     ctx.open(identity, depth);
     let mut output = Vec::with_capacity(entries.len());
@@ -1072,10 +1078,10 @@ fn smelt_inspect_object(ctx: &mut SmeltInspectContext, depth: usize, identity: O
         ctx.indentation += 2;
         let text = value.smelt_inspect(ctx, depth);
         ctx.indentation -= 2;
-        output.push(format!("{}: {text}", smelt_inspect_key(key)));
+        output.push(format!("{key}: {text}"));
     }
     let reference = ctx.close(identity);
-    smelt_inspect_reduce(ctx, output, &reference, &open, "}", depth, None, false)
+    smelt_inspect_reduce(ctx, output, &reference, open, "}", depth, None, false)
 }
 
 /// `formatSet`/`formatMap`: a keyed collection with its `Set(n)`/`Map(n)` prefix.

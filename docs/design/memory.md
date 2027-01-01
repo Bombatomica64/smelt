@@ -21,7 +21,7 @@ two server leaks (10.7 GB and 4.7 GB) that motivated most of it.
 
 | value | representation | held by |
 | --- | --- | --- |
-| reference class instance | `Name(Rc<RefCell<NameInner>>)` | every binding, field, list slot, capture: strong |
+| reference class instance | `Name(Rc<NameShared>)`: a `Cell` per `Copy` field, one `RefCell` for the rest (`record_cell.rs`) | every binding, field, list slot, capture: strong |
 | record / interface value at a reference slot | `Rc<RefCell<..>>` or `Rc<dyn ViewTrait>` (`record-identity.md`) | strong |
 | list, map, set | `SmeltList` / `SmeltJsMap` / `SmeltJsSet`: `Rc<RefCell<storage>>` | strong |
 | erased object / array | `SmeltObject` / `SmeltArray`: `Rc` store | strong |
@@ -32,6 +32,10 @@ two server leaks (10.7 GB and 4.7 GB) that motivated most of it.
 
 Strong is the default because it is what JavaScript means by holding a reference, and because a weak edge is only
 correct when something else is guaranteed to keep the target alive whenever the edge is followed (§2).
+
+A field that is not `Copy` stays in the `RefCell` even when nothing writes it. Taking such fields out by hand saved
+no instructions (31 December 2026: orders +0.3 %, depot 0), and they are few: 15 of 192 such fields in hono, 5 of
+21 in es-toolkit, 2 of 7 in remeda.
 
 ## 2. Weak edges in force (the back-edges)
 

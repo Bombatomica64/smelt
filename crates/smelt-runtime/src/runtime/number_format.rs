@@ -463,7 +463,7 @@ fn smelt_number_format(method: &str, value: f64, argument: Option<f64>) -> Strin
 
 // @smelt:item smelt_number_range_error when number_methods & unknown
 /// A JavaScript `RangeError` from a `Number.prototype` formatting method.
-fn smelt_number_range_error(message: String) -> Box<dyn ::std::error::Error> { smelt_throw(SmeltUnknown::Object(SmeltObject::new(Vec::from([("__smelt_error".to_owned(), SmeltUnknown::String("RangeError".into())), ("message".to_owned(), SmeltUnknown::String(message.into())), ("stack".to_owned(), SmeltUnknown::Undefined), ("cause".to_owned(), SmeltUnknown::Undefined)])))) }
+fn smelt_number_range_error(message: String) -> Box<dyn ::std::error::Error> { smelt_throw(smelt_error_object("RangeError", message)) }
 
 // @smelt:item-end
 

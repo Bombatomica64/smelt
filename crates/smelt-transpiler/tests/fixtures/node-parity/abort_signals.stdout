@@ -1,0 +1,24 @@
+true true true true
+false true object
+first true AbortError|event abort|onabort true This operation was aborted true true
+3
+true text
+true 5
+true null
+false AbortError
+true TypeError
+true gone AbortError
+true true
+false
+any s
+true
+done 1 done 1
+caught stopped
+caught stopped
+true true 1
+true stopped true
+true 1
+untyped
+true TimeoutError
+stopped true
+[object AbortSignal] [object AbortController] {} 0

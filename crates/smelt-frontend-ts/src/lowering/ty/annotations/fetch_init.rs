@@ -125,15 +125,6 @@ impl ModuleBuilder<'_> {
         )
     }
 
-    /// The ambient `AbortSignal` class type.
-    fn abort_signal_type(&mut self) -> smelt_hir::TypeId {
-        let name = self.intern_type_name("AbortSignal");
-        self.ctx.krate.types.intern(Type::Class {
-            name,
-            args: Vec::new(),
-        })
-    }
-
     /// Materialize an ambient fetch INIT dictionary as a real interface.
     ///
     /// `ResponseInit` and `RequestInit` are lib.d.ts dictionaries: bags of

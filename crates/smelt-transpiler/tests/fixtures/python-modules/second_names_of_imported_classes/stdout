@@ -1,0 +1,4 @@
+3 3 True
+Late late
+Place(row=2, seat=5) 2 5 True Color.RED
+ValueError no

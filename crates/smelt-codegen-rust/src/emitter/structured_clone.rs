@@ -42,7 +42,7 @@ use std::collections::{HashMap, HashSet};
 
 use crate::rust::RustExpr;
 use smelt_hir::{Symbol, Type, TypeId};
-use smelt_mir::{Mir, MirField, Operand};
+use smelt_mir::{Mir, MirField, Operand, Rvalue};
 
 use super::{EmitContext, EmitError, FunctionEmitter};
 use crate::runtime_demand::Need;
@@ -207,9 +207,68 @@ fn hierarchy_cells(mir: &Mir, context: &EmitContext, class: Symbol) -> Vec<Symbo
     }
 }
 
-/// The per-program `SmeltStructuredClone` impls: one per copyable record
-/// struct and concrete union enum. Empty unless a typed `structuredClone`
-/// is in the program.
+/// What the typed clones of a program copy: the types of their operands, and every
+/// type a value of one may hold.
+struct Copied {
+    /// The types.
+    types: HashSet<TypeId>,
+    /// The records among them.
+    records: HashSet<Symbol>,
+    /// Whether one is typed by a type parameter, whose arguments may be any type.
+    any: bool,
+}
+
+impl Copied {
+    /// Those of `mir`, whose records are `records`.
+    fn of(mir: &Mir, records: &HashMap<Symbol, CloneRecord>) -> Self {
+        let mut pending: Vec<TypeId> = Vec::new();
+        for body in mir.bodies() {
+            for value in body.blocks.iter().flat_map(smelt_mir::BasicBlock::values) {
+                if let Rvalue::StructuredClone {
+                    operand,
+                    typed: true,
+                    ..
+                } = value
+                    && let Some(place) = operand.place()
+                {
+                    pending.extend(crate::untyped_records::place_type(mir, body.locals, place));
+                }
+            }
+        }
+        let is_param = |ty: &Type| matches!(ty, Type::TypeParam { .. });
+        let mut copied = Self {
+            any: pending.iter().any(|ty| mir.types.holds(*ty, is_param)),
+            types: HashSet::new(),
+            records: HashSet::new(),
+        };
+        while let Some(ty) = pending.pop() {
+            let Some(found) = mir.types.get(ty).filter(|_| copied.types.insert(ty)) else {
+                continue;
+            };
+            // A function has no copy.
+            if matches!(found, Type::Function(_)) {
+                continue;
+            }
+            pending.extend(found.children());
+            let Type::Class { name, .. } = found else {
+                continue;
+            };
+            let mut seen = vec![*name];
+            while let Some(symbol) = seen.pop() {
+                if let Some(record) = records.get(&symbol)
+                    && copied.records.insert(symbol)
+                {
+                    pending.extend(record.fields.iter().map(|field| field.ty));
+                    seen.extend(record.viewed.iter().chain(&record.cells));
+                }
+            }
+        }
+        copied
+    }
+}
+
+/// The per-program `SmeltStructuredClone` impls: one for each record struct and
+/// concrete union enum that a typed `structuredClone` of the program may copy.
 pub(crate) fn emit_structured_clone_support(
     mir: &Mir,
     context: &EmitContext,
@@ -222,7 +281,10 @@ pub(crate) fn emit_structured_clone_support(
     };
     let emitter = FunctionEmitter::new(mir, context, function)?;
     let records = clone_records(mir, context);
-    let mut ordered: Vec<(&Symbol, &CloneRecord)> = records.iter().collect();
+    let reached = Copied::of(mir, &records);
+    let mut ordered: Vec<(&Symbol, &CloneRecord)> = (records.iter())
+        .filter(|(symbol, _)| reached.any || reached.records.contains(symbol))
+        .collect();
     ordered.sort_by(|left, right| left.1.rust_name.cmp(&right.1.rust_name));
     let mut text = String::new();
     for (symbol, record) in ordered {
@@ -267,6 +329,9 @@ pub(crate) fn emit_structured_clone_support(
             index,
             "union type index does not fit u32",
         )?);
+        if !reached.any && !reached.types.contains(&ty) {
+            continue;
+        }
         let Some(members) = emitter.concrete_union_members(ty) else {
             continue;
         };
@@ -299,19 +364,38 @@ pub(crate) fn emit_structured_clone_support(
     Ok(text)
 }
 
+/// How the copy of `record`, whose cell is `copied`, takes its field `field` from the cell
+/// `source`: the read, and the statement that stores `smelt_field`.
+fn copied_field(
+    mir: &Mir,
+    context: &EmitContext,
+    record: Symbol,
+    (source, copied): (&str, &str),
+    field: &MirField,
+) -> (String, String) {
+    (
+        crate::record_cell::read_place(mir, context, record, source, field.name),
+        crate::record_cell::store(mir, context, record, copied, (field.name, "smelt_field")),
+    )
+}
+
 /// `impl SmeltStructuredClone` for a class of a polymorphic hierarchy, and the
 /// function that copies a cell of it, which the handles of its bases call too.
 /// `slots` binds the method slots of the copy.
 fn hierarchy_impl_text(
     mir: &Mir,
     context: &EmitContext,
-    record: &CloneRecord,
+    (symbol, record): (Symbol, &CloneRecord),
     slots: Option<&RustExpr>,
 ) -> Result<String, EmitError> {
     let name = &record.rust_name;
-    let cell = format!("::std::rc::Rc<::std::cell::RefCell<{name}Inner>>");
+    let cell = format!(
+        "::std::rc::Rc<{record_cell}>",
+        record_cell = crate::record_cell::cell_type(name, "")
+    );
     let mut text = format!(
-        "impl {name} {{\n    /// The copy `structuredClone` makes of an instance of this class.\n    fn {CELL_CLONE_FN}(smelt_own: &{cell}, memo: &mut SmeltCloneMemo) -> Result<{cell}, SmeltDataCloneError> {{\n    let smelt_key = ::std::rc::Rc::as_ptr(smelt_own) as *const () as usize;\n    if let Some(smelt_done) = memo.get::<{cell}>(smelt_key) {{ return Ok(smelt_done); }}\n    let smelt_cell = ::std::rc::Rc::new(::std::cell::RefCell::new({name}Inner::default()));\n    memo.insert(smelt_key, &smelt_cell);\n"
+        "impl {name} {{\n    /// The copy `structuredClone` makes of an instance of this class.\n    fn {CELL_CLONE_FN}(smelt_own: &{cell}, memo: &mut SmeltCloneMemo) -> Result<{cell}, SmeltDataCloneError> {{\n    let smelt_key = ::std::rc::Rc::as_ptr(smelt_own) as *const () as usize;\n    if let Some(smelt_done) = memo.get::<{cell}>(smelt_key) {{ return Ok(smelt_done); }}\n    let smelt_cell = {fresh};\n    memo.insert(smelt_key, &smelt_cell);\n",
+        fresh = crate::record_cell::new_shared_cell(&crate::record_cell::default_literal(name))
     );
     if let Some(bindings) = slots {
         text.push_str(&format!(
@@ -320,9 +404,9 @@ fn hierarchy_impl_text(
         ));
     }
     for field in &record.fields {
-        let stored = context.names().field(mir, field.name);
+        let (read, store) = copied_field(mir, context, symbol, ("smelt_own", "smelt_cell"), field);
         text.push_str(&format!(
-            "    let smelt_field = smelt_own.borrow().{stored}.smelt_clone_in(memo)?; smelt_cell.borrow_mut().{stored} = smelt_field;\n"
+            "    let smelt_field = {read}.smelt_clone_in(memo)?; {store}\n"
         ));
     }
     if record.strays {
@@ -341,8 +425,7 @@ fn hierarchy_impl_text(
     for held in &record.cells {
         let class = context.names().type_name(*held)?;
         text.push_str(&format!(
-            "        if let Ok(smelt_cell) = smelt_held.clone().downcast::<::std::cell::RefCell<{class}Inner>>() {{ return Ok({name}({class}::{CELL_CLONE_FN}(&smelt_cell, memo)?)); }}\n"
-        ));
+            "        if let Ok(smelt_cell) = smelt_held.clone().downcast::<{record_cell}>() {{ return Ok({name}({class}::{CELL_CLONE_FN}(&smelt_cell, memo)?)); }}\n", record_cell = crate::record_cell::cell_type(class.as_str(), "")));
     }
     text.push_str(
         "        unreachable!(\"an instance is one of the classes of its hierarchy\")\n    }\n}\n",
@@ -373,7 +456,7 @@ fn record_impl_text(
     let generics = own_impl_generics_text(mir, context, symbol)?;
     let args = own_generics_text(mir, context, symbol)?;
     if !record.cells.is_empty() {
-        return hierarchy_impl_text(mir, context, record, slots);
+        return hierarchy_impl_text(mir, context, (symbol, record), slots);
     }
     let mut text = format!(
         "impl{generics} SmeltStructuredClone for {name}{args}{bounds} {{\n    fn smelt_clone_in(&self, memo: &mut SmeltCloneMemo) -> Result<Self, SmeltDataCloneError> {{\n"
@@ -408,8 +491,7 @@ fn record_impl_text(
             ));
         }
         text.push_str(&format!(
-            "        let smelt_own = self.0.clone().smelt_any().downcast::<::std::cell::RefCell<{name}Inner{args}>>().expect(\"a view holds one of its records\");\n"
-        ));
+            "        let smelt_own = self.0.clone().smelt_any().downcast::<{record_cell}>().expect(\"a view holds one of its records\");\n", record_cell = crate::record_cell::cell_type(name, &args)));
     }
     let (source, copied) = if view_target {
         ("smelt_own", "smelt_cell")
@@ -424,34 +506,41 @@ fn record_impl_text(
         text.push_str("        if let Some(smelt_done) = memo.get::<Self>(smelt_key) { return Ok(smelt_done); }\n");
         if view_target {
             text.push_str(&format!(
-                "        let smelt_cell = ::std::rc::Rc::new(::std::cell::RefCell::new({name}Inner::default()));\n        let smelt_copy = {name}({});\n",
+                "        let smelt_cell = {fresh};\n        let smelt_copy = {name}({});\n",
                 crate::structural_views::cases::held_text(
                     context,
                     symbol,
                     symbol,
                     &format!(
-                        "::std::rc::Rc::<::std::cell::RefCell<{name}Inner{args}>>::clone(&smelt_cell)"
+                        "::std::rc::Rc::<{record_cell}>::clone(&smelt_cell)",
+                        record_cell = crate::record_cell::cell_type(name, &args)
                     )
-                )?
+                )?,
+                fresh =
+                    crate::record_cell::new_shared_cell(&crate::record_cell::default_literal(name))
             ));
         } else {
             text.push_str(&format!(
-                "        let smelt_copy = {name}(::std::rc::Rc::new(::std::cell::RefCell::new({name}Inner::default())));\n"
+                "        let smelt_copy = {name}({fresh});\n",
+                fresh =
+                    crate::record_cell::new_shared_cell(&crate::record_cell::default_literal(name))
             ));
         }
         text.push_str("        memo.insert(smelt_key, &smelt_copy);\n");
         if let Some(bindings) = slots {
             text.push_str(&format!("        {}\n", bindings.delimited()));
         }
-        for field in &field_names {
+        for field in &record.fields {
+            let (read, store) = copied_field(mir, context, symbol, (source, copied), field);
             text.push_str(&format!(
-                "        let smelt_field = {source}.borrow().{field}.smelt_clone_in(memo)?; {copied}.borrow_mut().{field} = smelt_field;\n"
+                "        let smelt_field = {read}.smelt_clone_in(memo)?; {store}\n"
             ));
         }
         if record.strays {
             // The type is named so that the clone is of the cell, not of the `dyn`.
             text.push_str(&format!(
-                "        let smelt_kept: ::std::rc::Rc<dyn ::std::any::Any> = ::std::rc::Rc::<::std::cell::RefCell<_>>::clone(&{copied}); smelt_stray_clone(smelt_key, &smelt_kept);\n"
+                "        let smelt_kept: ::std::rc::Rc<dyn ::std::any::Any> = ::std::rc::Rc::<{cell}>::clone(&{copied}); smelt_stray_clone(smelt_key, &smelt_kept);\n",
+                cell = crate::record_cell::cell_type(name, &args)
             ));
         }
         if record.json_extras == Some(crate::json_extras::ExtrasStorage::OpenShape) {
@@ -617,6 +706,7 @@ impl FunctionEmitter<'_> {
             // ([`Self::held_bounds`]): the frontend leaves a value typed by one of a
             // function to the erased helper.
             Type::TypeParam { .. } => true,
+            Type::Union(_) if self.mir.types.is_part_of_itself(ty) && !visiting.insert(ty) => true,
             Type::Union(members) if self.concrete_union_members(ty).is_some() => {
                 self.all_cloneable(members, records, visiting)?
             }
@@ -624,7 +714,7 @@ impl FunctionEmitter<'_> {
                 let text = rendered()?;
                 if matches!(
                     text.as_str(),
-                    "SmeltDate" | "SmeltRegExp" | "SmeltTypedArray"
+                    "SmeltDate" | "SmeltRegExp" | "SmeltTypedArray" | "SmeltError"
                 ) {
                     return Ok(true);
                 }

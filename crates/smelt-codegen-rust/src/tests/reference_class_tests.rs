@@ -330,12 +330,15 @@ class Counter {
 function run(): void { const c = new Counter(); c.increment(); }
 ",
     );
-    // Handle newtype over a shared cell, with a separate inner record.
+    // Handle newtype over a shared cell, whose number has a `Cell` of its own.
     assert!(
-        source.contains("struct Counter(::std::rc::Rc<::std::cell::RefCell<CounterInner>>);"),
+        source.contains("struct Counter(::std::rc::Rc<CounterShared>);"),
         "{source}"
     );
-    assert!(source.contains("struct CounterInner"), "{source}");
+    assert!(
+        source.contains("struct CounterShared {\n    count: ::std::cell::Cell<f64>,\n}"),
+        "{source}"
+    );
     // Hand-written identity `Clone` shares the cell (`Rc::clone`).
     assert!(
         source.contains("fn clone(&self) -> Self")
@@ -344,13 +347,11 @@ function run(): void { const c = new Counter(); c.increment(); }
     );
     // `Default`/`Debug` delegate through the cell.
     assert!(
-        source.contains(
-            "Counter(::std::rc::Rc::new(::std::cell::RefCell::new(CounterInner::default())))"
-        ),
+        source.contains("Counter(::std::rc::Rc::new(CounterShared::default()))"),
         "{source}"
     );
     assert!(
-        source.contains("::std::fmt::Debug::fmt(&*self.0.borrow(), formatter)"),
+        source.contains("::std::fmt::Debug::fmt(&*self.0, formatter)"),
         "{source}"
     );
 }
@@ -371,8 +372,8 @@ function run(): void { const c = new Counter(); c.increment(); }
     assert!(source.contains("fn increment(&self)"), "{source}");
     assert!(!source.contains("fn increment(&mut self)"), "{source}");
     // A number is read through a narrow `borrow()`; writes go through a narrow `borrow_mut()`.
-    assert!(source.contains("self.0.borrow().count"), "{source}");
-    assert!(source.contains("self.0.borrow_mut().count ="), "{source}");
+    assert!(source.contains("self.0.count.get()"), "{source}");
+    assert!(source.contains("self.0.count.set("), "{source}");
 }
 
 #[test]
@@ -605,11 +606,11 @@ function dump(c: Counter): unknown { return c; }
 "#,
     );
     assert!(
-        source.contains("struct Counter(::std::rc::Rc<::std::cell::RefCell<CounterInner>>)"),
+        source.contains("struct Counter(::std::rc::Rc<CounterShared>)"),
         "Counter should be a reference-class handle newtype: {source}"
     );
     assert!(
-        source.contains(".0.borrow().value") && source.contains(".0.borrow().label"),
+        source.contains(".0.value.get()") && source.contains(".0.borrow().label"),
         "erased reference-class fields must be read through .0.borrow(): {source}"
     );
     assert!(

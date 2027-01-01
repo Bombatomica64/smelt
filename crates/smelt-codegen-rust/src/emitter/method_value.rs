@@ -129,6 +129,7 @@ impl FunctionEmitter<'_> {
         let receiver_ty = self.local_decl(*base)?.ty;
         if self.is_erased_unknown_rest_function(to)
             || self.class_has_named_field(receiver_ty, *field)
+                && !self.slot_has_no_answer(operand, to)?
         {
             return Ok(None);
         }
@@ -149,6 +150,35 @@ impl FunctionEmitter<'_> {
         ))))
     }
 
+    /// Whether `operand` reads the slot that a base keeps for its `void` method, which
+    /// cannot give the answer of the override that `wanted` is the type of.
+    fn slot_has_no_answer(
+        &self,
+        operand: &Operand,
+        wanted: &smelt_hir::FunctionType,
+    ) -> Result<bool, EmitError> {
+        let answers_nothing = |ty: TypeId| self.mir.types.get(ty) == Some(&Type::UNDEFINED);
+        Ok(!answers_nothing(wanted.return_ty)
+            && self
+                .nested_slot_declaration(operand)?
+                .is_some_and(|slot| answers_nothing(slot.return_ty)))
+    }
+
+    /// The method `method` that an instance of `class` runs: the class's own
+    /// declaration, else the one it inherits (`EraParser` reading `Parser`'s
+    /// `validate`). The inherited copy emitted into the class's `impl` answers the
+    /// call either way.
+    pub(super) fn declared_method(&self, class: Symbol, method: Symbol) -> Option<&MirFunction> {
+        let own = self.mir.functions.iter().find(|function| {
+            matches!(
+                function.origin,
+                HirOrigin::ClassMethod { class: declaring, method: named, .. }
+                    if declaring == class && named == method
+            )
+        });
+        own.or_else(|| self.find_class_method_function(class, method))
+    }
+
     /// The method `method` of an instance of type `receiver_ty`, with the types
     /// that instance gives it; `None` where the type is no class, or no body of
     /// the method is found.
@@ -161,17 +191,7 @@ impl FunctionEmitter<'_> {
             return Ok(None);
         };
         let class = *name;
-        // The class's own declaration, else the one it inherits (`EraParser`
-        // reading `Parser`'s `validate`): the inherited copy emitted into
-        // the class's `impl` answers the call either way.
-        let own = self.mir.functions.iter().find(|function| {
-            matches!(
-                function.origin,
-                HirOrigin::ClassMethod { class: declaring, method: named, .. }
-                    if declaring == class && named == method
-            )
-        });
-        let Some(declared) = own.or_else(|| self.find_class_method_function(class, method)) else {
+        let Some(declared) = self.declared_method(class, method) else {
             return Ok(None);
         };
         // An inherited method's types are spelled in its declaring class
@@ -392,6 +412,13 @@ impl FunctionEmitter<'_> {
     /// field lowered as a method) is a function of each INSTANCE: its identity
     /// is minted per instance cell, before the receiver moves into the closure.
     fn method_links(&self, function: &MirFunction) -> Result<MethodLinks, EmitError> {
+        // A program that compares no functions keeps no identities.
+        if !self.context.demand().has(Need::FunctionIdentity) {
+            return Ok(MethodLinks {
+                before: String::new(),
+                after: String::new(),
+            });
+        }
         let own = self.context.own_method_identity_key(self.mir, function)?;
         let (before, identity) = if let Some(key) = own {
             (

@@ -41,12 +41,12 @@ use std::collections::{BTreeSet, HashSet};
 use std::rc::Rc;
 
 use smelt_hir::{Symbol, Type, TypeId, TypeInterner};
+use smelt_mir::Mir;
 use smelt_mir::stray_properties::{PropertyKey, StrayProperties, receiver_types};
-use smelt_mir::{Mir, MirFunction};
 
 use crate::emitter::call_attribution::{self, CallAttributions};
 use crate::emitter::erasure_view::{self, ErasureView, Lowered};
-use crate::emitter::plan::{RepresentationPlan, references};
+use crate::emitter::plan::{ProvisionalPlan, RepresentationPlan, references};
 use crate::emitter::typedness::{self, TypednessMeasurement};
 use crate::stray_storage::{PlannedViews, StrayPlan};
 use crate::structural_views::StructuralViews;
@@ -56,15 +56,15 @@ use crate::{
     settle_destination_instances, settle_function_arguments,
 };
 
-/// The [`kept_properties`] of a program, once someone asked.
-type KeptProperties = OnceCell<Option<Rc<StrayPlan>>>;
+/// The [`Kept`] of a program, once someone asked.
+type KeptProperties = OnceCell<Kept>;
 
 /// A program with the plan of its kept properties, made at the first question and
 /// good for as long as the program stays as it is: no one can change it in here.
 pub struct PlannedMir {
     /// The program.
     mir: Mir,
-    /// Its [`kept_properties`].
+    /// Its [`Kept`].
     kept: KeptProperties,
 }
 
@@ -132,7 +132,7 @@ impl<'mir> SettledProgram<'mir> {
         Self::settle(&program.mir, &program.kept)
     }
 
-    /// [`Self::of`], where `kept` is where the [`kept_properties`] of `mir` go.
+    /// [`Self::of`], where `kept` is where the [`Kept`] of `mir` goes.
     fn settle(mir: &'mir Mir, kept: &KeptProperties) -> Result<Self, EmitError> {
         let arguments = match implicit_generics::settled(mir)? {
             Cow::Borrowed(implicit) => function_arguments::settled(implicit),
@@ -162,29 +162,16 @@ impl<'mir> SettledProgram<'mir> {
                 Cow::Owned(copy)
             }
         };
-        let strays = match &declared {
-            Cow::Borrowed(same) => kept.get_or_init(|| kept_properties(same)).clone(),
-            Cow::Owned(changed) => kept_properties(changed),
+        let Kept { strays, erased } = match &declared {
+            Cow::Borrowed(same) => kept.get_or_init(|| Kept::of(same)).clone(),
+            Cow::Owned(changed) => Kept::of(changed),
         };
         let asked = crate::record_storage::settled(Self::with_kept_reads(declared, strays)?);
         let complete = with_variants(Self::with_untyped_builds(asked));
-        let views = StructuralViews::plan(&complete);
-        let keyed = crate::structural_views::presence_of_sources(&complete, &views);
-        if keyed.is_empty() {
-            return Ok(Self {
-                planned_views: PlannedViews::with(&complete, views),
-                mir: complete,
-            });
-        }
-        let mut copy = complete.into_owned();
-        copy.presence_fields.extend(keyed);
-        copy.presence_fields
-            .sort_unstable_by_key(|(record, field)| (record.0, field.0));
-        // A property stored with its presence makes its class a shared one, which
-        // the views of the generic records follow: they are planned again.
+        let (viewed, planned_views) = with_views(complete, &erased);
         Ok(Self {
-            planned_views: PlannedViews::of(&copy),
-            mir: Cow::Owned(copy),
+            mir: viewed,
+            planned_views,
         })
     }
 
@@ -276,17 +263,39 @@ impl<'mir> SettledProgram<'mir> {
             "settling left invalid MIR: {:?}",
             smelt_mir::validate(&self.mir)
         );
-        let mut program =
-            PreparedProgram::of(Cow::Borrowed(self.mir()), &self.planned_views, kind)?;
-        let generics = program.plan.generics();
-        let erases = |function: &MirFunction, name| generics.erases(function, name);
-        if let Some(retyped) = crate::erased_literals::retyped(&self.mir, &erases) {
-            let views = PlannedViews::of(&retyped);
-            program = PreparedProgram::of(Cow::Owned(retyped), &views, kind)?;
-        }
+        let program = PreparedProgram::of(Cow::Borrowed(self.mir()), &self.planned_views, kind)?;
+        debug_assert!(
+            !self
+                .planned_views
+                .views
+                .waits_for(&program.mir, &program.plan.erased_params(&program.mir)),
+            "the plan erases a type parameter that a record was handed to a slot over"
+        );
         program.plan.trace(&program.mir);
         Ok(program)
     }
+}
+
+/// `complete` with its views where the type parameters `erased` are no Rust generics, and
+/// with the presence of each property that they need stored.
+fn with_views<'mir>(
+    complete: Cow<'mir, Mir>,
+    erased: &HashSet<Symbol>,
+) -> (Cow<'mir, Mir>, PlannedViews) {
+    let views = StructuralViews::plan_at(&complete, erased);
+    let keyed = crate::structural_views::presence_of_sources(&complete, &views);
+    if keyed.is_empty() {
+        let planned = PlannedViews::with(&complete, views);
+        return (complete, planned);
+    }
+    let mut copy = complete.into_owned();
+    copy.presence_fields.extend(keyed);
+    copy.presence_fields
+        .sort_unstable_by_key(|(record, field)| (record.0, field.0));
+    // A property stored with its presence makes its class a shared one, which
+    // the views of the generic records follow: they are planned again.
+    let planned = PlannedViews::with(&copy, StructuralViews::plan_at(&copy, erased));
+    (Cow::Owned(copy), planned)
 }
 
 /// Drops the types that a pass or a plan only asked about: `mir` names them nowhere. Once
@@ -406,19 +415,70 @@ fn asking_kept_properties(
     // type says so.
     let kept = program
         .kept
-        .get_or_init(|| kept_properties(&function_arguments::settled(&program.mir)));
-    let strays = kept.as_ref()?;
+        .get_or_init(|| Kept::of(&function_arguments::settled(&program.mir)));
+    let strays = kept.strays.as_ref()?;
     krate.asking_values(&|object, field| {
         object_records(&krate.types, object)
             .any(|record| strays.may_be_undeclared(record, field) || strays.keeps(record, field))
     })
 }
 
-/// The properties of `mir` that may hold a value their type does not have, when
-/// there are any.
-fn kept_properties(mir: &Mir) -> Option<Rc<StrayPlan>> {
-    let strays = PlannedViews::of(mir).strays;
-    (!strays.is_empty() || strays.has_undeclared()).then_some(strays)
+/// What a program's records hold beside what their types say.
+#[derive(Clone)]
+struct Kept {
+    /// The properties that may hold a value their type does not have, when there are any.
+    strays: Option<Rc<StrayPlan>>,
+    /// The type parameters that are no Rust generics, where a record is handed to a slot
+    /// over one: that function may write an erased value into the caller's object.
+    erased: HashSet<Symbol>,
+}
+
+impl Kept {
+    /// Find them in `mir`.
+    ///
+    /// Which type parameters are Rust generics is decided in the light of the views, and a
+    /// record handed to a slot over one that is not is seen at other type arguments, which
+    /// is a view (`structural_views::param_slots`). So the views are planned with none
+    /// known to be erased, and again with those the decision erases while a record waits
+    /// at a slot over one. The read of a property that may hold a value of another type can
+    /// erase one more, so the last decision is made with those reads in place. That ends:
+    /// each time there are more of them.
+    fn of(mir: &Mir) -> Self {
+        let mut erased = HashSet::new();
+        loop {
+            let planned = PlannedViews::with(mir, StructuralViews::plan_at(mir, &erased));
+            let is_waiting = planned.views.has_waiting(mir);
+            // A program without a decision has no plan either, which says why.
+            if is_waiting && erases_more(mir, &planned, &mut erased).is_ok_and(|more| more) {
+                continue;
+            }
+            let strays =
+                Some(planned.strays).filter(|strays| !strays.is_empty() || strays.has_undeclared());
+            if is_waiting
+                && strays.is_some()
+                && let Ok(read) =
+                    SettledProgram::with_kept_reads(Cow::Borrowed(mir), strays.clone())
+            {
+                let views = StructuralViews::plan_at(&read, &erased);
+                let again = PlannedViews::with(&read, views);
+                if erases_more(&read, &again, &mut erased).is_ok_and(|more| more) {
+                    continue;
+                }
+            }
+            return Self { strays, erased };
+        }
+    }
+}
+
+/// Decides the generics of `mir`, seen as `planned`, and adds those that are none to
+/// `erased`: whether a record waits at a slot over one.
+fn erases_more(
+    mir: &Mir,
+    planned: &PlannedViews,
+    erased: &mut HashSet<Symbol>,
+) -> Result<bool, EmitError> {
+    erased.extend(ProvisionalPlan::decide_with(mir, planned)?.erased_params());
+    Ok(planned.views.waits_for(mir, erased))
 }
 
 /// The records and classes an object of type `object` is one of.

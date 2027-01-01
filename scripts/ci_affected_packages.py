@@ -72,6 +72,8 @@ IGNORED = (
 PATH_RULES: dict[str, tuple[str, ...]] = {
     "examples/": ("smelt-transpiler", "smelt-codegen-rust"),
     "crates/smelt-transpiler/tests/fixtures/": ("smelt-codegen-rust", "smelt-frontend-ts"),
+    # What an edit of the suites concerns is a question to `runtime-edit` too.
+    "crates/smelt-transpiler/tests/": ("smelt-parity-tests",),
     # The shared cases in proofs/cases, which the tests of these crates' provers answer too.
     "proofs/": ("smelt-hir", "smelt-mir", "smelt-frontend-ts", "smelt-codegen-rust", "smelt-ts-types"),
 }

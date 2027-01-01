@@ -1,0 +1,10 @@
+R504:late | R504:late | R504:late
+true true false true true true true
+G | G | G
+true true false true true true false
+none TypeError plain | no undefined | absent
+false true false false true true false
+R408:direct rec
+status 504 plain t
+true false true false
+[ true, true, false ] [ false, true, false ] [ true, false, false ]

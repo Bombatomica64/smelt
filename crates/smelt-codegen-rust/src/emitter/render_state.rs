@@ -115,9 +115,10 @@ pub(crate) struct MintedItems {
     /// [`crate::VALUE_ERASURE_HELPER_PREFIX`].
     pub(crate) value_erasure_helpers:
         RefCell<std::collections::BTreeMap<(u32, String), (usize, String)>>,
-    /// The method naming the arm a union value holds, per generated enum whose
-    /// projections exclude several arms at once; keyed by the union's type.
-    pub(crate) union_arm_names: RefCell<std::collections::BTreeMap<u32, String>>,
+    /// The methods of the generated enums that only some programs call, each keyed by the
+    /// union's type and its name: the name of the arm a value holds, where projections
+    /// exclude several arms at once, and the test whether an untyped value is one of it.
+    pub(crate) union_methods: RefCell<std::collections::BTreeMap<(u32, &'static str), String>>,
     /// Whether some `console.log` argument took the `util.inspect` route, so
     /// the crate root must carry the `SmeltInspect` runtime (see
     /// [`console_inspect`]). Set while bodies are emitted, read after.
@@ -151,8 +152,8 @@ pub(super) struct MintedMark {
     record_view_helpers: Vec<(u32, u32, String)>,
     /// Keys of `value_erasure_helpers`.
     value_erasure_helpers: Vec<(u32, String)>,
-    /// Keys of `union_arm_names`.
-    union_arm_names: Vec<u32>,
+    /// Keys of `union_methods`.
+    union_methods: Vec<(u32, &'static str)>,
     /// `console_inspect_used`.
     console_inspect_used: bool,
     /// Length of `backend_erasures`.
@@ -183,7 +184,7 @@ impl MintedItems {
             record_adapter_helpers,
             record_view_helpers,
             value_erasure_helpers,
-            union_arm_names,
+            union_methods,
             console_inspect_used,
             backend_erasures,
             emitted_needs,
@@ -209,7 +210,7 @@ impl MintedItems {
             record_adapter_helpers: record_adapter_helpers.borrow().keys().cloned().collect(),
             record_view_helpers: record_view_helpers.borrow().keys().cloned().collect(),
             value_erasure_helpers: value_erasure_helpers.borrow().keys().cloned().collect(),
-            union_arm_names: union_arm_names.borrow().keys().copied().collect(),
+            union_methods: union_methods.borrow().keys().copied().collect(),
             console_inspect_used: console_inspect_used.get(),
             backend_erasures: backend_erasures.borrow().len(),
             emitted_needs: emitted_needs.get(),
@@ -233,7 +234,7 @@ impl MintedItems {
             record_adapter_helpers,
             record_view_helpers,
             value_erasure_helpers,
-            union_arm_names,
+            union_methods,
             console_inspect_used,
             backend_erasures,
             emitted_needs,
@@ -256,7 +257,7 @@ impl MintedItems {
         retain_keys(record_adapter_helpers, &mark.record_adapter_helpers);
         retain_keys(record_view_helpers, &mark.record_view_helpers);
         retain_keys(value_erasure_helpers, &mark.value_erasure_helpers);
-        retain_keys(union_arm_names, &mark.union_arm_names);
+        retain_keys(union_methods, &mark.union_methods);
         console_inspect_used.set(mark.console_inspect_used);
         backend_erasures
             .borrow_mut()
@@ -547,7 +548,7 @@ impl EmitContext {
                 "\nfn {VALUE_ERASURE_HELPER_PREFIX}{ordinal}(smelt_value: {rendered_type}) -> SmeltUnknown {{\n    {body}\n}}\n"
             ));
         }
-        for method in self.minted.union_arm_names.borrow().values() {
+        for method in self.minted.union_methods.borrow().values() {
             out.push('\n');
             out.push_str(method);
         }

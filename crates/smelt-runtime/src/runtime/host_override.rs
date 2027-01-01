@@ -68,7 +68,7 @@ fn smelt_host_override_instance_of(slot: &::std::cell::RefCell<SmeltHostOverride
 fn smelt_host_override_require_constructor(slot: &::std::cell::RefCell<SmeltHostOverride>) -> Result<(), Box<dyn ::std::error::Error>> {
     let callable = match &*slot.borrow() { SmeltHostOverride::Native => true, SmeltHostOverride::Absent => false, SmeltHostOverride::Ctor(value) => matches!(value, SmeltUnknown::Function(_)) || matches!(value, SmeltUnknown::Object(class) if class.contains_key("__smelt_class_value") || class.contains_key("__smelt_call")) };
     if callable { return Ok(()); }
-    Err(smelt_throw(SmeltUnknown::Object(SmeltObject::new(Vec::from([("__smelt_error".to_owned(), SmeltUnknown::String("TypeError".into())), ("message".to_owned(), SmeltUnknown::String("Right-hand side of 'instanceof' is not callable".into())), ("stack".to_owned(), SmeltUnknown::Undefined), ("cause".to_owned(), SmeltUnknown::Undefined)])))))
+    Err(smelt_throw(smelt_error_object("TypeError", "Right-hand side of 'instanceof' is not callable")))
 }
 
 /// Whether a host override slot is present (`false` only when `Absent`).

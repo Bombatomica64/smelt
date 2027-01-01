@@ -4,9 +4,9 @@
 use std::collections::HashSet;
 
 use super::*;
-use crate::emitter::plan::{RepresentationPlan, references};
+use crate::SettledProgram;
+use crate::emitter::plan::RepresentationPlan;
 use crate::type_param_uses::UseReason;
-use crate::{CrateKind, SettledProgram};
 use smelt_mir::BodyOwner;
 
 /// What the plan of `source` decided, by the names of functions and parameters.
@@ -29,17 +29,12 @@ impl Decided {
         let Ok(settled) = SettledProgram::of(&mir) else {
             panic!("settling failed: {source}");
         };
-        let settled_mir = settled.mir().clone();
-        let views = settled.planned_views();
-        let found = references(&settled_mir, &views.views, CrateKind::Library);
-        let Ok(plan) =
-            RepresentationPlan::decide(&settled_mir, views, found, crate::CrateKind::Library)
-        else {
+        let Ok(program) = settled.prepare() else {
             panic!("planning failed: {source}");
         };
         Self {
-            mir: settled.mir().clone(),
-            plan,
+            mir: program.mir().clone(),
+            plan: program.plan().clone(),
         }
     }
 

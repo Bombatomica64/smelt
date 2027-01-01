@@ -1,0 +1,301 @@
+-- Does a question about two types that are part of themselves end with the right answer?
+--
+-- Whether every `A` of `type A = number | A[]` is a `B` of `type B = string | number | B[]` asks the same of
+-- the two types one list further in. `Relation` in relation.rs of smelt-hir answers yes there and goes on; a
+-- pair that is refused takes back every pair accepted since it was asked. `known_union` in recursive_union.rs
+-- is the same rule for "are these one type?", a question made of `both` alone: every arm and every part of it
+-- has to agree.
+--
+-- The cyclic case is what `relates_sound` says: a yes may rest on itself, but then the pairs it rests on
+-- carry each other, so reading the two values side by side never comes to a place where they differ, however
+-- deep (`depth_sound`). A no never rests on an assumption: it has a finite reason (`refused_sound`), and no
+-- pair has both (`never_both`).
+from Prim.Native.Nat use suc, zero, ℕ
+from native.Bool use eqb
+from smelt.Default use In
+from std.Bool use Bool, cond, false, true, ◌&&◌, ◌||◌
+from std.List use List, [], ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use refl, subst, ◌≡◌
+
+-- what has to hold for a pair of types to relate
+pub data Form : Type 0 where
+  yes : Form
+  no : Form
+  ask : ℕ → Form            -- another pair relates
+  both : Form → Form → Form -- every arm has to
+  either : Form → Form → Form -- one of the arms has to
+
+-- the form holds if the pairs of the list relate
+pub data Given (h : List ℕ) : Form → Type 0 where
+  fact : Given h yes
+  held : {p : ℕ} → In p h → Given h (ask p)
+  two : {a b : Form} → Given h a → Given h b → Given h (both a b)
+  one : {a b : Form} → Given h a → Given h (either a b)
+  other : {a b : Form} → Given h b → Given h (either a b)
+
+-- a finite reason for which the form does not hold
+pub data Fails (rules : ℕ → Form) : Form → Type 0 where
+  never : Fails rules no
+  within : {p : ℕ} → Fails rules (rules p) → Fails rules (ask p)
+  first : {a b : Form} → Fails rules a → Fails rules (both a b)
+  second : {a b : Form} → Fails rules b → Fails rules (both a b)
+  neither : {a b : Form} → Fails rules a → Fails rules b → Fails rules (either a b)
+
+-- each pair of the list relates if those of the list do
+abbrev pub Carried : (ℕ → Form) → List ℕ → Type 0
+Carried rules h = (q : ℕ) → In q h → Given h (rules q)
+
+abbrev pub Related : (ℕ → Form) → ℕ → Type 0
+Related rules p = (h : List ℕ) × In p h × Carried rules h
+
+-- what the Rust does: `h` are the accepted pairs and `r` the refused ones, before and after
+pub data Run (rules : ℕ → Form) : List ℕ → List ℕ → Form → Bool → List ℕ → List ℕ → Type 0 where
+  says : {h r : List ℕ} → Run rules h r yes true h r
+  denies : {h r : List ℕ} → Run rules h r no false h r
+  known : {h r : List ℕ} {p : ℕ} → In p h → Run rules h r (ask p) true h r
+  gone : {h r : List ℕ} {p : ℕ} → In p r → Run rules h r (ask p) false h r
+  accepts : {h r k s : List ℕ} {p : ℕ} → Run rules (p ∷ h) r (rules p) true k s → Run rules h r (ask p) true k s
+  takes_back : {h r k s : List ℕ} {p : ℕ} → Run rules (p ∷ h) r (rules p) false k s
+      → Run rules h r (ask p) false h (p ∷ s)
+  both_on : {h r k s l t : List ℕ} {a b : Form} {x : Bool} → Run rules h r a true k s → Run rules k s b x l t
+      → Run rules h r (both a b) x l t
+  both_ends : {h r k s : List ℕ} {a b : Form} → Run rules h r a false k s → Run rules h r (both a b) false k s
+  either_ends : {h r k s : List ℕ} {a b : Form} → Run rules h r a true k s → Run rules h r (either a b) true k s
+  either_on : {h r k s l t : List ℕ} {a b : Form} {x : Bool} → Run rules h r a false k s → Run rules k s b x l t
+      → Run rules h r (either a b) x l t
+
+abbrev Within : List ℕ → List ℕ → Type 0
+Within h k = (q : ℕ) → In q h → In q k
+
+wider : {h k : List ℕ} {f : Form} → Within h k → Given h f → Given k f
+wider w fact = fact
+wider w (held {p = p} i) = held (w p i)
+wider w (two a b) = two (wider w a) (wider w b)
+wider w (one a) = one (wider w a)
+wider w (other b) = other (wider w b)
+
+-- a run forgets no pair that was accepted before it, and each it adds is carried by the others
+abbrev Grows : (ℕ → Form) → List ℕ → List ℕ → Type 0
+Grows rules h k = Within h k × ((q : ℕ) → In q k → In q h ⊎ Given k (rules q))
+
+stays : (rules : ℕ → Form) (h : List ℕ) → Grows rules h h
+stays rules h = (λ q i. i, λ q i. inl i)
+
+then_grows : {rules : ℕ → Form} {h k l : List ℕ} → Grows rules h k → Grows rules k l → Grows rules h l
+then_grows {rules = rules} {h = h} {k = k} {l = l} (a, c) (b, d) = (λ q i. b q (a q i), λ q i. back q (d q i))
+  where
+    back : (q : ℕ) → In q k ⊎ Given l (rules q) → In q h ⊎ Given l (rules q)
+    back q (inr g) = inr g
+    back q (inl i) = older (c q i)
+      where
+        older : In q h ⊎ Given k (rules q) → In q h ⊎ Given l (rules q)
+        older (inl j) = inl j
+        older (inr g) = inr (wider b g)
+
+grows : {rules : ℕ → Form} {h r k s : List ℕ} {f : Form} {x : Bool} → Run rules h r f x k s
+    → Grows rules h k × (x ≡ true → Given k f)
+grows {rules = rules} {h = h} says = (stays rules h, λ e. fact)
+grows {rules = rules} {h = h} denies = (stays rules h, λ e. absurd (grind e))
+grows {rules = rules} {h = h} (known i) = (stays rules h, λ e. held i)
+grows {rules = rules} {h = h} (gone i) = (stays rules h, λ e. absurd (grind e))
+grows {rules = rules} {h = h} {k = k} (accepts {p = p} v) = go (grows v)
+  where
+    go : Grows rules (p ∷ h) k × (true ≡ true → Given k (rules p)) → Grows rules h k × (true ≡ true → Given k (ask p))
+    go ((w, c), g) = ((λ q i. w q (inr i), λ q i. newer q (c q i)), λ e. held (w p (inl refl)))
+      where
+        newer : (q : ℕ) → In q (p ∷ h) ⊎ Given k (rules q) → In q h ⊎ Given k (rules q)
+        newer q (inr a) = inr a
+        newer q (inl (inr i)) = inl i
+        newer q (inl (inl e)) = inr (subst (λ y. Given k (rules y)) e (g refl))
+grows {rules = rules} {h = h} (takes_back v) = (stays rules h, λ e. absurd (grind e))
+grows (both_on v w) =
+  let (a, f) = grows v in
+  let (b, g) = grows w in
+  (then_grows a b, λ e. two (wider b.0 (f refl)) (g e))
+grows (both_ends v) = ((grows v).0, λ e. absurd (grind e))
+grows (either_ends v) = ((grows v).0, λ e. one ((grows v).1 e))
+grows (either_on v w) = (then_grows (grows v).0 (grows w).0, λ e. other ((grows w).1 e))
+
+abbrev pub Reasons : (ℕ → Form) → List ℕ → Type 0
+Reasons rules r = (q : ℕ) → In q r → Fails rules (rules q)
+
+-- a refusal has a finite reason, whatever was assumed around it
+reasons : {rules : ℕ → Form} {h r k s : List ℕ} {f : Form} {x : Bool} → Run rules h r f x k s → Reasons rules r
+    → Reasons rules s × (x ≡ false → Fails rules f)
+reasons says o = (o, λ e. absurd (grind e))
+reasons denies o = (o, λ e. never)
+reasons (known i) o = (o, λ e. absurd (grind e))
+reasons (gone {p = p} i) o = (o, λ e. within (o p i))
+reasons (accepts v) o = ((reasons v o).0, λ e. absurd (grind e))
+reasons {rules = rules} (takes_back {s = s} {p = p} v) o = go (reasons v o)
+  where
+    go : Reasons rules s × (false ≡ false → Fails rules (rules p))
+        → Reasons rules (p ∷ s) × (false ≡ false → Fails rules (ask p))
+    go (a, f) = (all, λ e. within (f refl))
+      where
+        all : Reasons rules (p ∷ s)
+        all q (inl e) = subst (λ y. Fails rules (rules y)) e (f refl)
+        all q (inr i) = a q i
+reasons (both_on v w) o =
+  let (a, f) = reasons v o in
+  let (b, g) = reasons w a in
+  (b, λ e. second (g e))
+reasons (both_ends v) o = ((reasons v o).0, λ e. first ((reasons v o).1 e))
+reasons (either_ends v) o = ((reasons v o).0, λ e. absurd (grind e))
+reasons (either_on v w) o =
+  let (a, f) = reasons v o in
+  let (b, g) = reasons w a in
+  (b, λ e. neither (f refl) (g e))
+
+-- between two questions, the pairs accepted so far carry each other
+pub carried_sound : {rules : ℕ → Form} {h r k s : List ℕ} {f : Form} {x : Bool} → Run rules h r f x k s
+    → Carried rules h → Carried rules k
+carried_sound {rules = rules} {h = h} {k = k} v c q i = go ((grows v).0.1 q i)
+  where
+    go : In q h ⊎ Given k (rules q) → Given k (rules q)
+    go (inl j) = wider (grows v).0.0 (c q j)
+    go (inr g) = g
+
+-- a yes: the two types relate, though the answer may rest on itself
+pub relates_sound : {rules : ℕ → Form} {h r k s : List ℕ} {p : ℕ} → Run rules h r (ask p) true k s
+    → Carried rules h → Related rules p
+relates_sound {rules = rules} {k = k} {p = p} v c = (k, itself ((grows v).1 refl), carried_sound v c)
+  where
+    itself : Given k (ask p) → In p k
+    itself (held i) = i
+
+-- a no: there is a place where they do not
+pub refused_sound : {rules : ℕ → Form} {h r k s : List ℕ} {p : ℕ} → Run rules h r (ask p) false k s
+    → Reasons rules r → Fails rules (ask p)
+refused_sound v o = (reasons v o).1 refl
+
+clash : {rules : ℕ → Form} {h : List ℕ} {f : Form} → Carried rules h → Given h f → Fails rules f → ⊥
+clash c fact v = elim v [ ]
+clash c (held {p = p} i) (within v) = clash c (c p i) v
+clash c (two a b) (first v) = clash c a v
+clash c (two a b) (second v) = clash c b v
+clash c (one a) (neither v w) = clash c a v
+clash c (other b) (neither v w) = clash c b w
+
+-- so each answer is the only right one
+pub never_both : {rules : ℕ → Form} {p : ℕ} → Related rules p → Fails rules (ask p) → ⊥
+never_both (h, i, c) v = clash c (held i) v
+
+-- the form holds as far as a walk of so many steps into the two types can see
+unfoldable pub deep : (ℕ → Form) → ℕ → Form → Bool
+deep rules n yes = true
+deep rules n no = false
+deep rules zero (ask p) = true
+deep rules (suc n) (ask p) = deep rules n (rules p)
+deep rules n (both a b) = deep rules n a && deep rules n b
+deep rules n (either a b) = deep rules n a || deep rules n b
+
+seen : {rules : ℕ → Form} {h : List ℕ} → Carried rules h → (n : ℕ) {f : Form} → Given h f → deep rules n f ≡ true
+unfolding deep
+seen c n fact = refl
+seen c zero (held i) = refl
+seen c (suc n) (held {p = p} i) = seen c n (c p i)
+seen c n (two a b) = grind_qf (seen c n a, seen c n b)
+seen c n (one a) = grind_qf (seen c n a)
+seen c n (other b) = grind_qf (seen c n b)
+
+-- two types that relate do at every depth
+pub depth_sound : {rules : ℕ → Form} {p : ℕ} → Related rules p → (n : ℕ) → deep rules n (ask p) ≡ true
+depth_sound (h, i, c) n = seen c n (held i)
+
+unfoldable pub has : ℕ → List ℕ → Bool
+has p [] = false
+has p (q ∷ h) = eqb q p || has p h
+
+pub data Outcome : Type 0 where
+  unfinished : Outcome
+  said : Bool → List ℕ → List ℕ → Outcome
+
+unfoldable pub after : Outcome → (Bool → List ℕ → List ℕ → Outcome) → Outcome
+after unfinished f = unfinished
+after (said x k s) f = f x k s
+
+-- `Run` as a function that computes, which enters pairs at most `n` deep
+unfoldable pub run : (ℕ → Form) → ℕ → List ℕ → List ℕ → Form → Outcome
+run rules n h r yes = said true h r
+run rules n h r no = said false h r
+run rules zero h r (ask p) = unfinished
+run rules (suc n) h r (ask p) = cond (has p h) (said true h r)
+    (cond (has p r) (said false h r)
+      (after (run rules n (p ∷ h) r (rules p)) (λ x k s. cond x (said true k s) (said false h (p ∷ s)))))
+run rules n h r (both a b) = after (run rules n h r a) (λ x k s. cond x (run rules n k s b) (said false k s))
+run rules n h r (either a b) = after (run rules n h r a) (λ x k s. cond x (said true k s) (run rules n k s b))
+
+same : (a b : ℕ) → eqb a b ≡ true → a ≡ b
+same a b e = grind e
+
+found : (p : ℕ) (h : List ℕ) → has p h ≡ true → In p h
+unfolding has
+found p [] e = absurd (grind e)
+found p (q ∷ h) e = go (found p h) (eqb q p) refl e
+  where
+    go : (has p h ≡ true → In p h) → (b : Bool) → eqb q p ≡ b → (b || has p h) ≡ true → In p (q ∷ h)
+    go rest true w v = inl (same q p w)
+    go rest false w v = inr (rest v)
+
+-- what the function gives is the end of a run
+pub Ends : (ℕ → Form) → List ℕ → List ℕ → Form → Outcome → Type 0
+Ends rules h r f unfinished = Unit
+Ends rules h r f (said x k s) = Run rules h r f x k s
+
+pub run_runs : (rules : ℕ → Form) (n : ℕ) (h r : List ℕ) (f : Form) → Ends rules h r f (run rules n h r f)
+unfolding run after Ends
+run_runs rules n h r yes = says
+run_runs rules n h r no = denies
+run_runs rules zero h r (ask p) = tt
+run_runs rules (suc n) h r (ask p) = go (has p h) refl (has p r) refl (run rules n (p ∷ h) r (rules p))
+    (run_runs rules n (p ∷ h) r (rules p))
+  where
+    go : (a : Bool) → has p h ≡ a → (b : Bool) → has p r ≡ b → (o : Outcome) → Ends rules (p ∷ h) r (rules p) o
+        → Ends rules h r (ask p) (cond a (said true h r) (cond b (said false h r)
+            (after o (λ x k s. cond x (said true k s) (said false h (p ∷ s))))))
+    go true u b w o v = known (found p h u)
+    go false u true w o v = gone (found p r w)
+    go false u false w unfinished v = tt
+    go false u false w (said true k s) v = accepts v
+    go false u false w (said false k s) v = takes_back v
+run_runs rules n h r (both a b) = go (λ k s. run_runs rules n k s b) (run rules n h r a) (run_runs rules n h r a)
+  where
+    join : {k s : List ℕ} → Run rules h r a true k s → (o : Outcome) → Ends rules k s b o → Ends rules h r (both a b) o
+    join v unfinished w = tt
+    join v (said x l t) w = both_on v w
+    go : ((k s : List ℕ) → Ends rules k s b (run rules n k s b)) → (o : Outcome) → Ends rules h r a o
+        → Ends rules h r (both a b) (after o (λ x k s. cond x (run rules n k s b) (said false k s)))
+    go rest unfinished v = tt
+    go rest (said true k s) v = join v (run rules n k s b) (rest k s)
+    go rest (said false k s) v = both_ends v
+run_runs rules n h r (either a b) = go (λ k s. run_runs rules n k s b) (run rules n h r a) (run_runs rules n h r a)
+  where
+    join : {k s : List ℕ} → Run rules h r a false k s → (o : Outcome) → Ends rules k s b o → Ends rules h r (either a b) o
+    join v unfinished w = tt
+    join v (said x l t) w = either_on v w
+    go : ((k s : List ℕ) → Ends rules k s b (run rules n k s b)) → (o : Outcome) → Ends rules h r a o
+        → Ends rules h r (either a b) (after o (λ x k s. cond x (said true k s) (run rules n k s b)))
+    go rest unfinished v = tt
+    go rest (said true k s) v = either_ends v
+    go rest (said false k s) v = join v (run rules n k s b) (rest k s)
+
+-- the questions of a case, one after the other, each with what the ones before left
+unfoldable pub rule : List Form → ℕ → Form
+rule [] p = no
+rule (f ∷ fs) zero = f
+rule (f ∷ fs) (suc p) = rule fs p
+
+unfoldable pub listed : Outcome → (List ℕ → List ℕ → List Bool) → List Bool
+listed unfinished f = []
+listed (said x k s) f = x ∷ f k s
+
+unfoldable pub answers : List Form → ℕ → List ℕ → List ℕ → List ℕ → List Bool
+answers fs n h r [] = []
+answers fs n h r (p ∷ ps) = listed (run (rule fs) n h r (ask p)) (λ k s. answers fs n k s ps)
+
+-- to unfold this is to unfold the functions that a case runs
+unfoldable pub runs : Unit {0}
+unfolding has after run rule listed answers
+runs = tt
