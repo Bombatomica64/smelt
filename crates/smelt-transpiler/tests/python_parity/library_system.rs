@@ -105,8 +105,8 @@ fn library_subprocess() -> TestResult {
 
 /// Behaviour, against `CPython`: the command lines that `argparse` reads into
 /// typed options, its actions, commands and help, and the status and the text of
-/// one that is refused. The words stay text: the functions are described, as
-/// `args.func` has no type, and no call reads a description.
+/// one that is refused. The words stay text: no option of the command line is
+/// read as a value of no static type.
 #[test]
 fn library_argparse() -> TestResult {
     let source = verified_program("library_argparse")?;

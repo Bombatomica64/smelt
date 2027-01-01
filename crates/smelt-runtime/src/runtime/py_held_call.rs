@@ -70,9 +70,9 @@ impl SmeltPyCallable {
     fn called(&self, values: &[SmeltPyValue], names: &[&str]) -> Result<SmeltPyValue, Box<dyn ::std::error::Error>> {
         if names.is_empty() { return (self.call)(values.to_vec()); }
         let Some(whole) = smelt_py_described_call::<SmeltPyValue>(&self.identity) else { return Err(smelt_py_call_error("function takes no keyword arguments")) };
-        let (items, named) = values.split_at(values.len() - names.len());
+        let (items, keywords) = values.split_at(values.len() - names.len());
         let passed = SmeltRecord::new();
-        for (name, value) in names.iter().zip(named) { passed.insert((*name).to_owned(), value.clone()); }
+        for (name, value) in names.iter().zip(keywords) { passed.insert((*name).to_owned(), value.clone()); }
         whole(SmeltList::new(items.to_vec()), passed)
     }
 }
