@@ -93,17 +93,15 @@ fn __smelt_get_context (FuncId(6)) -> String throws
   locals
     %0 param this: Request
     %1 temp: Bool
-    %2 temp: Dict<String, Unknown>
-    %3 temp: Unknown
+    %2 temp: Error
   bb0:
     %1 = primitive_cast_bool copy %0.field22
     switch move %1 ? bb1 : bb2
   bb1:
     return copy %0.field22
   bb2:
-    %2 = {"__smelt_error": "Error", "message": "no context", "stack": undefined, "cause": undefined}
-    %3 = unknown_cast move %2 as t21
-    throw move %3
+    %2 = error_new Error "no context"
+    throw move %2
 
 fn main (FuncId(7)) -> None
   locals
