@@ -68,7 +68,7 @@
 use crate::structural_views::cases;
 use smelt_hir::{Absence, Symbol, Type, TypeId};
 use smelt_mir::int_bools::operand_ty;
-use smelt_mir::{Mir, MirBody, Operand, Place, Rvalue};
+use smelt_mir::{Mir, MirBody, Operand, Place, Rvalue, Statement};
 
 use super::field_entry::FieldEntry;
 use super::keyed_record::NamedArms;
@@ -393,15 +393,32 @@ pub(crate) fn program_mixes_entries(mir: &Mir) -> bool {
 
 /// Whether the program reads an object of another type as a typed dictionary, which then
 /// sees properties the object holds at other types than the dictionary's.
+///
+/// A cast of a value without a type gives such a dictionary where the value is an object
+/// that had a type before (`point as unknown as Record<string, number>`). Of any other
+/// object it makes a converted copy, which holds what its type says.
 pub(crate) fn program_sees_objects_as_dictionaries(mir: &Mir) -> bool {
     let mut sees = false;
+    let mut loses_types = false;
     for_each_object_flow(mir, |from, slot| {
         let held = peeled(mir, from);
-        sees |= is_property_dictionary(mir, peeled(mir, slot))
-            && (is_untyped_object(mir, held)
-                || matches!(mir.types.get(held), Some(Type::Class { .. })));
+        let to = peeled(mir, slot);
+        let is_typed = matches!(mir.types.get(held), Some(Type::Class { .. }));
+        sees |= is_property_dictionary(mir, to) && (is_typed || is_untyped_object(mir, held));
+        loses_types |= is_typed && is_untyped_object(mir, to);
     });
-    sees
+    sees || (loses_types && casts_to_dictionaries(mir))
+}
+
+/// Whether the program casts a value without a type to a typed dictionary.
+fn casts_to_dictionaries(mir: &Mir) -> bool {
+    mir.bodies()
+        .flat_map(|body| body.blocks)
+        .flat_map(|block| &block.statements)
+        .any(|statement| {
+            matches!(statement, Statement::Assign { value: Rvalue::UnknownCast { target, .. }, .. }
+                if is_property_dictionary(mir, peeled(mir, *target)))
+        })
 }
 
 /// Whether an object of any type can be seen as `ty`, which says nothing of its values.

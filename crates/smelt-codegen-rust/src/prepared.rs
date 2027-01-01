@@ -338,7 +338,7 @@ fn with_variants(settled: Cow<'_, Mir>) -> Cow<'_, Mir> {
 /// - A property of a record that an object without a static type may have a getter for
 ///   is one with a getter ([`smelt_hir::Crate::accessor_fields`]), so a read of it runs
 ///   code.
-/// - Each question that the declared type of a property answered is put to the value
+/// - Each question that the declared type of a property or an entry answered is put to the value
 ///   instead, where the program may leave one there that the type does not have
 ///   ([`smelt_hir::Crate::asking_values`]).
 #[must_use]
@@ -411,7 +411,7 @@ pub fn open_records(mir: &Mir) -> BTreeSet<String> {
         .collect()
 }
 
-/// `krate` asking the properties of `program` what they hold, where that is anything new.
+/// `krate` asking the properties and the entries of `program` what they hold, where that is anything new.
 fn asking_kept_properties(
     krate: &smelt_hir::Crate,
     program: &PlannedMir,
@@ -429,11 +429,23 @@ fn asking_kept_properties(
     let kept = program
         .kept
         .get_or_init(|| Kept::of(&function_arguments::settled(&program.mir)));
-    let strays = kept.strays.as_ref()?;
-    krate.asking_values(&|object, field| {
-        object_records(&krate.types, object)
-            .any(|record| strays.may_be_undeclared(record, field) || strays.keeps(record, field))
-    })
+    let strays = kept.strays.as_ref();
+    if strays.is_none() && !kept.entries.any() {
+        return None;
+    }
+    krate.asking_values(
+        &|object, field| {
+            strays.is_some_and(|plan| {
+                object_records(&krate.types, object).any(|record| {
+                    plan.may_be_undeclared(record, field) || plan.keeps(record, field)
+                })
+            })
+        },
+        &|container| {
+            let held = smelt_hir::type_normalize::peel_optional(&krate.types, container).0;
+            kept.entries.holds(&krate.types, held)
+        },
+    )
 }
 
 /// Which containers of a JavaScript program may hold an entry their type does not have,

@@ -561,11 +561,21 @@ impl FunctionEmitter<'_> {
         } else {
             types.lookup(&Type::Optional(*value_ty, Absence::Undefined))
         };
-        let Some(found_ty) = lookup_ty.filter(|own| *own != dest_ty && dest_ty != *value_ty) else {
-            return Ok(None);
-        };
+        let is_typed = lookup_ty == Some(dest_ty) || dest_ty == *value_ty;
+        // A `Map`, and a dictionary written through an untyped name, throw themselves for
+        // a value of another type.
+        let asks_object = matches!(types.get(held_ty), Some(Type::Dict(..)))
+            && self.context.demand().has(Need::SeenObjects)
+            && !self.may_mix_entries(held_ty)
+            && self.held_value_fits(*value_ty).is_some();
         let scope = self.render_scope();
-        let looked_up = self.rendered_at_type(&read(found_ty)?, found_ty, dest_ty, &scope)?;
+        let looked_up = match lookup_ty {
+            _ if is_typed && asks_object => read(dest_ty)?,
+            Some(found_ty) if !is_typed => {
+                self.rendered_at_type(&read(found_ty)?, found_ty, dest_ty, &scope)?
+            }
+            _ => return Ok(None),
+        };
         if !self.may_hold_elsewhere(held_ty) || self.is_untyped_key_of(key, *key_ty)? {
             return Ok(Some(looked_up));
         }
@@ -609,10 +619,16 @@ impl FunctionEmitter<'_> {
         let is_map = matches!(self.mir.types.get(container), Some(Type::JsMap(..)));
         if !is_map && !self.may_mix_entries(container) {
             let held = RustExpr::path("smelt_held");
-            return Ok(self
-                .extract_rendered(&held, dest_ty, scope)?
-                .delimited()
-                .to_owned());
+            let taken = self.extract_rendered(&held, dest_ty, scope)?;
+            let Some((fits, name)) = self.held_value_fits(dest_ty) else {
+                return Ok(taken.delimited().to_owned());
+            };
+            self.context.note_emitted_need(Need::UnionArmExcluded);
+            self.context.note_emitted_need(Need::Typeof);
+            return Ok(format!(
+                "if {fits} {{ {} }} else {{ smelt_throw_union_arm({name:?}, smelt_typeof(&smelt_held)) }}",
+                taken.delimited()
+            ));
         }
         let typed = RustExpr::atom(if is_map {
             "smelt_typed"
@@ -631,6 +647,35 @@ impl FunctionEmitter<'_> {
                 "smelt_entry_as::<{own}>(&smelt_held, |smelt_value| {from_held}, |smelt_typed| {to_held})"
             )
         })
+    }
+
+    /// The test of `smelt_held`, an entry, for being a value that code reading it at the
+    /// scalar type `ty` can take, and what JavaScript calls that type. The text of a number
+    /// or a boolean will do for a string, which prints the same, and `null` for `false`.
+    /// An absent entry is never refused. `None` for any other type, whose conversion says
+    /// itself what it takes.
+    #[expect(
+        clippy::wildcard_enum_match_arm,
+        reason = "only a scalar has a tag to ask for"
+    )]
+    fn held_value_fits(&self, ty: TypeId) -> Option<(String, &'static str)> {
+        let types = &self.mir.types;
+        let (held_ty, _, null) = peel_optional(types, ty);
+        let (tags, name) = match types.get(held_ty)? {
+            Type::Float | Type::Int | Type::FixedInt(_) => ("SmeltUnknown::Number(_)", "number"),
+            Type::String => (
+                "SmeltUnknown::String(_) | SmeltUnknown::Number(_) | SmeltUnknown::Bool(_)",
+                "string",
+            ),
+            Type::Bool => ("SmeltUnknown::Bool(_) | SmeltUnknown::Null", "boolean"),
+            _ => return None,
+        };
+        let absent = if null && name != "boolean" {
+            "SmeltUnknown::Undefined | SmeltUnknown::Null"
+        } else {
+            "SmeltUnknown::Undefined"
+        };
+        Some((format!("matches!(smelt_held, {tags} | {absent})"), name))
     }
 
     /// Converts a dictionary setdefault operation to Rust text.

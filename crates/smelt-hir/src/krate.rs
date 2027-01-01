@@ -2,7 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::body::Body;
+use crate::body::{Body, HeldRead};
 use crate::ids::{BodyId, FileId, ItemId, ModuleId, Span, Symbol, id_index};
 use crate::item::Item;
 use crate::symbol::{OriginalNameTable, SymbolInterner};
@@ -235,17 +235,24 @@ pub struct PlannedTest {
 }
 
 impl Crate {
-    /// This crate with the questions that only the declared type of a property
-    /// answered ([`crate::Body::note_typed_answer`]) put to the value the property
-    /// holds, where `kept` says that it can hold another: by the type of the
-    /// object and the property. `None` where it changes
-    /// nothing.
+    /// This crate with the questions that only the declared type of a property or an entry
+    /// answered ([`crate::Body::note_typed_answer`]) put to the value it holds, where that
+    /// can be another: `kept` says so by the type of the object and the property,
+    /// `mixed` by the type of the container. `None` where it changes nothing.
     #[must_use]
-    pub fn asking_values(&self, kept: &dyn Fn(crate::TypeId, Symbol) -> bool) -> Option<Self> {
+    pub fn asking_values(
+        &self,
+        kept: &dyn Fn(crate::TypeId, Symbol) -> bool,
+        mixed: &dyn Fn(crate::TypeId) -> bool,
+    ) -> Option<Self> {
         let is_kept = |body: &Body, value| {
-            body.handed_properties(value).any(|(receiver, field)| {
-                body.expression(receiver)
-                    .is_some_and(|object| kept(object.ty, field))
+            body.handed_reads(value).any(|read| match read {
+                HeldRead::Property(receiver, field) => body
+                    .expression(receiver)
+                    .is_some_and(|object| kept(object.ty, field)),
+                HeldRead::Entry(container) => body
+                    .expression(container)
+                    .is_some_and(|object| mixed(object.ty)),
             })
         };
         let mut asked = Vec::new();

@@ -1348,12 +1348,11 @@ impl Uses<'_> {
             {
                 vec![(value, Slot::Any)]
             }
-            // Of a temporary it is the arithmetic of `m.get(k)! * 2` as well, which asks for
-            // a number.
+            // What arithmetic computes with is the number that a value converts to.
             Rvalue::PrimitiveCast {
                 op: PrimitiveCastOp::ToJsNumber | PrimitiveCastOp::NumberOfAny,
                 operand: value,
-            } if self.kept_property(value).is_some() => vec![(value, Slot::Any)],
+            } if self.is_held(value) => vec![(value, Slot::Any)],
             Rvalue::OptionalCoalesce { optional, fallback } => {
                 dest.map_or_default(|ty| self.fallback_slots(optional, fallback, (ty, &ABSENCES)))
             }

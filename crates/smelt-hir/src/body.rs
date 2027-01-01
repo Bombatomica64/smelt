@@ -61,8 +61,14 @@ pub struct Body {
     typed_answers: BTreeMap<ExprId, TypedAnswer>,
 }
 
-/// A read of a property: the object, and the property's name.
-type PropertyRead = (ExprId, Symbol);
+/// A read of a value that an object may hold at another type than it is declared at.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HeldRead {
+    /// Of a property: the object, and the property's name.
+    Property(ExprId, Symbol),
+    /// Of an entry of this container.
+    Entry(ExprId),
+}
 
 /// A question about a value that its type can answer.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -79,6 +85,12 @@ pub enum ValueQuestion {
     IsInstance(Symbol),
     /// What this operator answers of `v` and another value.
     Compares(BinOp, ExprId),
+    /// What this arithmetic operator, or this order, makes of `v` and another value.
+    Computes(BinOp, ExprId),
+    /// `-v`.
+    Negates,
+    /// `+v`.
+    Number,
     /// Whether `v` is true.
     Truth,
     /// `v`, or this default where `v` is `undefined`. A type without `null` says
@@ -130,6 +142,25 @@ impl QuestionAt<'_> {
                 lhs: value,
                 rhs,
             },
+            ValueQuestion::Computes(op, rhs) => {
+                let mut side = |operand| {
+                    if op == BinOp::Add || op.is_comparison() {
+                        self.erased(operand)
+                    } else {
+                        self.number(operand)
+                    }
+                };
+                let (lhs, rhs) = (side(value), side(rhs));
+                ExprKind::BinOp { op, lhs, rhs }
+            }
+            ValueQuestion::Negates => ExprKind::UnaryOp {
+                op: UnaryOp::Neg,
+                operand: self.number(value),
+            },
+            ValueQuestion::Number => ExprKind::PrimitiveCast {
+                op: PrimitiveCastOp::ToJsNumber,
+                operand: self.erased(value),
+            },
             ValueQuestion::Truth => ExprKind::PrimitiveCast {
                 op: PrimitiveCastOp::ToBool,
                 operand: value,
@@ -145,6 +176,28 @@ impl QuestionAt<'_> {
     fn text(&mut self, kind: ExprKind) -> ExprId {
         let ty = self.types.intern(Type::String);
         let span = self.span;
+        self.body.push_expr(Expr { kind, ty, span })
+    }
+
+    /// `value`, whatever it is: what an assertion says of it is no part of it.
+    fn erased(&mut self, asserted: ExprId) -> ExprId {
+        let mut value = asserted;
+        while let Some(ExprKind::TypeAssert { value: own }) =
+            self.body.expression(value).map(|own| &own.kind)
+        {
+            value = *own;
+        }
+        let ty = self.types.intern(Type::Unknown);
+        let span = self.span;
+        let kind = ExprKind::UnknownCast { value, target: ty };
+        self.body.push_expr(Expr { kind, ty, span })
+    }
+
+    /// The number JavaScript converts `value` to.
+    fn number(&mut self, value: ExprId) -> ExprId {
+        let ty = self.types.intern(Type::Float);
+        let span = self.span;
+        let kind = self.asking(value, ValueQuestion::Number);
         self.body.push_expr(Expr { kind, ty, span })
     }
 
@@ -196,16 +249,23 @@ impl TypedAnswer {
         Self { negated, ..self }
     }
 
+    /// Whether the answer is a sum, which is a text where one of the values is.
+    const fn is_sum(&self) -> bool {
+        matches!(self.question, ValueQuestion::Computes(BinOp::Add, _))
+    }
+
     /// The values the question is about, and the read one of them names.
     pub fn values(&self) -> impl Iterator<Item = ExprId> {
         let other = match self.question {
-            ValueQuestion::Compares(_, other) => Some(other),
+            ValueQuestion::Compares(_, other) | ValueQuestion::Computes(_, other) => Some(other),
             ValueQuestion::Typeof
             | ValueQuestion::TypeofIs(_)
             | ValueQuestion::Is(_)
             | ValueQuestion::IsNullish
             | ValueQuestion::IsInstance(_)
             | ValueQuestion::OrDefault(_)
+            | ValueQuestion::Negates
+            | ValueQuestion::Number
             | ValueQuestion::Truth => None,
         };
         std::iter::once(self.value).chain(other).chain(self.bound)
@@ -329,31 +389,52 @@ impl Body {
     }
 
     /// Notes that `answer` is what the type of a value says to a question about it.
-    /// Does nothing where no such value is read from a property.
+    /// Does nothing where no such value is read from a property or an entry.
     ///
-    /// The property can hold a value its type does not have, stored through a wider
+    /// The property, or the entry, can hold a value its type does not have, stored through a wider
     /// view of the object. Lowering, which knows where the program may do that,
     /// then asks the value ([`Self::ask_values`]).
     pub fn note_typed_answer(&mut self, answer: ExprId, asked: TypedAnswer) {
         if asked
             .values()
-            .any(|value| self.handed_properties(value).next().is_some())
+            .any(|value| self.handed_reads(value).next().is_some())
         {
             self.typed_answers.insert(answer, asked);
         }
     }
 
-    /// The property reads whose value `value` can be: itself, or what a `??`, a
-    /// default, a conditional or an assertion hands on.
-    pub fn handed_properties(&self, value: ExprId) -> impl Iterator<Item = PropertyRead> + '_ {
+    /// The reads of a property or an entry whose value `value` can be: itself, or what a
+    /// `??`, a default, a conditional or an assertion hands on, or a text it is added to.
+    pub fn handed_reads(&self, value: ExprId) -> impl Iterator<Item = HeldRead> + '_ {
         let mut pending = vec![value];
         std::iter::from_fn(move || {
             while let Some(next) = pending.pop() {
+                if let Some(sum) = self.typed_answers.get(&next).filter(|own| own.is_sum()) {
+                    pending.extend(sum.values());
+                    continue;
+                }
                 let handed = match self.expression(next).map(|expr| &expr.kind) {
                     Some(
                         ExprKind::Field { receiver, field }
                         | ExprKind::OptionalField { receiver, field },
-                    ) => return Some((*receiver, *field)),
+                    ) => return Some(HeldRead::Property(*receiver, *field)),
+                    Some(
+                        ExprKind::DictGet {
+                            dict: container, ..
+                        }
+                        | ExprKind::Index {
+                            receiver: container,
+                            ..
+                        }
+                        | ExprKind::OptionalIndex {
+                            receiver: container,
+                            ..
+                        }
+                        | ExprKind::OptionalMethod {
+                            receiver: container,
+                            ..
+                        },
+                    ) => return Some(HeldRead::Entry(*container)),
                     Some(
                         ExprKind::OptionalCoalesce { optional, fallback }
                         | ExprKind::OptionalDefault { optional, fallback },
@@ -401,6 +482,9 @@ impl Body {
             } else {
                 noted.value
             };
+            let asks_truth = noted.question == ValueQuestion::Truth;
+            // A sum is a text where a value is one: a use that needs the number checks.
+            let adds = noted.is_sum();
             let mut at = QuestionAt {
                 body: self,
                 types,
@@ -414,11 +498,14 @@ impl Body {
                     operand,
                 };
             }
-            // Only the truth of a value is asked in the value's own place.
-            let truth = (noted.value == *answer).then(|| types.intern(Type::Bool));
+            let in_place = asks_truth && noted.value == *answer;
+            let truth = in_place.then(|| types.intern(Type::Bool));
             if let Some(own) = self.exprs.get_mut(answer.0 as usize) {
                 own.kind = kind;
                 own.ty = truth.unwrap_or(own.ty);
+            }
+            if adds {
+                self.narrow_from(*answer, types.intern(Type::Unknown));
             }
         }
     }

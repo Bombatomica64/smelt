@@ -1314,9 +1314,20 @@ impl<'mir> FunctionEmitter<'mir> {
             Some(Type::Dict(key_ty, value_ty)) => {
                 let base_text = self.local_value(*base)?;
                 let key_text = self.dict_key_reference_expr(index, key_ty)?;
-                Ok(self
-                    .dict_entry_option_expr(&base_text, &key_text, (key_ty, value_ty), inner)
-                    .ok())
+                let looked_up =
+                    self.dict_entry_option_expr(&base_text, &key_text, (key_ty, value_ty), inner);
+                let Ok(entry) = looked_up else {
+                    return Ok(None);
+                };
+                let types = &self.mir.types;
+                let found_ty = types.lookup(&Type::Optional(inner, smelt_hir::Absence::Undefined));
+                let Some(found_ty) = found_ty.filter(|_| inner == value_ty) else {
+                    return Ok(Some(entry));
+                };
+                let container = Operand::Copy(Place::Local(*base));
+                let held =
+                    self.held_entry_expr(&container, index, found_ty, |_| Ok(entry.clone()))?;
+                Ok(Some(held.unwrap_or(entry)))
             }
             _ => Ok(None),
         }
@@ -2251,7 +2262,11 @@ impl FunctionEmitter<'_> {
             }
             Some(Type::Dict(key_ty, value_ty)) => {
                 let base_text = self.local_value(base)?;
-                self.dict_index_read_expr(&base_text, *key_ty, *value_ty, index)
+                let entry = self.dict_index_read_expr(&base_text, *key_ty, *value_ty, index)?;
+                let container = Operand::Copy(Place::Local(base));
+                let held =
+                    self.held_entry_expr(&container, index, *value_ty, |_| Ok(entry.clone()))?;
+                Ok(held.unwrap_or(entry))
             }
             Some(Type::String | Type::PyStr) => {
                 let base_text = self.local_value(base)?;
