@@ -34,3 +34,14 @@ fn an_open_record_is_asked_what_it_owns() -> TestResult {
         format!("a record that is never wider lost its types:\n{source}"),
     )
 }
+
+/// Rule (#716): an object that lost, hid or gained a property, or came from elsewhere,
+/// is asked itself.
+///
+/// Behaviour, against Node: `delete`, `defineProperty` and `assign` through `any`, a spread
+/// or a clone of a wider object, `fromEntries`, an empty object filled later, a missing
+/// argument, a union and an intersection.
+#[test]
+fn an_object_that_was_changed_is_asked_what_it_owns() -> TestResult {
+    verified_program("listed_changed_records", &[]).map(drop)
+}

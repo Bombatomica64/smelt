@@ -262,6 +262,63 @@ build = true
     Ok(())
 }
 
+/// Rule (#716): a library lists an object of an exported function by its declared
+/// properties where no module of it passes a wider one.
+///
+/// Nobody else can: a Rust caller would have to build the struct, which has the declared
+/// fields alone, and the crate keeps both the struct and the function to itself.
+#[test]
+fn a_library_lists_the_declared_properties_of_what_it_exports() -> TestResult {
+    let project = TempProject::new()?;
+    let project_path = project.path();
+    fs::create_dir_all(project_path.join("src"))?;
+    fs::write(
+        project_path.join("Smelt.toml"),
+        r#"[project]
+name = "listing-library"
+version = "0.1.0"
+
+[sources]
+entries = ["src/main.ts", "src/wider.ts"]
+
+[output]
+target = "./dist"
+crate-name = "listing_library"
+kind = "library"
+build = true
+"#,
+    )?;
+    fs::write(
+        project_path.join("src/main.ts"),
+        r"export type Totals = { food: number; rent: number };
+export type Pair = { x: number; y: number };
+export function total(t: Totals): number[] { return Object.values(t); }
+export function pair(p: Pair): unknown[] { return Object.values(p); }
+",
+    )?;
+    fs::write(
+        project_path.join("src/wider.ts"),
+        r#"import { pair } from "./main";
+const big = { x: 1, y: 2, z: "s" };
+export function wider(): unknown[] { return pair(big); }
+"#,
+    )?;
+
+    let manifest_arg = utf8_path(&project_path.join("Smelt.toml"))?;
+    smelt(&["--manifest-path", &manifest_arg, "build"])?;
+
+    let source = fs::read_to_string(project_path.join("dist/src/source_main.rs"))?;
+    ensure(
+        source.contains("pub(crate) fn total(t: Totals)")
+            && source.contains("vec![t.food, t.rent]"),
+        format!("the exported function does not read the fields:\n{source}"),
+    )?;
+    ensure(
+        !source.contains("vec![p.x, p.y]"),
+        format!("a pair another module passes wider lost its `z`:\n{source}"),
+    )
+}
+
 #[test]
 #[expect(
     clippy::too_many_lines,

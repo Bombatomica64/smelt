@@ -200,7 +200,7 @@ impl ModuleBuilder<'_> {
         }
         let later = items.split_off(certain);
         let first = items.into_iter().map(|(_, item)| item).collect();
-        let mut push = |body: &mut Body, kind, ty| body.push_expr(Expr { kind, ty, span });
+        let push = |body: &mut Body, kind, ty| body.push_expr(Expr { kind, ty, span });
         let first = push(body, ExprKind::ListLit(first), list_ty);
         if later.is_empty() {
             return first;

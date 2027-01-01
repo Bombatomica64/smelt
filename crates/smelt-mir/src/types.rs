@@ -150,6 +150,7 @@ pub struct Mir {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub keyed_record_reads: Vec<(TypeId, TypeId)>,
     /// [`smelt_hir::Crate::listed_records`].
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub listed_records: Vec<Symbol>,
     /// Whether an object of the program may convert itself to a primitive: some
     /// class, interface or object literal declares a `toString`, a `valueOf` or
