@@ -1,0 +1,18 @@
+t a1a1 true true Tagged 1
+t b1b1 true false Tagged 1
+a2a2
+b2b2
+a3a3
+a4a4 b5b5
+A0?A0? A0?A0?A0?
+CA0?CA0? CA0?CA0?CA0?
+b6b6 ca6ca6
+a7a7 ca7ca7
+A8#a-z true Louder
+B8#b-z true Louder
+a9 true
+none
+ca9 true
+true Class extends value undefined is not a constructor or null
+true Class extends value 5 is not a constructor or null
+true Class extends value text is not a constructor or null

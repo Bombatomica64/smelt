@@ -25,6 +25,9 @@
 //! A function that answers such a function is copied with it, and its call made to
 //! call that copy: `tag("a")(Point)` is `tag_Point("a")()`.
 //!
+//! A call that may give several classes calls the function itself, which then asks
+//! which one it was given ([`choices`]).
+//!
 //! A class that the program evaluates once is named in the copy. One made at each
 //! evaluation (`Tagged(Tagged(Point))`) stays the parameter, which then stands for
 //! the class of that place ([`ClassCopies::made_base`]).
@@ -34,15 +37,18 @@
     reason = "parsing and lowering a module call it; `pub` here would be an unreachable_pub"
 )]
 
+mod choices;
+
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use oxc::allocator::{Allocator, Box as ArenaBox, CloneIn as _, TakeIn as _, Vec as ArenaVec};
 use oxc::ast::AstKind;
 use oxc::ast::ast::{
-    ArrowFunctionExpression, BindingIdentifier, BindingPattern, CallExpression, Class,
-    ClassElement, Declaration, ExportDeclaration, ExportDefaultDeclarationKind, ExportSpecifier,
-    Expression, FormalParameters, Function, FunctionBody, IdentifierReference, ImportOrExportKind,
-    ModuleExportName, Program, Statement, TSType, TSTypeAnnotation, TSTypeName,
+    Argument, ArrayExpressionElement, ArrowFunctionExpression, BindingIdentifier, BindingPattern,
+    CallExpression, Class, ClassElement, Declaration, ExportDeclaration,
+    ExportDefaultDeclarationKind, ExportSpecifier, Expression, ForStatementLeft, FormalParameters,
+    Function, FunctionBody, IdentifierReference, ImportOrExportKind, ModuleExportName,
+    ObjectPropertyKind, Program, Statement, TSType, TSTypeAnnotation, TSTypeName,
     TSTypeParameterDeclaration, TSTypeQueryExprName, VariableDeclaration, VariableDeclarator,
 };
 use oxc::ast::builder::AstBuilder;
@@ -109,6 +115,9 @@ pub(crate) struct ClassCopies {
     kept: HashMap<(ModuleKey, u32), MadeBase>,
     /// The classes the program evaluates once that one evaluated more often extends.
     extended: HashSet<QualifiedExport>,
+    /// The class made at each evaluation that each name in a test stands for
+    /// (`Base instanceof <name>`).
+    told: HashMap<String, MadeBase>,
 }
 
 /// What one module writes.
@@ -118,6 +127,10 @@ pub(crate) struct WrittenCopies {
     copies: Vec<WrittenCopy>,
     /// The name of each function that makes a class and that nothing else reads.
     emptied: HashMap<u32, String>,
+    /// The functions that ask which class they were given, by where they start.
+    choices: HashMap<u32, WrittenChoice>,
+    /// Those of them that another function answers, by where they start.
+    answered: HashMap<u32, WrittenChoice>,
     /// The copy each call outside a copy calls.
     calls: HashMap<Place, WrittenCall>,
     /// What is imported, by the module it is from.
@@ -152,6 +165,43 @@ struct WrittenCopy {
     /// The type parameters that each class of it takes over from the class it is given
     /// to extend, which says no type arguments: it extends that class at each of them.
     generic: HashMap<Place, Vec<String>>,
+}
+
+/// How a function asks which class it was given.
+#[derive(Debug)]
+struct WrittenChoice {
+    /// Its name.
+    name: String,
+    /// The copies, each with the class that each parameter must be.
+    arms: Vec<WrittenArm>,
+    /// The parameters that may be a class.
+    parameters: Vec<usize>,
+    /// Where each class starts that extends one of those: none is left for it.
+    unknown: HashSet<u32>,
+    /// What would hide the classes the tests name.
+    hiding: Vec<Renamed>,
+}
+
+/// One copy a function may choose.
+#[derive(Debug)]
+struct WrittenArm {
+    /// The class each parameter must be, by the parameter.
+    tests: Vec<WrittenTest>,
+    /// The call of the copy.
+    call: WrittenCall,
+    /// The copy, where it is written in the place of that call.
+    inline: Option<WrittenCopy>,
+}
+
+/// Whether a parameter is a class.
+#[derive(Debug)]
+struct WrittenTest {
+    /// The parameter.
+    index: usize,
+    /// The class.
+    class: String,
+    /// Whether any evaluation of the class will do: the copy takes the one it is given.
+    is_made: bool,
 }
 
 /// The class a copy stands after.
@@ -243,6 +293,11 @@ impl ClassCopies {
         self.held.contains(made)
     }
 
+    /// The class made at each evaluation that `name` stands for in a test.
+    pub(crate) fn told(&self, name: &str) -> Option<&MadeBase> {
+        self.told.get(name)
+    }
+
     /// Whether a class evaluated more than once extends `class`, which is evaluated
     /// once.
     pub(crate) fn is_extended_often(&self, class: &QualifiedExport) -> bool {
@@ -275,13 +330,19 @@ impl ClassCopies {
             open: Vec::new(),
             order: Vec::new(),
             endless: Vec::new(),
+            untold: Vec::new(),
+            unfollowed: Vec::new(),
+            choices: BTreeMap::new(),
         };
         search.find_makers();
         let calls = search.follow_calls();
         search.find_reads(&calls);
+        search.find_choices();
         let bases = search.bases();
+        let told = search.told();
         Self {
             modules: search.written(calls),
+            told,
             ..bases
         }
     }
@@ -618,6 +679,9 @@ struct Copy {
     standing: Standing,
     /// See [`WrittenCopy::generic`].
     generic: HashMap<Place, Vec<String>>,
+    /// Whether it stands in the function that chooses it, as what is around that is in
+    /// scope there.
+    is_inline: bool,
 }
 
 /// What a call does with a copy.
@@ -685,6 +749,12 @@ struct Search<'s, 'p> {
     order: Vec<usize>,
     /// The functions that need a copy of themselves for a class such a copy makes.
     endless: Vec<Maker>,
+    /// The functions that may be given any class such a function makes.
+    untold: Vec<Maker>,
+    /// The calls, by their module, that no name says the class of, with what they call.
+    unfollowed: Vec<(Maker, usize, &'p CallExpression<'p>)>,
+    /// The copies that each function chooses among. None where it cannot be written.
+    choices: BTreeMap<Maker, Option<Vec<usize>>>,
 }
 
 impl<'p> Search<'_, 'p> {
@@ -955,8 +1025,20 @@ impl<'p> Search<'_, 'p> {
             }
             given.push((parameter, self.given(unit, argument, copy)?));
         }
+        self.copy_for(maker, given, evaluated, false)
+    }
+
+    /// The copy of `maker` for `given`, where a call evaluates more than a name for the
+    /// parameters `evaluated`.
+    fn copy_for(
+        &mut self,
+        maker: Maker,
+        given: Vec<(usize, Given)>,
+        evaluated: HashSet<usize>,
+        is_inline: bool,
+    ) -> Option<usize> {
         if let Some((id, known)) = (self.copies.iter_mut().enumerate())
-            .find(|(_, one)| one.maker == maker && one.given == given)
+            .find(|(_, one)| one.maker == maker && one.given == given && one.is_inline == is_inline)
         {
             known.evaluated.extend(evaluated);
             return Some(id);
@@ -984,6 +1066,7 @@ impl<'p> Search<'_, 'p> {
             calls: HashMap::new(),
             standing,
             generic: HashMap::new(),
+            is_inline,
         });
         self.open.push(id);
         for inner in self.calls_in(maker) {
@@ -996,6 +1079,7 @@ impl<'p> Search<'_, 'p> {
                     written.calls.extend(calls.map(|(_, at, own)| (at, own)));
                 }
             } else {
+                self.unfollowed.push((called.maker, maker.0, inner));
                 self.is_read(called.maker);
             }
         }
@@ -1132,7 +1216,10 @@ impl<'p> Search<'_, 'p> {
                         Self::calls_of(&called, call, copy)
                             .map(|(module, at, own)| (module.unwrap_or(index), at, own)),
                     ),
-                    None => self.is_read(called.maker),
+                    None => {
+                        self.unfollowed.push((called.maker, index, call));
+                        self.is_read(called.maker);
+                    }
                 }
             }
         }
@@ -1371,45 +1458,25 @@ impl<'p> Search<'_, 'p> {
             let Some(copy) = self.copies.get(id) else {
                 continue;
             };
-            let unit = copy.maker.0;
-            let Some(function) = self.function(copy.maker) else {
-                continue;
-            };
-            let calls = (copy.calls.iter())
-                .filter_map(|(at, called)| {
-                    Some((*at, self.write_call(&mut written, unit, *called)?))
-                })
-                .collect();
-            let (mut renamed, mut parameters) = (Vec::new(), Vec::new());
-            let mut classes = Vec::new();
-            for (index, given) in &copy.given {
-                let name = self.write_given(&mut written, copy, *index, given);
-                let is_named = copy.names(*index, given);
-                if let Given::Named(class) = given {
-                    classes.push((class.clone(), name.clone()));
-                }
-                if is_named {
-                    renamed.extend(self.hiding(copy.maker, &name));
-                }
-                let is_evaluated = copy.evaluated.contains(index);
-                let own = self.parameter(copy.maker, *index, (name, is_named));
-                parameters.extend(own.map(|own| Renamed {
-                    is_evaluated,
-                    ..own
-                }));
+            if !copy.is_inline
+                && let Some(made) = self.copy_written(&mut written, id)
+            {
+                (self.module(&mut written, copy.maker.0).copies).push(made);
             }
-            renamed.append(&mut parameters);
-            self.module(&mut written, unit).copies.push(WrittenCopy {
-                of: function.declared().start,
-                inner: function.within.map(|_| copy.maker.1),
-                name: copy.name.clone(),
-                renamed,
-                calls,
-                ordinal: ordinal(id),
-                after: copy.standing.after,
-                given: classes,
-                generic: copy.generic.clone(),
-            });
+        }
+        for (maker, copies) in &self.choices {
+            if let Some(copies) = copies
+                && let Some(choice) = self.write_choice(&mut written, *maker, copies)
+            {
+                let is_answered =
+                    (self.function(*maker)).is_some_and(|function| function.within.is_some());
+                let module = self.module(&mut written, maker.0);
+                if is_answered {
+                    module.answered.insert(maker.1, choice);
+                } else {
+                    module.choices.insert(maker.1, choice);
+                }
+            }
         }
         #[expect(clippy::iter_over_hash_type, reason = "keyed inserts, one per maker")]
         for (maker, making) in &self.makers {
@@ -1422,9 +1489,68 @@ impl<'p> Search<'_, 'p> {
             }
         }
         for &maker in &self.endless {
-            self.write_endless(&mut written, maker);
+            self.write_refused(&mut written, maker, |name| {
+                format!(
+                    "`{name}` gives itself the class it makes (`{name}` -> its class -> \
+                     `{name}`), so the number of its classes is known only when it runs; Rust \
+                     needs each of them written"
+                )
+            });
+        }
+        for &maker in &self.untold {
+            self.write_refused(&mut written, maker, |name| {
+                format!(
+                    "`{name}` may be given a class that such a function makes, through a value \
+                     nothing is known of, so the number of its classes is not known; Rust needs \
+                     each of them written"
+                )
+            });
         }
         written
+    }
+
+    /// The copy `id`.
+    fn copy_written(
+        &self,
+        written: &mut HashMap<ModuleKey, WrittenCopies>,
+        id: usize,
+    ) -> Option<WrittenCopy> {
+        let copy = self.copies.get(id)?;
+        let unit = copy.maker.0;
+        let function = self.function(copy.maker)?;
+        let calls = (copy.calls.iter())
+            .filter_map(|(at, called)| Some((*at, self.write_call(written, unit, *called)?)))
+            .collect();
+        let (mut renamed, mut parameters) = (Vec::new(), Vec::new());
+        let mut classes = Vec::new();
+        for (index, given) in &copy.given {
+            let name = self.write_given(written, copy, *index, given);
+            let is_named = copy.names(*index, given);
+            if let Given::Named(class) = given {
+                classes.push((class.clone(), name.clone()));
+            }
+            if is_named {
+                renamed.extend(self.hiding(copy.maker, &name));
+            }
+            let is_evaluated = copy.evaluated.contains(index);
+            let own = self.parameter(copy.maker, *index, (name, is_named));
+            parameters.extend(own.map(|own| Renamed {
+                is_evaluated,
+                ..own
+            }));
+        }
+        renamed.append(&mut parameters);
+        Some(WrittenCopy {
+            of: function.declared().start,
+            inner: function.within.map(|_| copy.maker.1),
+            name: copy.name.clone(),
+            renamed,
+            calls,
+            ordinal: ordinal(id),
+            after: copy.standing.after,
+            given: classes,
+            generic: copy.generic.clone(),
+        })
     }
 
     /// What the module at `unit` writes.
@@ -1455,7 +1581,8 @@ impl<'p> Search<'_, 'p> {
                 named: copy.left_out(),
             });
         }
-        if copy.maker.0 != unit
+        if !copy.is_inline
+            && copy.maker.0 != unit
             && let Some(from) = self.unit(copy.maker.0)
         {
             let from = specifier(&from.key);
@@ -1469,6 +1596,110 @@ impl<'p> Search<'_, 'p> {
             name: Some(copy.name.clone()),
             named,
         })
+    }
+
+    /// How `maker` chooses among `copies`.
+    fn write_choice(
+        &self,
+        written: &mut HashMap<ModuleKey, WrittenCopies>,
+        maker: Maker,
+        copies: &[usize],
+    ) -> Option<WrittenChoice> {
+        let (unit, function) = (self.unit(maker.0)?, self.function(maker)?);
+        let parameters = self.makers.get(&maker)?.parameters.clone();
+        let (mut arms, mut hiding) = (Vec::new(), Vec::new());
+        for &id in copies {
+            let copy = self.copies.get(id)?;
+            let mut tests = Vec::new();
+            for (index, given) in &copy.given {
+                let is_made = matches!(given, Given::Made { .. });
+                let class = match self.told_by(given) {
+                    Some((name, _)) => name,
+                    None => self.write_given(written, copy, *index, given),
+                };
+                hiding.extend(self.hiding(maker, &class));
+                tests.push(WrittenTest {
+                    index: *index,
+                    class,
+                    is_made,
+                });
+            }
+            let call = self.write_call(written, maker.0, Called::Copy(id))?;
+            let inline = if copy.is_inline {
+                Some(self.copy_written(written, id)?)
+            } else {
+                None
+            };
+            arms.push(WrittenArm {
+                tests,
+                call,
+                inline,
+            });
+        }
+        let classes = unit.semantic.nodes().iter();
+        let unknown = classes.filter_map(|node| match node.kind() {
+            AstKind::Class(class) if function.span.contains_inclusive(class.span) => {
+                let base = &class.heritage.as_ref()?.expression;
+                self.hangs_on(maker, (maker.0, base))
+                    .then_some(class.span.start)
+            }
+            _ => None,
+        });
+        Some(WrittenChoice {
+            name: function.name.to_owned(),
+            arms,
+            unknown: unknown.collect(),
+            parameters,
+            hiding,
+        })
+    }
+
+    /// Whether the class that `expression`, in the module `unit`, is depends on the class
+    /// that `maker` is given.
+    fn hangs_on(&self, maker: Maker, (unit, expression): (usize, &'p Expression<'p>)) -> bool {
+        match self.value(unit, expression) {
+            Some(Value::Parameter(of, index)) => {
+                of == maker
+                    && (self.makers.get(&maker)).is_some_and(|own| own.parameters.contains(&index))
+            }
+            Some(Value::Call(at, call)) => self.called(at, call).is_some_and(|(_, making)| {
+                making.parameters.iter().any(|index| {
+                    (call.arguments.get(*index))
+                        .and_then(|argument| argument.as_expression())
+                        .is_some_and(|argument| self.hangs_on(maker, (at, argument)))
+                })
+            }),
+            _ => false,
+        }
+    }
+
+    /// The name that stands for the class `given` in a test, where one is made at each
+    /// evaluation, with that class.
+    fn told_by(&self, given: &Given) -> Option<(String, MadeBase)> {
+        let Given::Made {
+            module,
+            place,
+            copy,
+        } = given
+        else {
+            return None;
+        };
+        let unit = self.by_key.get(module)?;
+        let (start, end) = place_in(*place, *copy);
+        let base = MadeBase {
+            module: module.clone(),
+            place: (start, end),
+        };
+        Some((format!("{PREFIX}{unit}:{start}:{end}"), base))
+    }
+
+    /// The names that stand for classes in the tests written; see [`ClassCopies::told`].
+    fn told(&self) -> HashMap<String, MadeBase> {
+        (self.choices.values().flatten().flatten())
+            .filter_map(|copy| self.copies.get(*copy))
+            .flat_map(|copy| &copy.given)
+            .filter_map(|(_, given)| self.told_by(given))
+            .collect()
     }
 
     /// What the parameter `index` of `copy`, which stands for `given`, becomes.
@@ -1540,16 +1771,16 @@ impl<'p> Search<'_, 'p> {
     }
 
     /// Says why the classes of `maker` cannot be written.
-    fn write_endless(&self, written: &mut HashMap<ModuleKey, WrittenCopies>, maker: Maker) {
+    fn write_refused(
+        &self,
+        written: &mut HashMap<ModuleKey, WrittenCopies>,
+        maker: Maker,
+        reason: impl FnOnce(&str) -> String,
+    ) {
         let (Some(unit), Some(function)) = (self.unit(maker.0), self.function(maker)) else {
             return;
         };
-        let reason = format!(
-            "`{name}` gives itself the class it makes (`{name}` -> its class -> `{name}`), so \
-             the number of its classes is known only when it runs; Rust needs each of them \
-             written",
-            name = function.name,
-        );
+        let reason = reason(function.name);
         let heritages = unit
             .semantic
             .nodes()
@@ -1586,6 +1817,7 @@ pub(crate) fn rewrite<'a>(
         allocator,
         builder: AstBuilder::new(allocator),
         copy: None,
+        choice: None,
         depth: 0,
         functions: HashMap::new(),
         placed: HashSet::new(),
@@ -1616,6 +1848,8 @@ struct CopyWriter<'c, 'a> {
     builder: AstBuilder<'a>,
     /// The copy being written, with the class each type parameter it lost names.
     copy: Option<(&'c WrittenCopy, Vec<(String, String)>)>,
+    /// The function being written that chooses among its copies.
+    choice: Option<&'c WrittenChoice>,
     /// How many lists of statements are around.
     depth: usize,
     /// The functions that have copies, as the source writes them, by where they
@@ -1777,15 +2011,244 @@ impl<'c, 'a> CopyWriter<'c, 'a> {
         };
         let name = self.allocator.alloc_str(name);
         empty.id = Some(BindingIdentifier::new(empty.span, name, &self.builder));
+        Self::put(statement, empty);
+    }
+
+    /// Writes `function` in the place of the one that `statement` declares or names.
+    fn put(statement: &mut Statement<'a>, function: ArenaBox<'a, Function<'a>>) {
         match statement {
             Statement::ExportDeclaration(export) => {
-                export.declaration = Declaration::FunctionDeclaration(empty);
+                export.declaration = Declaration::FunctionDeclaration(function);
             }
             Statement::ExportDefaultDeclaration(export) => {
-                export.declaration = ExportDefaultDeclarationKind::FunctionDeclaration(empty);
+                export.declaration = ExportDefaultDeclarationKind::FunctionDeclaration(function);
             }
-            _ => *statement = Statement::FunctionDeclaration(empty),
+            _ => *statement = Statement::FunctionDeclaration(function),
         }
+    }
+
+    /// Makes the function of `statement` ask which class it was given; see [`choices`].
+    fn choose(&mut self, statement: &mut Statement<'a>, choice: &'c WrittenChoice) {
+        let Some(mut function) = Self::function_start(statement)
+            .and_then(|start| Some(self.functions.get(&start)?.clone_in(self.allocator)))
+        else {
+            return;
+        };
+        let span = function.span;
+        let name = self.allocator.alloc_str(&choice.name);
+        function.id = Some(BindingIdentifier::new(span, name, &self.builder));
+        function.return_type = Some(self.any(span));
+        let asked = self.asked(&mut function.params, choice);
+        self.choice = Some(choice);
+        walk_mut::walk_function(self, &mut function, ScopeFlags::Function);
+        self.choice = None;
+        if let Some(body) = &mut function.body {
+            self.ask(&mut body.statements, choice, asked, None, span);
+        }
+        Self::put(statement, ArenaBox::new_in(function, &self.allocator));
+    }
+
+    /// Makes `function`, which another one answers, ask which class it was given.
+    fn choose_answered(&mut self, function: &mut Expression<'a>, choice: &'c WrittenChoice) {
+        let (own, span) = (function.clone_in(self.allocator), function.span());
+        self.choice = Some(choice);
+        let asked = match function {
+            Expression::ArrowFunctionExpression(arrow) => {
+                arrow.return_type = Some(self.any(span));
+                let asked = self.asked(&mut arrow.params, choice);
+                walk_mut::walk_arrow_function_expression(self, arrow);
+                self.answer_in_block(arrow);
+                asked
+            }
+            Expression::FunctionExpression(function) => {
+                function.return_type = Some(self.any(span));
+                let asked = self.asked(&mut function.params, choice);
+                walk_mut::walk_function(self, function, ScopeFlags::Function);
+                asked
+            }
+            _ => return,
+        };
+        self.choice = None;
+        let statements = match function {
+            Expression::ArrowFunctionExpression(arrow) => arrow
+                .body
+                .as_function_body_mut()
+                .map(|body| &mut body.statements),
+            Expression::FunctionExpression(function) => {
+                function.body.as_mut().map(|body| &mut body.statements)
+            }
+            _ => None,
+        };
+        if let Some(statements) = statements {
+            self.ask(statements, choice, asked, Some(&own), span);
+        }
+    }
+
+    /// Makes `(x) => value` the same with a `return`.
+    fn answer_in_block(&self, arrow: &mut ArrowFunctionExpression<'a>) {
+        let Some(value) = arrow.body.as_expression_mut() else {
+            return;
+        };
+        let value = value.take_in(&self.allocator);
+        let mut parsed = self.statements("(() => { return 0; })", &[], arrow.span);
+        if let Some(Statement::ExpressionStatement(statement)) = parsed.pop()
+            && let Expression::ParenthesizedExpression(inner) = statement.unbox().expression
+            && let Expression::ArrowFunctionExpression(block) = inner.unbox().expression
+        {
+            arrow.body = block.unbox().body;
+            if let Some(body) = arrow.body.as_function_body_mut()
+                && let Some(Statement::ReturnStatement(answer)) = body.statements.first_mut()
+            {
+                answer.argument = Some(value);
+            }
+        }
+    }
+
+    /// Makes the `parameters` of a function that chooses take any value.
+    fn asked(&self, parameters: &mut FormalParameters<'a>, choice: &WrittenChoice) -> Asked<'a> {
+        let (mut names, mut taken) = (Vec::new(), Vec::new());
+        for (index, parameter) in parameters.items.iter_mut().enumerate() {
+            if choice.parameters.contains(&index) {
+                parameter.type_annotation = Some(self.any(parameter.span));
+            }
+            let name = if let BindingPattern::BindingIdentifier(name) = &parameter.pattern {
+                name.name.to_string()
+            } else {
+                // The copy takes it apart as well.
+                let name = format!("{PREFIX}{index}");
+                let own = self.allocator.alloc_str(&name);
+                let at = Span::empty(parameter.span.start);
+                let whole = BindingPattern::new_binding_identifier(at, own, &self.builder);
+                taken.push((
+                    std::mem::replace(&mut parameter.pattern, whole),
+                    name.clone(),
+                ));
+                name
+            };
+            names.push(name);
+        }
+        let rest = parameters.rest.as_ref().and_then(|rest| {
+            let name = rest.rest.argument.get_identifier_name()?;
+            Some(name.to_string())
+        });
+        Asked { names, rest, taken }
+    }
+
+    /// Writes the questions of `choice` before the `statements` of a function.
+    fn ask(
+        &mut self,
+        statements: &mut ArenaVec<'a, Statement<'a>>,
+        choice: &'c WrittenChoice,
+        asked: Asked<'a>,
+        own: Option<&Expression<'a>>,
+        span: Span,
+    ) {
+        let after = std::mem::replace(statements, ArenaVec::new_in(&self.allocator));
+        for arm in &choice.arms {
+            let given = (asked.names.as_slice(), asked.rest.as_deref());
+            let arm = self.arm(arm, given, own, span);
+            statements.extend(arm);
+        }
+        for (pattern, name) in asked.taken {
+            statements.push(self.take_apart(pattern, &name, span));
+        }
+        statements.extend(after);
+    }
+
+    /// The type `any`.
+    fn any(&self, span: Span) -> ArenaBox<'a, TSTypeAnnotation<'a>> {
+        let any = TSType::new_ts_any_keyword(span, &self.builder);
+        TSTypeAnnotation::boxed(span, any, &self.builder)
+    }
+
+    /// The statements that `text` writes at `span`, where `$0`, `$1` and so on are `names`.
+    fn statements(&self, text: &str, names: &[&str], span: Span) -> Vec<Statement<'a>> {
+        let mut parsed = crate::prototype_members::parse(text, self.allocator);
+        Placed(span).visit_program(&mut parsed);
+        let names = names.iter().map(|name| self.allocator.alloc_str(name));
+        Numbered(names.collect()).visit_program(&mut parsed);
+        parsed.body.into_iter().collect()
+    }
+
+    /// `if (Base === Point) return Tagged_Point(size);`. Where the copy stands there
+    /// itself, it is `own` with its classes.
+    fn arm(
+        &mut self,
+        arm: &'c WrittenArm,
+        (parameters, rest): (&[String], Option<&str>),
+        own: Option<&Expression<'a>>,
+        span: Span,
+    ) -> Vec<Statement<'a>> {
+        let mut names: Vec<&str> = Vec::new();
+        let mut number = |name| {
+            names.push(name);
+            format!("${}", names.len().saturating_sub(1))
+        };
+        let tests: Vec<_> = (arm.tests.iter())
+            .filter_map(|test| {
+                let parameter = number(parameters.get(test.index)?);
+                let asks = if test.is_made { "instanceof" } else { "===" };
+                Some(format!("{parameter} {asks} {}", number(&test.class)))
+            })
+            .collect();
+        let callee = number(arm.call.name.as_deref().unwrap_or_default());
+        let mut given: Vec<_> = (parameters.iter().enumerate())
+            .filter_map(|(index, name)| {
+                match arm.call.named.iter().find(|left| left.index == index) {
+                    Some(left) => left.is_evaluated.then(|| "undefined".to_owned()),
+                    None => Some(number(name)),
+                }
+            })
+            .collect();
+        given.extend(rest.map(|rest| format!("...{}", number(rest))));
+        let text = format!(
+            "if ({}) return {callee}({});",
+            tests.join(" && "),
+            given.join(", ")
+        );
+        let mut written = self.statements(&text, &names, span);
+        if let (Some(copy), Some(own)) = (&arm.inline, own)
+            && let Some(Statement::IfStatement(asks)) = written.first_mut()
+            && let Statement::ReturnStatement(answer) = &mut asks.consequent
+            && let Some(Expression::CallExpression(call)) = &mut answer.argument
+        {
+            let mut own = own.clone_in(self.allocator);
+            self.copy = Some((copy, Vec::new()));
+            self.visit_expression(&mut own);
+            self.copy = None;
+            call.callee = own;
+        }
+        written
+    }
+
+    /// `const { size } = given;`, for the parameter `pattern`.
+    fn take_apart(&self, pattern: BindingPattern<'a>, name: &str, span: Span) -> Statement<'a> {
+        let mut statements = self.statements("const taken = $0;", &[name], span);
+        if let Some(Statement::VariableDeclaration(declaration)) = statements.first_mut()
+            && let Some(taken) = declaration.declarations.first_mut()
+        {
+            taken.id = pattern;
+        }
+        (statements.pop()).unwrap_or_else(|| Statement::new_empty_statement(span, &self.builder))
+    }
+
+    /// Throws what Node does for a class that extends no class, or says that the program
+    /// was not seen to give the one that `class` extends.
+    fn no_class(&mut self, class: &mut Class<'a>) -> Vec<Statement<'a>> {
+        let text = "const class_given: any = 0; \
+                    throw new TypeError(typeof class_given === \"function\" \
+                    ? `class ${class_given.name} cannot be extended here: no call was seen to give it` \
+                    : `Class extends value ${String(class_given)} is not a constructor or null`);";
+        let mut statements = self.statements(text, &[], class.span);
+        if let Some(Statement::VariableDeclaration(given)) = statements.first_mut()
+            && let Some(given) = given.declarations.first_mut()
+            && let Some(base) = &mut class.heritage
+        {
+            let mut base = base.expression.take_in(&self.allocator);
+            self.visit_expression(&mut base);
+            given.init = Some(base);
+        }
+        statements
     }
 
     /// Where the function starts that `statement` declares, or that the `const` it
@@ -1835,12 +2298,44 @@ impl<'c, 'a> CopyWriter<'c, 'a> {
         }
     }
 
+    /// Whether the class at `start` extends what may be no class the program was seen to
+    /// give.
+    fn lacks_class(&self, start: u32) -> bool {
+        self.copy.is_none() && (self.choice).is_some_and(|choice| choice.unknown.contains(&start))
+    }
+
     /// What `name` at `span` becomes.
     fn mention(&self, span: Span) -> Option<&'a str> {
-        let (copy, _) = self.copy.as_ref()?;
-        let name = (copy.renamed.iter().rev())
+        let renamed = match (&self.copy, self.choice) {
+            (Some((copy, _)), _) => &copy.renamed,
+            (None, Some(choice)) => &choice.hiding,
+            (None, None) => return None,
+        };
+        let name = (renamed.iter().rev())
             .find(|parameter| parameter.mentions.contains(&(span.start, span.end)))?;
         Some(self.allocator.alloc_str(&name.name))
+    }
+}
+
+/// The parameters of a function that chooses among its copies.
+struct Asked<'a> {
+    /// The name of each.
+    names: Vec<String>,
+    /// That of the rest.
+    rest: Option<String>,
+    /// What those without a name of their own take apart, by the name they got.
+    taken: Vec<(BindingPattern<'a>, String)>,
+}
+
+/// Writes each name `$0`, `$1` and so on as the one of that place.
+struct Numbered<'a>(Vec<&'a str>);
+
+impl<'a> VisitMut<'a> for Numbered<'a> {
+    fn visit_identifier_reference(&mut self, name: &mut IdentifierReference<'a>) {
+        let number = (name.name.strip_prefix('$')).and_then(|number| number.parse::<usize>().ok());
+        if let Some(own) = number.and_then(|number| self.0.get(number)) {
+            name.name = (*own).into();
+        }
     }
 }
 
@@ -1855,7 +2350,8 @@ struct Originals<'w, 'c, 'a> {
 impl<'a> Visit<'a> for Originals<'_, '_, 'a> {
     fn visit_statement(&mut self, statement: &Statement<'a>) {
         if let Some(start) = CopyWriter::function_start(statement)
-            && (self.writer.copies.copies.iter()).any(|copy| copy.of == start)
+            && (self.writer.copies.choices.contains_key(&start)
+                || (self.writer.copies.copies.iter()).any(|copy| copy.of == start))
             && let Some(function) = self.writer.declared(statement)
         {
             self.functions.insert(start, function);
@@ -1907,6 +2403,17 @@ impl<'a> VisitMut<'a> for CopyWriter<'_, 'a> {
                 .is_some_and(|start| copies.emptied.contains_key(&start))
             {
                 self.empty(&mut statement);
+            } else if let Some(choice) = (self.copy.is_none() && self.choice.is_none())
+                .then(|| copies.choices.get(&Self::function_start(&statement)?))
+                .flatten()
+            {
+                self.choose(&mut statement, choice);
+            } else if let Statement::ClassDeclaration(class) = &mut statement
+                && self.lacks_class(span.start)
+            {
+                // Nothing after it runs.
+                written.extend(self.no_class(class));
+                break;
             } else {
                 self.visit_statement(&mut statement);
             }
@@ -1924,6 +2431,38 @@ impl<'a> VisitMut<'a> for CopyWriter<'_, 'a> {
         }
         *statements = written;
         self.depth -= 1;
+    }
+
+    fn visit_expression(&mut self, value: &mut Expression<'a>) {
+        if let Expression::ClassExpression(class) = value
+            && self.lacks_class(class.span.start)
+        {
+            let span = class.span;
+            let thrown = self.no_class(class);
+            let mut throws = self.statements("(() => {})()", &[], span);
+            if let Some(Statement::ExpressionStatement(throws)) = throws.pop() {
+                let mut throws = throws.unbox().expression;
+                if let Expression::CallExpression(call) = &mut throws
+                    && let Expression::ParenthesizedExpression(callee) = &mut call.callee
+                    && let Expression::ArrowFunctionExpression(arrow) = &mut callee.expression
+                    && let Some(body) = arrow.body.as_function_body_mut()
+                {
+                    body.statements.extend(thrown);
+                }
+                *value = throws;
+            }
+            return;
+        }
+        let answered = (self.copy.is_none() && self.choice.is_none())
+            .then(|| self.copies.answered.get(&value.span().start))
+            .flatten();
+        if let Some(choice) = answered
+            && value.is_function()
+        {
+            self.choose_answered(value, choice);
+            return;
+        }
+        walk_mut::walk_expression(self, value);
     }
 
     fn visit_call_expression(&mut self, call: &mut CallExpression<'a>) {

@@ -49,6 +49,22 @@ impl ModuleBuilder<'_> {
         body: &mut Body,
     ) -> Result<smelt_hir::ExprId, SmeltError> {
         let value = self.inspected_value(body, value);
+        // `Base` is the class that this declaration makes, whichever evaluation of it.
+        if let Expression::Identifier(name) = target
+            && let Some(made) = self.ctx.class_copies.told(name.name.as_str()).cloned()
+        {
+            let (class, _) = self.made_frame(&made, "made");
+            let ty = self.ctx.krate.types.intern(Type::Bool);
+            return Ok(body.push_expr(Expr {
+                kind: ExprKind::InstanceOf {
+                    value,
+                    class,
+                    rebound: false,
+                },
+                ty,
+                span: self.span(span.start, span.end),
+            }));
+        }
         let value_ty = Self::expr_ty(body, value);
         if let Some(path) = self.namespace_class_path(target) {
             let class = self.resolve_type_reference_symbol(&path);

@@ -393,19 +393,29 @@ impl ModuleBuilder<'_> {
         let made = (self.ctx.class_copies)
             .kept(&self.module_key, start)?
             .clone();
+        Some(self.made_frame(&made, name).1)
+    }
+
+    /// The statics of the class `made`, and their type, whether it is lowered yet or not;
+    /// one that is not is named after `name`.
+    pub(in crate::lowering) fn made_frame(
+        &mut self,
+        made: &crate::class_copies::MadeBase,
+        name: &str,
+    ) -> (smelt_hir::Symbol, smelt_hir::TypeId) {
         let known = self.ctx.evaluation_statics.values().find(|evaluation| {
             evaluation.declared_in == made.module && evaluation.declared_at == made.place
         });
         if let Some(evaluation) = known {
-            return Some(evaluation.frame_ty);
+            return (evaluation.frame, evaluation.frame_ty);
         }
-        if let Some((_, ty)) = self.ctx.reserved_frames.get(&made) {
-            return Some(*ty);
+        if let Some(reserved) = self.ctx.reserved_frames.get(made) {
+            return *reserved;
         }
         let index = self.ctx.reserved_frames.len();
         let reserved = self.statics_type(&format!("{name}_{index}"));
-        self.ctx.reserved_frames.insert(made, reserved);
-        Some(reserved.1)
+        self.ctx.reserved_frames.insert(made.clone(), reserved);
+        reserved
     }
 
     /// Whether `class`, evaluated once, has a static member that a class evaluated

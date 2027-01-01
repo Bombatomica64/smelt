@@ -644,6 +644,20 @@ impl FunctionEmitter<'_> {
                 )));
             }
         }
+        // A class that is a value (`typeof Base`) is of one declaration, which the type
+        // of its statics tells.
+        if self.is_statics_frame_class(class)
+            && matches!(self.mir.types.get(value_ty), Some(Type::Unknown))
+        {
+            let statics = self.type_rust_name(class)?;
+            return Ok(RustExpr::atom(self.carrier_format(
+                self.carrier()?,
+                format_args!(
+                    "matches!({value_text}, SmeltUnknown::Object(smelt_value) if smelt_value.smelt_origin::<{statics}>().is_some())",
+                    value_text = value.looked_at().delimited()
+                ),
+            )));
+        }
         if let Some(check) = self.tagged_instance_of_expr(value, value_ty, class)? {
             return Ok(check);
         }

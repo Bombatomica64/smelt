@@ -153,6 +153,12 @@ impl ModuleBuilder<'_> {
         name: &str,
     ) {
         let plain = self.intern_type_name(name);
+        // One that is declared already has the name it got then.
+        let span = self.span(class.span.start, class.span.end);
+        let declared = self.class_item_lowered_at(span).map(|(_, own)| own);
+        if declared == Some(plain) {
+            return;
+        }
         let taken = self.classes.item(name).is_some()
             || (self.classes.in_body()
                 && (self.classes.declared_in_module(name)
@@ -164,7 +170,11 @@ impl ModuleBuilder<'_> {
             return;
         }
         let internal_name = format!("{}SmeltSuiteF{}S{}", name, self.file_id.0, class.span.start);
-        let symbol = self.intern_type_name(&internal_name);
+        let symbol = declared.unwrap_or_else(|| {
+            // The copies of a class all start where it does (`crate::class_copies`).
+            let own = self.intern_type_name(&internal_name);
+            self.unclaimed_type_symbol(own, &internal_name)
+        });
         if self.classes.scoped_type_name(name) == Some(symbol) {
             return;
         }
