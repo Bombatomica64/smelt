@@ -22,7 +22,8 @@ use smelt_hir::Type;
 
 use super::{Variable, declared, only_value};
 use crate::{
-    BodyOwner, BuiltinFn, Callee, LocalId, Mir, MirBody, Operand, Place, Rvalue, Terminator,
+    BasicBlock, BodyOwner, BuiltinFn, Callee, LocalId, Mir, MirBody, Operand, Place, Rvalue,
+    Terminator,
 };
 
 /// The variables of `mir` that are the only name of a record keyed by name.
@@ -51,7 +52,9 @@ pub(super) fn of(mir: &Mir, creators: &HashMap<BodyOwner, BodyOwner>) -> HashSet
                 };
                 if let Rvalue::Closure { captures, .. } = value {
                     if statement.defs().is_none_or(|it| !called.contains(&it)) {
-                        captures.iter().for_each(|it| name(it, &mut kept));
+                        for captured in captures {
+                            name(captured, &mut kept);
+                        }
                     }
                 } else {
                     let whole = record_of(value);
@@ -76,7 +79,7 @@ pub(super) fn of(mir: &Mir, creators: &HashMap<BodyOwner, BodyOwner>) -> HashSet
             }
         }
     }
-    found.retain(|it| !named.contains(it) && !(kept.contains(it) && returned.contains(it)));
+    found.retain(|it| !named.contains(it) && (!kept.contains(it) || !returned.contains(it)));
     found
 }
 
@@ -109,12 +112,13 @@ fn made_records<'a>(
 /// The temporaries of `body` that are only the callback of a list method.
 fn callbacks(body: MirBody<'_>) -> HashSet<LocalId> {
     let single = body.view().single_use_temps();
-    let values = body.blocks.iter().flat_map(|block| block.values());
-    let called = values.filter_map(|value| match value {
-        Rvalue::ListCallback { callback, .. } | Rvalue::ListReduce { callback, .. } => {
+    let values = body.blocks.iter().flat_map(BasicBlock::values);
+    let called = values.filter_map(|value| {
+        if let Rvalue::ListCallback { callback, .. } | Rvalue::ListReduce { callback, .. } = value {
             callback.local()
+        } else {
+            None
         }
-        _ => None,
     });
     called.filter(|local| single.contains(local)).collect()
 }

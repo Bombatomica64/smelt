@@ -194,6 +194,10 @@ const fn stored_through(statement: &Statement) -> Option<LocalId> {
 }
 
 /// The body that builds each closure.
+#[expect(
+    clippy::redundant_pub_crate,
+    reason = "read by `footprint`, outside this private module"
+)]
 pub(crate) fn closure_creators(mir: &Mir) -> HashMap<BodyOwner, BodyOwner> {
     let mut creators = HashMap::new();
     for body in mir.bodies() {

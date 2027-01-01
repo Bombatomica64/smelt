@@ -1,6 +1,13 @@
 //! The shared cases of `proofs/cases/chains.json`, which `AnTT` runs on its model of
 //! the decision, and the lists that need not exist in small programs.
 
+#![expect(
+    clippy::panic_in_result_fn,
+    reason = "a test states what it expects with an assertion"
+)]
+
+use std::collections::HashSet;
+
 use serde_json::Value;
 use smelt_hir::{Symbol, SymbolInterner};
 
@@ -25,8 +32,8 @@ const PRELUDE: &str = "type Row = { id: number; qty: number; name: string };\n\
 /// The footprint of a piece of a case. A name stands for a field.
 fn footprint(piece: &Value, symbols: &mut SymbolInterner) -> Footprint {
     let mut fields = |key: &str| -> Vec<Symbol> {
-        let names = piece.get(key).and_then(Value::as_array);
-        let names = names.into_iter().flatten().filter_map(Value::as_str);
+        let listed = piece.get(key).and_then(Value::as_array);
+        let names = listed.into_iter().flatten().filter_map(Value::as_str);
         names.map(|name| symbols.intern(name)).collect()
     };
     let (reads, writes) = (fields("reads"), fields("writes"));
@@ -36,14 +43,12 @@ fn footprint(piece: &Value, symbols: &mut SymbolInterner) -> Footprint {
 
 #[test]
 fn the_shared_cases() -> Result<(), String> {
-    let cases: Value = serde_json::from_str(CASES).map_err(|error| error.to_string())?;
-    let cases = cases.get("cases").and_then(Value::as_array);
-    let cases = cases.ok_or("no cases")?;
-    assert!(!cases.is_empty());
-    for case in cases {
+    let file: Value = serde_json::from_str(CASES).map_err(|error| error.to_string())?;
+    let cases = file.get("cases").and_then(Value::as_array);
+    for case in cases.filter(|it| !it.is_empty()).ok_or("no cases")? {
         let mut symbols = SymbolInterner::default();
-        let pieces = case.get("pieces").and_then(Value::as_array);
-        let pieces: Vec<Footprint> = pieces
+        let listed = case.get("pieces").and_then(Value::as_array);
+        let footprints: Vec<Footprint> = listed
             .ok_or("no pieces")?
             .iter()
             .map(|piece| footprint(piece, &mut symbols))
@@ -52,7 +57,7 @@ fn the_shared_cases() -> Result<(), String> {
             .get("stops")
             .and_then(Value::as_bool)
             .ok_or("no stops")?;
-        let pieces: Vec<&Footprint> = pieces.iter().collect();
+        let pieces: Vec<&Footprint> = footprints.iter().collect();
         assert_eq!(
             Some(one_loop(&pieces, stops)),
             case.get("answer").and_then(Value::as_bool),
@@ -62,9 +67,15 @@ fn the_shared_cases() -> Result<(), String> {
     Ok(())
 }
 
+/// The parameters and the answer of `f`, its body, and what it saves.
+type Program<'a> = (&'a str, &'a str, Saved);
+
+/// The number of lists, and of loops over one.
+type Saved = (usize, usize);
+
 /// How many lists of `f`, given by its parameters, its answer and its body, need not
 /// exist, and how many loops walk one of them.
-fn saved(signature: &str, body: &str) -> Result<(usize, usize), String> {
+fn saved(signature: &str, body: &str) -> Result<Saved, String> {
     let mir = mir_of(&format!(
         "{PRELUDE}export function f{signature} {{ {body} }}"
     ))?;
@@ -76,12 +87,12 @@ fn saved(signature: &str, body: &str) -> Result<(usize, usize), String> {
         .find(|function| mir.symbols.get(function.name) == Some("f"))
         .ok_or("no function `f`")?;
     let owner = BodyOwner::Function(function.id);
-    let lists = chains.passed_on.get(&owner).map_or(0, |lists| lists.len());
+    let lists = chains.passed_on.get(&owner).map_or(0, HashSet::len);
     Ok((lists, chains.walks_of(owner).count()))
 }
 
 /// Checks [`saved`] of each program.
-fn check(programs: &[(&str, &str, (usize, usize))]) -> Result<(), String> {
+fn check(programs: &[Program<'_>]) -> Result<(), String> {
     for (signature, body, expected) in programs {
         assert_eq!(saved(signature, body)?, *expected, "{signature} {body}");
     }
@@ -396,6 +407,18 @@ fn unknown_code_may_run_in_one_of_them() -> Result<(), String> {
             "(xs: number[], g: (x: number) => number): number",
             "return xs.map((x) => g(x)).filter((x) => x > 1).length;",
             (2, 0),
+        ),
+        // `Array.from` goes on to the items that its callback adds.
+        (
+            "(): string",
+            "const xs = [1, 2]; \
+             return Array.from(xs, (x) => { if (xs.length < 9) xs.push(x); return x; }).join();",
+            (0, 0),
+        ),
+        (
+            "(xs: number[]): string",
+            "return Array.from(xs, (x) => x * 2).join();",
+            (1, 0),
         ),
         // Nobody here gives `f` a `g` that adds to `xs`.
         (

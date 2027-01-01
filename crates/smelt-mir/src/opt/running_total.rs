@@ -84,6 +84,10 @@ impl Pass for RunningTotal {
 }
 
 /// The lists of `body` that are only filled, and summed or measured once.
+#[expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "an allowlist: any other read sees the list"
+)]
 fn only_totalled(mir: &Mir, body: MirBody<'_>) -> BTreeMap<LocalId, Total> {
     let types = &mir.types;
     let language = match body.owner {
@@ -103,12 +107,12 @@ fn only_totalled(mir: &Mir, body: MirBody<'_>) -> BTreeMap<LocalId, Total> {
         match value {
             // The length the push answers is not asked for.
             Rvalue::ListPush { list, item } if !reads.contains_key(dest) => {
-                if let Some(list) = list.local() {
-                    pushed.entry(list).or_default().push(item);
+                if let Some(filled) = list.local() {
+                    pushed.entry(filled).or_default().push(item);
                 }
             }
             Rvalue::ListSum { list } => {
-                wanted.extend(list.local().map(|list| (list, Total::Sum)));
+                wanted.extend(list.local().map(|summed| (summed, Total::Sum)));
             }
             Rvalue::Len { operand } => {
                 let total = body
@@ -131,8 +135,8 @@ fn only_totalled(mir: &Mir, body: MirBody<'_>) -> BTreeMap<LocalId, Total> {
     };
     // A value that is not added is not read either, which must do nothing.
     let is_bound = |local: LocalId| {
-        let decl = body.local_decl(local);
-        decl.is_some_and(|decl| matches!(decl.init, LocalInit::Definite))
+        let found = body.local_decl(local);
+        found.is_some_and(|decl| matches!(decl.init, LocalInit::Definite))
     };
     let is_plain = |item: &Operand| match item {
         Operand::Const(_) => true,
@@ -180,6 +184,10 @@ fn only_totalled(mir: &Mir, body: MirBody<'_>) -> BTreeMap<LocalId, Total> {
         .collect()
 }
 
+#[expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "nothing else has one of the lists"
+)]
 /// Makes `statement`, if it is about one of the lists of `totals`, one about the total
 /// so far.
 fn add_up(statement: &mut Statement, totals: &BTreeMap<LocalId, Total>) {
@@ -197,7 +205,7 @@ fn add_up(statement: &mut Statement, totals: &BTreeMap<LocalId, Total>) {
     }
     match value {
         Rvalue::ListPush { list, item } => {
-            let Some((list, total)) = of_list(list) else {
+            let Some((so_far_in, total)) = of_list(list) else {
                 return;
             };
             let more = match total {
@@ -206,14 +214,14 @@ fn add_up(statement: &mut Statement, totals: &BTreeMap<LocalId, Total>) {
             };
             *value = Rvalue::Binary {
                 op: BinOp::Add,
-                lhs: so_far(list),
+                lhs: so_far(so_far_in),
                 rhs: more,
             };
-            *dest = list;
+            *dest = so_far_in;
         }
         Rvalue::ListSum { list } | Rvalue::Len { operand: list } => {
-            if let Some((list, _)) = of_list(list) {
-                *value = Rvalue::Use(so_far(list));
+            if let Some((total, _)) = of_list(list) {
+                *value = Rvalue::Use(so_far(total));
             }
         }
         _ => {}
@@ -221,6 +229,10 @@ fn add_up(statement: &mut Statement, totals: &BTreeMap<LocalId, Total>) {
 }
 
 #[cfg(test)]
+#[expect(
+    clippy::panic_in_result_fn,
+    reason = "a test states what it expects with an assertion"
+)]
 mod tests {
     use crate::format::format_compact;
     use crate::test_programs::mir_of;

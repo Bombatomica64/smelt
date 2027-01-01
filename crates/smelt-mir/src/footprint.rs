@@ -94,10 +94,6 @@ impl Items {
     const ANY: Self = Self(15);
 
     /// Those of a list of the type `list`.
-    #[expect(
-        clippy::wildcard_enum_match_arm,
-        reason = "a type that is not named may hold any item"
-    )]
     fn of(types: &TypeInterner, list: Option<&Type>) -> Self {
         let Some(Type::List(item)) = list else {
             return Self::ANY;
@@ -378,17 +374,17 @@ impl<'a> Footprints<'a> {
                 return None;
             }
             variable = declared(self.mir, &self.creators, variable);
-            let (owner, local) = variable;
-            if self.writes.is_rebound(owner, local) {
+            if self.writes.is_rebound(variable.0, variable.1) {
                 return None;
             }
-            match only_value(self.mir.body(owner)?, local)? {
-                Rvalue::Closure { id, .. } => return Some(*id),
-                Rvalue::Use(
-                    Operand::Copy(Place::Local(other)) | Operand::Move(Place::Local(other)),
-                ) => variable = (owner, *other),
-                _ => return None,
+            let value = only_value(self.mir.body(variable.0)?, variable.1)?;
+            if let Rvalue::Closure { id, .. } = value {
+                return Some(*id);
             }
+            let Rvalue::Use(named) = value else {
+                return None;
+            };
+            variable.1 = named.local()?;
         }
         None
     }
@@ -590,6 +586,7 @@ impl<'a> Footprints<'a> {
             return Footprint::anything();
         }
         let effects = Effects::of_body(self.mir, body, &self.captures, &self.fields);
+        let is_typescript = effects.language == Language::TypeScript;
         let only_scalars = || {
             let mut all = true;
             value.reads(|operand| all &= self.is_scalar(body, operand));
@@ -651,10 +648,7 @@ impl<'a> Footprints<'a> {
             | Rvalue::StringJoin {
                 items: list,
                 separator: item,
-            } if self.is_typescript(&effects)
-                && self.holds_scalars(body, list)
-                && self.is_scalar(body, item) =>
-            {
+            } if is_typescript && self.holds_scalars(body, list) && self.is_scalar(body, item) => {
                 Footprint::reading(self.items_of(body, list))
             }
             Rvalue::ListSlice { list, start, end }
@@ -683,7 +677,7 @@ impl<'a> Footprints<'a> {
                 dict,
                 key,
                 default: None,
-            } if self.is_typescript(&effects)
+            } if is_typescript
                 && self.is_scalar(body, key)
                 && self.type_is(body, dict, |ty| {
                     matches!(ty, Type::JsMap(..))
@@ -695,7 +689,7 @@ impl<'a> Footprints<'a> {
             // Nothing there answers `undefined`, as nothing to look in does.
             Rvalue::OptionalIndex {
                 receiver, index, ..
-            } if self.is_typescript(&effects) && self.is_scalar(body, index) => {
+            } if is_typescript && self.is_scalar(body, index) => {
                 match self.present_type(body, receiver).map(|(_, held)| held) {
                     Some(Type::String) => Footprint::default(),
                     Some(Type::List(_)) => Footprint::reading(Cells::of_lists(Items::ANY)),
@@ -706,7 +700,7 @@ impl<'a> Footprints<'a> {
                 }
             }
             Rvalue::OptionalField { receiver, field }
-                if self.is_typescript(&effects)
+                if is_typescript
                     && self.present_type(body, receiver).is_some_and(|(ty, _)| {
                         self.fields.are_places(&self.mir.types, ty, *field)
                     }) =>
@@ -747,18 +741,17 @@ impl<'a> Footprints<'a> {
             | Rvalue::NumericUnaryFunc { .. }
             | Rvalue::NumericPow { .. }
             | Rvalue::NumericAtan2 { .. }
-                if self.is_typescript(&effects) && only_scalars() =>
+                if is_typescript && only_scalars() =>
             {
                 Footprint::default()
             }
             Rvalue::Binary { .. } | Rvalue::Unary { .. }
-                if self.is_typescript(&effects) && only_scalars_or_none() =>
+                if is_typescript && only_scalars_or_none() =>
             {
                 Footprint::default()
             }
             Rvalue::PrimitiveCast { op, .. }
-                if self.is_typescript(&effects)
-                    && (*op == PrimitiveCastOp::ToBool || only_scalars_or_none()) =>
+                if is_typescript && (*op == PrimitiveCastOp::ToBool || only_scalars_or_none()) =>
             {
                 Footprint::default()
             }
@@ -891,15 +884,15 @@ impl<'a> Footprints<'a> {
         };
         args.is_empty()
             && entries.iter().all(|(key, value)| {
-                let Operand::Const(crate::Constant::String(key)) = key else {
+                let Operand::Const(crate::Constant::String(text)) = key else {
                     return false;
                 };
                 let mut fields = interface.fields.iter();
-                let field = fields.find(|field| self.mir.symbols.get(field.name) == Some(key));
-                field.is_some_and(|field| {
-                    let (slot, ..) = type_normalize::peel_optional(&self.mir.types, field.ty);
+                let named = fields.find(|field| self.mir.symbols.get(field.name) == Some(text));
+                named.is_some_and(|field| {
+                    let (held, ..) = type_normalize::peel_optional(&self.mir.types, field.ty);
                     self.operand_type(body, value)
-                        .is_some_and(|ty| ty == slot || ty == field.ty)
+                        .is_some_and(|ty| ty == held || ty == field.ty)
                         || matches!(value, Operand::Const(_))
                 })
             })
@@ -908,12 +901,7 @@ impl<'a> Footprints<'a> {
     /// Whether `body` is Python's.
     fn is_python(&self, body: MirBody<'a>) -> bool {
         let effects = Effects::of_body(self.mir, body, &self.captures, &self.fields);
-        !self.is_typescript(&effects)
-    }
-
-    /// Whether the code `effects` speaks of is TypeScript's.
-    fn is_typescript(&self, effects: &Effects<'_>) -> bool {
-        effects.language == Language::TypeScript
+        effects.language == Language::Python
     }
 
     /// Whether `base.field` is only a place in the object.
@@ -989,11 +977,13 @@ impl<'a> Footprints<'a> {
                 let found = fields.iter().find(|it| it.name == *field)?;
                 (!found.optional).then_some(found.ty)
             }
-            Place::Index { base, .. } => match self.mir.types.get(type_of(*base)?)? {
-                Type::List(item) | Type::Dict(_, item) => Some(*item),
-                Type::String => type_of(*base),
-                _ => None,
-            },
+            Place::Index { base, .. } => {
+                let held = self.mir.types.get(type_of(*base)?)?;
+                if let Type::List(item) | Type::Dict(_, item) = held {
+                    return Some(*item);
+                }
+                matches!(held, Type::String).then(|| type_of(*base))?
+            }
             Place::Global { .. } => None,
         }
     }
@@ -1047,9 +1037,10 @@ fn only_value(body: MirBody<'_>, local: LocalId) -> Option<&Rvalue> {
 
 /// The closure that `local` of `body` holds, if it is given one value, a closure.
 pub(crate) fn closure_in(body: MirBody<'_>, local: LocalId) -> Option<ClosureId> {
-    match only_value(body, local)? {
-        Rvalue::Closure { id, .. } => Some(*id),
-        _ => None,
+    if let Rvalue::Closure { id, .. } = only_value(body, local)? {
+        Some(*id)
+    } else {
+        None
     }
 }
 
@@ -1062,7 +1053,7 @@ fn has_loop(body: MirBody<'_>) -> bool {
             .blocks
             .get(at)
             .and_then(|block| block.terminator.as_ref());
-        let targets = terminator.map(Terminator::successors).unwrap_or_default();
+        let targets = terminator.map_or_else(Vec::new, Terminator::successors);
         targets
             .into_iter()
             .filter_map(|target| positions.get(&target).copied())

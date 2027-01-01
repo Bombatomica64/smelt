@@ -36,7 +36,8 @@
 //!   variable they capture ([`Cells::meet`](crate::footprint::Cells::meet)). If it is
 //!   not the first, it does not write the list walked either, which the first method is
 //!   through with by then in the source. A first callback may: the source walks the
-//!   list as that one leaves it too;
+//!   list as that one leaves it too. That of `Array.from(xs, f)` writes nothing, since
+//!   the source goes on to the items it adds;
 //! * where the end can stop early (`some`, `every`, `find`, a loop that is left), that
 //!   piece is the last: items after the stop never reach the others, whose runs
 //!   would be missing.
@@ -48,14 +49,9 @@
 //! A chain that breaks a rule is cut at that method: what is in front of the cut is
 //! a list, and a new chain may start from it.
 
-#![expect(
-    clippy::redundant_pub_crate,
-    reason = "`unreachable_pub` asks for the visibility this lint calls redundant"
-)]
-
 use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
 
-use smelt_hir::{ListCallbackOp, Type};
+use smelt_hir::{ListCallbackOp, ListWalk, Type};
 
 use crate::footprint::{Cells, Footprint, Footprints};
 use crate::list_borrow::ListWrites;
@@ -67,13 +63,16 @@ use crate::{
 #[cfg(test)]
 mod tests;
 
+/// The header of a loop, with its body.
+type Header = (BodyOwner, BlockId);
+
 /// The lists of a program that need not exist, and the loops over one.
 #[derive(Debug, Clone, Default)]
 pub struct ListChains {
     /// By body, the lists that are handed on item by item.
     passed_on: HashMap<BodyOwner, HashSet<LocalId>>,
     /// By body and header, the loops over such a list.
-    walks: HashMap<(BodyOwner, BlockId), ChainWalk>,
+    walks: HashMap<Header, ChainWalk>,
 }
 
 /// A loop over the items of a list that is not made:
@@ -147,6 +146,9 @@ struct Step<'a> {
     callback: Option<&'a Operand>,
     /// At which position the callback would be given the list itself.
     list_position: usize,
+    /// Whether it goes on to the items added meanwhile, as `Array.from(xs, f)` does and
+    /// the iterator of a chain does not.
+    goes_on: bool,
     /// How many of them it takes.
     takes: Takes,
     /// What else it is given.
@@ -172,6 +174,7 @@ impl<'a> Step<'a> {
                 list,
                 callback: None,
                 list_position: 0,
+                goes_on: false,
                 takes,
                 others,
             })
@@ -185,11 +188,15 @@ impl<'a> Step<'a> {
         };
         match value {
             Rvalue::ListCallback {
-                op, list, callback, ..
+                op,
+                walk,
+                list,
+                callback,
             } => Some(Self {
                 list,
                 callback: Some(callback),
                 list_position: 2,
+                goes_on: *walk == ListWalk::Iterator,
                 takes: match op {
                     ListCallbackOp::Map | ListCallbackOp::Filter | ListCallbackOp::FlatMap => {
                         Takes::On
@@ -213,6 +220,7 @@ impl<'a> Step<'a> {
                 list,
                 callback: Some(callback),
                 list_position: 3,
+                goes_on: false,
                 takes: Takes::All,
                 others: initial.iter().collect(),
             }),
@@ -344,7 +352,7 @@ impl<'a> Finder<'a> {
                 let before = step.list.local().filter(|list| single.contains(list));
                 let joined = before.and_then(|list| {
                     let chain = chains.get(&list)?;
-                    self.joins(chain, &piece, &step, block, at)
+                    self.joins(chain, &piece, &step, (block, at))
                         .then(|| (list, chain.clone()))
                 });
                 let mut chain = if let Some((list, chain)) = joined {
@@ -404,10 +412,8 @@ impl<'a> Finder<'a> {
         {
             return None;
         }
-        Some(Piece {
-            does: self.footprints.closure(id),
-            sites,
-        })
+        let does = self.footprints.closure(id);
+        (!step.goes_on || does.writes.is_empty()).then_some(Piece { does, sites })
     }
 
     /// Whether `step` of `block`, at the position `at` with the callback `piece`, may
@@ -417,8 +423,7 @@ impl<'a> Finder<'a> {
         chain: &Chain,
         piece: &Piece,
         step: &Step<'_>,
-        block: &BasicBlock,
-        at: usize,
+        (block, at): (&BasicBlock, usize),
     ) -> bool {
         let fixed = |operand: &&Operand| match operand {
             Operand::Const(_) => true,
@@ -474,6 +479,10 @@ impl<'a> Finder<'a> {
             matches!(captured, Operand::Move(_))
                 && read_from(captured).any(|local| chain.read_from.contains(&local))
         };
+        let is_constant = |value: &Rvalue| {
+            matches!(value, Rvalue::List(items) if items.is_empty())
+                || matches!(value, Rvalue::Use(Operand::Const(_)))
+        };
         let between = block.statements.iter().enumerate().take(end);
         between
             .skip(chain.first)
@@ -481,11 +490,10 @@ impl<'a> Finder<'a> {
                 _ if chain.steps.contains(&at) => true,
                 Statement::Assign { dest, value } => {
                     is_temp(*dest)
-                        && match value {
-                            Rvalue::Closure { captures, .. } => !captures.iter().any(takes_source),
-                            Rvalue::Use(Operand::Const(_)) => true,
-                            Rvalue::List(items) => items.is_empty(),
-                            _ => false,
+                        && if let Rvalue::Closure { captures, .. } = value {
+                            !captures.iter().any(takes_source)
+                        } else {
+                            is_constant(value)
                         }
                 }
                 Statement::AssignPlace {
@@ -511,11 +519,11 @@ impl<'a> Finder<'a> {
         let walk = self.loop_over_temporary(*header, block.id)?;
         let chain = chains.get(&walk.list)?;
         let mut inside = Piece::default();
-        for (position, block) in self.blocks_of(*header, &walk) {
-            let position = u32::try_from(position).ok()?;
+        for (at, part) in self.blocks_of(*header, &walk) {
+            let position = u32::try_from(at).ok()?;
             // A `catch` around the loop is written around its body alone.
             if matches!(
-                block.terminator,
+                part.terminator,
                 Some(
                     Terminator::Call {
                         unwind: Some(_),
@@ -526,17 +534,19 @@ impl<'a> Finder<'a> {
                 return None;
             }
             // The iterator holds the variables it reads from.
-            let defs = block.statements.iter().filter_map(Statement::defs);
+            let defs = part.statements.iter().filter_map(Statement::defs);
             if defs
-                .chain(block.terminator.as_ref().and_then(Terminator::defs))
+                .chain(part.terminator.as_ref().and_then(Terminator::defs))
                 .any(|local| chain.read_from.contains(&local))
             {
                 return None;
             }
-            inside.does.add(&self.footprints.block(self.body, block));
-            let count = u32::try_from(block.statements.len()).ok()?;
+            inside.does.add(&self.footprints.block(self.body, part));
+            let count = u32::try_from(part.statements.len()).ok()?;
             let sites = (0..count).chain([u32::MAX]);
-            inside.sites.extend(sites.map(|at| (position, at)));
+            inside
+                .sites
+                .extend(sites.map(|statement| (position, statement)));
         }
         let mut pieces = chain.pieces.clone();
         pieces.push(inside);
@@ -626,7 +636,7 @@ impl<'a> Finder<'a> {
         let leads = |to: BlockId| {
             let all = self.body.blocks.iter().filter(move |it| {
                 let terminator = it.terminator.as_ref();
-                terminator.is_some_and(|it| it.successors().contains(&to))
+                terminator.is_some_and(|ending| ending.successors().contains(&to))
             });
             all.map(|it| it.id).collect::<Vec<_>>()
         };
@@ -677,8 +687,7 @@ impl<'a> Finder<'a> {
 
 /// The variables the value of `operand` is read from.
 fn read_from(operand: &Operand) -> impl Iterator<Item = LocalId> {
-    let place = operand.place();
-    place.into_iter().flat_map(|place| {
+    operand.place().into_iter().flat_map(|place| {
         let (base, index) = match place {
             Place::Local(local) => (Some(*local), None),
             Place::Field { base, .. } => (Some(*base), None),

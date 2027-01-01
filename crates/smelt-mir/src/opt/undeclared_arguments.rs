@@ -24,30 +24,37 @@ use super::Pass;
 use crate::footprint::closure_in;
 use crate::{LocalId, Mir, MirBody, Rvalue, Statement};
 
+/// Variables and the types they get.
+type Retyped<T> = Vec<(LocalId, T)>;
+
 /// See the module docs.
 #[derive(Debug, Default)]
 pub struct UndeclaredArguments;
 
 impl Pass for UndeclaredArguments {
     fn run(&self, mir: &mut Mir) -> bool {
-        let found: Vec<Vec<(LocalId, Type)>> = mir
+        let fewer: Vec<Retyped<Type>> = mir
             .bodies()
             .map(|body| {
                 let single = body.view().single_use_temps();
                 let values = body.blocks.iter().flat_map(|block| &block.statements);
                 values
                     .filter_map(Statement::value)
-                    .filter_map(|value| match value {
-                        Rvalue::ListCallback { callback, .. }
-                        | Rvalue::ListReduce { callback, .. } => callback.local(),
-                        _ => None,
+                    .filter_map(|value| {
+                        if let Rvalue::ListCallback { callback, .. }
+                        | Rvalue::ListReduce { callback, .. } = value
+                        {
+                            callback.local()
+                        } else {
+                            None
+                        }
                     })
                     .filter(|callback| single.contains(callback))
                     .filter_map(|callback| Some((callback, declared(mir, body, callback)?)))
                     .collect()
             })
             .collect();
-        let found: Vec<Vec<(LocalId, TypeId)>> = found
+        let found: Vec<Retyped<TypeId>> = fewer
             .into_iter()
             .map(|of_body| {
                 let interned = of_body
