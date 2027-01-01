@@ -286,8 +286,8 @@ impl FunctionEmitter<'_> {
             )));
         }
         let timestamp_text = self.date_timestamp_expr(timestamp_ms)?;
-        Ok(RustExpr::atom(format!(
-            "{{ let smelt_timestamp_ms = ({timestamp_text}) as f64; if smelt_timestamp_ms.is_finite() {{ chrono::DateTime::<chrono::Utc>::from_timestamp_millis(smelt_timestamp_ms as i64).map(|smelt_date| smelt_date.to_rfc3339_opts(chrono::SecondsFormat::Millis, true)).unwrap_or_else(|| \"Invalid Date\".to_owned()) }} else {{ \"Invalid Date\".to_owned() }} }}",
+        Ok(RustExpr::chain(format!(
+            "smelt_date_iso_string(({timestamp_text}) as f64)",
             timestamp_text = timestamp_text.delimited()
         )))
     }
@@ -334,8 +334,8 @@ impl FunctionEmitter<'_> {
         timestamp_ms: &Operand,
     ) -> Result<RustExpr, EmitError> {
         let timestamp_text = self.date_timestamp_expr(timestamp_ms)?;
-        Ok(RustExpr::atom(format!(
-            "{{ let smelt_timestamp_ms = ({timestamp_text}) as f64; if smelt_timestamp_ms.is_finite() {{ chrono::DateTime::<chrono::Utc>::from_timestamp_millis(smelt_timestamp_ms as i64).map(|smelt_date| smelt_date.format(\"%a, %d %b %Y %H:%M:%S GMT\").to_string()).unwrap_or_else(|| \"Invalid Date\".to_owned()) }} else {{ \"Invalid Date\".to_owned() }} }}",
+        Ok(RustExpr::chain(format!(
+            "smelt_date_utc_string(({timestamp_text}) as f64)",
             timestamp_text = timestamp_text.delimited()
         )))
     }
@@ -540,7 +540,7 @@ impl FunctionEmitter<'_> {
             smelt_hir::DateZone::Local => local_time(&timestamp, context.as_ref()),
         };
         let (trait_use, accessor) = match part {
-            smelt_hir::DatePart::FullYear => ("chrono::Datelike as _", "smelt_date.year() as f64"),
+            smelt_hir::DatePart::FullYear => ("chrono::Datelike as _", "(smelt_date.year() + smelt_years) as f64"),
             smelt_hir::DatePart::Month => ("chrono::Datelike as _", "smelt_date.month0() as f64"),
             smelt_hir::DatePart::Date => ("chrono::Datelike as _", "smelt_date.day() as f64"),
             smelt_hir::DatePart::Day => (
@@ -556,7 +556,7 @@ impl FunctionEmitter<'_> {
             ),
         };
         Ok(RustExpr::atom(format!(
-            "{{ use {trait_use}; let smelt_timestamp_ms = ({timestamp_text}) as f64; if smelt_timestamp_ms.is_finite() {{ chrono::DateTime::<chrono::Utc>::from_timestamp_millis(smelt_timestamp_ms as i64).map_or(f64::NAN, |smelt_date| {accessor}) }} else {{ f64::NAN }} }}",
+            "{{ use {trait_use}; let smelt_timestamp_ms = ({timestamp_text}) as f64; if smelt_timestamp_ms.is_finite() {{ smelt_date_utc(smelt_timestamp_ms as i64).map_or(f64::NAN, |(smelt_date, smelt_years)| {accessor}) }} else {{ f64::NAN }} }}",
             timestamp_text = timestamp_text.delimited()
         )))
     }

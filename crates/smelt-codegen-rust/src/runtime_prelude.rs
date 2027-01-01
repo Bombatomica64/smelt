@@ -338,6 +338,12 @@ pub(crate) fn flag_for(demand: &RuntimeDemand, facts: ProgramFacts, name: &str) 
         }
         // An erased text made a date is read by the same reader.
         "date_text" => Some(has_date_text(demand)),
+        "date_year_text" => {
+            Some(demand.has(Need::DateLocalString) || demand.has(Need::DateUtcString))
+        }
+        "date_fields" => Some(
+            demand.has(Need::DepChrono) || demand.has(Need::Date) || demand.has(Need::DateText),
+        ),
         "date_local_time" => Some(demand.has(Need::DateLocalTime) || has_date_text(demand)),
         "date_days" => Some(demand.has(Need::DateFromParts) || has_date_text(demand)),
         // Timers and `Date.now()` share one clock.
@@ -503,6 +509,7 @@ fn need_of_flag(name: &str) -> Option<Need> {
         "date_timezone_offset" => Need::DateTimezoneOffset,
         "date_timezone_context" => Need::DateTimezoneContext,
         "date_local_string" => Need::DateLocalString,
+        "date_utc_string" => Need::DateUtcString,
         "object_integrity" => Need::ObjectIntegrity,
         "date" => Need::Date,
         "math_round" => Need::MathRound,

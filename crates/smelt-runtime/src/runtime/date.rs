@@ -64,7 +64,7 @@ impl SmeltDate {
     //~ by every erased view of it.
     pub fn id(&self) -> usize { self.id }
     //~ `toISOString()`, `Invalid Date` for an invalid time value.
-    pub fn to_iso_string(&self) -> String { let time_ms = self.get_time(); /*@if date_timezone_context*/if let Some(zone) = self.zone() { return smelt_date_context_iso(time_ms, zone); } /*@end*/ if time_ms.is_finite() { chrono::DateTime::<chrono::Utc>::from_timestamp_millis(time_ms as i64).map(|date| date.to_rfc3339_opts(chrono::SecondsFormat::Millis, true)).unwrap_or_else(|| "Invalid Date".to_owned()) } else { "Invalid Date".to_owned() } }
+    pub fn to_iso_string(&self) -> String { let time_ms = self.get_time(); /*@if date_timezone_context*/if let Some(zone) = self.zone() { return smelt_date_context_iso(time_ms, zone); } /*@end*/ smelt_date_iso_string(time_ms) }
 }
 
 //~ Emit `DateLike`, the trait a `D extends Date` parameter lifts to
@@ -138,6 +138,46 @@ impl SmeltFromUnknown for SmeltDate {
 
 // @smelt:item-end
 
+// The calendar fields of a time value, and its texts in UTC.
+// @smelt:item smelt_date_utc when date_fields
+/// The UTC date and time of the time value `t`, and how many years before `t`
+/// it lies: `chrono` stops at the year 262142 and a `Date` at 275760, so past
+/// 8.2e15 it is the date 40 times 400 years nearer, where the calendar is the same.
+fn smelt_date_utc(t: i64) -> Option<(chrono::DateTime<chrono::Utc>, i32)> {
+    let cycles = if t.abs() > 8_200_000_000_000_000 { 40 * t.signum() as i32 } else { 0 };
+    chrono::DateTime::from_timestamp_millis(t - i64::from(cycles) * 12_622_780_800_000).map(|date| (date, cycles * 400))
+}
+/// The ISO text of `date`, which stands for the date `years` later. A year of more
+/// than four digits or before 0 has a sign and six digits.
+fn smelt_date_iso_text<Z: chrono::TimeZone>(date: &chrono::DateTime<Z>, years: i32, zulu: bool) -> String where Z::Offset: ::std::fmt::Display {
+    let text = date.to_rfc3339_opts(chrono::SecondsFormat::Millis, zulu);
+    let year = chrono::Datelike::year(date) + years;
+    if (0..=9999).contains(&year) { return text; }
+    let after_year = text.len() - if zulu { "-01-01T00:00:00.000Z".len() } else { "-01-01T00:00:00.000+00:00".len() };
+    format!("{year:+07}{}", &text[after_year..])
+}
+/// `toISOString()` of a time value, `Invalid Date` for an invalid one.
+#[allow(dead_code)]
+fn smelt_date_iso_string(t: f64) -> String {
+    let date = if t.is_finite() { smelt_date_utc(t as i64) } else { None };
+    date.map_or_else(|| "Invalid Date".to_owned(), |(date, years)| smelt_date_iso_text(&date, years, true))
+}
+// @smelt:item-end
+
+// @smelt:item smelt_date_year_text when date_year_text
+/// A year in the texts of a date other than the ISO one: at least four digits,
+/// after a `-` before 0.
+fn smelt_date_year_text(year: i32) -> String { if year < 0 { format!("{year:05}") } else { format!("{year:04}") } }
+// @smelt:item-end
+
+// @smelt:item smelt_date_utc_string when date_utc_string
+/// `toUTCString()` of a time value, `Invalid Date` for an invalid one.
+fn smelt_date_utc_string(t: f64) -> String {
+    let date = if t.is_finite() { smelt_date_utc(t as i64) } else { None };
+    date.map_or_else(|| "Invalid Date".to_owned(), |(date, years)| format!("{} {} {}", date.format("%a, %d %b"), smelt_date_year_text(chrono::Datelike::year(&date) + years), date.format("%H:%M:%S GMT")))
+}
+// @smelt:item-end
+
 // Local time. ECMA-262 states every local-time `Date` operation through two
 // conversions of the time value (21.4.1.25 LocalTime, 21.4.1.26 UTC): a
 // getter reads its field from `LocalTime(t)`, a setter or `new Date(y, m, ..)`
@@ -156,7 +196,7 @@ fn smelt_date_local_offset(t: i64) -> Option<i32> { smelt_date_offset_in(t, &chr
 #[allow(dead_code)]
 fn smelt_date_local_time(t: f64) -> f64 { if !t.is_finite() { return f64::NAN; } smelt_date_local_offset(t as i64).map_or(f64::NAN, |offset| t + f64::from(offset * 1000)) }
 /// The offset at a UTC instant in the selected zone.
-fn smelt_date_offset_in(t: i64, zone: &impl chrono::TimeZone) -> Option<i32> { use chrono::Offset as _; chrono::DateTime::<chrono::Utc>::from_timestamp_millis(t).map(|utc| zone.offset_from_utc_datetime(&utc.naive_utc()).fix().local_minus_utc()) }
+fn smelt_date_offset_in(t: i64, zone: &impl chrono::TimeZone) -> Option<i32> { use chrono::Offset as _; smelt_date_utc(t).map(|(utc, _)| zone.offset_from_utc_datetime(&utc.naive_utc()).fix().local_minus_utc()) }
 //~ A wall-clock time the zone skips (the spring-forward gap) is read with the
 //~ offset in effect before the transition, and one it repeats (the fall-back
 //~ hour) as its earlier instant, the larger offset, as the specification
@@ -169,11 +209,9 @@ fn smelt_date_utc_offset_for_local(t: i64) -> Option<i32> { smelt_date_wall_offs
 #[allow(dead_code)]
 fn smelt_date_utc_from_local(t: i64) -> i64 { if t == i64::MIN { return t; } smelt_date_utc_offset_for_local(t).map_or(i64::MIN, |offset| t - i64::from(offset) * 1000) }
 /// The offset used to interpret wall-clock fields in the selected zone.
-//~ `chrono` stops at the year 262142 and a `Date` at 275760: past 8.2e15 the offset
-//~ is the one 40 times 400 years nearer, where the calendar is the same.
-//~ It also calls the second after a repeated hour repeated: the earlier instant
+//~ `chrono` also calls the second after a repeated hour repeated: the earlier instant
 //~ counts only if its offset is in effect there.
-fn smelt_date_wall_offset_in(t: i64, zone: &impl chrono::TimeZone) -> Option<i32> { use chrono::Offset as _; let t = if t.abs() > 8_200_000_000_000_000 { t - t.signum() * 40 * 12_622_780_800_000 } else { t }; let naive = chrono::DateTime::<chrono::Utc>::from_timestamp_millis(t)?.naive_utc(); match zone.offset_from_local_datetime(&naive) { chrono::LocalResult::Single(local) => Some(local.fix().local_minus_utc()), chrono::LocalResult::Ambiguous(first, second) => { let (first, second) = (first.fix().local_minus_utc(), second.fix().local_minus_utc()); let earlier = first.max(second); if smelt_date_offset_in(t - i64::from(earlier) * 1000, zone) == Some(earlier) { Some(earlier) } else { Some(first.min(second)) } }, chrono::LocalResult::None => naive.checked_sub_signed(chrono::TimeDelta::days(1)).map(|before| zone.offset_from_utc_datetime(&before).fix().local_minus_utc()) } }
+fn smelt_date_wall_offset_in(t: i64, zone: &impl chrono::TimeZone) -> Option<i32> { use chrono::Offset as _; let naive = smelt_date_utc(t)?.0.naive_utc(); match zone.offset_from_local_datetime(&naive) { chrono::LocalResult::Single(local) => Some(local.fix().local_minus_utc()), chrono::LocalResult::Ambiguous(first, second) => { let (first, second) = (first.fix().local_minus_utc(), second.fix().local_minus_utc()); let earlier = first.max(second); if smelt_date_offset_in(t - i64::from(earlier) * 1000, zone) == Some(earlier) { Some(earlier) } else { Some(first.min(second)) } }, chrono::LocalResult::None => naive.checked_sub_signed(chrono::TimeDelta::days(1)).map(|before| zone.offset_from_utc_datetime(&before).fix().local_minus_utc()) } }
 // @smelt:item-end
 
 // @smelt:item smelt_date_from_parts when date_from_parts
@@ -227,8 +265,8 @@ fn smelt_date_epoch_ms(time: f64) -> Option<i64> {
 
 /// Format an instant in the date's zone, retaining even a zero UTC offset.
 fn smelt_date_context_iso(t: f64, zone: chrono_tz::Tz) -> String {
-    let utc = smelt_date_epoch_ms(t).and_then(chrono::DateTime::<chrono::Utc>::from_timestamp_millis);
-    utc.map_or_else(|| "Invalid Date".to_owned(), |date| date.with_timezone(&zone).to_rfc3339_opts(chrono::SecondsFormat::Millis, false))
+    let utc = smelt_date_epoch_ms(t).and_then(smelt_date_utc);
+    utc.map_or_else(|| "Invalid Date".to_owned(), |(date, years)| smelt_date_iso_text(&date.with_timezone(&zone), years, false))
 }
 // @smelt:item-end
 
@@ -296,5 +334,5 @@ fn smelt_zoned_date_method(object: &SmeltObject, name: &str) -> Option<SmeltUnkn
 }
 // @smelt:end
 /// The common date formatter, parameterized by the time zone's name and offsets.
-fn smelt_date_string_in(t: i64, style: &str, zone_id: impl FnOnce() -> String, offset_at: impl Fn(i64) -> Option<i32>) -> String { use chrono::{Datelike as _, Timelike as _}; let Some(utc) = chrono::DateTime::<chrono::Utc>::from_timestamp_millis(t) else { return "Invalid Date".to_owned(); }; let offset = offset_at(t).unwrap_or(0); let Some(local) = utc.naive_utc().checked_add_signed(chrono::TimeDelta::seconds(i64::from(offset))) else { return "Invalid Date".to_owned(); }; let minutes = offset / 60; let zone = || format!("GMT{}{:02}{:02} ({})", if minutes < 0 { '-' } else { '+' }, minutes.unsigned_abs() / 60, minutes.unsigned_abs() % 60, smelt_date_zone_long_name(utc, offset, &zone_id(), &offset_at)); let date = local.format("%a %b %d %Y").to_string(); let time = local.format("%H:%M:%S").to_string(); let locale_date = format!("{}/{}/{}", local.month(), local.day(), local.year()); let hour12 = match local.hour() % 12 { 0 => 12, hour => hour }; let locale_time = format!("{hour12}:{:02}:{:02} {}", local.minute(), local.second(), if local.hour() < 12 { "AM" } else { "PM" }); match style { "date" => date, "time" => format!("{time} {}", zone()), "locale" => format!("{locale_date}, {locale_time}"), "locale_date" => locale_date, "locale_time" => locale_time, _ => format!("{date} {time} {}", zone()) } }
+fn smelt_date_string_in(t: i64, style: &str, zone_id: impl FnOnce() -> String, offset_at: impl Fn(i64) -> Option<i32>) -> String { use chrono::{Datelike as _, Timelike as _}; let Some((utc, years)) = smelt_date_utc(t) else { return "Invalid Date".to_owned(); }; let offset = offset_at(t).unwrap_or(0); let Some(local) = utc.naive_utc().checked_add_signed(chrono::TimeDelta::seconds(i64::from(offset))) else { return "Invalid Date".to_owned(); }; let minutes = offset / 60; let zone = || format!("GMT{}{:02}{:02} ({})", if minutes < 0 { '-' } else { '+' }, minutes.unsigned_abs() / 60, minutes.unsigned_abs() % 60, smelt_date_zone_long_name(utc, offset, &zone_id(), &offset_at)); let year = local.year() + years; let date = format!("{} {}", local.format("%a %b %d"), smelt_date_year_text(year)); let time = local.format("%H:%M:%S").to_string(); let locale_date = format!("{}/{}/{}", local.month(), local.day(), if year > 0 { year } else { 1 - year }); let hour12 = match local.hour() % 12 { 0 => 12, hour => hour }; let locale_time = format!("{hour12}:{:02}:{:02} {}", local.minute(), local.second(), if local.hour() < 12 { "AM" } else { "PM" }); match style { "date" => date, "time" => format!("{time} {}", zone()), "locale" => format!("{locale_date}, {locale_time}"), "locale_date" => locale_date, "locale_time" => locale_time, _ => format!("{date} {time} {}", zone()) } }
 // @smelt:item-end

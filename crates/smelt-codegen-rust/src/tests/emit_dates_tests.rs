@@ -204,6 +204,7 @@ const context = tz("Pacific/Midway");
 /// Old requirement: reconstruct an instant from wall-clock fields, choosing
 /// the earlier offset in a fold and stepping through gaps minute by minute.
 /// New requirement: format the stored instant directly in its named zone.
+/// The date is then written by the one ISO writer, which also knows far years.
 /// Node's `@date-fns/tz` 1.4.1 distinguishes the two 01:30 instants in the
 /// `date_timezone_context` fixture with different ISO offsets.
 #[test]
@@ -228,7 +229,7 @@ const iso = result.toISOString();
     );
     assert!(
         source.contains(
-            "date.with_timezone(&zone).to_rfc3339_opts(chrono::SecondsFormat::Millis, false)"
+            "smelt_date_iso_text(&date.with_timezone(&zone), years, false)"
         ),
         "{source}"
     );
@@ -386,6 +387,11 @@ return;
 /// Corrected expectation (`value as number`). Old requirement: the cast refuses
 /// `null`. New requirement: `setFullYear` converts whatever it is given, so `null` is
 /// year 0, as in JavaScript (`cast_to_number` fixture).
+///
+/// Corrected expectation (far years). Old requirement: a getter read `chrono`'s date
+/// of the time value, which there is none of past the year 262142, so the field was
+/// `NaN`. New requirement: it reads `smelt_date_utc`, which gives a date a whole number
+/// of calendar cycles nearer and the years to add, as Node's values (`date_texts`).
 #[test]
 fn emits_date_getters_and_setters_for_erased_datearg_surfaces() {
     let source = source_for(
@@ -404,7 +410,7 @@ export function yearRoundTrip(value: unknown): number {
 let date: SmeltDate = SmeltDate::new((0.0) as f64);
 let _smelt_tmp_3: f64 = smelt_unknown_to_number(&value);
 let _smelt_tmp_4: f64 = (date).set_time(smelt_time_value((smelt_date_utc_from_local({ use chrono::{Datelike as _, Timelike as _}; let smelt_timestamp_ms = (smelt_date_local_time(((date).get_time()) as f64)) as f64; if smelt_timestamp_ms.is_finite() && ((_smelt_tmp_3) as f64).is_finite() { chrono::DateTime::<chrono::Utc>::from_timestamp_millis(smelt_timestamp_ms as i64).and_then(|smelt_date| { let smelt_month_index = smelt_date.month0() as i32; let smelt_normalized_year = (_smelt_tmp_3 as i32) + smelt_month_index.div_euclid(12); let smelt_normalized_month0 = smelt_month_index.rem_euclid(12) as u32; chrono::NaiveDate::from_ymd_opt(smelt_normalized_year, smelt_normalized_month0 + 1, 1).and_then(|smelt_base| smelt_base.and_hms_nano_opt(smelt_date.hour(), smelt_date.minute(), smelt_date.second(), smelt_date.nanosecond())).map(|smelt_base| smelt_base + chrono::Duration::days((smelt_date.day() as i64) - 1)).map(|smelt_date| smelt_date.and_utc()) }).map(|smelt_date| smelt_date.timestamp_millis()).unwrap_or(i64::MIN) } else { i64::MIN } })) as f64)).get_time();
-let _smelt_tmp_5: f64 = { use chrono::Datelike as _; let smelt_timestamp_ms = (smelt_date_local_time(((date).get_time()) as f64)) as f64; if smelt_timestamp_ms.is_finite() { chrono::DateTime::<chrono::Utc>::from_timestamp_millis(smelt_timestamp_ms as i64).map_or(f64::NAN, |smelt_date| smelt_date.year() as f64) } else { f64::NAN } };
+let _smelt_tmp_5: f64 = { use chrono::Datelike as _; let smelt_timestamp_ms = (smelt_date_local_time(((date).get_time()) as f64)) as f64; if smelt_timestamp_ms.is_finite() { smelt_date_utc(smelt_timestamp_ms as i64).map_or(f64::NAN, |(smelt_date, smelt_years)| (smelt_date.year() + smelt_years) as f64) } else { f64::NAN } };
 return _smelt_tmp_5;
 }"
     );
@@ -479,6 +485,11 @@ return date;
 ///
 /// Expectation changed (#472): a closure's body is written by the walker of a
 /// function's, so a choice between two values is one `let`, as it is there.
+///
+/// Corrected expectation (far years). Old requirement: a getter read `chrono`'s date
+/// of the time value, which there is none of past the year 262142, so the field was
+/// `NaN`. New requirement: it reads `smelt_date_utc`, which gives a date a whole number
+/// of calendar cycles nearer and the years to add, as Node's values (`date_texts`).
 #[test]
 fn preserves_erased_date_values_when_retyping_unknown_callback_fields() {
     // Expectation changed (#653, typed view of an erased function): a
@@ -531,7 +542,7 @@ _smelt_tmp_1
 });
 let _smelt_tmp_3 = ::std::rc::Rc::new(|closure_arg_0: SmeltDate, closure_arg_1: &SmeltList<JsString>| {
 let mut _smelt_tmp_4: SmeltList<JsString>;
-let _smelt_tmp_2: f64 = { use chrono::Datelike as _; let smelt_timestamp_ms = (smelt_date_local_time(((closure_arg_0).get_time()) as f64)) as f64; if smelt_timestamp_ms.is_finite() { chrono::DateTime::<chrono::Utc>::from_timestamp_millis(smelt_timestamp_ms as i64).map_or(f64::NAN, |smelt_date| smelt_date.day() as f64) } else { f64::NAN } };
+let _smelt_tmp_2: f64 = { use chrono::Datelike as _; let smelt_timestamp_ms = (smelt_date_local_time(((closure_arg_0).get_time()) as f64)) as f64; if smelt_timestamp_ms.is_finite() { smelt_date_utc(smelt_timestamp_ms as i64).map_or(f64::NAN, |(smelt_date, smelt_years)| smelt_date.day() as f64) } else { f64::NAN } };
 let _smelt_tmp_3: bool = _smelt_tmp_2 == 1.0;
 let _smelt_tmp_4: SmeltList<JsString> = if _smelt_tmp_3 { closure_arg_1.clone() } else { SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![]; smelt_list_items }) };
 _smelt_tmp_4

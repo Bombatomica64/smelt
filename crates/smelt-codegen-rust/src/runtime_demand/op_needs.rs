@@ -359,7 +359,7 @@ impl RuntimeDemand {
                 self.add(Need::DateLocalString);
             }
             Rvalue::DateToUtcString { .. } => {
-                self.add(Need::DepChrono);
+                self.add(Need::DateUtcString);
             }
             Rvalue::DateFromParts { zone, .. }
             | Rvalue::DateGetPart { zone, .. }

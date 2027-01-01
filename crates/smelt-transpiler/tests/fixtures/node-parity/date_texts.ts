@@ -60,3 +60,13 @@ for (let round = 1; round <= 40000; round++) {
   }
   if (round % 4000 === 0) console.log(round, valid, sum);
 }
+
+// Dates far from now: years of more than four digits, before 0, and past 262142.
+for (const time of [8.64e15, 8.3e15, 253402300800000, 253402300799999, -62167219200000, -62167219200001, -62198755200000, -8.3e15, -8.64e15]) {
+  const far = new Date(time);
+  const text = far.toISOString();
+  const held: unknown = far;
+  console.log(text, JSON.stringify([held]), Date.parse(text) === time, far.toUTCString());
+  console.log(far.toDateString(), far.toLocaleString(), far.getTimezoneOffset(), far.getUTCFullYear(), far.getUTCDay());
+  console.log(far.getFullYear(), far.getMonth(), far.getDate(), far.getDay(), far.getHours(), far.getMinutes(), far);
+}

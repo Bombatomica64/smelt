@@ -206,6 +206,8 @@ declare_needs! {
     ObjectIntegrity,
     /// The local-time `Date` string methods (`smelt_date_local_string`).
     DateLocalString,
+    /// `Date.prototype.toUTCString`.
+    DateUtcString,
     /// The `Date` host class.
     Date,
     /// JavaScript `Math.round`.
@@ -1026,6 +1028,7 @@ const REQUIRES: &[(Need, &[Need])] = &[
     (Need::ObjectIntegrity, &[Need::Unknown, Need::ObjectIds]),
     (Need::DateLocalTime, &[Need::DepChrono]),
     (Need::DateLocalString, &[Need::DateLocalTime]),
+    (Need::DateUtcString, &[Need::DepChrono]),
     (
         Need::DateTimezoneContext,
         &[
