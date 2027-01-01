@@ -107,7 +107,7 @@ fn smelt_py_exception_name(classes: &'static [&'static str]) -> &'static str {
     name
 }
 
-/// The two texts a constructor argument of an exception is ever shown as.
+/// A constructor argument of an exception: the two texts it is shown as.
 #[derive(Clone, Debug)]
 #[allow(dead_code)]
 pub struct SmeltPyExceptionArg {
@@ -115,7 +115,32 @@ pub struct SmeltPyExceptionArg {
     text: String,
     //~ `repr(arg)`.
     repr: String,
+// @smelt:if py_exception_values
+    //~ The argument itself. `None` for one that the runtime made of a text,
+    //~ which is that text.
+    value: Option<SmeltPyValue>,
+// @smelt:end
 }
+
+/// A key that a `KeyError` is raised for: the value, or what its type argument made
+/// of it.
+#[allow(dead_code)]
+trait SmeltPyErrorKey {
+    fn key_arg(&self) -> SmeltPyExceptionArg;
+}
+impl<K: SmeltPyRepr/*@if py_exception_values*/ + SmeltPyTyped/*@end*/> SmeltPyErrorKey for K {
+    fn key_arg(&self) -> SmeltPyExceptionArg { SmeltPyException::typed_arg(self) }
+}
+impl SmeltPyErrorKey for SmeltPyExceptionArg {
+    fn key_arg(&self) -> Self { self.clone() }
+}
+
+// @smelt:if py_exception_values
+#[allow(dead_code)]
+impl SmeltPyExceptionArg {
+    fn value(&self) -> SmeltPyValue { self.value.clone().unwrap_or_else(|| SmeltPyValue::Str(self.text.clone())) }
+}
+// @smelt:end
 
 #[allow(dead_code)]
 impl SmeltPyException {
@@ -147,8 +172,20 @@ impl SmeltPyException {
 
     //~ One constructor argument, kept as its `str` and its `repr`.
     fn arg<T: SmeltPyRepr + ?Sized>(value: &T) -> SmeltPyExceptionArg {
-        SmeltPyExceptionArg { text: value.py_str(), repr: value.py_repr() }
+        SmeltPyExceptionArg { text: value.py_str(), repr: value.py_repr()/*@if py_exception_values*/, value: None/*@end*/ }
     }
+
+    //~ [`Self::arg`], of a value that is no text.
+    fn typed_arg<T: SmeltPyRepr/*@if py_exception_values*/ + SmeltPyTyped/*@end*/>(value: &T) -> SmeltPyExceptionArg {
+        SmeltPyExceptionArg { /*@if py_exception_values*/value: Some(value.clone().into_py_value()), /*@end*/..Self::arg(value) }
+    }
+// @smelt:if py_exception_values
+
+    //~ [`Self::arg`], of a value of no static type.
+    fn arg_value(value: SmeltPyValue) -> SmeltPyExceptionArg {
+        SmeltPyExceptionArg { text: value.py_str(), repr: value.py_repr(), value: Some(value) }
+    }
+// @smelt:end
 
     //~ The exception a caught error carries. An error raised without a Python
     //~ class keeps its message as its one argument and has no class.
@@ -185,7 +222,7 @@ impl SmeltPyException {
     //~ is its message.
     fn from_message(text: String) -> Self {
         let repr = text.py_repr();
-        Self { classes: &[], args: vec![SmeltPyExceptionArg { text, repr }].into(), instance: None, /*@if py_exception_context*/context: SmeltPyExceptionContext::default(), /*@end*//*@if py_os_error*/system: None, /*@end*//*@if py_process*/process: None, /*@end*/}
+        Self { classes: &[], args: vec![SmeltPyExceptionArg { text, repr/*@if py_exception_values*/, value: None/*@end*/ }].into(), instance: None, /*@if py_exception_context*/context: SmeltPyExceptionContext::default(), /*@end*//*@if py_os_error*/system: None, /*@end*//*@if py_process*/process: None, /*@end*/}
     }
 
     //~ Whether an `except` clause naming `classes` catches this exception.
@@ -307,11 +344,15 @@ impl SmeltPyException {
             .map_or_else(|| SmeltPyExceptionArgs(self.args.clone()/*@if py_os_error*/, self.system.clone()/*@end*/), |instance| instance.py_args())
     }
 
+// @smelt:if py_exception_values
     //~ `e.value` of a `StopIteration`: its first argument, or `None` when it
     //~ was raised without one.
-    fn value(&self) -> SmeltPyExceptionArg {
-        self.args().0.first().cloned().unwrap_or_else(|| SmeltPyExceptionArg { text: "None".to_owned(), repr: "None".to_owned() })
-    }
+    fn value(&self) -> SmeltPyValue { self.args().0.first().map_or(SmeltPyValue::None, SmeltPyExceptionArg::value) }
+// @smelt:if smelt_list
+    //~ The items of `e.args`.
+    fn values(&self) -> SmeltList<SmeltPyValue> { SmeltList::new(self.args().0.iter().map(SmeltPyExceptionArg::value).collect()) }
+// @smelt:end
+// @smelt:end
 
     //~ `repr(e.args)`: the tuple of the arguments' `repr`s.
     fn args_repr(&self) -> String {
@@ -369,23 +410,6 @@ impl IntoSmeltUnknown for SmeltPyExceptionArgs {
 impl ::std::fmt::Display for SmeltPyExceptionArgs {
     fn fmt(&self, formatter: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
         formatter.write_str(&self.py_repr())
-    }
-}
-
-//~ One argument of an exception (`StopIteration.value`), which has no static
-//~ type: its `str` and `repr` are all it offers.
-impl SmeltPyRepr for SmeltPyExceptionArg {
-    fn py_repr(&self) -> String {
-        self.repr.clone()
-    }
-    fn py_str(&self) -> String {
-        self.text.clone()
-    }
-}
-
-impl ::std::fmt::Display for SmeltPyExceptionArg {
-    fn fmt(&self, formatter: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
-        formatter.write_str(&self.text)
     }
 }
 
@@ -613,10 +637,10 @@ fn smelt_py_os_error_about(error: &::std::io::Error, file: Option<String>, other
     };
     let shown = error.to_string();
     let reason = shown.split(" (os error").next().unwrap_or_default();
-    let missing = SmeltPyExceptionArg { text: "None".to_owned(), repr: "None".to_owned() };
+    let missing = SmeltPyExceptionArg { text: "None".to_owned(), repr: "None".to_owned()/*@if py_exception_values*/, value: Some(SmeltPyValue::None)/*@end*/ };
     let about = |name: Option<String>| name.map_or_else(|| missing.clone(), |name| SmeltPyException::arg(&name));
     let number = number.to_string();
-    let mut args = vec![SmeltPyExceptionArg { text: number.clone(), repr: number }, SmeltPyException::arg(&reason.to_owned())];
+    let mut args = vec![SmeltPyExceptionArg { text: number.clone(), repr: number/*@if py_exception_values*/, value: None/*@end*/ }, SmeltPyException::arg(&reason.to_owned())];
     if file.is_some() { args.extend([about(file), missing.clone(), about(other)]); }
     if is_path && let Some(path) = args.get_mut(2) { path.repr = format!("PosixPath({})", path.repr); }
     SmeltPyException::new(&["OSError", "Exception", "BaseException"], args).into_error()

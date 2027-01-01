@@ -237,3 +237,13 @@ fn containers_of_any_given() -> TestResult {
 fn json_of_dynamic_named_tuples() -> TestResult {
     verified_program("json_of_dynamic_named_tuples").map(drop)
 }
+
+/// Behaviour, against `CPython`: the items of an exception's `args` and the
+/// `value` of a `StopIteration` are what was raised or returned, in a slot of a
+/// type, in a test, in `==` and as a key, for an exception of the program, a
+/// builtin one and one that the runtime raises. A generic function used to
+/// print another number for the value of a generator.
+#[test]
+fn exception_argument_values() -> TestResult {
+    verified_program("exception_argument_values").map(drop)
+}

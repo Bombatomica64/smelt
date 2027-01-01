@@ -367,6 +367,8 @@ declare_needs! {
     PyException,
     /// The `__context__` of Python exceptions.
     PyExceptionContext,
+    /// The arguments of Python exceptions as values, beside their texts.
+    PyExceptionValues,
     /// The class and the traceback of a Python exception as values.
     PyExceptionClass,
     /// Python's coroutines, tasks and event loop.
@@ -832,6 +834,7 @@ const REQUIRES: &[(Need, &[Need])] = &[
     (Need::PyException, &[Need::PyRepr]),
     (Need::PyExceptionClass, &[Need::PyException]),
     (Need::PyExceptionContext, &[Need::PyException]),
+    (Need::PyExceptionValues, &[Need::PyException, Need::PyValue]),
     (Need::PyTask, &[Need::PyException, Need::Timers]),
     (Need::Record, &[Need::ObjectIds, Need::Slots]),
     (Need::PythonDivision, &[Need::PyException]),

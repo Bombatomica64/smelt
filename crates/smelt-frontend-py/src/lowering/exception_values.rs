@@ -41,11 +41,16 @@ impl ModuleBuilder<'_> {
         Some(body.push_expr(HirExpr { kind: ExprKind::PyExceptionClassOf { exception }, ty, span }))
     }
 
-    /// Lower `e.__class__` and `e.__context__` of an exception, and nothing else.
+    /// Lower `e.__class__` and `e.__context__` of an exception, `e.args` where the program
+    /// reads them as values, and nothing else.
     fn exception_own_attribute(&mut self, value: smelt_hir::ExprId, attr: &ruff_python_ast::ExprAttribute, body: &mut Body) -> Option<smelt_hir::ExprId> {
         let span = self.span(attr.range);
         match attr.attr.as_str() {
             "__class__" => self.exception_class_of(value, span, body),
+            "args" if attr.ctx.is_load() && self.keeps_exception_arguments() => {
+                let exception = self.raised_exception(value, span, body)?;
+                Some(self.exception_argument_values(exception, true, span, body))
+            }
             "__context__" => {
                 let exception = self.raised_exception(value, span, body)?;
                 let held = self.py_exception_type();

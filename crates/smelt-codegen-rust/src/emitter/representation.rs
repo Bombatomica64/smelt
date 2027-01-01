@@ -156,7 +156,6 @@ const fn host_type(class: StdlibClass) -> Option<&'static str> {
         StdlibClass::Headers => "SmeltHeaders",
         StdlibClass::PyException => "SmeltPyException",
         StdlibClass::PyExceptionArgs => "SmeltPyExceptionArgs",
-        StdlibClass::PyExceptionValue => "SmeltPyExceptionArg",
         StdlibClass::PyExceptionClass => "SmeltPyExceptionClass",
         StdlibClass::PyExceptionContext => "SmeltPyExceptionContext",
         StdlibClass::PyTraceback => "SmeltPyTraceback",

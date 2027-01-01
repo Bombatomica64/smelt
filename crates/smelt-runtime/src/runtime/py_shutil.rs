@@ -104,7 +104,7 @@ impl SmeltPyShutil {
         let mut errors = Vec::new();
         Self::tree(src, dst, how, ignore, &mut errors)?;
         if errors.is_empty() { return Ok(()); }
-        Err(SmeltPyException::new(&["Error", "OSError", "Exception", "BaseException"], vec![SmeltPyException::arg(&SmeltList::new(errors))]).into_error())
+        Err(SmeltPyException::new(&["Error", "OSError", "Exception", "BaseException"], vec![SmeltPyException::typed_arg(&SmeltList::new(errors))]).into_error())
     }
     fn copytree<D: AsRef<::std::path::Path> + ToOwned + ?Sized>(src: impl AsRef<::std::path::Path>, dst: &D, symlinks: bool, ignore_dangling_symlinks: bool, dirs_exist_ok: bool) -> Result<D::Owned, Box<dyn ::std::error::Error>> {
         Self::whole_tree(src.as_ref(), dst.as_ref(), SmeltPyTreeCopy { keeps_links: symlinks, ignores_dangling: ignore_dangling_symlinks, dirs_exist_ok }, None)?;

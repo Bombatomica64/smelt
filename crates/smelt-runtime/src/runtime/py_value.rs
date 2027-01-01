@@ -758,7 +758,7 @@ pub trait SmeltPyTyped: Clone + 'static {
     fn smelt_abs(&self) -> Result<SmeltPyValue, Box<dyn ::std::error::Error>> { smelt_py_abs(&self.clone().into_py_value()) }
     // @smelt:end
     //~ The value as a constructor argument an exception keeps.
-    fn smelt_exception_arg(&self) -> SmeltPyExceptionArg { SmeltPyExceptionArg { text: self.smelt_str(), repr: self.smelt_repr() } }
+    fn smelt_exception_arg(&self) -> SmeltPyExceptionArg { SmeltPyExceptionArg { text: self.smelt_str(), repr: self.smelt_repr()/*@if py_exception_values*/, value: Some(self.clone().into_py_value())/*@end*/ } }
 }
 
 // @smelt:if py_typed_dict

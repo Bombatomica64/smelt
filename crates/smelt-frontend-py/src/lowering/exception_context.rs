@@ -12,7 +12,71 @@
 // A coroutine runs above the handlers of what awaits it and a task above none:
 // the runtime keeps what each is handling (`smelt-runtime`, `py_task.rs`).
 
+/// How a program may read the arguments of an exception, by the names it writes. Each
+/// keeps its text; one that is read as a value keeps that too.
+#[derive(Debug, Default, Clone, Copy)]
+struct ExceptionArgumentReads {
+    /// Where an attribute `args` is more than shown.
+    args: usize,
+    /// Whether it reads an attribute `value`.
+    value: bool,
+    /// Whether it names `StopIteration` or `StopAsyncIteration`, which have a `value`.
+    stop: bool,
+}
+
+impl ExceptionArgumentReads {
+    /// Add what the expression `expr` reads, whose parts are read after it.
+    fn read(&mut self, expr: &Expr) {
+        let is_args = |part: &Expr| matches!(part, Expr::Attribute(attribute) if attribute.attr.as_str() == "args" && attribute.ctx.is_load());
+        let shown = match expr {
+            Expr::Call(call) if matches!(expr_simple_name(&call.func), Some("print" | "str" | "repr")) => call.arguments.args.iter().filter(|arg| is_args(arg)).count(),
+            Expr::FString(text) => text.value.elements().filter_map(|part| part.as_interpolation()).filter(|part| is_args(&part.expression)).count(),
+            _ => 0,
+        };
+        // A part that is only shown is taken off before it is counted.
+        self.args = self.args.wrapping_sub(shown).wrapping_add(usize::from(is_args(expr)));
+        self.value |= matches!(expr, Expr::Attribute(attribute) if attribute.attr.as_str() == "value");
+        self.stop |= matches!(expr_simple_name(expr), Some("StopIteration" | "StopAsyncIteration"));
+    }
+
+    /// Add those of another module.
+    const fn add(&mut self, other: Self) {
+        self.args = self.args.wrapping_add(other.args);
+        self.value |= other.value;
+        self.stop |= other.stop;
+    }
+}
+
 impl ModuleBuilder<'_> {
+    /// Whether the program may read an argument of an exception as a value, and so every
+    /// exception keeps its arguments.
+    fn keeps_exception_arguments(&self) -> bool {
+        let reads = self.program_classes.argument_reads;
+        reads.args > 0 || reads.value && reads.stop
+    }
+
+    /// `value` as an argument that an exception keeps.
+    fn kept_exception_argument(&mut self, value: smelt_hir::ExprId, body: &mut Body) -> Result<smelt_hir::ExprId, SmeltError> {
+        if !self.keeps_exception_arguments() {
+            return Ok(value);
+        }
+        let any = self.python_value(smelt_hir::ErasureReason::SourceUnknown, Self::expr_span(body, value), "an argument of an exception");
+        self.at_dynamic_slot(value, any, body)
+    }
+
+    /// The arguments of `exception` as values: all of them, or the first, which is the
+    /// `value` of a `StopIteration`.
+    fn exception_argument_values(&mut self, exception: smelt_hir::ExprId, all: bool, span: Span, body: &mut Body) -> smelt_hir::ExprId {
+        let any = self.python_value(smelt_hir::ErasureReason::SourceUnknown, span, "an argument of an exception");
+        let ty = if all { self.intern_type(Type::List(any)) } else { any };
+        let read = body.push_expr(HirExpr { kind: ExprKind::PyExceptionValue { exception, all }, ty, span });
+        if !all {
+            return read;
+        }
+        let whole = self.tuple_of_items(read, body);
+        self.items_view(whole, None, body)
+    }
+
     /// Whether the program reads the `__context__` of an exception.
     fn names_exception_context(&self) -> bool {
         self.program_classes.names_context

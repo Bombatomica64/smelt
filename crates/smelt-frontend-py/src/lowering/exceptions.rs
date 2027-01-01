@@ -447,7 +447,7 @@ impl ModuleBuilder<'_> {
             let given = self.expression(arg, body)?;
             let value = self.whole_tuple(given, body);
             self.require_exception_arg_text(value, arg.range(), body)?;
-            lowered.push(value);
+            lowered.push(self.kept_exception_argument(value, body)?);
         }
         Ok(lowered)
     }
@@ -544,7 +544,8 @@ impl ModuleBuilder<'_> {
             };
             // `OSError` leaves its arguments to an `__init__` of the program.
             if !of_os_error {
-                packed_reads.push(body.push_expr(HirExpr { kind: ExprKind::Local(local), ty, span }));
+                let read = body.push_expr(HirExpr { kind: ExprKind::Local(local), ty, span });
+                packed_reads.push(self.kept_exception_argument(read, body)?);
             }
             let given = body.push_expr(HirExpr { kind: ExprKind::Local(local), ty, span });
             passed.push(declared.next().map_or(Ok(given), |slot| self.float_at_slot(given, slot, body))?);
@@ -631,7 +632,6 @@ impl ModuleBuilder<'_> {
                 Some(
                     smelt_stdlib::PY_EXCEPTION_CLASS_NAME
                         | smelt_stdlib::PY_EXCEPTION_ARGS_CLASS_NAME
-                        | smelt_stdlib::PY_EXCEPTION_VALUE_CLASS_NAME
                 )
             )),
             _ => Step::Found,
@@ -1168,11 +1168,11 @@ impl ModuleBuilder<'_> {
     /// and `e.value`, a `StopIteration`'s first argument or `None` (what an
     /// exhausted generator returned).
     ///
-    /// `BaseException.args` is `tuple[Any, ...]`, whose elements have no static
-    /// type, so it is the runtime's `SmeltPyExceptionArgs`, a value whose
-    /// `str` and `repr` are those of the tuple and that offers nothing else;
-    /// `StopIteration.value` is `Any`, the runtime's `SmeltPyExceptionArg`,
-    /// likewise text only. (`ty` refuses `.value` on another exception class.)
+    /// `BaseException.args` is `tuple[Any, ...]` and `StopIteration.value` is `Any`.
+    /// In a program that only shows `args` an exception keeps the text of each
+    /// argument alone, and `args` is the runtime's `SmeltPyExceptionArgs`, which has
+    /// the `str` and `repr` of the tuple. (`ty` refuses `.value` on another
+    /// exception class.)
     fn exception_attribute_expr(
         &mut self,
         exception: smelt_hir::ExprId,
@@ -1181,9 +1181,7 @@ impl ModuleBuilder<'_> {
     ) -> Result<smelt_hir::ExprId, SmeltError> {
         let span = self.span(attr.range);
         if attr.attr.as_str() == "value" {
-            let name = self.intern_synthesized_name(smelt_stdlib::PY_EXCEPTION_VALUE_CLASS_NAME);
-            let ty = self.intern_type(Type::Class { name, args: vec![] });
-            return Ok(body.push_expr(HirExpr { kind: ExprKind::PyExceptionValue { exception }, ty, span }));
+            return Ok(self.exception_argument_values(exception, false, span, body));
         }
         if let Some(answer) = self.exception_own_attribute(exception, attr, body) {
             return Ok(answer);

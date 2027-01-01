@@ -110,6 +110,6 @@ fn smelt_py_linked_read<T: Clone>(list: &SmeltList<T>, index: i64) -> Result<T, 
 
 // @smelt:item smelt_py_key_error when python_dict_read
 /// The `KeyError` of a missing `d[key]`, whose one argument is the key.
-fn smelt_py_key_error<K: SmeltPyRepr>(key: &K) -> Box<dyn ::std::error::Error> { SmeltPyException::new(&["KeyError", "LookupError", "Exception", "BaseException"], vec![SmeltPyException::arg(key)]).into_error() }
+fn smelt_py_key_error<K: SmeltPyErrorKey>(key: &K) -> Box<dyn ::std::error::Error> { SmeltPyException::new(&["KeyError", "LookupError", "Exception", "BaseException"], vec![key.key_arg()]).into_error() }
 
 // @smelt:item-end
