@@ -3,7 +3,7 @@
 use super::ConstantTables;
 use crate::testing::{fail, optimized};
 
-/// The names of the globals of `source` that are constant tables.
+/// The names of the globals of `source` that are constant tables, as MIR spells them.
 fn tables(source: &str) -> Vec<String> {
     let mir = optimized(source);
     let tables = ConstantTables::of(&mir);
@@ -50,7 +50,7 @@ fn a_table_is_a_match_where_it_is_only_asked() {
              export function f(key: string): number {{ let sum = 0; {uses} return sum; }}\n"
         );
         assert_eq!(
-            tables(&source) == ["TABLE"],
+            tables(&source) == ["table"],
             case.answer == "match",
             "{}",
             case.name
@@ -69,15 +69,23 @@ export function f(name: string, code: number): boolean {
   return (BY_NAME[name] ?? "") === (BY_CODE.get(code) ?? "") || WORDS.has(name) || BY_CODE.has(code) || name in BY_NAME;
 }
 "#;
-    assert_eq!(
-        tables(source),
-        ["BY_CODE", "BY_NAME", "WORDS"].map(str::to_owned).to_vec()
-    );
+    assert_eq!(tables(source), ["by_name", "by_code", "words"]);
+}
+
+/// A negative number is a constant too, as a key and as a value.
+#[test]
+fn negative_numbers_are_constants() {
+    let source = "const SIGNS = new Map<number, number>([[-1, -0.5], [1, 0.5]]);\n\
+                  export function f(n: number): number { return SIGNS.get(n) ?? 0; }\n";
+    assert_eq!(tables(source), ["signs"]);
 }
 
 /// A use that is no lookup keeps the container.
 #[test]
 fn any_other_use_keeps_the_container() {
+    let asked = "const TABLE: Record<string, number> = { a: 1 };\n\
+                 export function f(key: string): number { return TABLE[key] ?? 0; }\n";
+    assert_eq!(tables(asked), ["table"]);
     for used in [
         "return Object.keys(TABLE).length;",
         "let n = 0; for (const k in TABLE) n += TABLE[k] ?? 0; return n;",
@@ -94,7 +102,7 @@ fn any_other_use_keeps_the_container() {
              export function given(t: Record<string, number>): number {{ t.z = 1; return 1; }}\n\
              export function f(key: string): number {{ {used} }}\n"
         );
-        assert!(!tables(&source).contains(&"TABLE".to_owned()), "{used}");
+        assert!(!tables(&source).contains(&"table".to_owned()), "{used}");
     }
 }
 

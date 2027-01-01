@@ -24,11 +24,12 @@
 
 use std::collections::{BTreeMap, HashMap};
 
+use crate::int_bools::operand_ty;
 use crate::{
     Constant, LocalId, Mir, MirBody, MirFunction, MirGlobal, MirGlobalInit, Operand, Place, Rvalue,
     Statement, Terminator,
 };
-use smelt_hir::{Language, Type, TypeId};
+use smelt_hir::{Language, Type, TypeId, UnaryOp};
 
 /// The most entries a table has: a `match` is compiled arm by arm.
 const MOST_ENTRIES: usize = 1024;
@@ -103,20 +104,27 @@ fn listed(mir: &Mir, global: &MirGlobal) -> Option<ConstantTable> {
         return None;
     };
     let function = mir.function(initializer)?;
-    let value = returned_literal(function)?;
+    let (value, constants) = returned_literal(function)?;
     let types = &mir.types;
     let (key_ty, value_ty) = match types.get(global.ty)? {
         Type::Dict(key, value) | Type::JsMap(key, value) => (*key, Some(*value)),
         Type::Set(key) => (*key, None),
         _ => return None,
     };
-    let key_of = |operand: &Operand| table_key(types.get(key_ty)?, operand);
+    let constant = |operand: &Operand| match operand {
+        Operand::Const(constant) => Some(constant.clone()),
+        Operand::Copy(_) | Operand::Move(_) => constants.get(&operand.local()?).cloned(),
+    };
+    let key_of = |operand: &Operand| table_key(types.get(key_ty)?, &constant(operand)?);
     let mut entries = BTreeMap::new();
     match (value, value_ty) {
         (Rvalue::Dict(items), Some(value_ty)) => {
             for (key, item) in items {
                 // The last value of a key is the one it has.
-                entries.insert(key_of(key)?, Some(table_value(mir, value_ty, item)?));
+                entries.insert(
+                    key_of(key)?,
+                    Some(table_value(mir, value_ty, constant(item)?)?),
+                );
             }
         }
         (Rvalue::Set(items), None) => {
@@ -134,29 +142,44 @@ fn listed(mir: &Mir, global: &MirGlobal) -> Option<ConstantTable> {
         })
 }
 
-/// The value that `function` makes and returns, when that is all it does.
-fn returned_literal(function: &MirFunction) -> Option<&Rvalue> {
+/// The value that `function` makes and returns, when that is all it does, and the constants
+/// it first gives a name (`%0 = -1`).
+fn returned_literal(function: &MirFunction) -> Option<(&Rvalue, HashMap<LocalId, Constant>)> {
     let [block] = function.blocks.as_slice() else {
         return None;
     };
-    let [Statement::Assign { dest, value }] = block.statements.as_slice() else {
+    let [named @ .., Statement::Assign { dest, value }] = block.statements.as_slice() else {
         return None;
     };
     let Some(Terminator::Return(returned)) = &block.terminator else {
         return None;
     };
+    let mut constants = HashMap::new();
+    for statement in named {
+        let Statement::Assign { dest, value } = statement else {
+            return None;
+        };
+        let constant = match value {
+            Rvalue::Use(Operand::Const(constant)) => constant.clone(),
+            Rvalue::Unary {
+                op: UnaryOp::Neg,
+                operand: Operand::Const(Constant::Float(number)),
+            } => Constant::Float(-number),
+            _ => return None,
+        };
+        if constants.insert(*dest, constant).is_some() {
+            return None;
+        }
+    }
     (function.language == Language::TypeScript
         && !function.can_throw
         && !function.is_async
         && returned.local() == Some(*dest))
-    .then_some(value)
+    .then_some((value, constants))
 }
 
-/// `operand` as a key of the type `ty`.
-fn table_key(ty: &Type, operand: &Operand) -> Option<TableKey> {
-    let Operand::Const(constant) = operand else {
-        return None;
-    };
+/// `constant` as a key of the type `ty`.
+fn table_key(ty: &Type, constant: &Constant) -> Option<TableKey> {
     match (ty, constant) {
         (Type::String, Constant::String(text)) => {
             Some(TableKey::Text(text.encode_utf16().collect()))
@@ -175,18 +198,15 @@ fn table_key(ty: &Type, operand: &Operand) -> Option<TableKey> {
     }
 }
 
-/// `operand` as a value of the type `ty`.
-fn table_value(mir: &Mir, ty: TypeId, operand: &Operand) -> Option<Constant> {
-    let Operand::Const(constant) = operand else {
-        return None;
-    };
+/// `constant` as a value of the type `ty`.
+fn table_value(mir: &Mir, ty: TypeId, constant: Constant) -> Option<Constant> {
     matches!(
-        (mir.types.get(ty)?, constant),
+        (mir.types.get(ty)?, &constant),
         (Type::String, Constant::String(_) | Constant::StringUnits(_))
             | (Type::Float, Constant::Float(_))
             | (Type::Bool, Constant::Bool(_))
     )
-    .then(|| constant.clone())
+    .then_some(constant)
 }
 
 /// Takes out of `tables` every global that `body` uses for more than a lookup.
@@ -359,25 +379,27 @@ fn is_looked_up_by(mir: &Mir, body: MirBody<'_>, table: &Operand, key: &Operand)
         .is_some_and(|local| is_key(mir, body, local, key))
 }
 
-/// Whether `key` is of the key type of `table`, or names a property by its text.
+/// Whether `key` is of the key type of `table`, or a number that names a property by its
+/// text.
 fn is_key(mir: &Mir, body: MirBody<'_>, table: LocalId, key: &Operand) -> bool {
     let Some(decl) = body.local_decl(table) else {
         return false;
     };
-    let wanted = match mir.types.get(decl.ty) {
-        Some(Type::Dict(key, _) | Type::JsMap(key, _) | Type::Set(key)) => *key,
+    let (wanted, is_property) = match mir.types.get(decl.ty) {
+        Some(Type::Dict(key, _)) => (*key, true),
+        Some(Type::JsMap(key, _) | Type::Set(key)) => (*key, false),
         _ => return false,
     };
-    match key {
-        Operand::Const(constant) => mir
-            .types
-            .get(wanted)
-            .is_some_and(|ty| table_key(ty, &Operand::Const(constant.clone())).is_some()),
-        Operand::Copy(Place::Local(local)) | Operand::Move(Place::Local(local)) => body
-            .local_decl(*local)
-            .is_some_and(|decl| decl.ty == wanted),
-        Operand::Copy(_) | Operand::Move(_) => false,
+    let wanted_ty = mir.types.get(wanted);
+    if let Operand::Const(constant) = key {
+        return wanted_ty.is_some_and(|ty| table_key(ty, constant).is_some());
     }
+    operand_ty(mir, body, key).is_some_and(|ty| {
+        ty == wanted
+            || (is_property
+                && wanted_ty == Some(&Type::String)
+                && matches!(mir.types.get(ty), Some(Type::Float | Type::Int)))
+    })
 }
 
 #[cfg(test)]

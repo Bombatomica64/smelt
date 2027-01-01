@@ -1,5 +1,5 @@
 // Module tables that are only asked for a key are a `match` in the generated Rust.
-const PRECEDENCE: Record<string, number> = { "||": 1, "&&": 2, "+": 9, "+": 10, "": 0.1, "é*/": -0, "\u{1F600}": NaN };
+const PRECEDENCE: Record<string, number> = { "||": 1, "&&": 2, "+": 10, "": 0.1, "é*/": -0, "\u{1F600}": NaN };
 const STATUS = new Map<number, string>([[200, "OK"], [404, "Not Found"], [-1, "minus"], [0, "zero"], [200, "Fine"]]);
 const KEYWORDS = new Set<string>(["if", "else", "if"]);
 const CODES = new Set([1, 2, 3]);
@@ -34,9 +34,11 @@ const scanner = new Scanner();
 for (const word of ["||", "+", "", "é*/", "\u{1F600}", "if", "on", "off", "a", "nope", "\uD83D"]) console.log(scanner.take(word));
 console.log(scanner.seen, Object.is(PRECEDENCE["é*/"], -0));
 for (const code of [200, 404, -1, 0, -0, NaN, Infinity, 200.5, 1e300, 9007199254740993]) console.log(status(code), STATUS.has(code));
-console.log([0, 1, 2, 2.5, 3].map((code) => CODES.has(code)));
-const pick = (name: "one" | "two") => NAMES[name];
-console.log(pick("one"), pick("two"), NUMERALS[5], NUMERALS[2] ?? "no numeral");
+function known(code: number): boolean { return CODES.has(code); }
+console.log([0, 1, 2, 2.5, 3].map((code) => known(code)));
+function pick(name: "one" | "two"): string { return NAMES[name]; }
+function numeral(n: number): string { return NUMERALS[n] ?? "no numeral"; }
+console.log(pick("one"), pick("two"), numeral(5), numeral(2));
 const closures = ["a", "b"].map((key) => () => PLAIN[key as "a" | "b"]);
 console.log(closures.map((read) => read()));
 

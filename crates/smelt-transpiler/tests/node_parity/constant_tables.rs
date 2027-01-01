@@ -12,7 +12,16 @@ use crate::verified_program;
 #[test]
 fn constant_tables() -> TestResult {
     let program = verified_program("constant_tables", &[])?;
-    for name in ["PRECEDENCE", "STATUS", "KEYWORDS", "CODES", "FLAGS", "PLAIN", "NAMES", "NUMERALS"] {
+    for name in [
+        "PRECEDENCE",
+        "STATUS",
+        "KEYWORDS",
+        "CODES",
+        "FLAGS",
+        "PLAIN",
+        "NAMES",
+        "NUMERALS",
+    ] {
         ensure(
             program.contains(&format!("struct SmeltTable_SMELT_IDENTITY__{name}_"))
                 || program.contains(&format!("struct SmeltTable_{name}_")),
