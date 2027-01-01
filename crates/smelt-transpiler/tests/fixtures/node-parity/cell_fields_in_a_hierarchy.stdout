@@ -1,0 +1,52 @@
+0 23 false 23 {"x":23,"visible":false,"label":"s","kind":23} [ 'x', 'visible', 'label', 'kind' ]
+34 25 false 25 {"x":25,"visible":false,"label":"s","kind":25,"side":3,"hits":1} [ 'x', 'visible', 'label', 'kind', 'side', 'hits' ]
+59 29 false 29 {"x":29,"visible":false,"label":"s","kind":29,"side":59,"hits":1} [
+  'x',     'visible',
+  'label', 'kind',
+  'side',  'hits',
+  'depth'
+]
+0 35 false 35 {"x":35,"visible":false,"label":"s","kind":35,"title":"t"} [ 'x', 'visible', 'label', 'kind', 'title' ]
+Cube {
+  x: 30,
+  visible: false,
+  label: 's',
+  kind: 29,
+  side: 59,
+  hits: 1,
+  depth: 9
+} 1 9 30
+[
+  Shape { x: 23, visible: false, label: 's', kind: 23 },
+  Square {
+    x: 25,
+    visible: false,
+    label: 's',
+    kind: 25,
+    side: 3,
+    hits: 1
+  },
+  Cube {
+    x: 30,
+    visible: false,
+    label: 's',
+    kind: 29,
+    side: 59,
+    hits: 1,
+    depth: 9
+  },
+  Named { x: 35, visible: false, label: 's', kind: 35, title: 't' }
+]
+{ x: 1 }
+11 11 11 5 {"value":11,"size":11,"extra":5}
+99 135 [
+  [ 'x', 99 ],
+  [ 'visible', false ],
+  [ 'label', 's' ],
+  [ 'kind', 25 ],
+  [ 'side', 6 ],
+  [ 'hits', 2 ]
+]
+6 false no
+7 s
+5 5 a true 1

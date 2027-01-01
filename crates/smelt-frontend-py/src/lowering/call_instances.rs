@@ -873,11 +873,9 @@ impl ModuleBuilder<'_> {
 
     /// Add the names of the type parameters in `ty` to `found`.
     fn free_type_params(&self, ty: TypeId, found: &mut std::collections::BTreeSet<String>) {
-        match self.ctx.krate.types.get(ty) {
-            Some(Type::TypeParam { name }) => found.extend(self.ctx.krate.symbols.get(*name).map(str::to_owned)),
-            Some(kind) => kind.children().for_each(|child| self.free_type_params(child, found)),
-            None => {}
-        }
+        self.ctx.krate.types.for_each_part(ty, |_, kind| {
+            found.extend(kind.param().and_then(|name| self.ctx.krate.symbols.get(name)).map(str::to_owned));
+        });
     }
 
     /// The names of the parameters that take a `ParamSpec`'s arguments, in

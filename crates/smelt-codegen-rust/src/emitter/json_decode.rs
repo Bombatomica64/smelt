@@ -68,7 +68,7 @@ mod records;
 use std::collections::HashSet;
 
 use super::*;
-use crate::rust::RustExpr;
+use crate::rust::{FieldInit, RustExpr};
 
 /// Name of the per-type value decoder for a composite `ty`.
 fn decoder_fn_name(ty: TypeId) -> String {
@@ -246,6 +246,9 @@ impl FunctionEmitter<'_> {
                 matches!(self.mir.types.get(*key), Some(Type::String | Type::PyStr))
                     && self.dict_uses_smelt_record(*key)
                     && self.json_decodable(*value, position, judged)
+            }
+            Some(Type::Union(_)) if self.mir.types.is_part_of_itself(ty) && !judged.insert(ty) => {
+                true
             }
             Some(Type::Union(items)) => {
                 items.len() >= 2
@@ -592,7 +595,10 @@ impl FunctionEmitter<'_> {
                 .unwrap_or("field");
             if self.mir.is_index_store(field) {
                 text.push_str(&self.json_open_part_text(interface.name, field.ty, deps));
-                inits.push(format!("{rust_field}: ::std::default::Default::default()"));
+                inits.push(FieldInit::new(
+                    rust_field,
+                    "::std::default::Default::default()",
+                ));
                 continue;
             }
             let facts = self.json_property_facts(interface, field);
@@ -665,7 +671,7 @@ impl FunctionEmitter<'_> {
                  let field_{index} = match object.get({key:?}) {{ {null_arm}Some(field) => {{ {present} }}, None => {absent} }};\n    \
                  path.truncate(mark);\n", null_arm = null_arm.delimited()
             ));
-            inits.push(format!("{rust_field}: field_{index}"));
+            inits.push(FieldInit::new(rust_field, format!("field_{index}")));
         }
         // The object's keys the type does not declare stay the record's
         // (`crate::json_extras`): a by-value record holds them in its hidden
@@ -697,7 +703,10 @@ impl FunctionEmitter<'_> {
             }
             return Ok(text);
         }
-        text.push_str(&format!("    Ok({struct_name} {{ {} }})", inits.join(", ")));
+        text.push_str(&format!(
+            "    Ok({struct_name} {{ {} }})",
+            FieldInit::list(&inits)
+        ));
         Ok(text)
     }
 
@@ -919,6 +928,10 @@ fn smelt_decode_throw(issue: SmeltDecodeIssue) -> Box<dyn ::std::error::Error> {
 
 /// Describe `ty` the way TypeScript spells it, for `expected …` messages.
 pub(crate) fn ts_type_text(mir: &Mir, ty: TypeId) -> String {
+    let declared = mir.types.recursion_name(ty);
+    if let Some(name) = declared.and_then(|name| mir.symbols.get(name)) {
+        return name.to_owned();
+    }
     match mir.types.get(ty) {
         Some(Type::Bool) => "boolean".to_owned(),
         Some(Type::Int) => "integer".to_owned(),

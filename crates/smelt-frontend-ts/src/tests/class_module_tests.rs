@@ -168,7 +168,7 @@ export function invariant(condition: unknown, message: string): asserts conditio
         "invariant",
         "invariant(condition: Unknown, message: String) -> None",
     )?;
-    ensure_exprs!(&ctx, DictLit, PrimitiveCast);
+    ensure_exprs!(&ctx, ErrorNew, PrimitiveCast);
     Ok(())
 }
 

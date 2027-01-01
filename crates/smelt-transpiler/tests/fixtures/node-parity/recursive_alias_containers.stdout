@@ -1,0 +1,11 @@
+a-b-c-d
+3 {
+  kind: 'node',
+  children: [ { kind: 'leaf', value: 1 }, { kind: 'node', children: [Array] } ],
+  label: 'r'
+}
+5 Map(3) {
+  'x' => null,
+  'y' => Map(1) { 'z' => null },
+  's' => Set(1) { null }
+}

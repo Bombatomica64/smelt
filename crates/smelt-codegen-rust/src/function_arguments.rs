@@ -40,7 +40,10 @@
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 
-use smelt_hir::{Absence, ListCallbackOp, Symbol, Type, TypeId, TypeInterner};
+use smelt_hir::{
+    Absence, ListCallbackOp, Rewrite, Symbol, Type, TypeId, TypeInterner, rewritten,
+    rewritten_once, substituted,
+};
 use smelt_mir::{
     BasicBlock, BlockId, BodyOwner, Callee, GlobalProjection, LocalDecl, LocalId, LocalInit,
     LocalKind, Mir, MirBodyMut, Operand, Place, Read, ReadMut, Rvalue, Statement, Terminator,
@@ -180,16 +183,7 @@ fn member_containers(
 
 /// `ty` with each parameter `given` has a type for replaced, interned.
 fn instantiate(types: &mut TypeInterner, ty: TypeId, given: &HashMap<Symbol, TypeId>) -> TypeId {
-    let Some(kind) = types.get(ty).cloned() else {
-        return ty;
-    };
-    if let Type::TypeParam { name } = &kind {
-        return given.get(name).copied().unwrap_or(ty);
-    }
-    match kind.try_map_children(|child| Some(instantiate(types, child, given))) {
-        Some(changed) if changed != kind => types.intern(changed),
-        _ => ty,
-    }
+    substituted(types, ty, given).unwrap_or(ty)
 }
 
 /// One place an operation reads as it stands: the body, the block, the statement
@@ -509,16 +503,10 @@ fn pair_types(
 
 /// `ty` with each type in `slots` replaced, interned.
 fn replaced(types: &mut TypeInterner, ty: TypeId, slots: &HashMap<TypeId, TypeId>) -> TypeId {
-    if let Some(slot) = slots.get(&ty) {
-        return *slot;
-    }
-    let Some(kind) = types.get(ty).cloned() else {
-        return ty;
-    };
-    match kind.try_map_children(|child| Some(replaced(types, child, slots))) {
-        Some(changed) if changed != kind => types.intern(changed),
-        _ => ty,
-    }
+    let made = rewritten(types, ty, |_, part, _| {
+        Rewrite::to_or_parts(slots.get(&part).copied())
+    });
+    made.unwrap_or(ty)
 }
 
 /// The body `owner` of `mir`.
@@ -714,30 +702,28 @@ fn member_types(mir: &Mir, name: Symbol) -> Vec<TypeId> {
 
 /// `ty` with the arguments in `held` of each class in `owners` it mentions
 /// erased, interned.
+#[expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "a walk names the types it is about"
+)]
 fn settle_in(
     types: &mut TypeInterner,
     ty: TypeId,
     (owners, held): (&HashSet<Symbol>, &HashSet<TypeId>),
     memo: &mut HashMap<TypeId, TypeId>,
 ) -> TypeId {
-    if let Some(done) = memo.get(&ty) {
-        return *done;
-    }
-    let Some(kind) = types.get(ty).cloned() else {
-        return ty;
-    };
-    let owned = matches!(&kind, Type::Class { name, .. } if owners.contains(name));
-    let mapped = kind.try_map_children(|child| {
-        Some(if owned && held.contains(&child) {
-            types.intern(Type::Unknown)
-        } else {
-            settle_in(types, child, (owners, held), memo)
-        })
+    let settled = rewritten_once(types, ty, memo, |own, _, kind| match kind {
+        Type::Class { name, args } if owners.contains(name) => {
+            let unknown = own.intern(Type::Unknown);
+            let given = args.iter().copied();
+            Rewrite::PartsOf(Type::Class {
+                name: *name,
+                args: given
+                    .map(|arg| if held.contains(&arg) { unknown } else { arg })
+                    .collect(),
+            })
+        }
+        _ => Rewrite::Parts,
     });
-    let rewritten = match mapped {
-        Some(changed) if changed != kind => types.intern(changed),
-        _ => ty,
-    };
-    memo.insert(ty, rewritten);
-    rewritten
+    settled.unwrap_or(ty)
 }

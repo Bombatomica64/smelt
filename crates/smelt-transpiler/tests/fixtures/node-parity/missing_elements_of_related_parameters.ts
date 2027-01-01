@@ -166,4 +166,7 @@ console.log(chosen(["a"], "b"), chosen([1], 2), united<string, string>(["a"], "b
 console.log(same(["a"], "b"), same([1], 2), inList([1], 2));
 console.log(called(["a"], "b"), called([1], 2), loosened(["a"], "b"), loosened([1], 2), moves(["a"], "b"), moves([1], 2));
 console.log(throughAField({ value: "a" }, ["a"], ["b"]));
+// The caller's own object is the one written.
+const named: Box<string> = { value: "a" };
+console.log(throughAField(named, ["a"], ["b"]), named.value === undefined);
 console.log(grows(["a"], ["b"]));

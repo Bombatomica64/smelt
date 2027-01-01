@@ -1,4 +1,4 @@
-fn range (FuncId(0)) -> Generator<Float, None, None>
+fn range (FuncId(0)) -> Generator<Float, None, None> throws
   locals
     %0 param start: Float
     %1 param end: Float
@@ -26,7 +26,7 @@ fn range (FuncId(0)) -> Generator<Float, None, None>
   bb4:
     return undefined
 
-fn labels (FuncId(1)) -> Generator<String, None, None>
+fn labels (FuncId(1)) -> Generator<String, None, None> throws
   locals
     %0 param count: Float
     %1 user i: Float

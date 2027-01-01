@@ -40,6 +40,15 @@ fn smelt_unknown_structural_eq(left: &SmeltUnknown, right: &SmeltUnknown, seen: 
 //~ and the matching hash both skip them.
 fn smelt_is_own_structural_key(key: impl SmeltJsText) -> bool { let key = key.as_js_str(); !key.eq_str_prefix("__smelt_proto:") && !key.eq_str_prefix("__smelt_method:") && !key.eq_str("__smelt_class") }
 
+/// Whether deep equality compares the property `key` of `object`, whose value is `value`.
+//~
+//~ Two errors are equal by what they say, not by where they were made: the
+//~ text `stack` is left out, and a `cause` that is `undefined` is none.
+fn smelt_is_compared_property(object: &SmeltObject, key: &JsString, value: &SmeltUnknown) -> bool {
+    let of_error = key.eq_str("stack") || (key.eq_str("cause") && matches!(value, SmeltUnknown::Undefined));
+    smelt_is_own_structural_key(key)/*@if define_properties*/ && !smelt_is_hidden_property(object.id, key.as_js_str())/*@end*/ && !(of_error && object.contains_key("__smelt_error"))
+}
+
 fn smelt_object_structural_eq(left: &SmeltObject, right: &SmeltObject, seen: &mut ::std::collections::HashSet<(usize, usize)>) -> bool {
     if left.contains_key("__smelt_date") || right.contains_key("__smelt_date") { let left_date = smelt_unknown_date_value(&SmeltUnknown::Object(left.clone())); let right_date = smelt_unknown_date_value(&SmeltUnknown::Object(right.clone())); return left_date == right_date || (left_date.is_nan() && right_date.is_nan()); }
     if left.id == right.id { return true; }
@@ -61,8 +70,8 @@ fn smelt_object_structural_eq(left: &SmeltObject, right: &SmeltObject, seen: &mu
     //~ clone that keeps its prototype still equals a plain object of the same
     //~ own properties. A prototype-SENSITIVE comparison (`toStrictEqual`) has
     //~ to ask for the prototype explicitly rather than lean on entry counts.
-    let left_entries = left.iter().filter(|(key, _)| smelt_is_own_structural_key(key)/*@if define_properties*/ && !smelt_is_hidden_property(left.id, key.as_js_str())/*@end*/).collect::<Vec<_>>();
-    let right_own = right.iter().filter(|(key, _)| smelt_is_own_structural_key(key)/*@if define_properties*/ && !smelt_is_hidden_property(right.id, key.as_js_str())/*@end*/).count();
+    let left_entries = left.iter().filter(|(key, value)| smelt_is_compared_property(left, key, value)).collect::<Vec<_>>();
+    let right_own = right.iter().filter(|(key, value)| smelt_is_compared_property(right, key, value)).count();
     if left_entries.len() != right_own { return false; }
 // @smelt:if stored_getters
     //~ Deep equality compares what the properties answer: a stored getter runs.
@@ -115,7 +124,7 @@ fn smelt_object_structural_hash<H: ::std::hash::Hasher>(object: &SmeltObject, st
     //~ Mirror the `__smelt_proto:` filter in `smelt_object_structural_eq`:
     //~ `Hash` and `PartialEq` must agree, and prototype-carried members are
     //~ not part of an object's own structural identity.
-    let mut entries = object.iter().filter(|(key, _)| smelt_is_own_structural_key(key)/*@if define_properties*/ && !smelt_is_hidden_property(object.id, key.as_js_str())/*@end*/).collect::<Vec<_>>();
+    let mut entries = object.iter().filter(|(key, value)| smelt_is_compared_property(object, key, value)).collect::<Vec<_>>();
     entries.sort_by(|left, right| left.0.cmp(&right.0));
     entries.len().hash(state);
     for (key, value) in entries { key.hash(state); /*@if stored_getters*/let value = smelt_resolve_accessor(value, || SmeltUnknown::Object(object.clone())); /*@end*/smelt_unknown_structural_hash(&value, state, seen); }

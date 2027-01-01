@@ -78,7 +78,6 @@ impl<'mir> Held<'mir> {
             | Rvalue::GeneratorFromProtocol { .. }
             | Rvalue::GeneratorYielded { .. }
             | Rvalue::GeneratorCompleted { .. }
-            | Rvalue::GeneratorDelegate { .. }
             | Rvalue::AccessorFunction { .. }
             | Rvalue::BindThis { .. }
             | Rvalue::BindOwnThis { .. }
@@ -124,7 +123,7 @@ impl<'mir> Held<'mir> {
             | Rvalue::BlobFromParts { .. }
             | Rvalue::HostModuleCall { .. }
             | Rvalue::TypedArrayNew { .. }
-            | Rvalue::AbortSignalOp { .. }
+            | Rvalue::AbortOp { .. }
             | Rvalue::FastCheckRun { .. } => Self::All,
 
             // It looks at what it works on and holds on to what it is given.
@@ -206,6 +205,9 @@ impl<'mir> Held<'mir> {
             Rvalue::RecordSpread { entries, .. } => {
                 Self::These(entries.iter().map(|(_, held)| held).collect())
             }
+            Rvalue::ErrorNew {
+                values, options, ..
+            } => Self::These(values.iter().chain(options).collect()),
             Rvalue::VitestMockLastResolvedWith { expected, .. } => Self::These([expected].into()),
 
             // It is given none.

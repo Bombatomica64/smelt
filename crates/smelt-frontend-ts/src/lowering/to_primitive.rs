@@ -171,7 +171,7 @@ impl ModuleBuilder<'_> {
         // class the object really is.
         let member = match member {
             DeclaredMember::Method(params)
-                if self.receiver_has_callable_storage_field(ty, name) =>
+                if self.callable_storage_field_answer(ty, name).is_some() =>
             {
                 self.declared_property(ty, name)
                     .unwrap_or(DeclaredMember::Method(params))

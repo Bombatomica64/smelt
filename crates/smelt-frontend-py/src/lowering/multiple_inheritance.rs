@@ -76,14 +76,6 @@ impl ModuleBuilder<'_> {
             || matches!(self.program_classes.hierarchy().written.get(class_name), Some(Some(class)) if classes.contains(class))
     }
 
-    /// The lowered class item named by `class_sym`.
-    fn class_item_named(&self, class_sym: Symbol) -> Option<&Class> {
-        self.ctx.krate.items.iter().find_map(|item| match item {
-            Item::Class(class) if class.name == class_sym => Some(class.as_ref()),
-            _ => None,
-        })
-    }
-
     /// The method resolution order of the lowered class `class_sym`: itself,
     /// then its program ancestors in C3 order. A class whose bases cannot be
     /// linearized was refused when it was declared; it answers itself alone.

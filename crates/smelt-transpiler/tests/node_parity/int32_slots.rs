@@ -1,6 +1,6 @@
 //! `int32` from `"bun"`: slots that hold only proven values.
 
-use crate::common::{TestResult, ensure};
+use crate::common::{TestResult, ensure, some_record_stores};
 use crate::{build_fixture, run_in_zone, verified_program, verify_node_parity};
 
 /// Behaviour, against Node: every kind of store into an int32 slot (a default
@@ -13,9 +13,9 @@ use crate::{build_fixture, run_in_zone, verified_program, verify_node_parity};
 #[test]
 fn int32_stores() -> TestResult {
     let program = verified_program("int32_stores", &[])?;
-    for expected in ["column: i32", "line: Option<i32>", "sides: i32"] {
+    for expected in ["column: i32,", "line: Option<i32>,", "sides: i32,"] {
         ensure(
-            program.contains(expected),
+            some_record_stores(&program, expected),
             format!("missing `{expected}`:\n{program}"),
         )?;
     }
@@ -32,7 +32,8 @@ fn int32_stores() -> TestResult {
 fn int32_containers() -> TestResult {
     let program = verified_program("int32_containers", &[])?;
     ensure(
-        program.contains("column: i32") && program.contains("column: f64"),
+        some_record_stores(&program, "column: i32,")
+            && some_record_stores(&program, "column: f64,"),
         format!("both records keep their own type:\n{program}"),
     )
 }

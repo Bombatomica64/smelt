@@ -145,7 +145,7 @@ fn getter_order() -> TestResult {
     )?;
     let through_host = generated_fn(&program, "through_host")?;
     ensure(
-        through_host.contains("= bag.0.borrow().asked;"),
+        through_host.contains("= bag.0.smelt_cells().asked.get();"),
         format!("a member taken from a host class rules the getter's class out:\n{through_host}"),
     )
 }

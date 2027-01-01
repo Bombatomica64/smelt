@@ -6,7 +6,7 @@
 //! not be read as the `dict[str, int]` it is. Which container that is depends on
 //! what `K` stands for, so it is decided over the whole program: when every
 //! instantiation of `K` is a record key, `dict[K, V]` is a `SmeltRecord<K, V>`
-//! and `K` carries the bounds a record key needs ([`KEY_BOUNDS`]), which each of
+//! and `K` carries the bounds a record key needs ([`RecordKeys::bounds`]), which each of
 //! those instantiations meets. A `K` that also stands for another type keeps the
 //! `SmeltJsMap` a generic key has everywhere else. A `Counter[K]`, a
 //! `defaultdict[K, V]` and an `OrderedDict[K, V]` ask the same of their keys.
@@ -30,7 +30,10 @@ use crate::generic_bindings::{
 use crate::reachable_types::ReachableTypes;
 
 /// The Rust bounds of a type parameter that keys a `SmeltRecord`.
-pub(crate) const KEY_BOUNDS: &str = "Eq + ::std::hash::Hash + SmeltPropertyKey";
+const KEY_BOUNDS: &str = "Eq + ::std::hash::Hash + SmeltPropertyKey";
+/// The same where a set or a container of `collections` is keyed by a type
+/// parameter too.
+const COLLECTION_KEY_BOUNDS: &str = "Eq + ::std::hash::Hash + SmeltPropertyKey + SmeltKey";
 
 /// The program's type parameters that stand only for record keys and end up
 /// keying a dict (module docs).
@@ -38,6 +41,8 @@ pub(crate) const KEY_BOUNDS: &str = "Eq + ::std::hash::Hash + SmeltPropertyKey";
 pub(crate) struct RecordKeys {
     /// Those that key a dict, or are given for one that does.
     keys: HashSet<Symbol>,
+    /// Whether a set or a container of `collections` is keyed by a type parameter.
+    keys_a_collection: bool,
 }
 
 impl RecordKeys {
@@ -48,14 +53,18 @@ impl RecordKeys {
             .iter()
             .all(|function| function.language == Language::Python);
         let mut keys = HashSet::new();
+        let mut collection_keys = HashSet::new();
         for ty in mir.types.all() {
             if let Type::Dict(key, _) = ty {
                 key_params(&mir.types, *key, &mut keys);
             }
+            if let Type::Set(member) = ty {
+                key_params(&mir.types, *member, &mut collection_keys);
+            }
             if let Type::Class { name, args } = ty
                 && let Some(key) = crate::map_key_params::python_key(mir, *name, args)
             {
-                key_params(&mir.types, key, &mut keys);
+                key_params(&mir.types, key, &mut collection_keys);
             }
         }
         if !in_python || keys.is_empty() {
@@ -64,10 +73,22 @@ impl RecordKeys {
         let given = Instantiations::of(mir);
         given.spread_to_sources(&mir.types, &mut keys);
         given.keep_record_keys(&mir.types, &mut keys);
-        Self { keys }
+        Self {
+            keys,
+            keys_a_collection: !collection_keys.is_empty(),
+        }
     }
 
-    /// Whether `name` keys a `SmeltRecord` and so carries [`KEY_BOUNDS`].
+    /// The Rust bounds of a parameter that keys a `SmeltRecord`.
+    pub(crate) const fn bounds(&self) -> &'static str {
+        if self.keys_a_collection {
+            COLLECTION_KEY_BOUNDS
+        } else {
+            KEY_BOUNDS
+        }
+    }
+
+    /// Whether `name` keys a `SmeltRecord` and so carries [`Self::bounds`].
     pub(crate) fn contains(&self, name: Symbol) -> bool {
         self.keys.contains(&name)
     }

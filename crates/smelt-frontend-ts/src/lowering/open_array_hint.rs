@@ -43,14 +43,11 @@
 
 use std::collections::HashMap;
 
-use smelt_hir::{Body, Expr, ExprId, ExprKind, Span, Type, TypeId};
+use smelt_hir::{Body, Expr, ExprId, ExprKind, Span, Step, Type, TypeId};
 
 use super::ModuleBuilder;
 use super::body_arena::BodyArena;
 use super::support::source_spelling;
-
-/// Nesting depth beyond which the type walks below answer conservatively.
-const MAX_DEPTH: usize = 16;
 
 impl ModuleBuilder<'_> {
     /// The type an array literal with elements `items` takes under the
@@ -296,64 +293,33 @@ impl ModuleBuilder<'_> {
     /// keeps the hint, as before this rule (the `g1_nest_vec_*` cases of the
     /// codegen shape grid).
     fn fills_open_slot(&self, ty: TypeId) -> bool {
-        self.type_is_closed(ty, 0) && !self.mentions_function(ty, 0)
+        self.type_is_closed(ty) && !self.mentions_function(ty)
     }
 
     /// Whether `ty` mentions a function type at any depth.
-    fn mentions_function(&self, ty: TypeId, depth: usize) -> bool {
-        if depth > MAX_DEPTH {
-            return true;
-        }
-        let next = depth.saturating_add(1);
-        match self.ctx.krate.types.get(ty) {
-            Some(Type::Function(_)) | None => true,
-            Some(
-                Type::List(item) | Type::Set(item) | Type::Optional(item, _) | Type::Future(item),
-            ) => self.mentions_function(*item, next),
-            Some(Type::Dict(key, value) | Type::JsMap(key, value)) => {
-                self.mentions_function(*key, next) || self.mentions_function(*value, next)
-            }
-            Some(Type::Tuple(items) | Type::Union(items)) => {
-                items.iter().any(|item| self.mentions_function(*item, next))
-            }
-            Some(Type::Class { args, .. }) => {
-                args.iter().any(|arg| self.mentions_function(*arg, next))
-            }
-            Some(_) => false,
-        }
+    fn mentions_function(&self, ty: TypeId) -> bool {
+        self.ctx.krate.types.search(ty, |_, kind| match kind {
+            Type::Function(_) => Step::Found,
+            // What a generator hands out is made by the generator.
+            Type::Generator { .. }
+            | Type::GeneratorResult { .. }
+            | Type::Mapped(_)
+            | Type::IndexedAccess { .. } => Step::Past,
+            _ => Step::Into,
+        })
     }
 
     /// Whether `ty` is free, at every depth, of `Unknown`, `never` and of type
     /// parameters no scope around the literal declares.
-    fn type_is_closed(&self, ty: TypeId, depth: usize) -> bool {
-        if depth > MAX_DEPTH {
-            return false;
-        }
-        let next = depth.saturating_add(1);
-        match self.ctx.krate.types.get(ty) {
-            None | Some(Type::Unknown | Type::Mapped(_) | Type::Never) => false,
-            Some(Type::TypeParam { .. }) => !self.type_param_is_out_of_scope(ty),
-            Some(
-                Type::List(item) | Type::Set(item) | Type::Optional(item, _) | Type::Future(item),
-            ) => self.type_is_closed(*item, next),
-            Some(Type::Dict(key, value) | Type::JsMap(key, value)) => {
-                self.type_is_closed(*key, next) && self.type_is_closed(*value, next)
+    fn type_is_closed(&self, ty: TypeId) -> bool {
+        !self.ctx.krate.types.search(ty, |part, kind| match kind {
+            Type::Unknown | Type::Mapped(_) | Type::Never => Step::Found,
+            Type::TypeParam { .. } => Step::found(self.type_param_is_out_of_scope(part)),
+            Type::Generator { .. } | Type::GeneratorResult { .. } | Type::IndexedAccess { .. } => {
+                Step::Past
             }
-            Some(Type::Tuple(items) | Type::Union(items)) => {
-                items.iter().all(|item| self.type_is_closed(*item, next))
-            }
-            Some(Type::Class { args, .. }) => {
-                args.iter().all(|arg| self.type_is_closed(*arg, next))
-            }
-            Some(Type::Function(function)) => {
-                function
-                    .params
-                    .iter()
-                    .all(|param| self.type_is_closed(*param, next))
-                    && self.type_is_closed(function.return_ty, next)
-            }
-            Some(_) => true,
-        }
+            _ => Step::Into,
+        })
     }
 }
 
@@ -385,37 +351,18 @@ impl ModuleBuilder<'_> {
         let Some(&Type::List(item_ty)) = self.ctx.krate.types.get(lowered) else {
             return None;
         };
-        (!self.mentions_unknown(item_ty, 0)).then_some(item_ty)
+        (!self.mentions_unknown(item_ty)).then_some(item_ty)
     }
 
     /// Whether `ty` mentions `Unknown` at any depth.
-    fn mentions_unknown(&self, ty: TypeId, depth: usize) -> bool {
-        if depth > MAX_DEPTH {
-            return true;
-        }
-        let next = depth.saturating_add(1);
-        match self.ctx.krate.types.get(ty) {
-            None | Some(Type::Unknown) => true,
-            Some(
-                Type::List(item) | Type::Set(item) | Type::Optional(item, _) | Type::Future(item),
-            ) => self.mentions_unknown(*item, next),
-            Some(Type::Dict(key, value) | Type::JsMap(key, value)) => {
-                self.mentions_unknown(*key, next) || self.mentions_unknown(*value, next)
-            }
-            Some(Type::Tuple(items) | Type::Union(items)) => {
-                items.iter().any(|item| self.mentions_unknown(*item, next))
-            }
-            Some(Type::Class { args, .. }) => {
-                args.iter().any(|arg| self.mentions_unknown(*arg, next))
-            }
-            Some(Type::Function(function)) => {
-                function
-                    .params
-                    .iter()
-                    .any(|param| self.mentions_unknown(*param, next))
-                    || self.mentions_unknown(function.return_ty, next)
-            }
-            Some(_) => false,
-        }
+    fn mentions_unknown(&self, ty: TypeId) -> bool {
+        self.ctx.krate.types.search(ty, |_, kind| match kind {
+            Type::Unknown => Step::Found,
+            Type::Generator { .. }
+            | Type::GeneratorResult { .. }
+            | Type::Mapped(_)
+            | Type::IndexedAccess { .. } => Step::Past,
+            _ => Step::Into,
+        })
     }
 }

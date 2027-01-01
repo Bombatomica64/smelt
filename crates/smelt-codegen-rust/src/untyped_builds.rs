@@ -27,21 +27,18 @@
 
 use std::collections::{BTreeSet, HashSet};
 
-use smelt_hir::{Symbol, Type, TypeId};
+use smelt_hir::{Step, Symbol, Type, TypeId};
 use smelt_mir::{
     BasicBlock, Callee, FuncId, LocalDecl, Mir, MirBody, MirFunction, Operand, Rvalue, Statement,
     Terminator,
 };
-
-/// How far type walks recurse.
-const MAX_DEPTH: usize = 16;
 
 /// The records of `mir` built from an object without a static type, sorted by
 /// symbol id.
 pub(crate) fn records(mir: &Mir) -> Vec<Symbol> {
     let mut slots = BTreeSet::new();
     crate::classify::for_each_value_flow_into_parts(mir, |source, slot| {
-        if holds_untyped(mir, source, 0) {
+        if holds_untyped(mir, source) {
             slots.insert(slot.0);
         }
     });
@@ -148,7 +145,7 @@ fn makes_its_answer(mir: &Mir, function: &MirFunction) -> bool {
         mir,
         (locals, blocks),
         function.return_ty,
-        |source, slot, _| makes |= slot == function.return_ty && holds_untyped(mir, source, 0),
+        |source, slot, _| makes |= slot == function.return_ty && holds_untyped(mir, source),
     );
     makes
 }
@@ -156,7 +153,7 @@ fn makes_its_answer(mir: &Mir, function: &MirFunction) -> bool {
 /// Whether an assertion on `value` reads an object without a type.
 fn casts_untyped(mir: &Mir, locals: &[LocalDecl], value: &Operand) -> bool {
     crate::place_types::operand_ty(mir, locals, value)
-        .is_none_or(|source| holds_untyped(mir, source, 0))
+        .is_none_or(|source| holds_untyped(mir, source))
 }
 
 /// The properties of the records [`records`] names that need [`getter_slots`]; none, at
@@ -210,19 +207,17 @@ fn computed(block: &BasicBlock) -> impl Iterator<Item = &Rvalue> {
 
 /// Whether a value of type `ty` holds one without a static type: itself, or
 /// through a container or a union arm.
-fn holds_untyped(mir: &Mir, ty: TypeId, depth: usize) -> bool {
-    let holds = |inner: TypeId| holds_untyped(mir, inner, depth.saturating_add(1));
-    depth < MAX_DEPTH
-        && match mir.types.get(ty) {
-            Some(Type::Unknown) => true,
-            Some(
-                Type::List(item)
-                | Type::Set(item)
-                | Type::Optional(item, _)
-                | Type::Dict(_, item)
-                | Type::JsMap(_, item),
-            ) => holds(*item),
-            Some(Type::Tuple(items) | Type::Union(items)) => items.iter().copied().any(holds),
-            _ => false,
+#[expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "a walk names the types it is about"
+)]
+fn holds_untyped(mir: &Mir, ty: TypeId) -> bool {
+    mir.types.search(ty, |_, kind| match kind {
+        Type::Unknown => Step::Found,
+        Type::Dict(_, item) | Type::JsMap(_, item) => Step::each([item]),
+        Type::List(_) | Type::Set(_) | Type::Optional(..) | Type::Tuple(_) | Type::Union(_) => {
+            Step::Into
         }
+        _ => Step::Past,
+    })
 }

@@ -1,23 +1,8 @@
 //! Object literals asserted to a type they do not fill, and the keys a class
 //! instance owns.
 
-use crate::common::{TestResult, ensure, ensure_eq};
+use crate::common::{TestResult, ensure, ensure_stores, ensure_stores_among};
 use crate::verified_program;
-
-/// The generated struct `name` (or the `<name>Inner` behind its handle), its
-/// fields one after another.
-fn declared_fields(program: &str, name: &str) -> TestResult<String> {
-    [
-        format!("struct {name}Inner {{\n"),
-        format!("struct {name} {{\n"),
-        format!("struct {name}<T> {{\n"),
-        format!("struct {name}Inner<T> {{\n"),
-    ]
-    .iter()
-    .find_map(|head| program.split_once(head)?.1.split("\n}\n").next())
-    .map(|fields| fields.split_whitespace().collect::<Vec<_>>().join(" "))
-    .ok_or_else(|| format!("`{name}` is no struct of the generated program").into())
-}
 
 /// `{ name: "p" } as Late` has no `tags`, whatever `Late` requires: reading it
 /// answers `undefined`, using it as an object throws Node's `TypeError`, and
@@ -42,11 +27,7 @@ fn asserted_literal_members() -> TestResult {
             "name: JsString, tags: SmeltPresence<SmeltList<JsString>>,",
         ),
     ] {
-        ensure_eq(
-            &declared_fields(&program, name)?.as_str(),
-            &fields,
-            format!("the fields of `{name}`"),
-        )?;
+        ensure_stores(&program, name, fields)?;
     }
     Ok(())
 }
@@ -59,10 +40,10 @@ fn asserted_literal_members() -> TestResult {
 #[test]
 fn asserted_literal_forms() -> TestResult {
     let program = verified_program("asserted_literal_forms", &[])?;
-    ensure_eq(
-        &declared_fields(&program, "Child")?.as_str(),
-        &"id: Option<f64>, title: JsString, parent: Option<Option<Child>>,",
-        "the fields of `Child`",
+    ensure_stores(
+        &program,
+        "Child",
+        "id: Option<f64>, title: JsString, parent: Option<Option<Child>>,",
     )?;
     ensure(
         program.contains("    side: f64,\n    unit: Option<JsString>,\n"),
@@ -86,11 +67,7 @@ fn asserted_literal_flow() -> TestResult {
         ),
         ("Pair", "left: Named, right: Option<Named>,"),
     ] {
-        ensure_eq(
-            &declared_fields(&program, name)?.as_str(),
-            &fields,
-            format!("the fields of `{name}`"),
-        )?;
+        ensure_stores(&program, name, fields)?;
     }
     Ok(())
 }
@@ -121,16 +98,12 @@ fn optional_list_literals() -> TestResult {
 #[test]
 fn class_own_keys() -> TestResult {
     let program = verified_program("class_own_keys", &[])?;
-    ensure_eq(
-        &declared_fields(&program, "Plain")?.as_str(),
-        &"a: f64, b: SmeltPresence<f64>, c: Option<JsString>, d: Option<f64>,",
-        "the fields of `Plain`",
+    ensure_stores(
+        &program,
+        "Plain",
+        "a: f64, b: SmeltPresence<f64>, c: Option<JsString>, d: Option<f64>,",
     )?;
-    ensure_eq(
-        &declared_fields(&program, "Later")?.as_str(),
-        &"v: Option<f64>,",
-        "the fields of `Later`",
-    )?;
+    ensure_stores(&program, "Later", "v: Option<f64>,")?;
     // The program declares neither `stack` nor `cause` of an exception.
     ensure(
         !program.contains("push((\"stack\".to_owned(), smelt_object_value.stack.clone().map"),
@@ -152,11 +125,7 @@ fn a_literal_keeps_what_its_type_does_not_declare() -> TestResult {
         "literal_undeclared_places",
     ] {
         let program = verified_program(fixture, &[])?;
-        let fields = declared_fields(&program, "Sized_")?;
-        ensure(
-            fields.starts_with("size: f64,"),
-            format!("`size` is a number: {fields}"),
-        )?;
+        ensure_stores_among(&program, "Sized_", &["size: f64,"])?;
     }
     Ok(())
 }
@@ -170,9 +139,5 @@ fn a_literal_keeps_what_its_type_does_not_declare() -> TestResult {
 #[test]
 fn an_instance_of_a_generic_record_keeps_what_its_type_does_not_declare() -> TestResult {
     let program = verified_program("undeclared_properties_of_a_generic_record", &[])?;
-    let fields = declared_fields(&program, "Box_")?;
-    ensure(
-        fields.starts_with("value: T,"),
-        format!("`value` is a `T`: {fields}"),
-    )
+    ensure_stores_among(&program, "Box_", &["value: T,"])
 }

@@ -466,6 +466,11 @@ impl FunctionEmitter<'_> {
             ),
         };
         let equal = left.postfix(format!(".{method}({})", right.looked_at().delimited()));
+        let asks_builtin = matches!(rule, PythonValueEquality::Contents)
+            && self.context.demand().has(Need::PyBuiltinUnequal);
+        if negated && asks_builtin {
+            return Ok(left.postfix(format!(".py_ne({})", right.looked_at().delimited())));
+        }
         Ok(if negated {
             RustExpr::loose(format!("!{}", equal.tight()))
         } else {
@@ -904,8 +909,7 @@ pub(crate) fn python_typed_class_impl_text(
             } in descendant_handles(mir, context, class, concrete)?
             {
                 upward.push_str(&format!(
-                    "        let smelt_any = match smelt_any.downcast::<::std::cell::RefCell<{name}Inner{args}>>() {{ Ok(smelt_cell) => return SmeltPyTyped::into_py_value({name}(smelt_cell)), Err(smelt_other) => smelt_other }};\n"
-                ));
+                    "        let smelt_any = match smelt_any.downcast::<{record_cell}>() {{ Ok(smelt_cell) => return SmeltPyTyped::into_py_value({name}(smelt_cell)), Err(smelt_other) => smelt_other }};\n", record_cell = crate::record_cell::cell_type(&name, &args)));
                 let found = format!("value.stored_as::<{name}{args}>()");
                 downward.push_str(&if is_own {
                     format!(".or_else(|| {found}.map(|smelt_value| {upcast}))")
@@ -1010,6 +1014,18 @@ pub(crate) fn python_typed_class_impl_text(
         );
         fields.push_str(&format!(", also: {also}"));
     }
+    if context.demand().has(Need::PyNamedTuple) {
+        let items = crate::dataclass_equality::named_tuple_of(mir, class.name).map_or_else(
+            || "|_| None".to_owned(),
+            |tuple| {
+                format!(
+                    "|smelt_value| Some({})",
+                    field_values_text(mir, context, class, &tuple.fields)
+                )
+            },
+        );
+        fields.push_str(&format!(", items: {items}"));
+    }
     if context.demand().has(Need::PyObjectEq) {
         fields.push_str(&format!(
             ", asks: {}",
@@ -1022,7 +1038,8 @@ pub(crate) fn python_typed_class_impl_text(
             crate::class_keys::dynamic_hash(mir, context, class)?
         ));
     }
-    let from_key = crate::int_enums::key_text(mir, context, class);
+    let from_key = named_tuple_key_text(class)
+        .unwrap_or_else(|| crate::int_enums::key_text(mir, context, class));
     let equality = generic_equality_text(&emitter, class)?;
     if context.demand().has(Need::PyTypedParams) {
         fields.push_str(&format!(
@@ -1058,20 +1075,29 @@ fn generic_equality_text(
         return Ok(String::new());
     }
     let fields = crate::classes::effective_class_fields(mir, class);
-    let compare = |field: &smelt_mir::MirField| {
-        let name = context.names().field_text(mir, field.name);
+    let compare = |field: &smelt_mir::MirField, (left, right): (&str, &str)| {
         if emitter.holds_type_param(field.ty) {
-            Ok(format!(
-                "SmeltPyTyped::smelt_eq(&smelt_left.{name}, &smelt_right.{name})"
-            ))
+            Ok(format!("SmeltPyTyped::smelt_eq(&{left}, &{right})"))
         } else {
-            crate::dataclass_equality::field_equality(mir, context, field, &name)
+            crate::dataclass_equality::field_equality(mir, context, field, (left, right))
         }
     };
     let body = if context.is_reference_class(class.name) {
         crate::dataclass_equality::contents_equality(mir, context, class.name, &compare)?
     } else {
-        let compared = fields.iter().map(compare).collect::<Result<Vec<_>, _>>()?;
+        let compared = fields
+            .iter()
+            .map(|field| {
+                let name = context.names().field_text(mir, field.name);
+                compare(
+                    field,
+                    (
+                        &format!("smelt_left.{name}"),
+                        &format!("smelt_right.{name}"),
+                    ),
+                )
+            })
+            .collect::<Result<Vec<_>, _>>()?;
         let answer = if compared.is_empty() {
             "true".to_owned()
         } else {
@@ -1089,21 +1115,55 @@ fn generic_equality_text(
 /// The function answering the fields `==` compares of a generic dataclass, as
 /// Python values.
 fn compared_fields_text(mir: &Mir, context: &EmitContext, class: &smelt_mir::MirClass) -> String {
+    let fields = crate::dataclass_equality::compared_fields(mir, class.name)
+        .unwrap_or_else(|| crate::classes::effective_class_fields(mir, class));
+    let values = field_values_text(mir, context, class, &fields);
+    format!("Some(|smelt_value| {values})")
+}
+
+/// `SmeltPyTyped::from_py_key` of a named tuple: the tuple of its fields finds
+/// it among the members of a set. `None` for any other class.
+fn named_tuple_key_text(class: &smelt_mir::MirClass) -> Option<String> {
+    let mut protocols = class.protocols.iter();
+    if !protocols.any(|protocol| matches!(protocol, MirClassProtocol::PyNamedTuple)) {
+        return None;
+    }
+    let count = class.fields.len();
+    let read = "SmeltPyTyped::from_py_key(smelt_items.next()?)?";
+    let fields = vec![read; count].join(", ");
+    Some(format!(
+        "    fn from_py_key(value: &SmeltPyValue) -> Option<Self> {{\n        value.stored_as::<Self>().or_else(|| match value.parts()? {{ SmeltPyParts::Tuple(smelt_items) if smelt_items.len() == {count} => {{ let mut smelt_items = smelt_items.iter(); Some(Self::new({fields})) }}, _ => None }})\n    }}\n"
+    ))
+}
+
+/// The values of `fields` of `smelt_value`, an instance of `class`, each at its
+/// dynamic value.
+fn field_values_text(
+    mir: &Mir,
+    context: &EmitContext,
+    class: &smelt_mir::MirClass,
+    fields: &[smelt_mir::MirField],
+) -> String {
     let cell = if context.is_reference_class(class.name) {
-        "let smelt_value = smelt_value.0.borrow(); "
+        crate::record_cell::hold(context, class.name, "smelt_value.0", "smelt_held")
     } else {
-        ""
+        "let smelt_held = smelt_value; ".to_owned()
     };
-    let values = crate::dataclass_equality::compared_fields(mir, class.name)
-        .unwrap_or_else(|| crate::classes::effective_class_fields(mir, class))
+    let values = fields
         .iter()
         .map(|field| {
-            let name = context.names().field_text(mir, field.name);
-            format!("smelt_value.{name}.clone().into_py_value()")
+            let place = crate::record_cell::held_place(
+                mir,
+                context,
+                class.name,
+                ("smelt_value.0", "smelt_held"),
+                field.name,
+            );
+            format!("{place}.clone().into_py_value()")
         })
         .collect::<Vec<_>>()
         .join(", ");
-    format!("Some(|smelt_value| {{ {cell}vec![{values}] }})")
+    format!("{{ {cell}vec![{values}] }}")
 }
 
 /// `class` and every program class above it, itself first.

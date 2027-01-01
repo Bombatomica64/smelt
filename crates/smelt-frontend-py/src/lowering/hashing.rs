@@ -45,7 +45,10 @@ impl OwnHash {
             Stmt::FunctionDef(function) => (function.name.as_str() == "__hash__").then_some(Self::Written),
             other => assigned_hash(other).and_then(Self::assigned),
         });
-        let writes_equality = || class.body.iter().any(|statement| matches!(statement, Stmt::FunctionDef(function) if function.name.as_str() == "__eq__"));
+        // `NamedTuple` makes the class before it gives it the methods, so there
+        // an `__eq__` leaves the hash of the tuple.
+        let is_named_tuple = class.bases().iter().any(|base| last_name(base) == Some("NamedTuple"));
+        let writes_equality = || !is_named_tuple && class.body.iter().any(|statement| matches!(statement, Stmt::FunctionDef(function) if function.name.as_str() == "__eq__"));
         bound
             .or_else(|| generated.hash.then_some(Self::Generated))
             .or_else(|| (generated.equality || writes_equality()).then_some(Self::Unhashable))
@@ -164,8 +167,9 @@ impl ModuleBuilder<'_> {
 
     /// `hash(value)`.
     fn python_hash(&mut self, given: smelt_hir::ExprId, span: Span, body: &mut Body) -> Result<smelt_hir::ExprId, SmeltError> {
-        let unwrapped = self.member_value(given, body);
-        let value = self.whole_tuple(unwrapped, body);
+        // A member of an `IntEnum` is its number, unless its class says how it hashes.
+        let held = if self.is_hashed_by_class(Self::expr_ty(body, given)) { given } else { self.member_value(given, body) };
+        let value = self.whole_tuple(held, body);
         let ty = Self::expr_ty(body, value);
         let int = self.intern_type(Type::PyInt);
         match self.ctx.krate.types.get(ty).cloned() {
@@ -173,6 +177,7 @@ impl ModuleBuilder<'_> {
                 let number = self.number_beside(value, int, body);
                 Ok(self.py_numeric_call(PyNumericOp::HashInt, vec![number], span, body))
             }
+            Some(Type::None(_)) => Ok(self.none_hash(span, body)),
             Some(Type::Float) => Ok(self.py_numeric_call(PyNumericOp::HashFloat, vec![value], span, body)),
             Some(Type::PyStr) => Ok(self.py_numeric_call(PyNumericOp::HashText, vec![value], span, body)),
             Some(Type::Union(_)) => self.union_member_dispatch(value, span, body, |this, member, inner| this.python_hash(member, span, inner)),
@@ -206,6 +211,19 @@ impl ModuleBuilder<'_> {
         }
     }
 
+    /// Whether `ty` holds members of an `IntEnum` or a `StrEnum` whose class says
+    /// how they hash.
+    fn is_hashed_by_class(&self, ty: TypeId) -> bool {
+        match self.ctx.krate.types.get(ty) {
+            Some(Type::Union(arms)) => arms.iter().any(|arm| self.is_hashed_by_class(*arm)),
+            Some(Type::Class { name, .. }) => {
+                let class = self.ctx.krate.symbols.get(*name).unwrap_or_default();
+                self.enum_data(ty).is_some() && self.program_classes.hash_rule(class) != HashRule::Identity
+            }
+            _ => false,
+        }
+    }
+
     /// `hash(value)` of a value only running tells how to hash, or that it
     /// cannot be.
     fn dynamic_hash(&mut self, value: smelt_hir::ExprId, span: Span, body: &mut Body) -> Result<smelt_hir::ExprId, SmeltError> {
@@ -229,13 +247,13 @@ impl ModuleBuilder<'_> {
         let rule = program.hash_rule(&name);
         let has_one_rule = program.hierarchy().below(&name).iter().all(|below| program.hash_rule(below) == rule);
         let fields = match (named_fields, rule) {
-            (Some(fields), _) => fields,
-            (None, HashRule::Written) if has_one_rule => {
+            (Some(fields), HashRule::Identity) if has_one_rule => fields,
+            (_, HashRule::Written) if has_one_rule => {
                 let call = ProtocolMethodCall { receiver: value, method: "__hash__".to_owned(), args: Vec::new() };
                 let number = self.protocol_method_expr(call, body)?;
                 return self.python_hash(number, span, body);
             }
-            (None, HashRule::Fields) if program.hierarchy().below(&name).is_empty() => program.compared_names(&name),
+            (_, HashRule::Fields) if program.hierarchy().below(&name).is_empty() => program.compared_names(&name),
             _ => return self.dynamic_hash(value, span, body),
         };
         let ty = Self::expr_ty(body, value);
