@@ -3,8 +3,9 @@
 //! `Reflect.apply(f, self, args)` calls `f` as `f.apply(self, args)` does, and
 //! `Reflect.construct(C, args)` is `new C(...args)`. Each is rewritten to that
 //! form before lowering, so the arguments reach the callee as they do from the
-//! form's own lowering. A `Reflect.construct` with a third argument
-//! constructs for another class, which no syntax says, and is left as it is.
+//! form's own lowering; a list written as `[a, b]` is `new C(a, b)`. A
+//! `Reflect.construct` with a third argument constructs for another class, which no
+//! syntax says, and is left as it is.
 //!
 //! `Reflect.isExtensible` and `Reflect.getOwnPropertyDescriptor` are the functions
 //! `Object` has under those names. `Reflect.preventExtensions` and
@@ -14,7 +15,8 @@
 
 use oxc::allocator::{Allocator, Vec as ArenaVec};
 use oxc::ast::ast::{
-    Argument, BindingIdentifier, CallExpression, Expression, IdentifierName, Program,
+    Argument, ArrayExpressionElement, BindingIdentifier, CallExpression, Expression,
+    IdentifierName, Program,
 };
 use oxc::ast::builder::AstBuilder;
 use oxc::ast_visit::{Visit, VisitMut, walk_mut};
@@ -99,11 +101,20 @@ impl<'a> ReflectCalls<'a> {
                 let target = Self::take_first(call)?;
                 let list = Self::take_first(call)?;
                 let mut arguments = ArenaVec::new_in(&self.allocator);
-                arguments.push(Argument::new_spread_element(
-                    list.span(),
-                    list,
-                    &self.builder,
-                ));
+                match list {
+                    // A list written there is the arguments.
+                    Expression::ArrayExpression(list)
+                        if (list.elements.iter()).all(ArrayExpressionElement::is_expression) =>
+                    {
+                        let given = list.unbox().elements.into_iter();
+                        arguments.extend(given.map(|one| Argument::from(one.into_expression())));
+                    }
+                    list => arguments.push(Argument::new_spread_element(
+                        list.span(),
+                        list,
+                        &self.builder,
+                    )),
+                }
                 Some(Expression::new_new_expression(
                     call.span,
                     target,
