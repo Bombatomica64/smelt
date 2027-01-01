@@ -1981,7 +1981,6 @@ impl RuntimeDemand {
 
     /// The demand of a program that needs exactly `needs`, closed over
     /// [`REQUIRES`]: what the per-need closure check renders.
-    #[cfg(test)]
     pub(crate) fn closed_over(needs: &[Need]) -> Self {
         let mut demand = Self::default();
         for need in needs {
