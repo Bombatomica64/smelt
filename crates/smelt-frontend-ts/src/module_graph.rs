@@ -1689,12 +1689,13 @@ impl ModuleRecord {
         record.declared_types = DeclaredTypes::collect(program);
         // `export default process` names no binding of the module, and
         // `export default count` of a `let` or `var` names one that can change
-        // after: each exports the value, as any other expression does.
-        if let Some(ExportEntry::Local(local)) = record.exports.get_mut(DEFAULT_EXPORT)
-            && (!declared.contains(local) || record.reassignable.contains(local))
-            && !record.imports.contains_key(local)
-        {
-            DEFAULT_EXPORT.clone_into(local);
+        // after: each exports the value, as any other expression does. A list,
+        // `export { count as default }`, exports the variable.
+        if record.default_copy.as_ref().is_some_and(|local| {
+            (!declared.contains(local) || record.reassignable.contains(local))
+                && !record.imports.contains_key(local)
+        }) {
+            record.copy_default();
         }
         // Every top-level declaration of a declaration file is visible to the
         // modules that see the file, `export` keyword or not.

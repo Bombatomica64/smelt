@@ -132,3 +132,10 @@ fn entries_taken_apart_stay_values() -> TestResult {
 fn tuples_with_a_position_of_any_type() -> TestResult {
     verify_node_parity("tuples_with_a_position_of_any_type")
 }
+
+/// A type that grows through several members has too many instances to compare them all:
+/// the program compiles in a second, where it took a minute, and its tuples are shared.
+#[test]
+fn growing_alias() -> TestResult {
+    verify_node_parity("growing_alias")
+}
