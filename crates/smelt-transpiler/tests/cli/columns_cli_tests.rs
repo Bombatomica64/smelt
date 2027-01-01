@@ -26,7 +26,7 @@ target = "out"
 build = false
 "#,
     )?;
-    let output = Command::new(env!("CARGO_BIN_EXE_smelt"))
+    let output = Command::new(common::smelt_bin::smelt_bin()?)
         .current_dir(root)
         .arg("build")
         .output()?;
