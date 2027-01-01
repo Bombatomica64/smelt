@@ -98,6 +98,9 @@ function holes(): void {
   let called = 0;
   xs.map((x) => x + 1).forEach(() => { called += 1; });
   console.log(called, xs.map((x) => x + 1).every((x) => x > 0), xs.map((x, i) => i).reduce((a, i) => a + i, 0));
+  console.log(xs.map((x) => x * 2).some((x) => x > 9), xs.map((x) => x * 2).filter((x, i) => i < 5).map((x, i) => x + i).join());
+  console.log(xs.map((x) => x * 2).findIndex((x) => x > 9), xs.map((x) => x * 2).every((x, i) => x === [2, 4, 0, 0, 10][i]));
+  console.log(xs.map((x) => xs[x + 7]).some((x) => x === undefined), xs.map((x) => x).reduce((a, x, i) => a + i, 0));
 }
 
 // What a callback may do besides reading its item.

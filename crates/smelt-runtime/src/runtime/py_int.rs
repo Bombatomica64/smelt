@@ -935,7 +935,14 @@ macro_rules! smelt_py_int_binary {
                         return SmeltPyInt::Small(value);
                     }
                 }
-                SmeltPyInt::from_big(::std::ops::$trait::$method(self.to_big(), rhs.to_big()))
+                //~ Rare, and large where it is inlined: apart from the loop around it, the
+                //~ loop keeps its values in registers.
+                #[cold]
+                #[inline(never)]
+                fn exact(lhs: &SmeltPyInt, rhs: &SmeltPyInt) -> SmeltPyInt {
+                    SmeltPyInt::from_big(::std::ops::$trait::$method(lhs.to_big(), rhs.to_big()))
+                }
+                exact(self, rhs)
             }
         }
         impl ::std::ops::$trait<SmeltPyInt> for SmeltPyInt {

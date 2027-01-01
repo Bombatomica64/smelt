@@ -9,12 +9,10 @@
 //! # What is counted
 //!
 //! The kinds ([`Cells`]) are coarse: lists are told apart by what sort of items they
-//! have ([`Items`]), the entries of records
-//! keyed by name another, and a field of an object is told apart by its name alone. A
-//! record keyed by name may be an object with fields seen another way. So two pieces that only share the kind are taken
-//! to share the storage. A variable that closures share is told apart by the body that
-//! declares it. One that the code itself declares is new for each call, and not
-//! counted.
+//! have ([`Items`]), and a field of an object is told apart by its name alone. So two
+//! pieces that only share the kind are taken to share the storage. A variable that
+//! closures share is told apart by the body that declares it. One that the code itself
+//! declares is new for each call, and not counted.
 //!
 //! # What is known
 //!
@@ -26,27 +24,24 @@
 //! * does not throw. A throw is not rare in itself, but a piece that throws has
 //!   to be the only one that does anything, which [`Footprint::is_quiet`] is asked.
 //!
-//! A static call is as its callee does. A function that comes to call itself, and a
-//! loop, may not end.
+//! A call may do anything, and a loop may not end.
 
 #![expect(
     clippy::redundant_pub_crate,
     reason = "`unreachable_pub` asks for the visibility this lint calls redundant"
 )]
 
-use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 
 use smelt_hir::{Language, PrimitiveCastOp, Symbol, Type, TypeId, TypeInterner};
 
 use crate::getters::makes_erased_getters;
 use crate::list_borrow::{ListWrites, closure_creators};
-use crate::list_escape::overridable_methods;
 use crate::opt::{Effects, capture_types};
 use crate::stored_fields::StoredFields;
 use crate::{
     BasicBlock, BodyOwner, BuiltinFn, Callee, ClosureId, IndexBounds, LocalId, LocalInit,
-    LocalKind, Mir, MirBody, NegativeIndex, Operand, Place, Rvalue, Statement, Terminator,
+    LocalKind, Mir, MirBody, Operand, Place, Rvalue, Statement, Terminator,
 };
 
 /// Kinds of storage that code outside a piece of code can reach too.
@@ -56,8 +51,6 @@ pub(crate) struct Cells {
     any: bool,
     /// The buffers of the lists with such items.
     lists: Items,
-    /// The entries of a record keyed by name, which may be the fields of an object.
-    records: bool,
     /// The fields of objects, by name.
     fields: HashSet<Symbol>,
     /// The variables that closures capture, by the body that declares them.
@@ -114,19 +107,15 @@ impl Cells {
     pub(crate) fn is_empty(&self) -> bool {
         !self.any
             && self.lists == Items::NONE
-            && !self.records
             && self.fields.is_empty()
             && self.variables.is_empty()
     }
 
     /// Whether something may be in both.
     pub(crate) fn meet(&self, other: &Self) -> bool {
-        let has_objects = |cells: &Self| cells.records || !cells.fields.is_empty();
         (self.any && !other.is_empty())
             || (other.any && !self.is_empty())
             || (self.lists.0 & other.lists.0) != 0
-            || (self.records && has_objects(other))
-            || (other.records && has_objects(self))
             || !self.fields.is_disjoint(&other.fields)
             || !self.variables.is_disjoint(&other.variables)
     }
@@ -135,7 +124,6 @@ impl Cells {
     fn add(&mut self, other: &Self) {
         self.any |= other.any;
         self.lists.0 |= other.lists.0;
-        self.records |= other.records;
         self.fields.extend(other.fields.iter().copied());
         self.variables.extend(other.variables.iter().copied());
     }
@@ -144,14 +132,6 @@ impl Cells {
     fn of_lists(items: Items) -> Self {
         Self {
             lists: items,
-            ..Self::default()
-        }
-    }
-
-    /// The entries of any record keyed by name.
-    fn of_records() -> Self {
-        Self {
-            records: true,
             ..Self::default()
         }
     }
@@ -257,20 +237,14 @@ pub(crate) struct Footprints<'a> {
     captures: Vec<Vec<TypeId>>,
     /// The fields that are only places in their object.
     fields: StoredFields,
-    /// The functions a call may reach another one than.
-    overridable: HashSet<usize>,
     /// Whether an object without a declared class may have a getter.
     has_getters: bool,
-    /// Whether one may have a setter, or a getter.
-    has_setters: bool,
     /// The body that makes each closure.
     creators: HashMap<BodyOwner, BodyOwner>,
     /// The variables that closures capture.
     captured: HashSet<Variable>,
     /// Which variables closures put another value in.
     writes: &'a ListWrites,
-    /// The bodies asked for. One that is still worked out may do anything.
-    known: RefCell<HashMap<BodyOwner, Footprint>>,
 }
 
 impl<'a> Footprints<'a> {
@@ -286,8 +260,6 @@ impl<'a> Footprints<'a> {
         let captured = captures
             .map(|variable| declared(mir, &creators, variable))
             .collect();
-        let has_getters = makes_erased_getters(mir);
-        let mut descriptors = mir.classes.iter().flat_map(|class| &class.descriptors);
         Self {
             creators,
             captured,
@@ -295,10 +267,7 @@ impl<'a> Footprints<'a> {
             mir,
             captures: capture_types(&mir.closures),
             fields: StoredFields::of(&mir.classes, &mir.interfaces, &mir.accessor_fields),
-            overridable: overridable_methods(mir),
-            has_getters,
-            has_setters: has_getters || descriptors.any(|it| it.setter.is_some()),
-            known: RefCell::new(HashMap::new()),
+            has_getters: makes_erased_getters(mir),
         }
     }
 
@@ -317,13 +286,7 @@ impl<'a> Footprints<'a> {
     }
 
     /// What one run of `body` does.
-    pub(crate) fn body(&self, body: MirBody<'a>) -> Footprint {
-        if let Some(known) = self.known.borrow().get(&body.owner) {
-            return known.clone();
-        }
-        self.known
-            .borrow_mut()
-            .insert(body.owner, Footprint::anything());
+    fn body(&self, body: MirBody<'a>) -> Footprint {
         let mut found = Footprint::default();
         for block in body.blocks {
             found.add(&self.block(body, block));
@@ -334,7 +297,6 @@ impl<'a> Footprints<'a> {
         for cells in [&mut found.reads, &mut found.writes] {
             cells.variables.retain(|(owner, _)| *owner != body.owner);
         }
-        self.known.borrow_mut().insert(body.owner, found.clone());
         found
     }
 
@@ -350,7 +312,7 @@ impl<'a> Footprints<'a> {
     }
 
     /// What the statements and the terminator of `block` do, a return aside.
-    pub(crate) fn block(&self, body: MirBody<'a>, block: &'a BasicBlock) -> Footprint {
+    fn block(&self, body: MirBody<'a>, block: &'a BasicBlock) -> Footprint {
         let mut found = Footprint::default();
         for statement in &block.statements {
             found.add(&self.statement(body, statement));
@@ -379,26 +341,7 @@ impl<'a> Footprints<'a> {
                 found.add(&self.stored(body, place));
                 found
             }
-            Statement::DictEntryUpdate {
-                base,
-                index,
-                default,
-                current,
-                value,
-            } => {
-                let mut found = self.value(body, Some(*current), value);
-                found.add(&self.operand(body, index));
-                found.add(&self.operand(body, default));
-                found.add(&Footprint::reading(Cells::of_records()));
-                let entry = Place::Index {
-                    base: *base,
-                    index: Box::new(index.clone()),
-                    negative: NegativeIndex::OutOfRange,
-                    bounds: IndexBounds::Total,
-                };
-                found.add(&self.stored(body, &entry));
-                found
-            }
+            Statement::DictEntryUpdate { .. } => Footprint::anything(),
         }
     }
 
@@ -413,15 +356,6 @@ impl<'a> Footprints<'a> {
             }
             Place::Index { base, .. } if self.is_list(body, *base) => {
                 Footprint::writing(self.items_of(body, &Operand::Copy(Place::Local(*base))))
-            }
-            Place::Index { base, index, .. }
-                if !self.has_setters
-                    && self.is_scalar(body, index)
-                    && self.type_is(body, &Operand::Copy(Place::Local(*base)), |ty| {
-                        matches!(ty, Type::Dict(..))
-                    }) =>
-            {
-                Footprint::writing(Cells::of_records())
             }
             Place::Field { .. } | Place::Index { .. } | Place::Global { .. } => {
                 Footprint::anything()
@@ -459,16 +393,6 @@ impl<'a> Footprints<'a> {
     /// What calling `callee` does.
     fn callee(&self, body: MirBody<'a>, callee: &'a Callee, dest: LocalId) -> Footprint {
         match callee {
-            Callee::Static(id, _) => match self.mir.function(*id) {
-                Some(function)
-                    if !function.is_async
-                        && !function.is_generator
-                        && !self.overridable.contains(&id.index()) =>
-                {
-                    self.body(function.as_mir_body())
-                }
-                _ => Footprint::anything(),
-            },
             // It may show the whole of any object it is given. Python asks the object.
             Callee::Builtin(BuiltinFn::ConsoleLog { .. })
                 if !self.has_getters && !self.is_python(body) =>
@@ -482,7 +406,9 @@ impl<'a> Footprints<'a> {
                 found.add(&Footprint::showing());
                 found
             }
-            Callee::Indirect(_) | Callee::Builtin(_) | Callee::BaseInit(_) => Footprint::anything(),
+            Callee::Static(..) | Callee::Indirect(_) | Callee::Builtin(_) | Callee::BaseInit(_) => {
+                Footprint::anything()
+            }
         }
     }
 
@@ -641,15 +567,6 @@ impl<'a> Footprints<'a> {
                 }
                 (Some(Type::String), IndexBounds::Total) if !self.is_python(body) => {
                     Footprint::default()
-                }
-                (Some(Type::Dict(_, item)), IndexBounds::Total)
-                    if matches!(
-                        self.mir.types.get(*item),
-                        Some(Type::Float | Type::String | Type::Bool | Type::Optional(..))
-                    ) && !self.has_getters
-                        && !self.is_python(body) =>
-                {
-                    Footprint::reading(Cells::of_records())
                 }
                 _ => Footprint::anything(),
             },

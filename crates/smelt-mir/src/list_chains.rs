@@ -55,8 +55,7 @@ use smelt_hir::{ListCallbackOp, ListWalk, Type};
 use crate::footprint::{Footprint, Footprints};
 use crate::list_borrow::ListWrites;
 use crate::{
-    BasicBlock, BodyOwner, LocalId, LocalKind, Mir, MirBody, Operand, Place,
-    Rvalue, Statement,
+    BasicBlock, BodyOwner, LocalId, LocalKind, Mir, MirBody, Operand, Place, Rvalue, Statement,
 };
 
 #[cfg(test)]

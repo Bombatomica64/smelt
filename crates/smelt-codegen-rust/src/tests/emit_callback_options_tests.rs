@@ -189,7 +189,7 @@ function nested(groups: number[][], limit: number): boolean[] {
     // for one), so that `some`, in the same loop, meets none.
     assert!(
         source.contains(
-            "closure_arg_0.borrow().iter().filter(|&smelt_item| !smelt_is_number_hole(*smelt_item) && (smelt_step_1)(smelt_item.clone())).enumerate().any("
+            "closure_arg_0.borrow().iter().filter(|&smelt_item| !smelt_is_number_hole(*smelt_item)).filter(|&smelt_item| (smelt_step_1)(smelt_item.clone())).enumerate().any("
         ),
         "{source}"
     );

@@ -74,6 +74,9 @@ Reduce of empty array with no initial value
 5 3
 3 2,3,,,6
 3 true 5
+true 2,5,12
+4 true
+true 5
 b=2&c=3
 b:2,c:3
 a+b

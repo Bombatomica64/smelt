@@ -12,7 +12,10 @@
 //! in place of `list.borrow().iter()`.
 //!
 //! The items are those the list would have: a number list keeps the holes `map` leaves
-//! and has none after `filter`.
+//! and has none after `filter`. Most methods do not call their callback for a hole. Where
+//! the one that takes the items is such a method, and asks for no index, the holes are
+//! left out before the first callback: one test for each item, where `map` and the
+//! method after it would each have one.
 
 use super::*;
 use crate::rust::RustExpr;
@@ -86,6 +89,16 @@ impl FunctionEmitter<'_> {
 
     /// The items of `list`, if it is not made.
     pub(super) fn chain_of(&self, list: &Operand) -> Result<Option<ListChain>, EmitError> {
+        self.chain_for(list, false)
+    }
+
+    /// The items of `list`, if it is not made, for a method that `skips_holes` and
+    /// cannot tell how many there were.
+    pub(super) fn chain_for(
+        &self,
+        list: &Operand,
+        skips_holes: bool,
+    ) -> Result<Option<ListChain>, EmitError> {
         let Some(local) = list.local().filter(|local| self.is_passed_on(*local)) else {
             return Ok(None);
         };
@@ -101,17 +114,18 @@ impl FunctionEmitter<'_> {
             ));
         };
         let dest_ty = self.local_decl(local)?.ty;
-        self.chain_through(*op, before, callback, dest_ty).map(Some)
+        self.chain_through(*op, (before, callback), dest_ty, skips_holes)
+            .map(Some)
     }
 
     /// The items of the list that the method `op` of `list` answers, a list of the type
-    /// `dest_ty`.
-    pub(super) fn chain_through(
+    /// `dest_ty`, for a method that `skips_holes` or not.
+    fn chain_through(
         &self,
         op: ListCallbackOp,
-        list: &Operand,
-        callback: &Operand,
+        (list, callback): (&Operand, &Operand),
         dest_ty: TypeId,
+        skips_holes: bool,
     ) -> Result<ListChain, EmitError> {
         let item_type = |list_ty: TypeId| match self.mir.types.get(list_ty) {
             Some(Type::List(item_ty)) => Ok(*item_ty),
@@ -119,13 +133,15 @@ impl FunctionEmitter<'_> {
         };
         let item_ty = item_type(self.operand_ty(list)?)?;
         let dest_item_ty = item_type(dest_ty)?;
-        let before = match self.chain_of(list)? {
-            Some(chain) => chain,
-            None => self.items_of_list(op, list, callback, item_ty)?,
-        };
         let Some(Type::Function(function_ty)) = self.mir.types.get(self.operand_ty(callback)?)
         else {
             return Err(EmitError::new("list callback must be a function"));
+        };
+        // Only `map` hands a hole on.
+        let drops_holes = op != ListCallbackOp::Map || skips_holes;
+        let mut before = match self.chain_for(list, drops_holes && function_ty.params.len() < 2)? {
+            Some(chain) => chain,
+            None => self.items_of_list(op, list, callback, item_ty)?,
         };
         let count = before.count.saturating_add(1);
         let name = format!("smelt_step_{count}");
@@ -139,19 +155,29 @@ impl FunctionEmitter<'_> {
         let arguments = self.item_arguments(function_ty, item_ty, (is_given, before.is_lent))?;
         let call = self.callback_answer(&name, function_ty, &arguments);
         let has_index = before.beside != Beside::Nothing || function_ty.params.len() > 1;
-        let items = if has_index && before.beside == Beside::Nothing {
+        let mut items = if has_index && before.beside == Beside::Nothing {
             format!("{}.enumerate()", before.items)
         } else {
             before.items
         };
+        if before.has_holes && drops_holes && before.beside != Beside::IndexOfSlot {
+            let item = if before.is_lent {
+                "*smelt_item"
+            } else {
+                "smelt_item"
+            };
+            items.push_str(&if has_index {
+                format!(".filter(|&(_, smelt_item)| !smelt_is_number_hole({item}))")
+            } else {
+                format!(".filter(|&smelt_item| !smelt_is_number_hole({item}))")
+            });
+            before.has_holes = false;
+        }
+        let answers_holes = before.has_holes || !drops_holes;
         let (step, is_lent) = match op {
             ListCallbackOp::Filter => {
                 let kept = self.callback_truth(&call, function_ty)?;
-                let test = if before.has_holes {
-                    format!("!smelt_is_number_hole(*smelt_item) && {}", kept.delimited())
-                } else {
-                    kept.into_string()
-                };
+                let test = kept.into_string();
                 let step = match (has_index, before.is_lent) {
                     (false, true) => format!(".filter(|&smelt_item| {test})"),
                     (false, false) => format!(".filter(|smelt_item| {test})"),
@@ -219,8 +245,9 @@ impl FunctionEmitter<'_> {
             is_lent,
             beside: Beside::Nothing,
             borrows_handle: before.borrows_handle,
-            // `filter` skips them.
-            has_holes: op != ListCallbackOp::Filter && self.may_hold_holes(dest_item_ty),
+            has_holes: answers_holes
+                && op == ListCallbackOp::Map
+                && self.may_hold_holes(dest_item_ty),
             count,
         })
     }
@@ -286,7 +313,7 @@ impl FunctionEmitter<'_> {
         if !answers_list || !list.local().is_some_and(|local| self.is_passed_on(local)) {
             return Ok(None);
         }
-        let chain = self.chain_through(op, list, callback, dest_ty)?;
+        let chain = self.chain_through(op, (list, callback), dest_ty, false)?;
         Ok(Some(chain.answering(&format!(
             "{}.collect::<Vec<_>>()",
             chain.owned_items()

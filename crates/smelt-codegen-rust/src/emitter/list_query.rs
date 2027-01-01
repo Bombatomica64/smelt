@@ -19,6 +19,8 @@ struct CallbackWalk<'mir> {
     callback: &'mir Operand,
     /// Which elements are visited when the callback changes the list.
     walk: ListWalk,
+    /// Whether the method calls the callback for no hole.
+    skips_holes: bool,
 }
 
 /// Shared Rust fragments for closure-backed list callback iteration.
@@ -316,6 +318,13 @@ impl FunctionEmitter<'_> {
             element_ty: *list_element_ty,
             callback,
             walk,
+            skips_holes: !matches!(
+                op,
+                smelt_hir::ListCallbackOp::Find
+                    | smelt_hir::ListCallbackOp::FindIndex
+                    | smelt_hir::ListCallbackOp::FindLast
+                    | smelt_hir::ListCallbackOp::FindLastIndex
+            ),
         };
         self.list_callback_closure(op, source, dest_ty)
     }
@@ -830,8 +839,9 @@ impl FunctionEmitter<'_> {
             element_ty,
             callback,
             walk,
+            skips_holes,
         } = source;
-        if let Some(chain) = self.chain_of(list)? {
+        if let Some(chain) = self.chain_for(list, skips_holes && function_ty.params.len() < 2)? {
             let call_args = self.item_arguments(function_ty, element_ty, (false, chain.is_lent))?;
             return Ok(ListCallbackIterationParts {
                 steps: chain.steps,
@@ -1374,12 +1384,13 @@ impl FunctionEmitter<'_> {
         )?;
         let callback_closure = callback_closure.delimited();
         let callback_text = callback_result_text.delimited();
-        if let Some(chain) = self.chain_of(list)? {
+        let takes_index = function_ty.params.len() > INDEX_ARG_INDEX;
+        if let Some(chain) = self.chain_for(list, !takes_index)? {
             return self.chain_reduce_expr(
                 &chain,
                 callback_closure,
                 initial,
-                function_ty.params.len() > INDEX_ARG_INDEX,
+                takes_index,
                 callback_text,
             );
         }

@@ -171,7 +171,7 @@ fn one_callback_may_do_more() -> Result<(), String> {
     check(&[
         (
             "(xs: Row[]): number[]",
-            "return xs.filter((r) => r.qty > 2).map((r) => log(r));",
+            "return xs.filter((r) => r.qty > 2).map((r) => { console.log(r.id); return r.id; });",
             1,
         ),
         (
