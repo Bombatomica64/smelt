@@ -106,15 +106,15 @@ fn smelt_output_written(written: ::std::io::Result<()>, stderr: bool, console: b
 fn main() {
     let mut _smelt_tmp_2: bool;
     let mut _smelt_tmp_6: f64;
-    let mut sum: f64 = 0.0;
+    let mut sum: usize = 0;
     let mut i: usize = 0;
     loop {
     _smelt_tmp_2 = i < 4;
     if !(_smelt_tmp_2) { break; }
-    _smelt_tmp_6 = i as f64;
-    sum = sum + _smelt_tmp_6;
+    sum = sum + i;
     i = i + 1;
     }
-    let _ = { smelt_console_log(format_args!("{}", smelt_console_number(sum))); };
+    _smelt_tmp_6 = sum as f64;
+    let _ = { smelt_console_log(format_args!("{}", smelt_console_number(_smelt_tmp_6))); };
     return;
 }

@@ -103,3 +103,19 @@ fn a_class_with_the_members_of_a_bound_implements_it() -> TestResult {
     }
     Ok(())
 }
+
+/// Behaviour: a union of texts keeps its texts through a decorated method, field
+/// and accessor, also where a decorator hands the function it got another text.
+///
+/// Every caller is typed, so the methods may count on the texts of the union.
+#[test]
+fn a_decorated_member_of_a_text_union() -> TestResult {
+    verified_decorators("decorated_members_of_known_texts", &[]).map(drop)
+}
+
+/// Behaviour: code without types gives those members texts outside the union,
+/// and they are kept, printed and answered as they came.
+#[test]
+fn a_decorated_member_given_another_text() -> TestResult {
+    verified_decorators("decorated_members_given_other_texts", &[]).map(drop)
+}

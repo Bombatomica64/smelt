@@ -10,6 +10,8 @@
 //! cargo test -p smelt-transpiler --test cli hir_cli_core_tests::
 //! ```
 //!
+//! `scripts/parity.sh cli` runs them against a `smelt` that is already built.
+//!
 //! The parity suites and the cross-language ones (`hir_cli_cross_language_tests`,
 //! `cross_language_matrix_tests`) stay separate binaries.
 
@@ -22,6 +24,7 @@ mod call_attribution_cli_tests;
 mod check_cli_tests;
 mod class_hierarchy_cli_tests;
 mod class_members_cli_tests;
+mod columns_cli_tests;
 mod deferred_index_cli_tests;
 mod dynamic_semantics_cli_tests;
 mod erasure_cli_tests;

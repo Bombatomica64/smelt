@@ -59,8 +59,8 @@ impl ModuleBuilder<'_> {
     /// binding visible lets the existing capture walk identify this case
     /// without assigning premature types to unrelated factory results.
     ///
-    /// A function held by a `const` names that same function for good, which its
-    /// own declaration path binds. One held by a `let` names the binding, which
+    /// A function or class held by a `const` names that same value for good, which
+    /// its own declaration path binds. One held by a `let` names the binding, which
     /// may hold another function by the time it is called.
     pub(in crate::lowering) fn initializer_needs_deferred_self_binding(
         &mut self,
@@ -71,7 +71,9 @@ impl ModuleBuilder<'_> {
         let names_its_value = is_const
             && matches!(
                 initializer,
-                Expression::ArrowFunctionExpression(_) | Expression::FunctionExpression(_)
+                Expression::ArrowFunctionExpression(_)
+                    | Expression::FunctionExpression(_)
+                    | Expression::ClassExpression(_)
             );
         !names_its_value && self.initializer_captures_own_binding(initializer, name)
     }
@@ -876,16 +878,28 @@ impl ModuleBuilder<'_> {
                 (lower_init(self), Vec::new())
             };
             let value = value_result?;
+            let is_const = decl.kind == oxc::ast::ast::VariableDeclarationKind::Const;
+            let held = value
+                .filter(|_| {
+                    is_const && matches!(declarator.id, BindingPattern::BindingIdentifier(_))
+                })
+                .and_then(|value| self.primitive_cast(value, body));
             // Declared as what it claims to be, a claim is one as without the annotation.
+            // So is a cast.
             let annotated_ty = annotated_ty.filter(|declared| {
                 value.is_none_or(|value| {
-                    self.claimed_answer(value, body).is_none()
+                    (self.claimed_answer(value, body).is_none() && held.is_none())
                         || Self::expr_ty(body, value) != *declared
                 })
             });
-            let annotated_ty =
-                self.presence_widened_binding_type(declarator, annotated_ty, value, body);
-            let annotated_ty = self.absent_read_widened_binding_type(annotated_ty, value, body);
+            let held = held.filter(|_| annotated_ty.is_none());
+            let annotated_ty = if held.is_none() {
+                let widened =
+                    self.presence_widened_binding_type(declarator, annotated_ty, value, body);
+                self.absent_read_widened_binding_type(widened, value, body)
+            } else {
+                None
+            };
             let value =
                 value.map(|value| self.keyed_read_into_optional_slot(value, annotated_ty, body));
             let value = value
@@ -895,7 +909,13 @@ impl ModuleBuilder<'_> {
                     .unwrap_or(value)
             });
             let value = value.map(|value| {
-                if decl.kind == oxc::ast::ast::VariableDeclarationKind::Const {
+                if let (Some(held), BindingPattern::BindingIdentifier(binding)) =
+                    (held, &declarator.id)
+                {
+                    let declared = self.span(binding.span.start, binding.span.end);
+                    self.note_cast_view(declared, Self::expr_ty(body, value));
+                    held
+                } else if is_const {
                     self.collection_iterated_once(declarator, value, body)
                 } else {
                     value

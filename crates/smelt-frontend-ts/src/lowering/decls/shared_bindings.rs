@@ -24,10 +24,12 @@
 
 use crate::SmeltError;
 use crate::lowering::ModuleBuilder;
+use crate::lowering::body_arena::BodyArena;
 use crate::lowering::decls::evaluation_statics::CapturedBinding;
 use crate::lowering::state::local_scope::FrameAlias;
 use smelt_hir::{
-    Body, Expr, ExprKind, Field, Item, LocalDecl, Pattern, Span, Stmt, Type, Visibility,
+    Body, CaptureMode, ClosureCapture, Expr, ExprKind, Field, Item, LocalDecl, Pattern, Span, Stmt,
+    Type, Visibility,
 };
 
 /// A binding cell: its class's type, and the field holding the value with
@@ -190,6 +192,49 @@ impl ModuleBuilder<'_> {
                 ty: cell.value_ty,
             },
         );
+    }
+
+    /// Captures for the closure `body` the frames that `frames`, names of
+    /// `outer_body` standing for fields of one, are reached through: each once.
+    /// The names then stand for the same fields in the closure.
+    pub(in crate::lowering) fn capture_frames(
+        &mut self,
+        frames: Vec<(String, FrameAlias)>,
+        outer_body: &Body,
+        body: &mut Body,
+    ) -> Vec<ClosureCapture> {
+        let mut captures: Vec<ClosureCapture> = Vec::new();
+        for (name, alias) in frames {
+            let known = (captures.iter())
+                .find(|capture| capture.source_local == alias.base)
+                .and_then(|capture| capture.body_local);
+            let base = if let Some(base) = known {
+                base
+            } else {
+                let Some(frame) = outer_body.local_at(alias.base) else {
+                    continue;
+                };
+                let symbol = frame
+                    .name
+                    .unwrap_or_else(|| self.ctx.krate.symbols.intern("__smelt_frame"));
+                let base = body.push_local(LocalDecl {
+                    name: Some(symbol),
+                    ty: frame.ty,
+                    mutable: false,
+                    span: frame.span,
+                });
+                captures.push(ClosureCapture {
+                    source_local: alias.base,
+                    body_local: Some(base),
+                    symbol,
+                    ty: frame.ty,
+                    mode: CaptureMode::ByRef,
+                });
+                base
+            };
+            self.scope.bind_alias(name, FrameAlias { base, ..alias });
+        }
+        captures
     }
 
     /// Mint the hidden one-field class of a binding cell: its name, and the

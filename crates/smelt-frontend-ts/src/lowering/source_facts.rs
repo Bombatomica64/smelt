@@ -314,6 +314,13 @@ impl SourceFacts {
             .copied()
     }
 
+    /// Whether `name`, read at `span`, is a binding of the module itself: no
+    /// function or block around `span` declares one of that name.
+    pub(super) fn names_module_binding(&self, name: &str, span: Span) -> bool {
+        self.declaring_scope(name, span)
+            .is_none_or(|scope| scope == self.module_scope)
+    }
+
     /// Whether the binding `name` declared at `binding` is one a class
     /// evaluated more than once inside its scope reads and
     /// [`Self::splits_capture`] would split: every evaluation's frame must

@@ -30,7 +30,12 @@ impl ModuleBuilder<'_> {
     pub(super) fn anonymous_class_name(
         class: &oxc::ast::ast::Class<'_>,
     ) -> smelt_hir::SynthesizedName {
-        smelt_hir::SynthesizedName::new(format!("__smelt_anon_class_{}", class.span.start))
+        let start = class.span.start;
+        // A copy (`crate::class_copies`) ends later than its body.
+        smelt_hir::SynthesizedName::new(match class.span.end.saturating_sub(class.body.span.end) {
+            0 => format!("__smelt_anon_class_{start}"),
+            copy => format!("__smelt_anon_class_{start}_{copy}"),
+        })
     }
 
     /// Give a named class EXPRESSION its own type symbol when its name is a
@@ -350,7 +355,18 @@ impl ModuleBuilder<'_> {
                 // `extends make(2)`) names that class, whose frame the clause
                 // evaluates to (`decls::evaluation_statics`).
                 let (base, base_args) = match this.heritage_statics_owner(class) {
-                    Some(owner) => (Some(owner), Vec::new()),
+                    Some(owner) => {
+                        let stated = (class.heritage.as_ref())
+                            .map(|heritage| this.stated_arguments(heritage));
+                        let mut stated = stated.transpose()?.unwrap_or_default();
+                        // A type that says none leaves each open: `new (..) => object`.
+                        let declared = (this.ctx.evaluation_statics.get(&owner))
+                            .map_or(0, |evaluation| evaluation.type_params.len());
+                        while stated.len() < declared {
+                            stated.push(this.erase(ErasureReason::ErasedGeneric));
+                        }
+                        (Some(owner), stated)
+                    }
                     None => this.class_extends_clause(class)?,
                 };
                 // A subclass of a per-evaluation class is per-evaluation too: each
@@ -389,6 +405,7 @@ impl ModuleBuilder<'_> {
                 this.lowering_evaluation_statics.clone_from(&evaluation);
                 let mut frame_fields = Vec::new();
                 let mut frame_methods = Vec::new();
+                let mut frame_descriptors = Vec::new();
                 if let Some(evaluation) = &evaluation {
                     // The bindings of the enclosing body the members use live
                     // in the frame (`decls::evaluation_statics`, "Captures").
@@ -596,7 +613,9 @@ impl ModuleBuilder<'_> {
                                             .ok_or(error)?
                                     }
                                 }
-                            } else if let Some(ty) = this.unwritten_binding_type(property.key.span()) {
+                            } else if let Some(ty) =
+                                this.unwritten_binding_type(property.key.span())
+                            {
                                 // The constructor says it, or nothing does.
                                 ty
                             } else {
@@ -745,17 +764,8 @@ impl ModuleBuilder<'_> {
                         let name = this.intern_source_name(binding.name.as_str());
                         let ty = if let Some(annotation) = &param.type_annotation {
                             this.ts_type_to_hir(&annotation.type_annotation)?
-                        } else if this.declaring_class()
-                            && let Some(default) = &param.initializer
-                        {
-                            this.declared_initializer_type(default, binding.span)?
                         } else if let Some(default) = &param.initializer {
-                            let mut initializer_body = Body::new(
-                                None,
-                                this.span(default.span().start, default.span().end),
-                            );
-                            let value = this.expression(default, &mut initializer_body)?;
-                            Self::expr_ty(&initializer_body, value)
+                            this.declared_initializer_type(default, binding.span)?
                         } else {
                             this.erase(ErasureReason::MissingAnnotation)
                         };
@@ -925,10 +935,22 @@ impl ModuleBuilder<'_> {
                 if let Some(evaluation) = &mut evaluation {
                     // A subclass frame links to its base frame and shadows each
                     // static it inherits (`evaluation_inherited_fields`).
-                    let inherited =
-                        this.evaluation_inherited_fields(evaluation, &frame_fields, class_span);
+                    let mut own = frame_fields
+                        .iter()
+                        .map(|field| field.name)
+                        .collect::<Vec<_>>();
+                    for element in &class.body.body {
+                        if let ClassElement::MethodDefinition(method) = element
+                            && method.r#static
+                            && method.kind != MethodDefinitionKind::Method
+                        {
+                            own.push(this.property_key_symbol(&method.key)?);
+                        }
+                    }
+                    let inherited = this.evaluation_inherited_fields(evaluation, &own, class_span);
                     frame_fields.extend(inherited);
-                    this.ctx.evaluation_statics
+                    this.ctx
+                        .evaluation_statics
                         .insert(evaluation.owner, evaluation.clone());
                     this.lowering_evaluation_statics = Some(evaluation.clone());
                     let frame_sigs = this.evaluation_static_method_signatures(&class.body.body)?;
@@ -1001,12 +1023,10 @@ impl ModuleBuilder<'_> {
                                 // named `__smelt_get_<name>` / `__smelt_set_<name>`
                                 // (`class_function_impl`); a read or write of
                                 // `Class.name` calls it (`static_accessor`).
-                                if method.kind != MethodDefinitionKind::Method
-                                    && (evaluation.is_some() || method.computed)
-                                {
+                                if method.kind != MethodDefinitionKind::Method && method.computed {
                                     return Err(SmeltError::unsupported(
                                         this.span(method.span.start, method.span.end),
-                                        "static accessors of a per-evaluation class or with a computed key are not lowered yet",
+                                        "static accessors with a computed key are not lowered yet",
                                     ));
                                 }
                                 if let Some(evaluation) = &evaluation {
@@ -1020,6 +1040,7 @@ impl ModuleBuilder<'_> {
                                         false,
                                         &[],
                                     )?;
+                                    this.describe_accessor(&mut frame_descriptors, method, item)?;
                                     frame_methods.push(item);
                                     continue;
                                 }
@@ -1089,106 +1110,8 @@ impl ModuleBuilder<'_> {
                                         item,
                                     ));
                                 }
-                                // Register a source-level accessor descriptor for a plain
-                                // getter or setter so member reads dispatch to the
-                                // computed method and member WRITES dispatch to the
-                                // setter. A property with both accessors is ONE
-                                // descriptor carrying both halves, whichever order the
-                                // two appear in the class body, because that is what the
-                                // read and write emitters look up by property name.
-                                if materialized.is_none()
-                                    && matches!(
-                                        method.kind,
-                                        MethodDefinitionKind::Get | MethodDefinitionKind::Set
-                                    )
-                                {
-                                    let name = this.property_key_symbol(&method.key)?;
-                                    match method.kind {
-                                        MethodDefinitionKind::Get => {
-                                            // `Unknown` is interned only when an
-                                            // accessor genuinely has no annotation:
-                                            // interning it unconditionally would add an
-                                            // `Unknown` entry to the type table of every
-                                            // crate that declares any class method,
-                                            // which flips crate-wide erasure decisions
-                                            // (record backing, the erased prelude) for
-                                            // code that has no erased value at all.
-                                            let read_ty = match method.value.return_type.as_ref() {
-                                                Some(annotation) => {
-                                                    this.property_type_in_class(name, |builder| {
-                                                        builder.ts_type_to_hir(
-                                                            &annotation.type_annotation,
-                                                        )
-                                                    })?
-                                                }
-                                                None => this.property_type_in_class(
-                                                    name,
-                                                    |builder| {
-                                                        Ok::<_, SmeltError>(
-                                                            builder
-                                                                .checker_method_return_type(method)
-                                                                .unwrap_or_else(|| {
-                                                                    builder.erase(ErasureReason::MissingAnnotation)
-                                                                }),
-                                                        )
-                                                    },
-                                                )?,
-                                            };
-                                            if let Some(existing) = source_descriptors
-                                                .iter_mut()
-                                                .find(|descriptor| descriptor.name == name)
-                                            {
-                                                existing.read_ty = read_ty;
-                                                existing.getter = Some(item);
-                                            } else {
-                                                source_descriptors.push(smelt_hir::Descriptor {
-                                                    name,
-                                                    read_ty,
-                                                    write_ty: None,
-                                                    getter: Some(item),
-                                                    setter: None,
-                                                    data_descriptor: false,
-                                                    is_static: false,
-                                                    value_fields: Vec::new(),
-                                                });
-                                            }
-                                        }
-                                        MethodDefinitionKind::Set => {
-                                            // The written type is the setter's own
-                                            // parameter type.
-                                            let write_ty = this.setter_value_type(method)?;
-                                            if let Some(existing) = source_descriptors
-                                                .iter_mut()
-                                                .find(|descriptor| descriptor.name == name)
-                                            {
-                                                existing.write_ty = Some(write_ty);
-                                                existing.setter = Some(item);
-                                            } else {
-                                                source_descriptors.push(smelt_hir::Descriptor {
-                                                    name,
-                                                    // A set-only property has no getter,
-                                                    // so no READ ever dispatches through
-                                                    // this descriptor (a getterless
-                                                    // descriptor read is an emit error,
-                                                    // and JavaScript answers `undefined`
-                                                    // for one). The slot mirrors the
-                                                    // written type rather than interning
-                                                    // `Unknown`, which would add an
-                                                    // erased entry to the crate's type
-                                                    // table for a value that never
-                                                    // exists.
-                                                    read_ty: write_ty,
-                                                    write_ty: Some(write_ty),
-                                                    getter: None,
-                                                    setter: Some(item),
-                                                    data_descriptor: false,
-                                                    is_static: false,
-                                                    value_fields: Vec::new(),
-                                                });
-                                            }
-                                        }
-                                        _ => {}
-                                    }
+                                if materialized.is_none() {
+                                    this.describe_accessor(&mut source_descriptors, method, item)?;
                                 }
                                 methods.push(item);
                                 item
@@ -1398,8 +1321,11 @@ impl ModuleBuilder<'_> {
                 if let Some(evaluation) = &evaluation {
                     this.finish_evaluation_statics(
                         evaluation,
-                        frame_fields,
-                        frame_methods,
+                        super::evaluation_statics::FrameMembers {
+                            fields: frame_fields,
+                            methods: frame_methods,
+                            descriptors: frame_descriptors,
+                        },
                         class_span,
                     )?;
                 }
@@ -1415,16 +1341,16 @@ impl ModuleBuilder<'_> {
         }
         let (item, static_initializers, static_blocks) = item?;
         self.classes.register(class_source_name.clone(), item);
-        if self.declaring_class() {
-            return Ok(item);
-        }
-        self.validate_implements(item)?;
         // A per-evaluation class evaluated once (at module level, outside
         // every loop, extending a class a function returns) keeps its frame
         // in a module global.
         if !self.class_reevaluated(class) {
             self.module_class_frame(item, class, &class_source_name)?;
         }
+        if self.declaring_class() {
+            return Ok(item);
+        }
+        self.validate_implements(item)?;
         for (field, value) in static_initializers {
             self.lower_static_field_initializer(&class_source_name, item, field, value)?;
         }
@@ -1468,7 +1394,7 @@ impl ModuleBuilder<'_> {
     }
 
     /// What `lower` makes of the class expression `class`. Its name is bound
-    /// inside the class only: a class around it of that name keeps it.
+    /// inside the class only: around it the name is what it was.
     pub(in crate::lowering) fn with_class_name_inside<T>(
         &mut self,
         class: &oxc::ast::ast::Class<'_>,
@@ -1479,9 +1405,7 @@ impl ModuleBuilder<'_> {
         };
         let outer = self.classes.outer_class(id.name.as_str());
         let lowered = lower(self);
-        if outer.is_class() {
-            self.classes.restore_name(id.name.as_str(), outer);
-        }
+        self.classes.restore_name(id.name.as_str(), outer);
         lowered
     }
 
@@ -1613,13 +1537,29 @@ impl ModuleBuilder<'_> {
             && !self.names_import_value(name)
             && !name.contains('.')
         {
+            let start = super_class.span().start;
+            let endless = self.ctx.class_copies.endless(&self.module_key, start);
             return Err(SmeltError::unsupported(
-                self.span(super_class.span().start, super_class.span().end),
-                format!("base class `{name}` is not declared"),
+                self.span(start, super_class.span().end),
+                endless.map_or_else(
+                    || format!("base class `{name}` is not declared"),
+                    str::to_owned,
+                ),
             ));
         }
         let (base, args) = self.base_class_reference(name, heritage)?;
         Ok((Some(base), args))
+    }
+
+    /// The type arguments that the clause `heritage` states.
+    fn stated_arguments(
+        &mut self,
+        heritage: &oxc::ast::ast::ClassHeritage<'_>,
+    ) -> Result<Vec<smelt_hir::TypeId>, SmeltError> {
+        (heritage.type_arguments.iter())
+            .flat_map(|arguments| &arguments.params)
+            .map(|argument| self.ts_type_to_hir(argument))
+            .collect()
     }
 
     /// The class the clause `heritage`, spelled `name`, extends, and the type
@@ -1655,18 +1595,7 @@ impl ModuleBuilder<'_> {
         {
             base = declared.name;
         }
-        let mut args = heritage
-            .type_arguments
-            .as_ref()
-            .map(|type_args| {
-                type_args
-                    .params
-                    .iter()
-                    .map(|arg| self.ts_type_to_hir(arg))
-                    .collect::<Result<Vec<_>, _>>()
-            })
-            .transpose()?
-            .unwrap_or_default();
+        let mut args = self.stated_arguments(heritage)?;
         // A heritage clause is a type reference and obeys the same rule as any
         // other: trailing type arguments the BASE declares a default for may be
         // omitted (`class Derived extends Slot<boolean>` where the base is

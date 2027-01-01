@@ -135,7 +135,7 @@ impl ModuleBuilder<'_> {
     fn with_builtins<T>(&mut self, lower: impl FnOnce(&mut Self) -> T) -> T {
         /// Take the bindings of the builtins out of `bindings`.
         fn hide<V>(bindings: &mut HashMap<String, V>) -> Vec<(String, V)> {
-            ["len", "list", "next", "zip", "ValueError", "IndexError"].iter().filter_map(|name| bindings.remove_entry(*name)).collect()
+            ["len", "list", "next", "zip", "ValueError", "IndexError", "AttributeError"].iter().filter_map(|name| bindings.remove_entry(*name)).collect()
         }
         let locals = hide(&mut self.scope.locals);
         let callbacks = hide(&mut self.scope.local_callbacks);
@@ -477,11 +477,28 @@ impl ModuleBuilder<'_> {
     ) -> Result<(), SmeltError> {
         let span = self.span(element.range());
         let item_ty = Self::expr_ty(body, item);
+        // A slice, an item of a `deque`, and an attribute or item of another type
+        // are assigned as in a statement of their own.
+        let is_own_statement = match element {
+            Expr::Subscript(sub) if sub.slice.is_slice_expr() => true,
+            Expr::Subscript(sub) if self.static_receiver_type(&sub.value, body).is_some_and(|held| self.py_collection_of(held).is_some()) => true,
+            Expr::Attribute(_) | Expr::Subscript(_) => self.static_receiver_type(element, body).is_some_and(|slot| slot != item_ty),
+            _ => false,
+        };
+        if is_own_statement {
+            let held = self.bind_temporary(item, span, body, block);
+            let name = format!("__smelt_part_{}", held.0);
+            self.scope.locals.insert(name.clone(), held);
+            let stored = self.assign_synthesized((element, &name, element.range()), body, block);
+            self.scope.locals.remove(&name);
+            return stored;
+        }
         match element {
             Expr::Tuple(_) | Expr::List(_) => self.destructuring_assign(element, item, body, block),
             Expr::Name(name) if self.scope.locals.contains_key(name.id.as_str()) => {
                 let target = self.store_place(element, body)?;
-                body.push_stmt_to_block(block, HirStmt::Assign { target, value: item });
+                let value = self.at_dynamic_slot(item, Self::expr_ty(body, target), body)?;
+                body.push_stmt_to_block(block, HirStmt::Assign { target, value });
                 Ok(())
             }
             Expr::Name(name) if let Some(global) = self.written_module_variable(name.id.as_str()) => {
@@ -489,7 +506,8 @@ impl ModuleBuilder<'_> {
                     return Err(SmeltError::unsupported(span, "internal error: a module variable is not a global"));
                 };
                 let ty = declared.ty;
-                let set = body.push_expr(HirExpr { kind: ExprKind::GlobalSet { item: global, value: item }, ty, span });
+                let value = self.at_dynamic_slot(item, ty, body)?;
+                let set = body.push_expr(HirExpr { kind: ExprKind::GlobalSet { item: global, value }, ty, span });
                 body.push_stmt_to_block(block, HirStmt::Expr(set));
                 Ok(())
             }
@@ -501,6 +519,7 @@ impl ModuleBuilder<'_> {
             Expr::Subscript(sub) if !self.typed_dicts_of(&sub.value, body).is_empty() || self.answers_item_method(&sub.value, "__setitem__", body) => {
                 self.item_method_store_of(element, item, body, block).map(|_| ())
             }
+            Expr::Attribute(attribute) if self.is_dynamic(&attribute.value, body) => self.item_method_store_of(element, item, body, block).map(|_| ()),
             Expr::Attribute(_) | Expr::Subscript(_) => {
                 let read = self.store_place(element, body)?;
                 let target = self.subscript_store_target(read, body)?;

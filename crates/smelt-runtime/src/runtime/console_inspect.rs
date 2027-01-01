@@ -714,6 +714,7 @@ impl<T: SmeltInspect> SmeltInspect for SmeltPrimSet<T> {
 
 /// A primitive `Set`, each member drawn by `inspect`.
 fn smelt_inspect_prim_set_with<T: SmeltInspect>(set: &SmeltPrimSet<T>, ctx: &mut SmeltInspectContext, depth: usize, inspect: SmeltInspector<'_, T>) -> String {
+    /*@if live_containers*/if let Some(seen) = set.seen_set() { let mut held = seen.members.iter().collect::<SmeltJsSet<_>>(); held.id = set.id; return smelt_inspect_set_with(&held, ctx, depth, &SmeltUnknown::smelt_inspect); } /*@end*/
     let store = set.store.borrow();
     let members = store.entries.iter().map(|value| SmeltInspectWith { value, inspect }).collect::<Vec<_>>();
     let entries = members.iter().map(|value| (value as &dyn SmeltInspect, None)).collect::<Vec<_>>();
@@ -724,6 +725,7 @@ fn smelt_inspect_prim_set_with<T: SmeltInspect>(set: &SmeltPrimSet<T>, ctx: &mut
 // @smelt:item smelt_inspect_map_instance when container_classes
 /// The instance of a class extending `Map`, whose contents are `map`.
 fn smelt_inspect_map_instance<K: SmeltInspect + SmeltKey + Clone, V: SmeltInspect + Clone>(map: &SmeltJsMap<K, V>, instance: &SmeltInspectedInstance<'_>, ctx: &mut SmeltInspectContext, depth: usize, identity: Option<usize>, inspect_key: SmeltInspector<'_, K>, inspect_value: SmeltInspector<'_, V>) -> String {
+    /*@if live_containers*/if let Some(seen) = map.seen_dict() { let mut held = seen.entries.iter().collect::<SmeltJsMap<_, _>>(); held.id = map.id; return smelt_inspect_map_instance(&held, instance, ctx, depth, identity, &SmeltUnknown::smelt_inspect, &SmeltUnknown::smelt_inspect); } /*@end*/
     let pairs = map.iter().collect::<Vec<_>>();
     let drawn = pairs.iter().map(|(key, value)| (SmeltInspectWith { value: key, inspect: inspect_key }, SmeltInspectWith { value, inspect: inspect_value })).collect::<Vec<_>>();
     let entries = drawn.iter().map(|(key, value)| (key as &dyn SmeltInspect, Some(value as &dyn SmeltInspect))).collect::<Vec<_>>();
@@ -732,6 +734,7 @@ fn smelt_inspect_map_instance<K: SmeltInspect + SmeltKey + Clone, V: SmeltInspec
 
 /// The instance of a class extending `Set`, whose contents are `set`.
 fn smelt_inspect_set_instance<T: SmeltInspect + Clone + IntoSmeltUnknown>(set: &SmeltJsSet<T>, instance: &SmeltInspectedInstance<'_>, ctx: &mut SmeltInspectContext, depth: usize, identity: Option<usize>, inspect: SmeltInspector<'_, T>) -> String {
+    /*@if live_containers*/if let Some(seen) = set.seen_set() { let mut held = seen.members.iter().collect::<SmeltJsSet<_>>(); held.id = set.id; return smelt_inspect_set_instance(&held, instance, ctx, depth, identity, &SmeltUnknown::smelt_inspect); } /*@end*/
     let members = set.into_iter().collect::<Vec<_>>();
     let drawn = members.iter().map(|value| SmeltInspectWith { value, inspect }).collect::<Vec<_>>();
     let entries = drawn.iter().map(|value| (value as &dyn SmeltInspect, None)).collect::<Vec<_>>();
@@ -889,8 +892,10 @@ impl<K: SmeltInspect + SmeltKey + Clone, V: SmeltInspect + Clone> SmeltInspect f
     fn smelt_inspect(&self, ctx: &mut SmeltInspectContext, depth: usize) -> String { smelt_inspect_map_with(self, ctx, depth, &K::smelt_inspect, &V::smelt_inspect) }
 }
 
-/// A `Map`, each key and value drawn by `inspect_key`/`inspect_value`.
+/// A `Map`, each key and value drawn by `inspect_key`/`inspect_value`; one that is of
+/// another type is drawn as what it is.
 fn smelt_inspect_map_with<K: SmeltInspect + SmeltKey + Clone, V: SmeltInspect + Clone>(map: &SmeltJsMap<K, V>, ctx: &mut SmeltInspectContext, depth: usize, inspect_key: SmeltInspector<'_, K>, inspect_value: SmeltInspector<'_, V>) -> String {
+    /*@if live_containers*/if let Some(seen) = map.seen_dict() { let mut held = seen.entries.iter().collect::<SmeltJsMap<_, _>>(); held.id = map.id; return smelt_inspect_map_with(&held, ctx, depth, &SmeltUnknown::smelt_inspect, &SmeltUnknown::smelt_inspect); } /*@end*/
     let pairs = map.iter().collect::<Vec<_>>();
     let drawn = pairs.iter().map(|(key, value)| (SmeltInspectWith { value: key, inspect: inspect_key }, SmeltInspectWith { value, inspect: inspect_value })).collect::<Vec<_>>();
     let entries = drawn.iter().map(|(key, value)| (key as &dyn SmeltInspect, Some(value as &dyn SmeltInspect))).collect::<Vec<_>>();
@@ -903,6 +908,7 @@ impl<T: SmeltInspect + Clone> SmeltInspect for SmeltJsSet<T> {
 
 /// A `Set` of non-primitives, each member drawn by `inspect`.
 fn smelt_inspect_set_with<T: SmeltInspect + Clone>(set: &SmeltJsSet<T>, ctx: &mut SmeltInspectContext, depth: usize, inspect: SmeltInspector<'_, T>) -> String {
+    /*@if live_containers*/if let Some(seen) = set.seen_set() { let mut held = seen.members.iter().collect::<SmeltJsSet<_>>(); held.id = set.id; return smelt_inspect_set_with(&held, ctx, depth, &SmeltUnknown::smelt_inspect); } /*@end*/
     let members = set.into_iter().collect::<Vec<_>>();
     let drawn = members.iter().map(|value| SmeltInspectWith { value, inspect }).collect::<Vec<_>>();
     let entries = drawn.iter().map(|value| (value as &dyn SmeltInspect, None)).collect::<Vec<_>>();

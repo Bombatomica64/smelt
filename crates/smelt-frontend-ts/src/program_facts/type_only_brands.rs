@@ -55,6 +55,8 @@ use oxc::span::{GetSpan, SourceType};
 use smelt_ts_model::model::TsSymbolRef;
 use smelt_ts_model::{TsTypeFacts, TsTypeId, TsTypeKind};
 
+use crate::lowering::number_text;
+
 use super::classes::{ClassKey, class_key_at, collect_classes, symbol_key};
 
 /// What one declared class contributes to the rule: its members and base.
@@ -233,7 +235,7 @@ fn literal_key_names(facts: &TsTypeFacts, id: TsTypeId, depth: usize, out: &mut 
     }
     match &ty.kind {
         TsTypeKind::StringLiteral(name) => out.push(name.clone()),
-        TsTypeKind::NumberLiteral(value) => out.push(js_number_key(*value)),
+        TsTypeKind::NumberLiteral(value) => out.push(number_text(*value)),
         TsTypeKind::Union { members, .. } | TsTypeKind::Intersection(members) => {
             for member in members {
                 literal_key_names(facts, *member, depth + 1, out);
@@ -245,15 +247,6 @@ fn literal_key_names(facts: &TsTypeFacts, id: TsTypeId, depth: usize, out: &mut 
             ..
         } => literal_key_names(facts, *constraint, depth + 1, out),
         _ => {}
-    }
-}
-
-/// The property name JavaScript gives a number key (`1` is `"1"`).
-fn js_number_key(value: f64) -> String {
-    if value.is_finite() && value.fract() == 0.0 && value.abs() < 1e21 {
-        format!("{value:.0}")
-    } else {
-        value.to_string()
     }
 }
 
@@ -281,7 +274,7 @@ impl Scanner<'_, '_> {
         match key.get_inner_expression() {
             // Walking the literal touches it.
             Expression::StringLiteral(_) | Expression::TemplateLiteral(_) => {}
-            Expression::NumericLiteral(number) => self.touch(&js_number_key(number.value)),
+            Expression::NumericLiteral(number) => self.touch(&number_text(number.value)),
             other => {
                 let span = other.span();
                 let Some(id) = self.facts.type_id_at(self.path, span.start, span.end) else {

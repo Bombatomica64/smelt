@@ -580,6 +580,31 @@ pub(crate) fn substituted_type_id_interning(
     declared: TypeId,
     bindings: &CalleeTypeParamBindings,
 ) -> Option<TypeId> {
+    // A union whose members moved names a generated enum no phase planned.
+    substituted_with_unions(mir, declared, bindings, &|_| None)
+}
+
+/// [`substituted_type_id_interning`] for the Rust type of a value: a union whose members
+/// moved is `unknown`, which is how it is stored, unless `is_stored` says it has an enum.
+pub(crate) fn substituted_storage_type(
+    mir: &Mir,
+    declared: TypeId,
+    bindings: &CalleeTypeParamBindings,
+    is_stored: &dyn Fn(TypeId) -> bool,
+) -> Option<TypeId> {
+    substituted_with_unions(mir, declared, bindings, &|union| {
+        (!is_stored(union)).then(|| mir.types.intern_late(Type::Unknown))
+    })
+}
+
+/// `declared` at `bindings`, where `moved_union` answers for a union whose members they
+/// change.
+fn substituted_with_unions(
+    mir: &Mir,
+    declared: TypeId,
+    bindings: &CalleeTypeParamBindings,
+    moved_union: &dyn Fn(TypeId) -> Option<TypeId>,
+) -> Option<TypeId> {
     let kind = mir.types.get(declared)?;
     if let Type::TypeParam { name } = kind {
         return match bindings.get(*name) {
@@ -591,14 +616,13 @@ pub(crate) fn substituted_type_id_interning(
     }
     let rewritten = flatten_packed_rest(
         &mir.types,
-        kind.try_map_children(|child| substituted_type_id_interning(mir, child, bindings))?,
+        kind.try_map_children(|child| substituted_with_unions(mir, child, bindings, moved_union))?,
     );
     if rewritten == *kind {
         return Some(declared);
     }
-    // A union whose members moved names a generated enum no phase planned.
     if matches!(kind, Type::Union(_)) {
-        return None;
+        return moved_union(declared);
     }
     Some(
         mir.types

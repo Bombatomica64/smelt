@@ -935,16 +935,16 @@ impl FunctionEmitter<'_> {
             } else {
                 (String::new(), self.dict_key_reference_expr(key, *key_ty)?)
             };
-            let removed = receiver.postfix(format!(
-                ".{}({})",
-                self.dict_remove_method(dict_ty, *key_ty),
-                key_text.delimited()
-            ));
             // `Map.delete` says whether the key was there; `delete` answers
             // `true` for a key the object never had too.
             let answer = if matches!(self.mir.types.get(dict_ty), Some(Type::JsMap(..))) {
-                removed.postfix(".is_some()")
+                receiver.postfix(format!(".delete({})", key_text.delimited()))
             } else {
+                let removed = receiver.postfix(format!(
+                    ".{}({})",
+                    self.dict_remove_method(dict_ty, *key_ty),
+                    key_text.delimited()
+                ));
                 RustExpr::atom(format!("{{ {}; true }}", removed.tight()))
             };
             in_block(&binding, answer)
@@ -1570,7 +1570,10 @@ impl FunctionEmitter<'_> {
         dest_ty: TypeId,
     ) -> Result<RustExpr, EmitError> {
         let dict_ty = self.operand_ty(dict)?;
-        if !matches!(self.mir.types.get(dict_ty), Some(Type::Dict(_, _))) {
+        if !matches!(
+            self.mir.types.get(dict_ty),
+            Some(Type::Dict(..) | Type::JsMap(..))
+        ) {
             // An object rest pattern (`const { a, ...rest } = source`) lowers the
             // `...rest` copy to `DictCopy` of the source. When the source is not a
             // native `Dict` but an object-like value that erases to `SmeltUnknown`
@@ -1633,6 +1636,9 @@ impl FunctionEmitter<'_> {
         // object-keyed backings too (`SmeltJsMap`, a property-key record): an
         // object rest `const { [k]: v, ...rest } = record` that cloned the
         // handle then deleted `k` from the source it was destructured from.
+        if matches!(self.mir.types.get(dict_ty), Some(Type::JsMap(..))) {
+            return Ok(self.operand_borrow_expr(dict)?.postfix(".fresh_copy()"));
+        }
         if let Some(Type::Dict(key_ty, _)) = self.mir.types.get(dict_ty) {
             if self.may_mix_entries(dict_ty) {
                 return Ok(self.operand_borrow_expr(dict)?.postfix(".smelt_copy()"));

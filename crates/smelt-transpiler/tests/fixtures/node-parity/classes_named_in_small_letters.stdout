@@ -1,0 +1,4 @@
+0:object,1:object,2:number,3:string,4:object 1 two k3
+3 9 w 2 b
+f { n: 1 } F { n: 9 } value { item: 'v' } f F f value
+true false $x {}

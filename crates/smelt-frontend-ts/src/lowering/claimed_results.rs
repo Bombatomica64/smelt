@@ -37,6 +37,7 @@ use smelt_hir::{
 };
 
 use super::ModuleBuilder;
+use super::body_arena::BodyArena;
 use super::record_reads::source_span;
 use crate::SmeltError;
 use crate::context::ObjectUse;
@@ -145,6 +146,53 @@ impl ModuleBuilder<'_> {
             }
             None => value,
         }
+    }
+
+    /// The erased value under `value`, when that is a written cast to a primitive. A `const`
+    /// that starts with one holds it ([`Self::note_cast_view`]).
+    ///
+    /// Not under one of a property that must be present, which the declaration checks.
+    pub(in crate::lowering) fn primitive_cast(
+        &self,
+        value: smelt_hir::ExprId,
+        body: &Body,
+    ) -> Option<smelt_hir::ExprId> {
+        let ExprKind::UnknownCast {
+            value: held,
+            target,
+        } = body.expression(value)?.kind
+        else {
+            return None;
+        };
+        (body.written_cast(value) == Some(held)
+            && is_checked_at_once(&self.ctx.krate.types, target))
+        .then_some(held)
+    }
+
+    /// Makes the binding at `declared` a view of an erased value cast to `target`
+    /// (`super::assertion_views`): each read casts it.
+    pub(in crate::lowering) fn note_cast_view(&mut self, declared: Span, target: TypeId) {
+        let views = &mut self.ctx.record_reads;
+        views.assertion_views.insert(source_span(declared), target);
+        views.cast_views.insert(source_span(declared));
+    }
+
+    /// Whether `local` holds the erased value of a cast to a primitive
+    /// ([`Self::note_cast_view`]).
+    pub(in crate::lowering) fn is_cast_view(&self, local: smelt_hir::LocalId, body: &Body) -> bool {
+        body.local_at(local).is_some_and(|decl| {
+            self.declares_cast_view(decl.span)
+                && self.ctx.krate.types.get(decl.ty) == Some(&Type::Unknown)
+        })
+    }
+
+    /// Whether the binding at `declared` was noted as a view of a cast value
+    /// ([`Self::note_cast_view`]).
+    pub(in crate::lowering) fn declares_cast_view(&self, declared: Span) -> bool {
+        self.ctx
+            .record_reads
+            .cast_views
+            .contains(&source_span(declared))
     }
 
     /// Whether a binding of `value`, a claim of what `answer` is, holds `answer`

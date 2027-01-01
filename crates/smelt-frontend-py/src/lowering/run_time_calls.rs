@@ -50,7 +50,11 @@ struct ArgumentSource {
 }
 
 /// The parameters of the function `callee` as a call binds them.
-fn call_shape((module, callee): (String, String), parameters: &ruff_python_ast::Parameters) -> smelt_hir::PyCallShape {
+fn call_shape((module, name): (String, String), parameters: &ruff_python_ast::Parameters) -> smelt_hir::PyCallShape {
+    // A decorated function, or a method made a function, has another name here than
+    // the program gives it.
+    let own = name.strip_prefix(UNDECORATED_PREFIX).unwrap_or(&name);
+    let callee = own.split_once(METHOD_OF).map_or_else(|| own.to_owned(), |(method, class)| format!("{class}.{method}"));
     smelt_hir::PyCallShape {
         module,
         callee,
@@ -335,16 +339,17 @@ impl ModuleBuilder<'_> {
         body.push_stmt_to_block(block, HirStmt::Expr(check));
     }
 
-    /// `dict(first, x=1, **rest)`: the entries of each, in order. A keyword
-    /// given twice raises, where a display takes the last.
-    fn dict_of_keywords(&mut self, call: &ruff_python_ast::ExprCall, type_hint: Option<TypeId>, body: &mut Body) -> Result<smelt_hir::ExprId, SmeltError> {
+    /// `dict(first, x=1, **rest)`, of the arguments that `call` passes by name:
+    /// the entries of each, in order. A keyword given twice raises, where a
+    /// display takes the last.
+    fn dict_of_keywords(&mut self, first: Option<&Expr>, call: &ruff_python_ast::ExprCall, type_hint: Option<TypeId>, body: &mut Body) -> Result<smelt_hir::ExprId, SmeltError> {
         let (range, span) = (call.range(), self.span(call.range()));
         let displayed = Self::spread_displays(call);
         let keywords = &displayed.as_ref().unwrap_or(call).arguments.keywords;
         let may_repeat = keywords.len() > 1 && keywords.iter().any(|keyword| keyword.arg.is_none());
         let block = may_repeat.then(|| body.push_block(span));
         let mut passed = PassedNames::default();
-        let mut items = call.arguments.args.iter().map(|value| ruff_python_ast::DictItem { key: None, value: value.clone() }).collect::<Vec<_>>();
+        let mut items = first.map_or_else(Vec::new, |mapping| Self::written_entries(mapping).unwrap_or_else(|| vec![ruff_python_ast::DictItem { key: None, value: mapping.clone() }]));
         let string = self.intern_type(Type::PyStr);
         let strings = self.intern_type(Type::List(string));
         for keyword in keywords {

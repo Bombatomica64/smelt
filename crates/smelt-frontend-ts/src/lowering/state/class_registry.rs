@@ -84,13 +84,6 @@ pub(in crate::lowering) struct OuterClass {
     scoped: Option<Symbol>,
 }
 
-impl OuterClass {
-    /// Whether the name was a class.
-    pub(in crate::lowering) const fn is_class(&self) -> bool {
-        self.known.is_some()
-    }
-}
-
 /// The state of a class name, as one answer.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(in crate::lowering) enum ClassState {

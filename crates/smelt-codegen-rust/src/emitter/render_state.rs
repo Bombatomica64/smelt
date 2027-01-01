@@ -10,7 +10,8 @@
 use super::{EmitContext, local_analysis};
 use crate::runtime_demand::Need;
 use crate::{
-    RECORD_ADAPTER_HELPER_PREFIX, RECORD_CONVERSION_HELPER_PREFIX, VALUE_ERASURE_HELPER_PREFIX,
+    RECORD_ADAPTER_HELPER_PREFIX, RECORD_CONVERSION_HELPER_PREFIX, RECORD_VIEW_HELPER_PREFIX,
+    VALUE_ERASURE_HELPER_PREFIX,
 };
 use smelt_hir::TypeId;
 use smelt_mir::{FunctionKind, Mir};
@@ -96,6 +97,15 @@ pub(crate) struct MintedItems {
     /// [`crate::RECORD_ADAPTER_HELPER_PREFIX`].
     pub(crate) record_adapter_helpers:
         ::std::cell::RefCell<::std::collections::BTreeMap<(String, String), (usize, String)>>,
+    /// One function per record that is seen at other type arguments and holds
+    /// itself (`next?: Link<V>`): the view of what it holds calls the function again
+    /// (see `FunctionEmitter::write_retarget`).
+    ///
+    /// Keyed by the two types and the function's signature, which has the type
+    /// parameters they name; the value is `(ordinal, body)`. Helper names start with
+    /// [`crate::RECORD_VIEW_HELPER_PREFIX`].
+    pub(crate) record_view_helpers:
+        RefCell<std::collections::BTreeMap<(u32, u32, String), (usize, String)>>,
     /// One function per source type whose values erase by that type, not by
     /// their Rust type (see `FunctionEmitter::hoisted_erasure`).
     ///
@@ -137,6 +147,8 @@ pub(super) struct MintedMark {
     record_conversion_helpers: Vec<String>,
     /// Keys of `record_adapter_helpers`.
     record_adapter_helpers: Vec<(String, String)>,
+    /// Keys of `record_view_helpers`.
+    record_view_helpers: Vec<(u32, u32, String)>,
     /// Keys of `value_erasure_helpers`.
     value_erasure_helpers: Vec<(u32, String)>,
     /// Keys of `union_arm_names`.
@@ -169,6 +181,7 @@ impl MintedItems {
             function_item_generic_accessors,
             record_conversion_helpers,
             record_adapter_helpers,
+            record_view_helpers,
             value_erasure_helpers,
             union_arm_names,
             console_inspect_used,
@@ -194,6 +207,7 @@ impl MintedItems {
                 .collect(),
             record_conversion_helpers: record_conversion_helpers.borrow().keys().cloned().collect(),
             record_adapter_helpers: record_adapter_helpers.borrow().keys().cloned().collect(),
+            record_view_helpers: record_view_helpers.borrow().keys().cloned().collect(),
             value_erasure_helpers: value_erasure_helpers.borrow().keys().cloned().collect(),
             union_arm_names: union_arm_names.borrow().keys().copied().collect(),
             console_inspect_used: console_inspect_used.get(),
@@ -217,6 +231,7 @@ impl MintedItems {
             function_item_generic_accessors,
             record_conversion_helpers,
             record_adapter_helpers,
+            record_view_helpers,
             value_erasure_helpers,
             union_arm_names,
             console_inspect_used,
@@ -239,6 +254,7 @@ impl MintedItems {
         });
         retain_keys(record_conversion_helpers, &mark.record_conversion_helpers);
         retain_keys(record_adapter_helpers, &mark.record_adapter_helpers);
+        retain_keys(record_view_helpers, &mark.record_view_helpers);
         retain_keys(value_erasure_helpers, &mark.value_erasure_helpers);
         retain_keys(union_arm_names, &mark.union_arm_names);
         console_inspect_used.set(mark.console_inspect_used);
@@ -364,6 +380,22 @@ impl EmitContext {
                     .copied(),
             );
         }
+        // Whether the program reads each class at a constructor type as an object
+        // as well ([`super::class_items`]).
+        let class_items: HashMap<usize, bool> = (mir.closures.iter())
+            .filter(|closure| closure.class_item.is_some())
+            .filter_map(|closure| {
+                Some((
+                    closure.function_item_key?,
+                    self.is_class_value(mir, closure),
+                ))
+            })
+            .collect();
+        let is_class_value = |key: &usize| class_items.get(key) == Some(&true);
+        if links_identity {
+            let erased = self.minted.function_item_erased_fn_accessors.borrow();
+            identity_keys.extend(erased.keys().filter(|key| class_items.contains_key(key)));
+        }
         // The item's `Function.prototype.name`, carried on its value wrappers.
         let item_names: HashMap<usize, &str> = mir
             .closures
@@ -388,7 +420,9 @@ impl EmitContext {
             // A `function` declaration is a JavaScript constructor and owns a
             // `prototype`; an arrow or method item does not (see
             // `smelt_hir::Crate::constructible_functions`).
-            let fresh = if mir.constructible_function_items.contains(key) {
+            let fresh = if is_class_value(key) {
+                &format!("smelt_class_identity(__smelt_fn_value_{key}())")
+            } else if mir.constructible_function_items.contains(key) {
                 "SmeltFunctionIdentity::constructor()"
             } else {
                 "SmeltFunctionIdentity::default()"
@@ -406,7 +440,7 @@ impl EmitContext {
             ));
         }
         for (key, body) in self.minted.function_item_accessors.borrow().iter() {
-            let linked_body = if links_identity {
+            let linked_body = if links_identity && !is_class_value(key) {
                 format!(
                     "{{ let smelt_value = {body}; if let SmeltUnknown::Function(smelt_function) = &smelt_value {{ smelt_join_function_identity(smelt_function, &__smelt_fn_identity_{key}()); }} smelt_value }}"
                 )
@@ -430,8 +464,16 @@ impl EmitContext {
             .borrow()
             .iter()
         {
+            // Each representation of a class is one constructor.
+            let made = if links_identity && class_items.contains_key(key) {
+                &format!(
+                    "{{ let smelt_function = {body}; smelt_join_function_identity(&smelt_function.callback, &__smelt_fn_identity_{key}()); smelt_function }}"
+                )
+            } else {
+                body
+            };
             out.push_str(&format!(
-                "\nfn __smelt_fn_erased_{key}() -> SmeltErasedFunction {{\n    thread_local! {{ static SMELT_FN_ERASED: ::std::cell::OnceCell<SmeltErasedFunction> = ::std::cell::OnceCell::new(); }}\n    SMELT_FN_ERASED.with(|smelt_cell| smelt_cell.get_or_init(|| {body}).clone())\n}}\n"
+                "\nfn __smelt_fn_erased_{key}() -> SmeltErasedFunction {{\n    thread_local! {{ static SMELT_FN_ERASED: ::std::cell::OnceCell<SmeltErasedFunction> = ::std::cell::OnceCell::new(); }}\n    SMELT_FN_ERASED.with(|smelt_cell| smelt_cell.get_or_init(|| {made}).clone())\n}}\n"
             ));
         }
 
@@ -489,6 +531,12 @@ impl EmitContext {
         {
             out.push_str(&format!(
                 "\nfn {RECORD_ADAPTER_HELPER_PREFIX}{ordinal}(smelt_value: {source_text}) -> {target_text} {{\n    {body}\n}}\n"
+            ));
+        }
+        for ((_, _, signature), (ordinal, body)) in self.minted.record_view_helpers.borrow().iter()
+        {
+            out.push_str(&format!(
+                "\nfn {RECORD_VIEW_HELPER_PREFIX}{ordinal}{signature} {{\n    {body}\n}}\n"
             ));
         }
         // The erasures by source type (see `EmitContext::value_erasure_helpers`).

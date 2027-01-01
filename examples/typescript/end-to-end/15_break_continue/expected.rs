@@ -108,7 +108,7 @@ fn main() {
     let mut _smelt_tmp_4: bool;
     let mut _smelt_tmp_7: f64;
     let mut i: usize = 0;
-    let mut sum: f64 = 0.0;
+    let mut sum: usize = 0;
     loop {
     _smelt_tmp_2 = i < 6;
     if !(_smelt_tmp_2) { break; }
@@ -117,11 +117,11 @@ fn main() {
     if _smelt_tmp_4 {
     continue;
     } else {
-    _smelt_tmp_7 = i as f64;
-    sum = sum + _smelt_tmp_7;
+    sum = sum + i;
     continue;
     }
     }
-    let _ = { smelt_console_log(format_args!("{}", smelt_console_number(sum))); };
+    _smelt_tmp_7 = sum as f64;
+    let _ = { smelt_console_log(format_args!("{}", smelt_console_number(_smelt_tmp_7))); };
     return;
 }

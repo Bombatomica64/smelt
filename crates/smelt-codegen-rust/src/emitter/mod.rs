@@ -130,12 +130,14 @@ mod catch_region;
 mod cfg_queries;
 mod claimed_answer;
 mod class_getter_slot;
+mod class_items;
 mod class_keyed_read;
 mod class_keyed_write;
 pub(crate) mod class_receivers;
 mod closure_call;
 mod closures;
 mod coercion;
+mod columns;
 pub(crate) mod counted_calls;
 mod element_ref;
 mod enumeration;
@@ -293,6 +295,7 @@ pub(crate) mod untyped_reads;
 /// Property writes through an erased view of a reference-class instance.
 pub(crate) mod view_write_through;
 mod virtual_slots;
+pub(crate) use virtual_slots::ViewedMethod;
 mod vitest_mock;
 pub(crate) mod weak_receiver;
 pub(crate) mod wide_operation;
@@ -395,6 +398,8 @@ pub(crate) struct EmitContext {
     /// (`Rvalue::ConstructLike`), which is what a class's erased `constructor`
     /// entry is for; computed on first ask.
     pub(crate) constructs_like: std::cell::OnceCell<bool>,
+    /// See [`class_items`].
+    class_constructors: std::cell::OnceCell<class_items::ClassConstructors>,
     /// The closure each function-typed slot provably holds, computed on first
     /// ask ([`slot_function_names`]).
     slot_functions: std::cell::OnceCell<slot_function_names::SlotFunctions>,
@@ -442,6 +447,9 @@ pub(crate) struct EmitContext {
     /// The module tables that are a `match`; empty until the representation plan is
     /// made ([`smelt_mir::constant_tables`]).
     constant_tables: std::rc::Rc<smelt_mir::constant_tables::ConstantTables>,
+    /// How lists of records are stored ([`crate::columns`]); all as rows until the
+    /// representation plan is made.
+    columns: std::rc::Rc<crate::columns::ListStorage>,
     /// What each call decided, once the representation plan is made
     /// ([`call_decision`]).
     call_decisions: Option<std::rc::Rc<CallDecisions>>,
@@ -820,6 +828,7 @@ impl EmitContext {
             initializes_again: std::cell::OnceCell::new(),
             record_storages: std::cell::OnceCell::new(),
             constructs_like: ::std::cell::OnceCell::new(),
+            class_constructors: ::std::cell::OnceCell::new(),
             linked_functions: HashSet::new(),
             slot_functions: ::std::cell::OnceCell::new(),
             shared_locals: ::std::cell::OnceCell::new(),
@@ -831,6 +840,7 @@ impl EmitContext {
             body_analyses: std::rc::Rc::default(),
             references: std::rc::Rc::default(),
             constant_tables: std::rc::Rc::default(),
+            columns: std::rc::Rc::default(),
             call_decisions: None,
             absences: std::rc::Rc::default(),
             weak_receivers,
@@ -900,6 +910,11 @@ impl EmitContext {
     /// Set the module bodies `main` runs at start.
     pub(crate) fn set_startup(&mut self, startup: crate::startup::Startup) {
         self.startup = startup;
+    }
+
+    /// Whether lists of `record` are stored as one array per field.
+    pub(crate) fn stores_columns_of(&self, record: Symbol) -> bool {
+        self.columns.has_columns(record)
     }
 
     /// Every declared item's Rust name.
@@ -1037,6 +1052,11 @@ impl EmitContext {
         !(self.live_records.is_empty()
             && self.map_viewed_classes.is_empty()
             && self.live_classes.is_empty())
+    }
+
+    /// The record types whose values are shared handles.
+    pub(crate) const fn reference_classes(&self) -> &HashSet<Symbol> {
+        &self.reference_classes
     }
 
     /// Which types sit on a possible reference cycle and are traced by the

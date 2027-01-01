@@ -826,7 +826,12 @@ impl FunctionEmitter<'_> {
                 let index_text = self.operand_expr(index)?;
                 (
                     RenderedCall::propagating(RustExpr::atom(format!(
-                        "smelt_py_list_read(&{list_text}, {index_text})",
+                        "{read}(&{list_text}, {index_text})",
+                        read = if self.has_columns(*item_ty) {
+                            "smelt_py_columns_read"
+                        } else {
+                            "smelt_py_list_read"
+                        },
                         list_text = list_text.tight(),
                         index_text = index_text.delimited()
                     ))),

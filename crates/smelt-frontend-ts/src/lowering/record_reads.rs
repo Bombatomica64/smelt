@@ -33,7 +33,7 @@ use smelt_ts_model::{TsTypeFacts, TsTypeId, TsTypeKind};
 
 use super::ModuleBuilder;
 use super::body_arena::BodyArena;
-use super::js_text::js_str_text;
+use super::js_text::{js_str_text, number_text};
 use super::presence_tested_locals::PresenceTest;
 use super::stdlib::present_callee::not_a_function_message;
 use super::support::source_spelling;
@@ -1056,6 +1056,19 @@ impl ModuleBuilder<'_> {
         object_use: &ObjectUse,
         body: &mut Body,
     ) -> smelt_hir::ExprId {
+        // A cast says nothing about the value: what may be missing is under it.
+        // Handed on, it stays unlooked at, as in the source.
+        if let Some(held) = body.written_cast(value) {
+            let (ty, span) = (
+                Self::expr_ty(body, value),
+                Self::body_expr_span(body, value),
+            );
+            if self.admits_absent(ty) || matches!(object_use, ObjectUse::HandOver(_)) {
+                return value;
+            }
+            let present = self.checked_present(held, object_use, body);
+            return body.push_written_cast(present, ty, span);
+        }
         if self.record_read_may_miss(body, value)
             || self.is_nullish_record(body, value)
             || self.lacks_a_declared_property(body, value)
@@ -1285,7 +1298,7 @@ fn continues_optional_chain(expression: &Expression<'_>) -> bool {
 fn spelled_key(key: &Expression<'_>) -> Option<String> {
     match key {
         Expression::StringLiteral(key) => Some(js_str_text(key.value).into_owned()),
-        Expression::NumericLiteral(key) => Some(key.value.to_string()),
+        Expression::NumericLiteral(key) => Some(number_text(key.value)),
         _ => None,
     }
 }

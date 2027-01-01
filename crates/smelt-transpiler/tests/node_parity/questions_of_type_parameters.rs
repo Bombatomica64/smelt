@@ -52,7 +52,10 @@ fn questions_of_type_parameters() -> TestResult {
             format!("`{name}` lost its type parameter to one call:\n{body}"),
         )?;
         ensure(
-            program.contains(&format!("= {name}(SmeltUnknown::Function(")),
+            program.lines().any(|line| {
+                line.contains(&format!("= {name}({{ let smelt_source_fn"))
+                    && line.contains("smelt_erase_function(")
+            }),
             format!("`{name}` is called at a function value"),
         )?;
     }

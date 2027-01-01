@@ -48,3 +48,10 @@ for (const key in LISTED) console.log(key, LISTED[key]);
 const other: any = ALIASED;
 other["a"] = 5;
 console.log(ALIASED["a"], LOUD["a"], HALVES.get(0.5), HALVES.get(1));
+// A counter of a loop, which can be a whole number in the program, is a key too.
+function counted(): string {
+  let text = "";
+  for (let i = 0; i < 7; i++) { text += `${NUMERALS[i] ?? "-"}${CODES.has(i) ? "+" : "."}${STATUS[i * 100] ?? ""} `; }
+  return text;
+}
+console.log(counted());
