@@ -33,22 +33,20 @@
 //! known before its properties are. One written inside a recursive alias is
 //! named by its declaration (`crate::recursive_aliases`).
 
-use std::collections::hash_map::DefaultHasher;
 use std::collections::{HashMap, HashSet};
-use std::hash::{Hash, Hasher};
 
 use oxc::ast::ast::{TSIntersectionType, TSType};
 use oxc::span::Span as SourceSpan;
 use smelt_hir::type_normalize::{peel_optional, rebuild_optional};
 use smelt_hir::{
-    Absence, ErasureReason, Field, FieldDecodeFacts, Literal, Span, Symbol, SynthesizedName, Type,
-    TypeId,
+    Absence, ErasureReason, Field, FieldDecodeFacts, Literal, Span, Symbol, Type, TypeId,
 };
 
 use crate::SmeltError;
 use crate::lowering::ModuleBuilder;
 use crate::lowering::decls::anonymous_record::RecursiveRecord;
 use crate::lowering::decls::types_iface::StructuralMembers;
+use crate::spelled_names::Spelling;
 
 /// An intersection of records whose properties are being combined.
 #[derive(Debug)]
@@ -209,16 +207,16 @@ impl ModuleBuilder<'_> {
 
     /// The name of the intersection of `records` made of theirs, and the type
     /// parameters they mention.
-    fn record_named_by_members(&self, records: &[TypeId]) -> RecursiveRecord {
+    fn record_named_by_members(&mut self, records: &[TypeId]) -> RecursiveRecord {
         // As the records are spelled: a `TypeId` counts the types lowered before,
         // so an edit elsewhere would rename the struct.
-        let mut hasher = DefaultHasher::new();
-        "&".hash(&mut hasher);
+        let mut spelling = Spelling::default();
+        spelling.add("&");
         for record in records {
-            self.hash_spelling(*record, &mut hasher);
+            self.spell(*record, &mut spelling);
         }
         RecursiveRecord {
-            name: SynthesizedName::new(format!("SmeltRecord{:016x}", hasher.finish())),
+            name: self.ctx.spelled_names.name_of("SmeltRecord", spelling),
             params: self
                 .type_params_of(records)
                 .into_iter()
@@ -230,42 +228,39 @@ impl ModuleBuilder<'_> {
         }
     }
 
-    /// Add `ty` to `hasher` without any id: what each of its types says of
+    /// Add `ty` to `spelling` without any id: what each of its types says of
     /// itself, a name as its text, then the types it is made of. Two types
     /// differ here whenever they are two (`Box<null>` and `Box<undefined>`, which
     /// the text of a type does not tell apart).
     ///
     /// A union that is part of itself is walked once, so what holds it says its
     /// name too.
-    pub(in crate::lowering) fn hash_spelling(&self, ty: TypeId, hasher: &mut DefaultHasher) {
+    pub(in crate::lowering) fn spell(&self, ty: TypeId, spelling: &mut Spelling) {
         let types = &self.ctx.krate.types;
         let text = |name: Symbol| self.ctx.krate.symbols.get(name);
         types.for_each_part(ty, |_, shape| {
             match shape {
                 Type::Class { name, .. } | Type::TypeParam { name } => {
-                    std::mem::discriminant(shape).hash(hasher);
-                    text(*name).hash(hasher);
+                    spelling.add(&std::mem::discriminant(shape));
+                    spelling.add_name(*name, text(*name));
                 }
                 Type::Function(function) if !function.type_params.is_empty() => {
                     for name in &function.type_params {
-                        text(*name).hash(hasher);
+                        spelling.add_name(*name, text(*name));
                     }
                     let mut unnamed = function.clone();
                     unnamed.type_params.clear();
-                    Type::Function(unnamed)
-                        .try_map_children(&mut |_| Some(TypeId(0)))
-                        .hash(hasher);
+                    spelling
+                        .add(&Type::Function(unnamed).try_map_children(&mut |_| Some(TypeId(0))));
                 }
-                other => other
-                    .try_map_children(&mut |_| Some(TypeId(0)))
-                    .hash(hasher),
+                other => spelling.add(&other.try_map_children(&mut |_| Some(TypeId(0)))),
             }
-            shape.children().count().hash(hasher);
+            spelling.add(&shape.children().count());
             for name in shape
                 .children()
                 .filter_map(|part| types.recursion_name(part))
             {
-                text(name).hash(hasher);
+                spelling.add_name(name, text(name));
             }
         });
     }

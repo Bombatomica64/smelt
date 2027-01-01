@@ -309,11 +309,10 @@ impl ModuleBuilder<'_> {
             ty: bool_ty,
             span,
         });
-        let named = format!(
-            "smelt_check_initialized__{}__{}",
-            binding.name.replace('.', "_"),
-            self.ctx.krate.items.len()
-        );
+        let named = self.numbered_name(&format!(
+            "smelt_check_initialized__{}_",
+            binding.name.replace('.', "_")
+        ));
         let check = self.throwing_check(&named, body, evaluated, (error, &key.1), span);
         self.ctx.early_read_checks.insert(key, check);
         check
@@ -603,11 +602,11 @@ impl ModuleBuilder<'_> {
         if let Some(marker) = self.ctx.evaluation_markers.get(binding) {
             return *marker;
         }
-        let name = self.intern_synthesized_name(&format!(
-            "smelt_initialized__{}__{}",
-            binding.name.replace('.', "_"),
-            self.ctx.krate.items.len()
+        let name = self.numbered_name(&format!(
+            "smelt_initialized__{}_",
+            binding.name.replace('.', "_")
         ));
+        let name = self.intern_synthesized_name(&name);
         let ty = self.ctx.krate.types.intern(Type::Bool);
         let marker = self
             .ctx

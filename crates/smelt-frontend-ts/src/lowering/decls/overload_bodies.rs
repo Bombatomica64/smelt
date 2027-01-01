@@ -652,8 +652,6 @@ impl ModuleBuilder<'_> {
                     }
                     Attempt::DoesNotSettle => {
                         self.take_back_function(item);
-                        let index = usize::try_from(item.0).unwrap_or(usize::MAX);
-                        self.ctx.tried_items.push(index..index.saturating_add(1));
                         let dropped = Outcome::Unresolved(Unresolved::DoesNotSettle);
                         again |= self.ctx.krate.instances.settle(id, dropped);
                     }

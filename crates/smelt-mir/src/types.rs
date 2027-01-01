@@ -172,8 +172,7 @@ pub struct Mir {
     /// demands the runtime these copies spell from that walk.
     #[serde(default)]
     pub inherited_member_types: Vec<TypeId>,
-    /// Function-item keys (HIR item indexes, as in
-    /// [`MirClosure::function_item_key`]) of JavaScript constructors; see
+    /// Function-item keys (as in [`MirClosure::function_item_key`]) of JavaScript constructors; see
     /// [`smelt_hir::Crate::constructible_functions`].
     #[serde(default)]
     pub constructible_function_items: std::collections::BTreeSet<usize>,
@@ -438,8 +437,8 @@ pub struct MirClosure {
     /// it through a per-item compile-time accessor (`__smelt_fn_value_<key>()`)
     /// that lazily builds and caches one shared erased value, so all references
     /// to the same named function compare equal under JavaScript reference
-    /// identity (`===`). The `ItemId` index is crate-unique, so it is a safe
-    /// accessor key across all references.
+    /// identity (`===`). Once the program is lowered it is the number of the item
+    /// among those used as values, which is as unique.
     pub function_item_key: Option<usize>,
     /// The class this closure is the value of, where its item is a class.
     #[serde(default, skip_serializing_if = "Option::is_none")]

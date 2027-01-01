@@ -48,6 +48,18 @@ impl ModuleBuilder<'_> {
         symbol
     }
 
+    /// `text` with a number after it, which no other name made from it has.
+    ///
+    /// The number counts those names alone. One of the whole crate, such as how many
+    /// items it has, would change with every item declared for a body that is not kept.
+    pub(in crate::lowering) fn numbered_name(&mut self, text: &str) -> String {
+        let made = self.ctx.numbered_names.entry(camel_to_snake(text));
+        let next = made.or_default();
+        let number = *next;
+        *next = number.saturating_add(1);
+        format!("{text}_{number}")
+    }
+
     /// Intern a name this lowering mints itself (`__smelt_spread`,
     /// `smelt_global_init__x__0`), rendered the way a source name is.
     ///

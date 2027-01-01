@@ -832,20 +832,16 @@ impl ModuleBuilder<'_> {
         span: smelt_hir::Span,
     ) {
         let body_id = self.ctx.krate.push_body(init_body);
-        // The synthesized name is derived from the binding and the global's own
-        // HIR item index, so two modules' same-named globals get distinct
-        // initializers, and is interned exactly so no later name-keyed lookup
+        // The synthesized name is derived from the binding and a number, so two
+        // modules' same-named globals get distinct initializers, and is interned exactly so no later name-keyed lookup
         // can collide with a source function.
         //
-        // The index, not the module PATH: the path is absolute, so putting it in
+        // A number, not the module PATH: the path is absolute, so putting it in
         // a symbol both leaked a build-machine filesystem path into every
         // generated crate and made any golden containing the symbol
-        // unreproducible outside the directory it was generated in. The item
-        // index is unique crate-wide and deterministic for a given program,
-        // which is all the disambiguation this needs.
-        let index = self.item_number(item);
-        let init_name =
-            self.intern_synthesized_name(&format!("smelt_global_init__{name}__{index}"));
+        // unreproducible outside the directory it was generated in.
+        let init_name = self.numbered_name(&format!("smelt_global_init__{name}_"));
+        let init_name = self.intern_synthesized_name(&init_name);
         let init_item = self.ctx.krate.push_item(Item::Function(Function {
             name: init_name,
             span,

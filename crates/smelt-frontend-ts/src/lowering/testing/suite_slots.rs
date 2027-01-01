@@ -309,8 +309,8 @@ impl ModuleBuilder<'_> {
         }
         let body_id = self.ctx.krate.push_body(body);
         self.test_plan.set_scope_collect(body_id);
-        let index = self.body_number(body_id);
-        let name = self.intern_source_name(&format!("describe_collect_{index}"));
+        let name = self.numbered_name("describe_collect");
+        let name = self.intern_source_name(&name);
         let none = self.ctx.krate.types.intern(Type::UNDEFINED);
         Ok(Some(self.ctx.krate.push_item(Item::Function(Function {
             name,

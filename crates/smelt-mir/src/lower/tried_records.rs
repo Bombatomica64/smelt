@@ -6,7 +6,7 @@
 //! body is taken back. A program has no struct for an object type that nothing
 //! in it mentions, and no enum for a union that only such a body named.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 use smelt_hir::{Item, Symbol, Type, TypeId};
 
@@ -33,16 +33,23 @@ pub(super) fn drop_unmentioned(krate: &smelt_hir::Crate, mir: &mut Mir) {
         .filter_map(|id| krate.items.get(usize::try_from(id.0).ok()?))
         .filter_map(record_name)
         .collect();
+    number_item_values(mir);
     let mut left: Vec<MirInterface> = mir
         .interfaces
         .extract_if(.., |record| tried.contains(&record.name))
         .collect();
     let mut pending = Vec::new();
     mir.visit_types(&mut |ty| pending.push(ty));
-    let unions = (0..).map(TypeId).zip(mir.types.all());
+    // A record that the program asked for too is there without the try.
+    let is_declared = |ty: &Type| match ty {
+        Type::Union(_) => true,
+        Type::Class { name, .. } => tried.contains(name),
+        _ => false,
+    };
+    let types = (0..).map(TypeId).zip(mir.types.all());
     pending.extend(
-        unions
-            .filter(|(id, ty)| matches!(ty, Type::Union(_)) && !mir.types.is_only_tried(*id))
+        types
+            .filter(|(id, ty)| is_declared(ty) && !mir.types.is_only_tried(*id))
             .map(|(id, _)| id),
     );
     let mut named = Vec::new();
@@ -69,6 +76,24 @@ pub(super) fn drop_unmentioned(krate: &smelt_hir::Crate, mir: &mut Mir) {
     mir.map_type_arguments(|types, ty| types.without_tried(ty, &is_spelled));
     mir.types.drop_tried(is_spelled);
     put_where_asked_for(named, mir);
+}
+
+/// Number the functions and classes that `mir` uses as values, in the order of their
+/// items: the accessors of such a value have the number in their names, and that of the
+/// item counts those declared for bodies that were not kept.
+fn number_item_values(mir: &mut Mir) {
+    let keys: BTreeSet<usize> = (mir.closures.iter())
+        .filter_map(|closure| closure.function_item_key)
+        .collect();
+    let numbers: HashMap<usize, usize> = keys.into_iter().zip(0..).collect();
+    for closure in &mut mir.closures {
+        let key = closure.function_item_key;
+        closure.function_item_key = key.and_then(|key| numbers.get(&key).copied());
+    }
+    let constructible = mir.constructible_function_items.iter();
+    mir.constructible_function_items = constructible
+        .filter_map(|key| numbers.get(key).copied())
+        .collect();
 }
 
 /// Put each of `records` among those of `mir` where it is without the try that made it:

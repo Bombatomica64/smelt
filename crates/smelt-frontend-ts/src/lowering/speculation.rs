@@ -23,9 +23,7 @@
 //! no entry here: it is only pushed through `with_narrowing`, which restores
 //! it on every exit (`state::local_scope`).
 
-use std::ops::Range;
-
-use smelt_hir::{Body, BodyId, Item, ItemId};
+use smelt_hir::{Body, Item, ItemId};
 
 use crate::SmeltError;
 
@@ -52,12 +50,6 @@ pub(in crate::lowering) struct SpeculationMark {
 pub(in crate::lowering) struct TryMark {
     /// Items of the crate.
     items: usize,
-    /// Bodies of the crate.
-    bodies: usize,
-    /// `HirCtx::tried_items`.
-    tried_items: usize,
-    /// `HirCtx::tried_bodies`.
-    tried_bodies: usize,
     /// `Crate::accessor_fields`.
     accessor_fields: usize,
     /// `Crate::keyed_record_reads`.
@@ -66,24 +58,13 @@ pub(in crate::lowering) struct TryMark {
     open_keyed_records: usize,
 }
 
-/// How many come before `id` that are in none of the ranges `tried`.
-fn number_without(tried: &[Range<usize>], id: u32) -> usize {
-    let index = usize::try_from(id).unwrap_or(usize::MAX);
-    let before = tried.iter().filter(|range| range.start < index);
-    index.saturating_sub(before.map(ExactSizeIterator::len).sum())
-}
-
 impl ModuleBuilder<'_> {
     /// Begin a try: what is lowered until [`Self::end_try`] may not be in the
     /// program.
     pub(in crate::lowering) fn begin_try(&mut self) -> TryMark {
-        let (tried_items, tried_bodies) = (self.ctx.tried_items.len(), self.ctx.tried_bodies.len());
         let krate = &mut self.ctx.krate;
         krate.types.begin_try();
         TryMark {
-            bodies: krate.bodies.len(),
-            tried_items,
-            tried_bodies,
             items: krate.items.len(),
             accessor_fields: krate.accessor_fields.len(),
             keyed_record_reads: krate.keyed_record_reads.len(),
@@ -102,32 +83,10 @@ impl ModuleBuilder<'_> {
             .tried_records
             .extend(records.map(|(_, index)| ItemId(index)));
         if !is_kept {
-            // Those of the tries inside this one are among them.
-            let items = mark.items..krate.items.len();
-            let bodies = mark.bodies..krate.bodies.len();
-            for (tried, before, made) in [
-                (&mut self.ctx.tried_items, mark.tried_items, items),
-                (&mut self.ctx.tried_bodies, mark.tried_bodies, bodies),
-            ] {
-                tried.truncate(before);
-                tried.extend(Some(made).filter(|made| !made.is_empty()));
-            }
             krate.accessor_fields.truncate(mark.accessor_fields);
             krate.keyed_record_reads.truncate(mark.keyed_record_reads);
             krate.open_keyed_records.truncate(mark.open_keyed_records);
         }
-    }
-
-    /// The number of `item` among the items of the crate, without those declared for
-    /// bodies that were lowered and not kept: a generated name has it, so that it is the
-    /// same without them.
-    pub(in crate::lowering) fn item_number(&self, item: ItemId) -> usize {
-        number_without(&self.ctx.tried_items, item.0)
-    }
-
-    /// The number of `body` among the bodies of the crate, as [`Self::item_number`].
-    pub(in crate::lowering) fn body_number(&self, body: BodyId) -> usize {
-        number_without(&self.ctx.tried_bodies, body.0)
     }
 
     /// Mark the lowering state before a probe of `body`.

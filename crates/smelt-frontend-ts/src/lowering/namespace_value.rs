@@ -60,8 +60,6 @@
 //! nested namespace (`export * as Q`), none of which a struct field can hold
 //! as its own type yet, keeps the previous erased placeholder.
 
-use std::hash::{Hash as _, Hasher as _};
-
 use smelt_hir::{
     Body, ClosureExpr, ClosureThis, Expr, ExprKind, Field, FunctionType, Item, Literal, Type,
     Visibility,
@@ -72,6 +70,7 @@ use crate::SmeltError;
 use crate::context::{IdentitySlotKey, ModuleKey};
 use crate::lowering::decls::types_iface::StructuralMembers;
 use crate::lowering::resolve::ValueBinding;
+use crate::spelled_names::Spelling;
 use smelt_hir::ErasureReason;
 
 /// One property of a namespace: its name and the item it exports, or `None` for
@@ -666,16 +665,14 @@ impl ModuleBuilder<'_> {
             if same_fields(&existing.fields) {
                 return symbol;
             }
-            let mut hasher = std::collections::hash_map::DefaultHasher::new();
+            let mut spelling = Spelling::default();
             for field in fields {
-                crate::lowering::support::source_spelling(&self.ctx.krate, field.name)
-                    .hash(&mut hasher);
-                self.hash_spelling(field.ty, &mut hasher);
+                let name = crate::lowering::support::source_spelling(&self.ctx.krate, field.name);
+                spelling.add(&name);
+                self.spell(field.ty, &mut spelling);
             }
-            minted = smelt_hir::SynthesizedName::new(format!(
-                "{pascal}Namespace{:08x}",
-                hasher.finish() & 0xffff_ffff
-            ));
+            let prefix = format!("{pascal}Namespace");
+            minted = self.ctx.spelled_names.name_of(&prefix, spelling);
             symbol = self.intern_synthesized_type_name(&minted);
             if self.find_interface(symbol).is_some() {
                 return symbol;

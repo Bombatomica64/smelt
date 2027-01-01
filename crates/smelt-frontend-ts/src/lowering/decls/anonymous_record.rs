@@ -42,14 +42,12 @@
 //! An intersection of records is such an object type too, with the properties
 //! of its members (`ty::annotations::record_intersections`).
 
-use std::collections::hash_map::DefaultHasher;
-use std::hash::{Hash, Hasher};
-
 use oxc::ast::ast::{TSSignature, TSTypeLiteral};
 use smelt_hir::{Field, Type, Visibility};
 
 use crate::SmeltError;
 use crate::lowering::{ModuleBuilder, TypeOrigin};
+use crate::spelled_names::Spelling;
 
 use crate::recursive_aliases::RecursiveLiteral;
 
@@ -137,7 +135,7 @@ impl ModuleBuilder<'_> {
     /// is one of this module's own on the cycle of a recursive alias. An
     /// intersection of unions is several structs, told apart by `arm`.
     pub(in crate::lowering) fn recursive_record_at(
-        &self,
+        &mut self,
         span: oxc::span::Span,
         arm: usize,
     ) -> Option<RecursiveRecord> {
@@ -152,13 +150,13 @@ impl ModuleBuilder<'_> {
         // The module as the project spells it, the alias and the place inside
         // it: neither where the project lies nor an edit elsewhere in the file
         // renames the struct.
-        let mut hasher = DefaultHasher::new();
-        (self.ctx.project_relative(&self.path), alias, path).hash(&mut hasher);
+        let mut spelling = Spelling::default();
+        spelling.add(&(self.ctx.project_relative(&self.path), alias, path));
         if arm != 0 {
-            arm.hash(&mut hasher);
+            spelling.add(&arm);
         }
         Some(RecursiveRecord {
-            name: smelt_hir::SynthesizedName::new(format!("SmeltRecord{:016x}", hasher.finish())),
+            name: self.ctx.spelled_names.name_of("SmeltRecord", spelling),
             params: params.clone(),
         })
     }
@@ -317,8 +315,9 @@ impl ModuleBuilder<'_> {
     /// Derive the generated name of an anonymous record from its structure.
     ///
     /// The name is a pure function of the field names, their types as they are
-    /// spelled ([`Self::hash_spelling`]) and optionality, so it is stable across the modules of one build and equal
-    /// shapes deduplicate onto one struct. The `SmeltRecord` prefix cannot
+    /// spelled ([`Self::spell`]) and optionality, so it is stable across the modules of
+    /// one build and equal shapes deduplicate onto one struct, and no others
+    /// ([`crate::spelled_names`]). The `SmeltRecord` prefix cannot
     /// collide with a source type name reaching this path, since the source
     /// declared no name for the shape.
     ///
@@ -335,22 +334,22 @@ impl ModuleBuilder<'_> {
     /// `'b'` value through the `'a'` guard (ts-pattern's select specs, where
     /// another test declared the `'a'` shape first).
     fn anonymous_record_name(
-        &self,
+        &mut self,
         fields: &[Field],
         decode_facts: &[smelt_hir::FieldDecodeFacts],
     ) -> smelt_hir::SynthesizedName {
-        let mut hasher = DefaultHasher::new();
+        let mut spelling = Spelling::default();
         for field in fields {
-            crate::lowering::support::source_spelling(&self.ctx.krate, field.name)
-                .hash(&mut hasher);
-            self.hash_spelling(field.ty, &mut hasher);
-            field.optional.hash(&mut hasher);
+            let name = crate::lowering::support::source_spelling(&self.ctx.krate, field.name);
+            spelling.add(&name);
+            self.spell(field.ty, &mut spelling);
+            spelling.add(&field.optional);
             if let Some(facts) = decode_facts.iter().find(|facts| facts.name == field.name)
                 && !facts.literals.is_empty()
             {
-                format!("{:?}", facts.literals).hash(&mut hasher);
+                spelling.add(&format!("{:?}", facts.literals));
             }
         }
-        smelt_hir::SynthesizedName::new(format!("SmeltRecord{:016x}", hasher.finish()))
+        self.ctx.spelled_names.name_of("SmeltRecord", spelling)
     }
 }

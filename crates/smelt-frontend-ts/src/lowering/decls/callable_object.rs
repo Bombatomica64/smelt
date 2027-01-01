@@ -31,15 +31,13 @@
 //! that parameter, so there is nowhere honest to put it. Named surfaces have no
 //! such limit — the alias declaration supplies the binder.
 
-use std::collections::hash_map::DefaultHasher;
-use std::hash::{Hash, Hasher};
-
 use oxc::ast::ast::TSType;
 use smelt_hir::{FunctionType, Interface, Step, Type, TypeParamDef};
 
 use crate::SmeltError;
 use crate::lowering::ModuleBuilder;
 use crate::lowering::state::interface_registry::LoweredInterface;
+use crate::spelled_names::Spelling;
 
 use super::types_iface::StructuralMembers;
 
@@ -388,38 +386,40 @@ impl ModuleBuilder<'_> {
     /// `SmeltCallableObject` prefix cannot collide with a source type name,
     /// which TypeScript would have had to declare to reach this path.
     fn anonymous_callable_object_name(
-        &self,
+        &mut self,
         members: &StructuralMembers,
     ) -> smelt_hir::SynthesizedName {
-        let mut hasher = DefaultHasher::new();
+        let mut spelling = Spelling::default();
+        let text = |name| self.ctx.krate.symbols.get(name);
         for field in &members.fields {
-            self.ctx.krate.symbols.get(field.name).hash(&mut hasher);
-            self.hash_spelling(field.ty, &mut hasher);
-            field.optional.hash(&mut hasher);
+            spelling.add_name(field.name, text(field.name));
+            self.spell(field.ty, &mut spelling);
+            spelling.add(&field.optional);
         }
         for method in &members.methods {
-            self.ctx.krate.symbols.get(method.name).hash(&mut hasher);
-            self.hash_spelling(method.return_ty, &mut hasher);
+            spelling.add_name(method.name, text(method.name));
+            self.spell(method.return_ty, &mut spelling);
             for param in &method.params {
-                self.hash_spelling(param.ty, &mut hasher);
+                self.spell(param.ty, &mut spelling);
             }
         }
         for signature in &members.call_signatures {
-            self.hash_function_signature(signature, &mut hasher);
+            self.spell_function_signature(signature, &mut spelling);
         }
-        smelt_hir::SynthesizedName::new(format!("SmeltCallableObject{:016x}", hasher.finish()))
+        let names = &mut self.ctx.spelled_names;
+        names.name_of("SmeltCallableObject", spelling)
     }
 
-    /// Fold one call signature into the structural name hash.
-    fn hash_function_signature(&self, signature: &FunctionType, hasher: &mut DefaultHasher) {
-        signature.params.len().hash(hasher);
+    /// Add one call signature to the structure a name is made of.
+    fn spell_function_signature(&self, signature: &FunctionType, spelling: &mut Spelling) {
+        spelling.add(&signature.params.len());
         for param in &signature.params {
-            self.hash_spelling(*param, hasher);
+            self.spell(*param, spelling);
         }
-        signature.rest.hash(hasher);
-        signature.required_params.hash(hasher);
-        self.hash_spelling(signature.return_ty, hasher);
-        signature.is_async.hash(hasher);
+        spelling.add(&signature.rest);
+        spelling.add(&signature.required_params);
+        self.spell(signature.return_ty, spelling);
+        spelling.add(&signature.is_async);
     }
 
     /// Return whether any member of a surface mentions a generic type parameter.
