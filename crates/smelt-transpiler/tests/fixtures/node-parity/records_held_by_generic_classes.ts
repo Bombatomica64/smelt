@@ -88,3 +88,16 @@ give(store);
 console.log(giver.box().value, giver.maybe()!.value, giver.list().join(), JSON.stringify(giver.boxes()));
 console.log(giver.some()!.join(), giver.held().value);
 console.log(giver.own, middle.own, last.own, store.giver === giver);
+
+// The same without a class: a record that a function gives, here through another one.
+interface Maker<V> { own: V; deep: () => () => Box<V> }
+
+function make(maker: Maker<unknown>): void {
+  maker.own = "made";
+  maker.deep()().value = "deep";
+}
+
+const inner: Box<string> = { value: "a" };
+const maker: Maker<string> = { own: "a", deep: () => () => inner };
+make(maker);
+console.log(maker.own, inner.value, maker.deep()() === inner);

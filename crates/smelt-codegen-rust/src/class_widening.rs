@@ -964,7 +964,7 @@ pub(crate) fn given_records(mir: &Mir, found: impl IntoIterator<Item = Symbol>) 
                 crate::view_retarget::handed_properties(mir, record)
                     .into_iter()
                     .filter_map(|(_, ty)| answer_type(mir, ty))
-                    .filter_map(|answer| generic_record(mir, listed_type(mir, answer)))
+                    .filter_map(|answer| generic_record(mir, given_type(mir, answer)))
                     .map(|(given, _)| given),
             );
         }
@@ -972,10 +972,11 @@ pub(crate) fn given_records(mir: &Mir, found: impl IntoIterator<Item = Symbol>) 
     records
 }
 
-/// What the list type `ty`, or an optional one, holds in the end, or `ty` itself.
-fn listed_type(mir: &Mir, ty: TypeId) -> TypeId {
+/// What a list of type `ty` holds in the end, or a function gives, or `ty` itself.
+fn given_type(mir: &Mir, ty: TypeId) -> TypeId {
     match mir.types.get(ty) {
-        Some(Type::List(item) | Type::Optional(item, _)) => listed_type(mir, *item),
+        Some(Type::List(item) | Type::Optional(item, _)) => given_type(mir, *item),
+        Some(Type::Function(function)) => given_type(mir, function.return_ty),
         _ => ty,
     }
 }
