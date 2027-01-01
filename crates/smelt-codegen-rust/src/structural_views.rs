@@ -1565,6 +1565,7 @@ impl StructuralViews {
         let subclasses = Subclasses::of(mir);
         let facts = RecordFacts::default();
         let assigned = code::Assigned::of(mir);
+        let wrapped = crate::view_retarget::wrapped_records(mir);
         let mut see_flow = |source: TypeId, slot: TypeId| {
             for_each_record_pair(mir, &facts, source, slot, 0, &mut |from, to| {
                 if !judged.insert((from, to)) {
@@ -1573,7 +1574,7 @@ impl StructuralViews {
                 // One record at other type arguments: its handle is wrapped
                 // (`crate::view_retarget`).
                 if from == to {
-                    if crate::view_retarget::wrappable(mir, to)
+                    if wrapped.contains(&to)
                         && let Some(index) = position.get(&to)
                     {
                         open_edges.insert((*index, *index));
@@ -1618,7 +1619,7 @@ impl StructuralViews {
         open_edges.extend(
             crate::class_widening::viewed_records(mir)
                 .into_iter()
-                .filter(|record| crate::view_retarget::wrappable(mir, *record))
+                .filter(|record| wrapped.contains(record))
                 .filter_map(|record| position.get(&record).map(|index| (*index, *index))),
         );
         let name_at = |index: usize| order.get(index).copied();
@@ -1792,7 +1793,7 @@ impl StructuralViews {
         let mut retargets: HashSet<Symbol> = direct_sources
             .keys()
             .copied()
-            .filter(|target| crate::view_retarget::wrappable(mir, *target))
+            .filter(|target| wrapped.contains(target))
             .collect();
         let mut views = Self {
             static_sides,
