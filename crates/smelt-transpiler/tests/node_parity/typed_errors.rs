@@ -37,6 +37,13 @@ fn error_unions() -> TestResult {
     verified_program("error_unions", &[]).map(drop)
 }
 
+/// `key in error` asks the object: an instance of a subclass has its methods, and an
+/// error keeps what it was given. Narrowed by it, the value is still that object.
+#[test]
+fn members_asked_of_an_error() -> TestResult {
+    verified_program("members_asked_of_an_error", &[]).map(drop)
+}
+
 /// Behaviour, against Node: a thrown value that is no error, asserted to be one, reads
 /// as it is where the use takes any value.
 #[test]
