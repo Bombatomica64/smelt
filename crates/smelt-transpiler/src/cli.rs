@@ -4,7 +4,7 @@
 //! frontend, codegen and report pipelines.
 
 use std::{
-    io,
+    fs, io,
     io::Write as _,
     path::{Path, PathBuf},
 };
@@ -46,6 +46,15 @@ fn run_command(args: Args) -> CliResult<()> {
     );
     match args.command {
         Command::Serve => serve::serve(run_command)?,
+        Command::RuntimeByNeed { folder } => {
+            fs::create_dir_all(&folder)?;
+            for (need, text) in smelt_codegen_rust::runtimes_by_need() {
+                let file = Path::new(&folder).join(format!("{need}.rs"));
+                if fs::read_to_string(&file).ok().as_ref() != Some(&text) {
+                    fs::write(file, text)?;
+                }
+            }
+        }
         Command::DumpSchema => {
             let schema = schemars::schema_for!(Config);
             let mut stdout = io::stdout().lock();
@@ -267,9 +276,11 @@ fn run_command(args: Args) -> CliResult<()> {
             define,
             erasure,
             allow_type_errors,
+            source_comments,
         } => {
             let mut config = load_config(&manifest_path)?;
             config.extend_defines(define.values);
+            config.override_source_comments(source_comments);
             let type_errors = TypeErrorPolicy::resolve(config.type_errors(), allow_type_errors);
             if let Some(mode) = hir.mode() {
                 let lowered = ManifestLowering::for_manifest(&config, &manifest_path)?

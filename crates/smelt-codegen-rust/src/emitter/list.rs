@@ -249,14 +249,18 @@ impl FunctionEmitter<'_> {
         member_ty: TypeId,
         needle: &Operand,
     ) -> Result<Option<(String, String)>, EmitError> {
-        if self.asks_argument_equality(member_ty) && self.operand_ty(needle)? == member_ty {
+        if !matches!(self.mir.types.get(member_ty), Some(Type::Function(_))) {
+            if self.operand_ty(needle)? != member_ty {
+                return Ok(None);
+            }
+            let sought = RustExpr::path("smelt_needle").looked_at();
+            let Some(test) = self.item_test(member_ty, member, &sought)? else {
+                return Ok(None);
+            };
             return Ok(Some((
                 self.operand_expr(needle)?.delimited().to_owned(),
-                format!("{}.smelt_is_or_eq(&smelt_needle)", member.tight()),
+                test,
             )));
-        }
-        if !matches!(self.mir.types.get(member_ty), Some(Type::Function(_))) {
-            return Ok(None);
         }
         let Some((_, optional)) = self.function_slot(needle)? else {
             return Ok(None);

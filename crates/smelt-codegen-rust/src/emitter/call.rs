@@ -19,10 +19,6 @@ pub(super) struct RenderedCall {
     call: RustExpr,
     /// Whether the call yields a `Result` this body propagates with `?`.
     propagates: bool,
-    /// Whether the call text suspends (holds an `.await`): a `try` must then
-    /// match on its `Result` in place instead of running it in a
-    /// `catch_unwind` closure, which cannot await.
-    suspends: bool,
     /// See [`Self::runs_in_place`].
     in_place: bool,
 }
@@ -40,7 +36,6 @@ impl RenderedCall {
         Self {
             call: call.into(),
             propagates: false,
-            suspends: false,
             in_place: false,
         }
     }
@@ -50,7 +45,6 @@ impl RenderedCall {
         Self {
             call: call.into(),
             propagates: true,
-            suspends: false,
             in_place: false,
         }
     }
@@ -69,7 +63,6 @@ impl RenderedCall {
         Self {
             call: call.into(),
             propagates,
-            suspends: false,
             in_place: false,
         }
     }
@@ -81,21 +74,6 @@ impl RenderedCall {
         } else {
             self.call
         }
-    }
-
-    /// A `Result`-valued call whose text suspends (see [`Self::suspends`]).
-    pub(super) fn propagating_suspending(call: impl Into<RustExpr>) -> Self {
-        Self {
-            call: call.into(),
-            propagates: true,
-            suspends: true,
-            in_place: true,
-        }
-    }
-
-    /// Whether the call text holds an `.await`, so it cannot run in a closure.
-    pub(super) const fn suspends(&self) -> bool {
-        self.suspends
     }
 
     /// Whether the call's `Result` is its only failure channel, so nothing
@@ -120,7 +98,6 @@ impl RenderedCall {
         Self {
             call: RustExpr::chain(rewrite(&self.call)),
             propagates: self.propagates,
-            suspends: self.suspends,
             in_place: self.in_place,
         }
     }

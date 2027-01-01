@@ -458,6 +458,20 @@ pub(crate) enum AddInitializer {
     Named,
 }
 
+/// What becomes of the value that a function of a `void` type answers.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[expect(
+    clippy::redundant_pub_crate,
+    reason = "the lowering reads what the context keeps of the program"
+)]
+pub(crate) enum VoidAnswers {
+    /// No call reads it.
+    #[default]
+    Dropped,
+    /// Some call does (`TsTypeFacts::reads_void_results`).
+    Read,
+}
+
 /// Context for building HIR from TypeScript source.
 ///
 /// Manages the crate structure and accumulates items during lowering.
@@ -592,6 +606,9 @@ pub struct HirCtx {
     /// (`crate::program_facts`, decision F), decided once over every module before
     /// any is lowered ([`Self::decide_own_method_fields`]).
     own_method_fields: crate::OwnMethodFields,
+    /// What the program does with the answers of `void` functions, kept here for
+    /// the modules lowered without facts.
+    pub(crate) void_answers: VoidAnswers,
     /// The abstract members subclasses answer another way than they are
     /// declared, decided with [`Self::own_method_fields`].
     abstract_members: crate::AbstractMembers,
@@ -601,6 +618,9 @@ pub struct HirCtx {
     /// Whether a value seen through an interface may be a class
     /// (`crate::program_facts`).
     pub(crate) class_objects: crate::ClassObjects,
+    /// Whether an error class without a constructor is given the options of `Error`
+    /// (`crate::program_facts`).
+    pub(crate) error_options: crate::ErrorOptions,
     /// The program-wide facts of decision G (type-only brands of a class
     /// intersection, `crate::program_facts`), decided once over every
     /// module before any is lowered ([`Self::decide_own_method_fields`]).
@@ -893,37 +913,50 @@ pub struct HirCtx {
     pub predeclared_unique_symbols: HashMap<QualifiedExport, String>,
 }
 
+/// `path` as seen from the project's directory, with `/` between its parts: the
+/// same wherever the project lies. A file outside the project starts with `..`.
+///
+/// Everything a build writes names a source so.
+#[must_use]
+pub fn project_relative(project_dir: &std::path::Path, path: &std::path::Path) -> String {
+    let from = located(project_dir);
+    let to = located(path);
+    let (from, to) = (from.components(), to.components());
+    let shared = from
+        .clone()
+        .zip(to.clone())
+        .take_while(|(left, right)| left == right)
+        .count();
+    let up = from.skip(shared).map(|_| "..".into());
+    let down = to
+        .skip(shared)
+        .map(|part| part.as_os_str().to_string_lossy());
+    up.chain(down)
+        .collect::<Vec<std::borrow::Cow<'_, str>>>()
+        .join("/")
+}
+
+/// The real place of `path`. What is not on disk is found from the folder that
+/// is: a typed version of a package has a path and no file.
+fn located(path: &std::path::Path) -> std::path::PathBuf {
+    let whole = std::path::absolute(if path.as_os_str().is_empty() {
+        std::path::Path::new(".")
+    } else {
+        path
+    })
+    .unwrap_or_else(|_| path.to_path_buf());
+    whole
+        .ancestors()
+        .find_map(|there| Some((there.canonicalize().ok()?, whole.strip_prefix(there).ok()?)))
+        .map_or_else(|| whole.clone(), |(there, rest)| there.join(rest))
+}
+
 impl HirCtx {
-    /// `path` as seen from the project's directory, with `/` between its parts:
-    /// the same wherever the project lies. A file outside the project starts
-    /// with `..`.
+    /// [`project_relative`] of this project.
     pub(crate) fn project_relative(&self, path: &str) -> String {
-        let located = |place: &std::path::Path| {
-            let named = if place.as_os_str().is_empty() {
-                std::path::Path::new(".")
-            } else {
-                place
-            };
-            std::fs::canonicalize(named)
-                .or_else(|_| std::path::absolute(named))
-                .unwrap_or_else(|_| named.to_path_buf())
-        };
-        let (from, to) = (
-            located(&self.project_dir),
-            located(std::path::Path::new(path)),
-        );
-        let shared = from
-            .components()
-            .zip(to.components())
-            .take_while(|(left, right)| left == right)
-            .count();
-        let up = from.components().skip(shared).map(|_| "..".to_owned());
-        let down = to
-            .components()
-            .skip(shared)
-            .map(|part| part.as_os_str().to_string_lossy().into_owned());
-        up.chain(down).collect::<Vec<_>>().join("/")
+        project_relative(&self.project_dir, std::path::Path::new(path))
     }
+
     /// Find which declarations a module lowered earlier imports, given the
     /// `paths` of the crate's modules in the order they lower.
     ///
@@ -1084,9 +1117,11 @@ impl HirCtx {
             exported_literals: crate::lowering::ExportedLiterals::default(),
             record_reads: RecordReadFacts::default(),
             own_method_fields: crate::OwnMethodFields::default(),
+            void_answers: VoidAnswers::Dropped,
             abstract_members: crate::AbstractMembers::default(),
             private_names: crate::PrivateNames::default(),
             class_objects: crate::ClassObjects::default(),
+            error_options: crate::ErrorOptions::default(),
             type_only_brands: crate::TypeOnlyBrands::default(),
             absent_frame_fields: HashSet::new(),
             item_predicates: HashMap::new(),
@@ -1215,18 +1250,23 @@ impl HirCtx {
     /// Decides, over every TypeScript `(path, source)` of the crate, which
     /// arrow-valued class fields lower as methods (decision F of
     /// `docs/design/decisions-2026-12.md`), and which property names the
-    /// program observes, for the type-only brands of decision G. Without
+    /// program observes, for the type-only brands of decision G. Notes too whether
+    /// the program reads what a `void` function answers. Without
     /// checker facts no field and no brand qualifies.
     pub fn decide_own_method_fields(
         &mut self,
         sources: &[(&str, &str)],
         facts: Option<&smelt_ts_model::TsTypeFacts>,
     ) {
+        if facts.is_some_and(smelt_ts_model::TsTypeFacts::reads_void_results) {
+            self.void_answers = VoidAnswers::Read;
+        }
         self.own_method_fields = crate::analyze_own_method_fields(sources, facts);
         self.abstract_members = crate::analyze_abstract_members(sources, facts);
         self.private_names = crate::analyze_private_names(sources, facts);
         self.type_only_brands = crate::analyze_type_only_brands(sources, facts);
         self.class_objects = crate::analyze_class_objects(sources);
+        self.error_options = crate::analyze_error_options(sources, facts);
     }
 
     /// Rewrites the fields of `program` (declared in `path`) that lower as

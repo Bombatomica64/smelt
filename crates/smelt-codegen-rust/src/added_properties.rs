@@ -660,16 +660,15 @@ fn may_be_function(mir: &Mir, ty: TypeId) -> bool {
 
 /// Whether a value of type `ty` can be an object with properties, or lead to one.
 fn may_hold_object(mir: &Mir, ty: TypeId) -> bool {
-    match mir.types.get(ty) {
-        Some(
+    mir.types.holds(ty, |kind| {
+        matches!(
+            kind,
             Type::Unknown
-            | Type::PyValue
-            | Type::TypeParam { .. }
-            | Type::Class { .. }
-            | Type::Dict(..)
-            | Type::Function(_),
-        ) => true,
-        Some(kind) => kind.children().any(|child| may_hold_object(mir, child)),
-        None => false,
-    }
+                | Type::PyValue
+                | Type::TypeParam { .. }
+                | Type::Class { .. }
+                | Type::Dict(..)
+                | Type::Function(_)
+        )
+    })
 }

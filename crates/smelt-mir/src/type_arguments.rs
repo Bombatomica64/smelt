@@ -18,7 +18,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use smelt_hir::{Symbol, Type, TypeArguments, TypeId, TypeInterner, TypeParamDef};
+use smelt_hir::{Late, Symbol, TypeArguments, TypeId, TypeInterner, TypeParamDef};
 
 use crate::{BasicBlock, Callee, FuncId, Mir, MirFunction, Rvalue, Terminator};
 
@@ -182,18 +182,7 @@ pub(crate) fn substitute_and_intern(
     ty: TypeId,
     substitutions: &HashMap<Symbol, TypeId>,
 ) -> TypeId {
-    let Some(kind) = types.get(ty).cloned() else {
-        return ty;
-    };
-    if let Type::TypeParam { name } = kind {
-        return substitutions.get(&name).copied().unwrap_or(ty);
-    }
-    let Some(substituted) =
-        kind.try_map_children(|child| Some(substitute_and_intern(types, child, substitutions)))
-    else {
-        return ty;
-    };
-    types.intern(substituted)
+    smelt_hir::substituted(types, ty, substitutions).unwrap_or(ty)
 }
 
 /// [`substitute_and_intern`] through a shared reference.
@@ -206,14 +195,5 @@ pub(crate) fn substitute_late(
     ty: TypeId,
     substitutions: &HashMap<Symbol, TypeId>,
 ) -> TypeId {
-    let Some(kind) = types.get(ty) else {
-        return ty;
-    };
-    if let Type::TypeParam { name } = kind {
-        return substitutions.get(name).copied().unwrap_or(ty);
-    }
-    match kind.try_map_children(|child| Some(substitute_late(types, child, substitutions))) {
-        Some(stated) if stated != *kind => types.intern_late(stated),
-        _ => ty,
-    }
+    smelt_hir::substituted(&mut Late(types), ty, substitutions).unwrap_or(ty)
 }

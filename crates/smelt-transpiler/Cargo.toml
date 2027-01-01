@@ -60,3 +60,5 @@ tempfile = "3.27"
 toml = { workspace = true }
 workspace-hack.workspace = true
 
+[dev-dependencies]
+smelt-parity-tests = { path = "../smelt-parity-tests" }

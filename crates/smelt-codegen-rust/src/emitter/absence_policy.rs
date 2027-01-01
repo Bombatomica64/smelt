@@ -38,6 +38,7 @@
 //! preservation: the value keeps its one-layer `Option<T>`; nothing is erased
 //! that was not. A program with no such instantiation keeps its exact emission.
 
+use smelt_hir::Step;
 use std::collections::BTreeSet;
 
 use super::call_decision::for_each_emitted_body;
@@ -699,10 +700,12 @@ impl FunctionEmitter<'_> {
     /// Whether `ty` has an erased part: `unknown`, or a union that no enum
     /// stores (`T | number | null`).
     fn holds_unknown(&self, ty: TypeId) -> bool {
-        self.mir.types.get(ty).is_none_or(|kind| {
-            matches!(kind, Type::Unknown)
-                || matches!(kind, Type::Union(_)) && self.concrete_union_members(ty).is_none()
-                || kind.children().any(|child| self.holds_unknown(child))
+        self.mir.types.search(ty, |part, kind| {
+            Step::found_or_into(
+                matches!(kind, Type::Unknown)
+                    || matches!(kind, Type::Union(_))
+                        && self.concrete_union_members(part).is_none(),
+            )
         })
     }
 

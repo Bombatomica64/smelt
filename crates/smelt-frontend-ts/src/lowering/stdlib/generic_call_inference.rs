@@ -375,13 +375,10 @@ impl ModuleBuilder<'_> {
         ty: smelt_hir::TypeId,
         params: &[TypeParamDef],
     ) -> bool {
-        match self.ctx.krate.types.get(ty) {
-            None => false,
-            Some(Type::TypeParam { name }) => params.iter().any(|param| param.name == *name),
-            Some(other) => other
-                .children()
-                .any(|child| self.mentions_type_params(child, params)),
-        }
+        self.ctx.krate.types.holds(ty, |kind| {
+            kind.param()
+                .is_some_and(|name| params.iter().any(|param| param.name == name))
+        })
     }
 
     /// Whether type parameter `name` occurs in `ty` at a position no union encloses.
@@ -769,6 +766,10 @@ impl ModuleBuilder<'_> {
         let expected = self.substitute_type_params(expected, substitutions);
         if expected == actual {
             return true;
+        }
+        let types = &self.ctx.krate.types;
+        if types.is_closed_recursion(expected) && types.is_closed_recursion(actual) {
+            return self.type_assignable_to(actual, expected);
         }
         // A mapped type over `T` (`Partial<T>`) binds `T` as `T` itself does:
         // TypeScript infers `T` through a homomorphic mapped type, and its

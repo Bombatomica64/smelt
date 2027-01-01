@@ -22,7 +22,9 @@
 
 use std::borrow::Cow;
 
-use smelt_hir::{FunctionType, Type, TypeArgumentValue, TypeArguments, TypeId, TypeInterner};
+use smelt_hir::{
+    FunctionType, Rewrite, Type, TypeArgumentValue, TypeArguments, TypeId, TypeInterner, rewritten,
+};
 use smelt_mir::{
     Callee, ClosureId, DeclaredValue, LocalDecl, LocalId, Mir, MirClosure, MirFunction, Terminator,
 };
@@ -103,7 +105,7 @@ fn declared_value(mir: &Mir, closure: &MirClosure) -> Option<DeclaredWrapper> {
     let is_declared = declared == param_types(&closure.locals, &closure.params)?
         && item.return_ty == answered(mir, item, closure.return_ty);
     let is_generic = || {
-        let mentions = |ty: TypeId| crate::deep_equality::mentions_type_param(mir, ty, 0);
+        let mentions = |ty: TypeId| mir.types.mentions_type_param(ty);
         declared.iter().copied().any(mentions) || mentions(item.return_ty)
     };
     if !has_item_shape || (is_declared && !is_generic()) {
@@ -169,16 +171,16 @@ fn erased_wrapper(types: &mut TypeInterner, declared: DeclaredWrapper) -> (MirCl
 
 /// `ty` with every type parameter erased, interned.
 fn erased(types: &mut TypeInterner, ty: TypeId) -> TypeId {
-    let Some(kind) = types.get(types.stored(ty)).cloned() else {
-        return ty;
-    };
-    if matches!(kind, Type::TypeParam { .. }) {
-        return types.intern(Type::Unknown);
-    }
-    match kind.try_map_children(|child| Some(erased(types, child))) {
-        Some(changed) if changed != kind => types.intern(changed),
-        _ => ty,
-    }
+    let made = rewritten(types, ty, |own, part, kind| {
+        let stored = own.stored(part);
+        if stored != part {
+            let inside = erased(own, stored);
+            return Rewrite::To(if inside == stored { part } else { inside });
+        }
+        let is_param = matches!(kind, Type::TypeParam { .. });
+        Rewrite::to_or_parts(is_param.then(|| own.intern(Type::Unknown)))
+    });
+    made.unwrap_or(ty)
 }
 
 /// The one call of the wrapper `closure`.

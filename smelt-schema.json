@@ -156,6 +156,13 @@
             "boolean",
             "null"
           ]
+        },
+        "source-comments": {
+          "description": "Whether each generated module starts with a `// source:` comment that names\nthe file it comes from, relative to `Smelt.toml`; true when absent.\n`smelt build --source-comments` decides for one run.",
+          "type": [
+            "boolean",
+            "null"
+          ]
         }
       },
       "additionalProperties": false,

@@ -826,13 +826,9 @@ impl ModuleBuilder<'_> {
 
     /// Whether `ty` mentions a type parameter anywhere.
     fn type_mentions_any_param(&self, ty: TypeId) -> bool {
-        match self.ctx.krate.types.get(ty) {
-            Some(Type::TypeParam { .. } | Type::Mapped(_)) => true,
-            Some(other) => other
-                .children()
-                .any(|child| self.type_mentions_any_param(child)),
-            None => false,
-        }
+        self.ctx.krate.types.holds(ty, |kind| {
+            matches!(kind, Type::TypeParam { .. } | Type::Mapped(_))
+        })
     }
 
     /// Whether `ty` is an array whose element is erased (`any[]`,

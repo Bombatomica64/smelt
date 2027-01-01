@@ -50,6 +50,7 @@ pub(in crate::emitter) use arithmetic::Infix;
 pub(in crate::emitter) use bits::BitsRule;
 pub(in crate::emitter) use equality::{EqualityRule, NullishTest};
 pub(in crate::emitter) use function_keys::FunctionKeyForm;
+pub(in crate::emitter) use identity::Identity;
 
 /// One of the two operands.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

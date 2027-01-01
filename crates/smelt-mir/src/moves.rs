@@ -67,7 +67,8 @@ macro_rules! define_moves {
 
             /// The operands of an operation somebody described, each with what is done
             /// with it, and what the operation gives.
-            pub(crate) fn moved(&self) -> Option<(Operands<'_>, Moved)> {
+            #[must_use]
+            pub fn moved(&self) -> Option<(Operands<'_>, Moved)> {
                 let moves = self.moves()?;
                 let mut line = moves.operands.iter().copied();
                 let mut found = Vec::new();

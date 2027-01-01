@@ -4,6 +4,7 @@
 //! a view target is read and written through its trait's accessors.
 
 use super::function_name::signature_length;
+use super::local_binding::PlaceTarget;
 use super::*;
 use crate::generic_bindings::TypeParamBinding;
 use crate::rust::{RustExpr, RustType};
@@ -212,8 +213,11 @@ impl FunctionEmitter<'_> {
                 )
             } else {
                 format!(
-                    "({kept} || !{handle}.0.clone().smelt_any().is::<::std::cell::RefCell<{own}Inner{}>>())",
-                    self.rendered_type(record)?.argument_list()
+                    "({kept} || !{handle}.0.clone().smelt_any().is::<{}>())",
+                    crate::record_cell::cell_type(
+                        &own,
+                        &self.rendered_type(record)?.argument_list()
+                    )
                 )
             };
         }
@@ -316,7 +320,7 @@ impl FunctionEmitter<'_> {
                 crate::class_widening::read_accessor(&stored)
             )
         } else {
-            format!("smelt_own.0.borrow().{stored}")
+            self.stored_field_read(base_ty, "smelt_own.0", field)
         };
         let test = if crate::presence_storage::is_presence_field_of_type(self.mir, base_ty, field) {
             "is_present"
@@ -426,6 +430,14 @@ impl FunctionEmitter<'_> {
                 write,
             )?));
         }
+        // A field that keeps its presence is never in a `Cell` of its own, so what is
+        // read there is a value.
+        if self.own_cell_path(base_ty, field).is_some() {
+            let cell = self.field_cell(&base.tight(), base_ty, field, write)?;
+            return Ok(RustExpr::chain(
+                self.stored_field_read(base_ty, &cell, field),
+            ));
+        }
         let may_be_view =
             crate::class_widening::handle_may_be_view(self.mir, self.context, base_ty)
                 && local.is_none_or(|held| self.field_goes_through_accessors(held, base_ty));
@@ -478,11 +490,8 @@ impl FunctionEmitter<'_> {
             let cell = self.field_cell(base, base_ty, field, false)?;
             return Ok(format!("(*{get}(&*{cell}.borrow()))"));
         }
-        let place = format!(
-            "{}.borrow().{}",
-            self.field_cell(base, base_ty, field, false)?,
-            self.context.names().field_text(self.mir, field)
-        );
+        let cell = self.field_cell(base, base_ty, field, false)?;
+        let place = self.stored_field_read(base_ty, &cell, field);
         if crate::presence_storage::is_presence_field_of_type(self.mir, base_ty, field) {
             return Ok(crate::presence_storage::read_place(&RustExpr::chain(place))
                 .delimited()
@@ -507,14 +516,59 @@ impl FunctionEmitter<'_> {
                 field,
             )?));
         }
-        let place = base.postfix(format!(
-            ".0.borrow().{}",
-            self.context.names().field_text(self.mir, field)
-        ));
+        let place = base.postfix(self.stored_field_read(base_ty, ".0", field));
         if crate::presence_storage::is_presence_field_of_type(self.mir, base_ty, field) {
             return Ok(crate::presence_storage::read_place(&place));
         }
         Ok(place)
+    }
+
+    /// The property `field` of a record of type `base_ty` whose cell is `cell`, read
+    /// from where the record stores it (`crate::record_cell`).
+    pub(super) fn stored_field_read(&self, base_ty: TypeId, cell: &str, field: Symbol) -> String {
+        let name = self.context.names().field_text(self.mir, field);
+        if let Some(own) = self.own_cell_path(base_ty, field) {
+            format!("{cell}.{own}.get()")
+        } else {
+            format!("{cell}.borrow().{name}")
+        }
+    }
+
+    /// The way from the cell of a record of type `base_ty` to the `Cell` its property
+    /// `field` has of its own (`crate::record_cell`), if it has one.
+    pub(super) fn own_cell_path(&self, base_ty: TypeId, field: Symbol) -> Option<String> {
+        let Some(Type::Class { name, .. }) = self.mir.types.get(base_ty) else {
+            return None;
+        };
+        let text = self.context.names().field_text(self.mir, field);
+        self.context
+            .cell_fields()
+            .path(*name, field, &text)
+            .filter(|_| !self.is_view_target_type(base_ty))
+    }
+
+    /// Where the property `field` of the reference record `base_text`, which reads the
+    /// local `local` when it is one, is written.
+    pub(super) fn reference_field_write_target(
+        &self,
+        base_text: &str,
+        local: Option<LocalId>,
+        base_ty: TypeId,
+        field: Symbol,
+    ) -> Result<PlaceTarget, EmitError> {
+        if let Some(own) = self.own_cell_path(base_ty, field) {
+            return Ok(PlaceTarget::OwnCell {
+                cell: RustExpr::chain(format!(
+                    "{}.{own}",
+                    self.field_cell(base_text, base_ty, field, true)?
+                )),
+                acts: self.stray_field(base_ty, field).is_some(),
+            });
+        }
+        Ok(PlaceTarget::Direct(RustExpr::from(match local {
+            Some(held) => self.reference_field_write_place_at(base_text, held, base_ty, field)?,
+            None => self.reference_field_write_place(base_text, base_ty, field)?,
+        })))
     }
 
     /// [`Self::reference_field_read_place`] for writing:
@@ -1437,8 +1491,9 @@ impl FunctionEmitter<'_> {
                     format!("<{}>", carried.join(", "))
                 };
                 format!(
-                    "match ::std::rc::Rc::clone(&smelt_view_any).downcast::<::std::cell::RefCell<{cell_type}Inner{generics}>>() {{ Ok(smelt_cell) => Some({target_type}({})), Err(_) => {text} }}",
-                    cases::held_text(self.context, *cell, *to, "smelt_cell")?
+                    "match ::std::rc::Rc::clone(&smelt_view_any).downcast::<{record_cell}>() {{ Ok(smelt_cell) => Some({target_type}({})), Err(_) => {text} }}",
+                    cases::held_text(self.context, *cell, *to, "smelt_cell")?,
+                    record_cell = crate::record_cell::cell_type(&cell_type, &generics)
                 )
             };
         }
@@ -1527,10 +1582,10 @@ impl FunctionEmitter<'_> {
 
 /// Whether `null` is part of the type `ty`.
 fn mentions_null(mir: &Mir, ty: TypeId) -> bool {
-    mir.types.get(ty).is_some_and(|kind| {
+    mir.types.holds(ty, |kind| {
         matches!(
             kind,
             Type::Optional(_, Absence::Null) | Type::None(Absence::Null)
-        ) || kind.children().any(|child| mentions_null(mir, child))
+        )
     })
 }

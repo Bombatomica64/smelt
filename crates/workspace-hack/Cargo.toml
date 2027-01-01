@@ -35,6 +35,7 @@ icu_normalizer = { version = "2", default-features = false, features = ["compile
 icu_provider = { version = "2", default-features = false, features = ["alloc", "baked"] }
 indexmap = { version = "2", features = ["serde"] }
 itertools = { version = "0.15" }
+libc = { version = "0.2", features = ["extra_traits"] }
 litemap = { version = "0.8", default-features = false, features = ["alloc"] }
 memchr = { version = "2" }
 num-traits = { version = "0.2", features = ["i128"] }
@@ -44,6 +45,8 @@ percent-encoding = { version = "2" }
 phf = { version = "0.14", features = ["macros"] }
 phf_shared = { version = "0.14" }
 potential_utf = { version = "0.1", default-features = false, features = ["alloc", "zerovec"] }
+proc-macro2 = { version = "1", features = ["span-locations"] }
+quote = { version = "1" }
 rand = { version = "0.10", default-features = false, features = ["std", "std_rng", "sys_rng"] }
 regex = { version = "1" }
 regex-automata = { version = "0.4", default-features = false, features = ["dfa-onepass", "dfa-search", "hybrid", "meta", "nfa", "perf", "std", "unicode"] }
@@ -54,6 +57,7 @@ serde_core = { version = "1", default-features = false, features = ["alloc", "re
 serde_json = { version = "1", features = ["preserve_order", "raw_value"] }
 smallvec = { version = "1", default-features = false, features = ["const_new", "serde", "union"] }
 stable_deref_trait = { version = "1" }
+syn-f595c2ba2a3f28df = { package = "syn", version = "2", features = ["extra-traits", "fold", "full", "visit", "visit-mut"] }
 thin-vec = { version = "0.2" }
 thiserror = { version = "2" }
 tinystr = { version = "0.8", default-features = false, features = ["alloc", "zerovec"] }
@@ -81,7 +85,7 @@ memchr = { version = "2" }
 ordermap = { version = "1" }
 phf = { version = "0.14", features = ["macros"] }
 phf_shared = { version = "0.14" }
-proc-macro2 = { version = "1" }
+proc-macro2 = { version = "1", features = ["span-locations"] }
 quote = { version = "1" }
 rand = { version = "0.10", default-features = false, features = ["std", "std_rng", "sys_rng"] }
 regex = { version = "1" }
@@ -99,7 +103,6 @@ unicode-normalization = { version = "0.1" }
 [target.x86_64-unknown-linux-gnu.dependencies]
 bitflags = { version = "2", default-features = false, features = ["std"] }
 getrandom = { version = "0.4", default-features = false, features = ["std", "sys_rng"] }
-libc = { version = "0.2" }
 linux-raw-sys = { version = "0.12", default-features = false, features = ["auxvec", "elf", "errno", "general", "ioctl", "no_std", "prctl"] }
 rustix = { version = "1", features = ["event", "fs", "process"] }
 simdutf8 = { version = "0.1", features = ["aarch64_neon", "public_imp"] }
@@ -107,7 +110,7 @@ zeroize = { version = "1", features = ["derive"] }
 
 [target.x86_64-unknown-linux-gnu.build-dependencies]
 getrandom = { version = "0.4", default-features = false, features = ["std", "sys_rng"] }
-libc = { version = "0.2" }
+libc = { version = "0.2", features = ["extra_traits"] }
 zeroize = { version = "1", features = ["derive"] }
 
 ### END HAKARI SECTION
