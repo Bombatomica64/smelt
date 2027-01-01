@@ -32,12 +32,12 @@ impl FunctionEmitter<'_> {
     ) -> Result<RustExpr, EmitError> {
         let text = self.value_at_type(message, self.type_id(Type::String)?)?;
         if class_name == "DOMException"
-            && let [name] = values
+            && let [given] = values
         {
-            let name = self.value_at_type(name, self.type_id(Type::String)?)?;
+            let given_name = self.value_at_type(given, self.type_id(Type::String)?)?;
             return Ok(RustExpr::chain(format!(
                 "smelt_dom_exception({}, {})",
-                name.delimited(),
+                given_name.delimited(),
                 text.delimited()
             ))
             .owned());
@@ -46,7 +46,7 @@ impl FunctionEmitter<'_> {
             "SmeltError::new({class_name:?}, {})",
             text.delimited()
         ));
-        let options = options.map(|given| self.erase(given)).transpose()?;
+        let erased_options = options.map(|given| self.erase(given)).transpose()?;
         names
             .iter()
             .zip(values)
@@ -54,7 +54,7 @@ impl FunctionEmitter<'_> {
                 let held = self.erase(value)?;
                 Ok(error.postfix(format!(".with({name:?}, {})", held.delimited())))
             })
-            .map(|error| match options {
+            .map(|error| match erased_options {
                 Some(given) => error.postfix(format!(".with_options({})", given.delimited())),
                 None => error,
             })
@@ -74,10 +74,10 @@ impl FunctionEmitter<'_> {
         let (Operand::Copy(Place::Local(base)) | Operand::Move(Place::Local(base))) = made else {
             return Ok(());
         };
-        let Some(Type::Class { name, .. }) = self.mir.types.get(self.operand_ty(made)?) else {
+        let Some(Type::Class { name: of, .. }) = self.mir.types.get(self.operand_ty(made)?) else {
             return Ok(());
         };
-        let Some(class) = crate::classes::find_class(self.mir, *name) else {
+        let Some(class) = crate::classes::find_class(self.mir, *of) else {
             return Ok(());
         };
         if self.is_base_initializer_receiver(*base)
@@ -89,24 +89,26 @@ impl FunctionEmitter<'_> {
         let slot = |wanted: &str| {
             let named = |field: &&smelt_mir::MirField| {
                 self.symbol_source_name(field.name)
-                    .is_ok_and(|name| name == wanted)
+                    .is_ok_and(|own| own == wanted)
             };
             fields.iter().find(named).map(|field| field.name)
         };
         let place = |field| Place::Field { base: *base, field };
         // An accessor may answer the name, which has no slot then.
-        let name = slot("name").or_else(|| self.mir.symbols.lookup_rendered("name", "name"));
-        let (Some(stack), Some(name), Some(message)) = (slot("stack"), name, slot("message"))
+        let answers_name =
+            slot("name").or_else(|| self.mir.symbols.lookup_rendered("name", "name"));
+        let (Some(stack_slot), Some(name_slot), Some(message_slot)) =
+            (slot("stack"), answers_name, slot("message"))
         else {
             return Ok(());
         };
-        let stack = place(stack);
+        let stack = place(stack_slot);
         let held = self.place_expr(&stack)?;
         let text = |field| match self.descriptor_getter_expr(*base, field)? {
             Some(read) => Ok(read),
             None => self.place_expr(&place(field)),
         };
-        let (name, message) = (text(name)?, text(message)?);
+        let (name, message) = (text(name_slot)?, text(message_slot)?);
         let is_optional = matches!(
             self.mir.types.get(self.place_ty(&stack)?),
             Some(Type::Optional(..))

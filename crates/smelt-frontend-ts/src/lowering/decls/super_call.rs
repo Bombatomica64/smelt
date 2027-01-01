@@ -379,8 +379,8 @@ impl ModuleBuilder<'_> {
         // ES2022 declares `ErrorOptions.cause` as `unknown`.
         let ty = self.erase_with(ErasureReason::SourceUnknown, "Error.cause");
         let is_written = writes_key(options, "cause", body);
-        let read = |receiver, body: &mut Body| {
-            body.push_expr(Expr {
+        let read = |receiver, into: &mut Body| {
+            into.push_expr(Expr {
                 kind: ExprKind::Field { receiver, field },
                 ty,
                 span,
