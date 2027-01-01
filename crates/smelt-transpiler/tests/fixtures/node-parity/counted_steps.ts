@@ -101,12 +101,12 @@ function past(list: Sale[], from: number): number {
 console.log(past(sales, 2 ** 53 - 3), past(sales, 0.5), past(sales, -0), past(sales, NaN));
 
 // The same with a start written in the source.
-function near(list: Sale[]): number {
+function by_the_limit(list: Sale[]): number {
   let count = 9007199254740990;
   for (const one of list) if (one.id >= 0) count++;
   return count;
 }
-console.log(near(sales));
+console.log(by_the_limit(sales));
 
 // Lists in lists, a few turns in many, and an index that goes down.
 function nested(list: Sale[]): number[] {

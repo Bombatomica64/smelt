@@ -45,13 +45,9 @@ fn counted_steps() -> TestResult {
         ("grows", "let mut count: usize"),
         ("stands", "let mut steps: f64"),
         ("past", "let mut count: f64"),
-        ("near", "let mut count: f64"),
+        ("by_the_limit", "let mut count: f64"),
     ] {
-        let body = program
-            .split(&format!("fn {function}("))
-            .nth(1)
-            .and_then(|rest| rest.split("\nfn ").next())
-            .ok_or_else(|| format!("no `{function}` in the generated program"))?;
+        let body = generated_fn(&program, function)?;
         ensure(
             body.contains(local),
             format!("`{function}` must have `{local}`:\n{body}"),
