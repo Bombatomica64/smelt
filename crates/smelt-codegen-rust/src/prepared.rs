@@ -342,6 +342,7 @@ pub fn with_facts_of(krate: &smelt_hir::Crate, program: &PlannedMir) -> Option<s
 
 /// Records of a program, by name, whose type does not say what an object of them owns.
 #[derive(Debug, Default)]
+#[non_exhaustive]
 pub struct OpenRecords {
     /// Those whose objects may own properties that the type does not declare. None where no
     /// such record is read at a computed key ([`Mir::keyed_record_reads`]).
@@ -395,13 +396,15 @@ pub fn open_records(mir: &Mir) -> OpenRecords {
         )
         .filter_map(named)
         .collect();
-    let mut read = mir
+    let mut read_records = mir
         .keyed_record_reads
         .iter()
         .flat_map(|(record, _)| object_records(&mir.types, *record));
-    if !read.any(is_open) {
-        let read = BTreeSet::new();
-        return OpenRecords { read, listed };
+    if !read_records.any(is_open) {
+        return OpenRecords {
+            listed,
+            ..OpenRecords::default()
+        };
     }
     let interfaces = mir.interfaces.iter().map(|shape| shape.name);
     let opened: Vec<Symbol> = interfaces
