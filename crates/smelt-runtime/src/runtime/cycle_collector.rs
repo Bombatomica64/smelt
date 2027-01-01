@@ -633,6 +633,19 @@ impl<T: SmeltCcTrace + 'static> SmeltCcTrace for SmeltList<T> {
 
 // @smelt:item-end
 
+// @smelt:item impl_SmeltCcTrace_for_SmeltJsSet_T when cycle_collection & js_keyed
+//~ A set's store is a node; the handle owns one edge to it.
+impl<T: SmeltCcTrace + 'static> SmeltCcTrace for SmeltJsSet<T> {
+    fn smelt_cc_edges(&self, edges: &mut SmeltCcEdges) { edges.cell(&self.store); }
+}
+
+impl<T: SmeltCcTrace + 'static> SmeltCcTrace for SmeltJsSetStore<T> {
+    fn smelt_cc_edges(&self, edges: &mut SmeltCcEdges) { for value in self.entries.iter() { value.smelt_cc_edges(edges); } }
+    fn smelt_cc_clear(&mut self, sink: &mut SmeltCcSink) { sink.keep(::std::mem::replace(self, Self::new()).entries.into_vec()); }
+}
+
+// @smelt:item-end
+
 // @smelt:item impl_SmeltCcTrace_for_SmeltBinding_T when cycle_collection & binding
 impl<T: SmeltCcTrace + 'static> SmeltCcTrace for SmeltBinding<T> {
     fn smelt_cc_edges(&self, edges: &mut SmeltCcEdges) { self.0.smelt_cc_edges(edges); }
@@ -920,6 +933,20 @@ mod cycle_collector_tests {
         map.insert(JsString::from("size"), closure);
         let probe = Rc::downgrade(&map.store);
         drop(map);
+        smelt_cc_collect();
+        assert!(probe.upgrade().is_none());
+    }
+
+    #[test]
+    fn a_closure_in_the_set_it_captures_is_freed() {
+        let mut set: SmeltJsSet<Rc<dyn Fn() -> f64>> = SmeltJsSet::new();
+        let captures = smelt_cc_capture(|edges| set.smelt_cc_edges(edges));
+        let closure: Rc<dyn Fn() -> f64> = smelt_cc_closure(captures, Rc::new({ let set = set.clone(); move || f64::from(u32::try_from(set.len()).unwrap_or(u32::MAX)) }));
+        set.insert(closure);
+        let probe = Rc::downgrade(&set.store);
+        smelt_cc_collect();
+        assert!(probe.upgrade().is_some(), "the frame holds the set");
+        drop(set);
         smelt_cc_collect();
         assert!(probe.upgrade().is_none());
     }

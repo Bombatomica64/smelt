@@ -564,6 +564,17 @@ pub(crate) fn emit_reference_record_storage(
                     context,
                     *declared_name,
                 )?,
+                placeholder: crate::record_cell::new_shared_cell(
+                    context,
+                    *declared_name,
+                    &crate::record_cell::literal(
+                        mir,
+                        context,
+                        &[(*declared_name, name.to_string())],
+                        &[],
+                        |_| "smelt_inner".to_owned(),
+                    ),
+                ),
             },
             &widened_fields,
         ));

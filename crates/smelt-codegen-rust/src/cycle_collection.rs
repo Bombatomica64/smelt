@@ -13,8 +13,8 @@
 //! A node is a type the emitter knows the storage of, and an edge says "a value
 //! of this type can own a value of that type":
 //!
-//! * `T | undefined` owns a `T`; a list `E[]` owns its `E`s; a `Map<K, V>` its
-//!   keys and values;
+//! * `T | undefined` owns a `T`; a list `E[]` owns its `E`s; a `Set<E>` its members,
+//!   a `Map<K, V>` its keys and values;
 //! * a reference record or class (`Name(Rc<RefCell<NameInner>>)`) owns its
 //!   fields;
 //! * a function value owns its closure's captures. Which closure a function
@@ -27,7 +27,7 @@
 //! * an erased value (`unknown`) owns erased values, when the program writes a
 //!   property of an erased object.
 //!
-//! Every other type (a primitive, a union, a tuple, a `Record`, a `Set`, a view
+//! Every other type (a primitive, a union, a tuple, a `Record`, a view
 //! or polymorphic handle, a generic parameter) has no edges: what it holds is
 //! not traced, which the collector reads as an outside reference, so it only
 //! ever keeps values alive.
@@ -41,7 +41,7 @@
 //! `proofs/` proves both, and [`traced_components`] is the check it proves; the shared
 //! cases are `proofs/cases/cycles.json`.
 //!
-//! The elements of a list or a map, the content of a shared cell and the
+//! The elements of a list, a set or a map, the content of a shared cell and the
 //! properties of an erased object are late. A record's field is late when the
 //! program can write it after something points to the record ([`late_writes`]).
 //! Everything else is early: the value inside a `T | undefined`, a closure's
@@ -230,7 +230,7 @@ fn supported(
     }
     let traced = |part: TypeId| reaching.contains(&Node::Ty(part));
     match mir.types.get(ty) {
-        Some(Type::Optional(inner, _) | Type::List(inner)) => {
+        Some(Type::Optional(inner, _) | Type::List(inner) | Type::Set(inner)) => {
             traced(*inner) && supported(mir, *inner, reaching, handles, seen)
         }
         Some(Type::JsMap(key, value)) => [*key, *value].into_iter().all(|part| {
@@ -366,7 +366,7 @@ impl TypeGraph {
             match node {
                 Node::Ty(ty) => match mir.types.get(ty) {
                     Some(Type::Optional(inner, _)) => vec![Edge::early(Node::Ty(*inner))],
-                    Some(Type::List(inner)) => vec![Edge::late(Node::Ty(*inner))],
+                    Some(Type::List(inner) | Type::Set(inner)) => vec![Edge::late(Node::Ty(*inner))],
                     Some(Type::JsMap(key, value)) => {
                         vec![Edge::late(Node::Ty(*key)), Edge::late(Node::Ty(*value))]
                     }
@@ -501,7 +501,7 @@ fn traced_components(edges: &[TypeEdge]) -> Option<HashSet<usize>> {
 /// values needs one such value.
 fn is_mutable(mir: &Mir, node: Node) -> bool {
     match node {
-        Node::Ty(ty) => matches!(mir.types.get(ty), Some(Type::List(_) | Type::JsMap(..))),
+        Node::Ty(ty) => matches!(mir.types.get(ty), Some(Type::List(_) | Type::Set(_) | Type::JsMap(..))),
         Node::Record(_) | Node::Cell(_) | Node::Erased => true,
         Node::Function => false,
     }

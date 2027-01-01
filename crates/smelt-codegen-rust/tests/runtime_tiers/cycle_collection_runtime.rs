@@ -493,6 +493,72 @@ const REGISTERED_ROWS: &str = r#"
         assert!(slots <= 10_100, "{slots} slots for 10,000 live objects: one given back is used again");
 "#;
 
+/// Closures and objects stored in the container they lead back to, one shape for each kind of
+/// container.
+const CONTAINERS: &str = r#"
+import { test, expect } from "vitest";
+
+export function inSet(n: number): number {
+  let total = 0;
+  for (let i = 0; i < n; i++) {
+    const handlers = new Set<() => number>(); const data = [i, i + 1, i + 2];
+    handlers.add(() => handlers.size + data.length);
+    for (const run of handlers) total += run();
+  }
+  return total;
+}
+export function inMapKey(n: number): number {
+  let total = 0;
+  for (let i = 0; i < n; i++) {
+    const handlers = new Map<() => number, number>(); const data = [i, i + 1, i + 2];
+    handlers.set(() => handlers.size + data.length, i);
+    for (const [run] of handlers) total += run();
+  }
+  return total;
+}
+export function inMapValue(n: number): number {
+  let total = 0;
+  for (let i = 0; i < n; i++) {
+    const handlers = new Map<number, () => number>(); const data = [i, i + 1, i + 2];
+    handlers.set(i, () => handlers.size + data.length);
+    for (const run of handlers.values()) total += run();
+  }
+  return total;
+}
+export function inList(n: number): number {
+  let total = 0;
+  for (let i = 0; i < n; i++) {
+    const handlers: (() => number)[] = []; const data = [i, i + 1, i + 2];
+    handlers.push(() => handlers.length + data.length);
+    for (const run of handlers) total += run();
+  }
+  return total;
+}
+class Member { id: number; peers = new Set<Member>(); constructor(id: number) { this.id = id; } }
+export function peerSets(n: number): number {
+  let total = 0;
+  for (let i = 0; i < n; i++) {
+    const a = new Member(i); const b = new Member(i + 1);
+    a.peers.add(b); b.peers.add(a); a.peers.add(a);
+    for (const peer of a.peers) total += peer.peers.size;
+  }
+  return total;
+}
+
+test("every shape computes its value", () => {
+  expect([inSet(10), inMapKey(10), inMapValue(10), inList(10), peerSets(10)]).toEqual([40, 40, 40, 40, 30]);
+});
+"#;
+
+/// The rows [`PROBE`] runs for [`CONTAINERS`].
+const CONTAINERS_ROWS: &str = r#"
+        stays_flat("a closure in the set it captures", &|n| total(in_set(n)));
+        stays_flat("a closure that is a key of the map it captures", &|n| total(in_map_key(n)));
+        stays_flat("a closure in the map it captures", &|n| total(in_map_value(n)));
+        stays_flat("a closure in the list it captures", &|n| total(in_list(n)));
+        stays_flat("objects in the sets of each other", &|n| total(peer_sets(n)));
+"#;
+
 /// Records made from erased objects that lead back to themselves: the record already lent and the
 /// finished one exchange their content (`swap`), and each keeps its own slot.
 const SWAPPED: &str = r#"
@@ -560,6 +626,16 @@ fn generated_programs_register_their_objects_once() {
         REGISTERED,
         "cycle_registered_runtime",
         &probe_of(REGISTERED_ROWS),
+    );
+}
+
+#[test]
+#[ignore = "slow: emits and runs a generated test crate; run in CI via --ignored"]
+fn generated_programs_collect_what_leads_back_to_its_container() {
+    run_fixture(
+        CONTAINERS,
+        "cycle_containers_runtime",
+        &probe_of(CONTAINERS_ROWS),
     );
 }
 

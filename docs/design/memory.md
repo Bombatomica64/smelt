@@ -210,13 +210,13 @@ what is traced; everything else stays exactly as before (byte-identical output).
   (`early_only`, `plain_sound`), and the shared cases are `proofs/cases/cycles.json`. A binary tree whose nodes
   are only filled by their constructor therefore carries no collector; the same tree with one `node.left = x`
   outside it does.
-* **Traced** = every type that reaches a cyclic node and has `SmeltCcTrace` impls (records, lists, maps,
+* **Traced** = every type that reaches a cyclic node and has `SmeltCcTrace` impls (records, lists, sets, maps,
   options, functions `Rc<F>` of any signature, erased values and erased function values, primitives as leaves).
   A garbage record is cleared by taking its whole inner value (`mem::take`, leaving the record's `Default`):
   every field at once, a bare function field included, with no field type spelled a second time.
 * **Registered** = cyclic reference records, generic ones included, and the closures above.
 
-Limits, each a leak (never an unsafety): structural views, polymorphic class hierarchies and value structs are not traced; `Set`, tuples and unions are
+Limits, each a leak (never an unsafety): structural views, polymorphic class hierarchies and value structs are not traced; tuples and unions are
 leaves; mutual recursion between two local closures is found only when one of them leaves its frame. A closure
 that captures a callback parameter its generic function only borrows (`&F`) is not registered: it cannot
 outlive the frame the borrow lives in, and naming the borrowed capture would cost the function its generics

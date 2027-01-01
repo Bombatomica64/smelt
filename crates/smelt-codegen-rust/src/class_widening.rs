@@ -998,6 +998,8 @@ pub(crate) struct WidenedClass<'a> {
     pub(crate) viewable: Vec<String>,
     /// The subclasses a view hands its object as ([`overrides`]).
     pub(crate) subclasses: Vec<overrides::Subclass>,
+    /// A new cell around `smelt_inner`, for a placeholder.
+    pub(crate) placeholder: String,
 }
 
 /// The hidden view slot's Rust type for widened class `name` at `type_args`.
@@ -1036,6 +1038,7 @@ pub(crate) fn widened_items_text(class: &WidenedClass<'_>, fields: &[WidenedFiel
         has_proto_entries,
         viewable,
         subclasses,
+        placeholder,
     } = class;
     let may_view = if viewable.is_empty() {
         "false".to_owned()
@@ -1387,7 +1390,7 @@ pub(crate) fn widened_items_text(class: &WidenedClass<'_>, fields: &[WidenedFiel
          \x20   fn smelt_real(&self) -> &Self {{ if self.smelt_is_view() {{ {gap} }} self }}\n\
          \x20   /// This object as a `{name}{type_args}`: the same handle when it is (or the placeholder roots at) one at these arguments, else a placeholder over a converting view of it.\n\
          \x20   #[allow(dead_code)]\n\
-         \x20   fn smelt_retarget{source_generics}(source: {name}{source_args}) -> Self {{ let smelt_any: ::std::rc::Rc<dyn ::std::any::Any> = ::std::rc::Rc::new(source.clone()); if let Some(smelt_same) = smelt_any.downcast_ref::<Self>() {{ return smelt_same.clone(); }} let smelt_root = source.smelt_view().map_or(smelt_any, |smelt_view| smelt_view.smelt_root()); if let Some(smelt_found) = smelt_root.downcast_ref::<Self>() {{ return smelt_found.clone(); }} if !Self::smelt_may_view() {{ {gap} }} let mut smelt_inner = {name}Inner::{type_args}::default(); smelt_inner.{VIEW_SLOT_FIELD} = Some(::std::rc::Rc::new({view}::{view_params} {{ source, root: smelt_root, _smelt_phantom: ::std::marker::PhantomData }})); {name}(::std::rc::Rc::new(::std::cell::RefCell::new(smelt_inner))) }}\n\
+         \x20   fn smelt_retarget{source_generics}(source: {name}{source_args}) -> Self {{ let smelt_any: ::std::rc::Rc<dyn ::std::any::Any> = ::std::rc::Rc::new(source.clone()); if let Some(smelt_same) = smelt_any.downcast_ref::<Self>() {{ return smelt_same.clone(); }} let smelt_root = source.smelt_view().map_or(smelt_any, |smelt_view| smelt_view.smelt_root()); if let Some(smelt_found) = smelt_root.downcast_ref::<Self>() {{ return smelt_found.clone(); }} if !Self::smelt_may_view() {{ {gap} }} let mut smelt_inner = {name}Inner::{type_args}::default(); smelt_inner.{VIEW_SLOT_FIELD} = Some(::std::rc::Rc::new({view}::{view_params} {{ source, root: smelt_root, _smelt_phantom: ::std::marker::PhantomData }})); {name}({placeholder}) }}\n\
          }}\n",
         view_slot_type(name, type_args)
     ));
