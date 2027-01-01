@@ -41,6 +41,8 @@ OBJECTS = [COMPARED, {**COMPARED, "name": "b", "answer": "never"}, {**COMPARED, 
            {**ITSELF, "name": "d", "answer": "differs"}, {**ITSELF, "name": "e", "answer": "itself"}]
 CAST = {"name": "a", "types": {"any": "erased", "rows": {"list": "n"}, "Row": {"record": ["rows"]}}, "casts": [["any", "Row"]],
         "ask": "n", "answer": "linked"}
+CHAIN = {"name": "total", "pieces": [{"reads": ["price"], "shows": True}, {"writes": ["total", "price"]}], "stops": False,
+         "answer": False}
 COUNTED = {"name": "counter", "starts": [0, 1], "steps": [{"adds": [-1, 1], "clocks": [[0, 3]]}], "result": None}
 CASTS = [CAST, {**CAST, "name": "b", "answer": "copied"}]
 RELATION = {"name": "a", "pairs": {"A-B": ["all", True, "A-B"], "C-D": ["any", "A-B", False]},
@@ -135,7 +137,8 @@ def rendered(**changes):
              "type_tests": TYPE_TESTS, "requests": REQUESTS, "called": CALLED,
              "installed": INSTALLED, "open": OPENED, "turns": CALLBACKS, "presence": PRESENCE,
              "loans": LOANS, "names": NAMES, "sharing": SHARED, "variants": MODES, "endless": [NEST], "receiver": [RECEIVER],
-             "objects": OBJECTS, "crossed": CASTS, "counted": [COUNTED],
+             "objects": OBJECTS, "crossed": CASTS, "chains": [CHAIN],
+             "counted": [COUNTED],
              "relations": RELATIONS}
     cases = {**valid, **changes}
     return check_proofs.render(*(cases.pop(name) for name in check_proofs.CASE_FILES), *cases)
@@ -333,6 +336,14 @@ class Render(unittest.TestCase):
         for change in ({"answer": "maybe"}, {"absent": "none"}, {"test": "map"}, {"test": ["and", "truth"]}, {"outcome": 1}):
             with self.subTest(change), self.assertRaises((check_proofs.CaseError, KeyError)):
                 check_proofs.render_presence({**TESTED, **change})
+
+    def test_a_chain_case_numbers_the_storage_its_pieces_name(self):
+        self.assertEqual(
+            check_proofs.render_chains(CHAIN),
+            "Chain.one_loop [ Chain.does [ 0 ] [] true, Chain.does [] [ 1, 0 ] false ] false ≡ false")
+        for change in ({"loops": 1}, {"pieces": [{"prints": True}]}):
+            with self.subTest(change), self.assertRaises(check_proofs.CaseError):
+                check_proofs.render_chains({**CHAIN, **change})
 
     def test_a_counted_case_names_the_clocks_around_each_step(self):
         self.assertEqual(
