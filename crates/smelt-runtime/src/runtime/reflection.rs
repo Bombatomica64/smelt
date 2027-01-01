@@ -149,6 +149,20 @@ fn smelt_reflected_construct(kind: &'static str, args: Vec<SmeltUnknown>) -> Sme
         ),
 // @smelt:end
         "Error" | "EvalError" | "RangeError" | "ReferenceError" | "SyntaxError" | "TypeError" | "URIError" | "AggregateError" => { let mut it = args.into_iter(); let errors = if kind == "AggregateError" { it.next() } else { None }; let message = match it.next() { None | Some(SmeltUnknown::Undefined) => JsString::new(), Some(given) => smelt_erased_to_js_string(&given) }; let made = smelt_error_object(kind, message); if let SmeltUnknown::Object(object) = &made { if let Some(options @ SmeltUnknown::Object(_)) = it.next() && smelt_has_property(&options, "cause") { object.insert("cause".to_owned(), smelt_get_unknown_field(&options, "cause")); } if let Some(errors) = errors { object.insert("errors".to_owned(), errors); } } made }
+        //~ `new DOMException(message?, name?)`, or its options in place of the name.
+        "domexception" => {
+            let text = |given: Option<SmeltUnknown>, absent: &str| match given { None | Some(SmeltUnknown::Undefined) => JsString::from(absent), Some(given) => smelt_erased_to_js_string(&given) };
+            let mut it = args.into_iter();
+            let message = text(it.next(), "");
+            match it.next() {
+                Some(options @ SmeltUnknown::Object(_)) => {
+                    let made = smelt_dom_exception(smelt_erased_to_js_string(&smelt_get_unknown_field(&options, "name")), message);
+                    if let SmeltUnknown::Object(object) = &made && smelt_has_property(&options, "cause") { object.insert("cause".to_owned(), smelt_get_unknown_field(&options, "cause")); }
+                    made
+                }
+                name => smelt_dom_exception(text(name, "Error"), message),
+            }
+        }
         //~ Byte buffers: length | byte-backed source | element array.
         "arraybuffer" | "sharedarraybuffer" | "int8array" | "uint8array" | "uint8clampedarray" | "int16array" | "uint16array" | "int32array" | "uint32array" | "float32array" | "float64array" | "bigint64array" | "biguint64array" | "buffer" | "dataview" => { let marker = [("arraybuffer", "__smelt_arraybuffer"), ("sharedarraybuffer", "__smelt_sharedarraybuffer"), ("int8array", "__smelt_int8array"), ("uint8array", "__smelt_uint8array"), ("uint8clampedarray", "__smelt_uint8clampedarray"), ("int16array", "__smelt_int16array"), ("uint16array", "__smelt_uint16array"), ("int32array", "__smelt_int32array"), ("uint32array", "__smelt_uint32array"), ("float32array", "__smelt_float32array"), ("float64array", "__smelt_float64array"), ("bigint64array", "__smelt_bigint64array"), ("biguint64array", "__smelt_biguint64array"), ("buffer", "__smelt_buffer"), ("dataview", "__smelt_dataview")].into_iter().find(|(entry, _)| *entry == kind).map_or("__smelt_arraybuffer", |(_, marker)| marker); smelt_host_buffer_construct(marker, args) }
         //~ Blob / File: `new Blob(parts, { type })`, `new File(parts, name, { type, lastModified })`.

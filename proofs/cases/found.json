@@ -1,0 +1,14 @@
+{
+  "_format": "docs/antt-proofs.md, 'Shared cases'",
+  "cases": [
+    {"name": "tested", "steps": [["RangeError", true]], "answer": "found"},
+    {"name": "not_tested", "steps": [], "answer": "asserted"},
+    {"name": "another_class", "steps": [["RangeError", false]], "answer": "asserted"},
+    {"name": "a_class_above", "steps": [["Object", true]], "answer": "asserted"},
+    {"name": "a_class_below", "steps": [["Error", false], ["RangeError", true]], "answer": "found"},
+    {"name": "a_later_test_takes_nothing_back", "steps": [["Error", true], ["RangeError", false]], "answer": "found"},
+    {"name": "written_since", "steps": [["Error", true], "written"], "answer": "asserted"},
+    {"name": "written_by_a_closure_since", "steps": [["Error", true], "called"], "answer": "asserted"},
+    {"name": "tested_again_after_a_write", "steps": [["Error", true], "written", ["Error", true]], "answer": "found"}
+  ]
+}

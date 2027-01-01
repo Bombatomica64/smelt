@@ -1256,11 +1256,13 @@ impl HirCtx {
     /// `docs/design/decisions-2026-12.md`), and which property names the
     /// program observes, for the type-only brands of decision G. Notes too whether
     /// the program reads what a `void` function answers. Without
-    /// checker facts no field and no brand qualifies.
+    /// checker facts no field and no brand qualifies. `is_imported_elsewhere` tells that
+    /// code which is not among `sources` can import what they export.
     pub fn decide_own_method_fields(
         &mut self,
         sources: &[(&str, &str)],
         facts: Option<&smelt_ts_model::TsTypeFacts>,
+        is_imported_elsewhere: bool,
     ) {
         if facts.is_some_and(smelt_ts_model::TsTypeFacts::reads_void_results) {
             self.void_answers = VoidAnswers::Read;
@@ -1270,7 +1272,7 @@ impl HirCtx {
         self.private_names = crate::analyze_private_names(sources, facts);
         self.type_only_brands = crate::analyze_type_only_brands(sources, facts);
         self.class_objects = crate::analyze_class_objects(sources);
-        self.error_options = crate::analyze_error_options(sources, facts);
+        self.error_options = crate::analyze_error_options(sources, facts, is_imported_elsewhere);
     }
 
     /// Rewrites the fields of `program` (declared in `path`) that lower as

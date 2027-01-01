@@ -5,8 +5,11 @@
 -- present once each is ruled out (`rests_sound`), by one test (`proves_sound`) or by several.
 -- Trusted is what `passes` says of the two absent values: neither is an instance of a class or of a runtime kind
 -- such as a string or a list, and `typeof null` is "object".
+--
+-- `found` is the rule of `asserted_classes.rs`: of which class the tests that a run passed show a value to be.
 from Prim.Native.Nat use ℕ
 from std.Bool use Bool, cond, false, not, true
+from std.List use List, [], ◌∷◌
 from std.Path use refl, subst, sym, ◌∙◌, ◌≡◌
 
 pub data Absence : Type 0 where
@@ -127,7 +130,44 @@ pub stored_sound : (v : Value) → Plain v → is_present v ≡ true
 unfolding is_present
 stored_sound v plain = refl
 
+-- what a run does on its way, as the variable sees it
+pub data Step : Type 0 where
+  tested : ℕ → Bool → Step  -- `v instanceof C` came out so
+  written : Step            -- the body, or a closure it calls, writes v
+
+-- the variable holds the first value before the steps and the last one after them
+pub data Run : List Step → Value → Value → Type 0 where
+  stop : {v : Value} → Run [] v v
+  tests : {rest : List Step} {v w : Value} {c : ℕ} {o : Bool}
+      → passes (kind c) v ≡ o → Run rest v w → Run (tested c o ∷ rest) v w
+  writes : {rest : List Step} {v w : Value} (u : Value) → Run rest u w → Run (written ∷ rest) v w
+
+-- is v known to be of the class asked about? `below c`: an instance of c is one of it
+unfoldable pub found : (ℕ → Bool) → Bool → List Step → Bool
+found below known [] = known
+found below known (tested c o ∷ rest) = found below (cond (cond o (below c) false) true known) rest
+found below known (written ∷ rest) = found below false rest
+
+-- where the rule says so, the variable holds an instance of the class asked about
+pub found_sound : (below : ℕ → Bool) (x : ℕ)
+    → ((c : ℕ) (v : Value) → below c ≡ true → passes (kind c) v ≡ true → passes (kind x) v ≡ true)
+    → (known : Bool) (steps : List Step) (v w : Value)
+    → (known ≡ true → passes (kind x) v ≡ true)
+    → Run steps v w → found below known steps ≡ true → passes (kind x) w ≡ true
+unfolding found
+found_sound below x sub known [] v w start stop e = start e
+found_sound below x sub known (tested c o ∷ rest) v w start (tests p r) e =
+    found_sound below x sub (cond (cond o (below c) false) true known) rest v w (now o (below c) refl p) r e
+  where
+    now : (o b : Bool) → below c ≡ b → passes (kind c) v ≡ o
+        → cond (cond o b false) true known ≡ true → passes (kind x) v ≡ true
+    now true true q p h = sub c v q p
+    now true false q p h = start h
+    now false b q p h = start h
+found_sound below x sub known (written ∷ rest) v w start (writes u r) e =
+    found_sound below x sub false rest u w (λ h. absurd (grind_qf h)) r e
+
 -- to unfold this is to unfold the operations
 unfoldable pub runs : Unit {0}
-unfolding same rules_out none_left proves
+unfolding same rules_out none_left proves found
 runs = tt

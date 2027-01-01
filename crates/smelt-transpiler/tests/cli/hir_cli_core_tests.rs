@@ -319,6 +319,65 @@ export function wider(): unknown[] { return pair(big); }
     )
 }
 
+/// Rule (#716): an error class that a library exports takes the options of `Error`, which
+/// its users may give; one that it keeps to itself takes them only where it gives them.
+///
+/// Compiled against from outside it cannot be yet: a generated library exports nothing.
+#[test]
+fn an_error_class_a_library_exports_takes_options() -> TestResult {
+    let takes_options = |exported: &str| -> TestResult<bool> {
+        let project = TempProject::new()?;
+        let project_path = project.path();
+        fs::create_dir_all(project_path.join("src"))?;
+        fs::write(
+            project_path.join("Smelt.toml"),
+            r#"[project]
+name = "error-library"
+version = "0.1.0"
+
+[sources]
+entries = ["src/main.ts"]
+
+[output]
+target = "./dist"
+crate-name = "error_library"
+kind = "library"
+build = true
+"#,
+        )?;
+        fs::write(
+            project_path.join("src/main.ts"),
+            format!(
+                "class Missing extends Error {{}}\n\
+                 export function find(name: string): string {{\n\
+                   if (name === '') throw new Missing('no name');\n\
+                   return name;\n\
+                 }}\n{exported}"
+            ),
+        )?;
+        let manifest_arg = utf8_path(&project_path.join("Smelt.toml"))?;
+        smelt(&["--manifest-path", &manifest_arg, "build"])?;
+        let source = fs::read_to_string(project_path.join("dist/src/lib.rs"))?;
+        Ok(source.contains("fn new(message: Option<JsString>, options: "))
+    };
+    for exported in [
+        "export { Missing };",
+        "export { Missing as Gone };",
+        "export default Missing;",
+        "export const errors = { Missing };",
+        "export class Deep extends Missing {}",
+    ] {
+        ensure(
+            takes_options(exported)?,
+            format!("a user of the library cannot give options after `{exported}`"),
+        )?;
+    }
+    ensure(
+        !takes_options("export const first = (): string => find('a');")?,
+        "a class of the library's own takes options nobody gives it",
+    )
+}
+
 #[test]
 #[expect(
     clippy::too_many_lines,

@@ -8,6 +8,8 @@
 //! Lowering converts `e` the same way in both. Every run that comes to the first passed
 //! the test and wrote `e` nowhere since ([`crate::branch_facts`]), so `e` is what the
 //! type says. A local that a closure can write is never known.
+//!
+//! The rule is proved in `AnTT` (`found_sound` in `proofs/src/Presence.antt`).
 
 use std::collections::HashSet;
 
@@ -134,6 +136,51 @@ mod tests {
             &|_, _, target| matches!(mir.types.get(target), Some(Type::Class { name, .. }) if named(*name)),
             &named,
         )
+    }
+
+    /// A case: the steps of a run before it uses `e` as an `Error`.
+    #[derive(serde::Deserialize)]
+    struct Case {
+        name: String,
+        steps: Vec<Step>,
+        answer: String,
+    }
+
+    #[derive(serde::Deserialize)]
+    #[serde(untagged)]
+    enum Step {
+        Tested(String, bool),
+        Other(String),
+    }
+
+    #[test]
+    fn the_rule_answers_the_shared_cases() -> Result<(), Box<dyn std::error::Error>> {
+        let file = include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../proofs/cases/found.json"
+        ));
+        let mut file: serde_json::Value = serde_json::from_str(file)?;
+        let cases: Vec<Case> = serde_json::from_value(file["cases"].take())?;
+        assert!(!cases.is_empty());
+        for case in cases {
+            let mut body = String::new();
+            for step in &case.steps {
+                body += &match step {
+                    Step::Tested(class, true) => {
+                        format!("if (!(e instanceof {class})) return ''; ")
+                    }
+                    Step::Tested(class, false) => format!("if (e instanceof {class}) return ''; "),
+                    Step::Other(step) if step == "called" => {
+                        "const write = () => { e = other; }; write(); ".to_owned()
+                    }
+                    Step::Other(_) => "e = other; ".to_owned(),
+                };
+            }
+            body += "return text(e as Error);";
+            let is_found = case.answer == "found";
+            assert_eq!(!asserts(&body), is_found, "{}: {body}", case.name);
+        }
+        Ok(())
     }
 
     #[test]

@@ -180,6 +180,9 @@ pub(crate) struct ManifestLowering<'run> {
     specialize: Specialize<'run>,
     /// Project sources the dependency closure did not reach.
     outside_crate: HashSet<String>,
+    /// Whether code that is not TypeScript of this run can import what it exports: a
+    /// Python module, or the users of a library.
+    is_imported_elsewhere: bool,
     /// Directory paths in erasure records are relative to.
     project_dir: PathBuf,
     /// The source a single-file command prints, by position in `sources`.
@@ -273,6 +276,8 @@ impl<'run> ManifestLowering<'run> {
         let file_ids = file_ids(sources.len())?;
         Ok(Self {
             run_order,
+            is_imported_elsewhere: config.output_kind() == crate::config::OutputKind::Library
+                || python_imports_typescript(&sources),
             sources,
             file_ids,
             module_names,
@@ -323,6 +328,7 @@ impl<'run> ManifestLowering<'run> {
         let run_order = module_run_order(&sources, std::slice::from_ref(&target));
         Ok(Self {
             run_order,
+            is_imported_elsewhere: python_imports_typescript(&sources),
             sources,
             file_ids,
             module_names,
@@ -427,6 +433,8 @@ impl<'run> ManifestLowering<'run> {
             sources,
             specialize: Specialize::Never,
             outside_crate: HashSet::new(),
+            // The other language imports these.
+            is_imported_elsewhere: true,
             project_dir: self.project_dir.clone(),
             focus: None,
         };
@@ -495,6 +503,16 @@ impl Learned {
     }
 }
 
+/// Whether a Python module of `sources` imports a TypeScript one.
+fn python_imports_typescript(sources: &[ManifestSource]) -> bool {
+    let is_typescript = |file: &PathBuf| {
+        (sources.iter()).any(|source| source.lang.is_typescript() && source.canonical == *file)
+    };
+    (sources.iter())
+        .filter(|source| source.lang == SourceLang::Python)
+        .any(|source| source.dependencies.iter().any(is_typescript))
+}
+
 /// Runs what every lowering does first, in the order it must happen: the
 /// seed scan, then the predeclaration pass, so no module body lowers before
 /// the crate-wide facts exist.
@@ -507,6 +525,7 @@ fn prepare_run<'run>(
     let seed = ManifestSeed::scan(&ordered, &run.module_names, run.outside_crate.clone());
     let lowering = SeededLowering::new(seed)
         .in_project(&run.project_dir)
+        .imported_elsewhere(run.is_imported_elsewhere)
         .leaving_out(&learned.left_out)
         .with_closed_records(learned.closed_records.as_ref())
         .with_asked_records(&learned.asked_records)

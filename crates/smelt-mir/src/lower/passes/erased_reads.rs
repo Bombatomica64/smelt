@@ -684,12 +684,21 @@ impl GuardedBody<'_> {
     }
 
     /// Whether a value of `ty` may be an object that only the running program knows the
-    /// conversion of, or a list of some.
+    /// conversion of, or a list of some. The method of a class is called by name where the
+    /// type is that class, and found by the program where it is one of several types.
     fn may_hold_object(&self, ty: TypeId) -> bool {
+        let is_class = |ty: &TypeId| {
+            let held = self.types.get(self.types.stored(*ty));
+            matches!(held, Some(Type::Class { .. }))
+        };
         match self.types.get(self.types.stored(ty)) {
             Some(Type::Unknown | Type::Dict(_, _)) => true,
-            Some(Type::Optional(inner, _) | Type::List(inner)) => self.may_hold_object(*inner),
-            Some(Type::Union(arms)) => arms.iter().any(|arm| self.may_hold_object(*arm)),
+            Some(Type::Optional(inner, _) | Type::List(inner)) => {
+                is_class(inner) || self.may_hold_object(*inner)
+            }
+            Some(Type::Union(arms)) => {
+                (arms.iter()).any(|arm| is_class(arm) || self.may_hold_object(*arm))
+            }
             _ => false,
         }
     }

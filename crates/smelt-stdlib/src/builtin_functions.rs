@@ -113,6 +113,7 @@ pub const BUILTIN_FUNCTIONS: &[BuiltinFunction] = &[
     global("Request", 1),
     global("Response", 0),
     global("AbortController", 0),
+    global("DOMException", 0),
     global("Blob", 0),
     global("FormData", 0),
     member("Math", "abs", 1),
