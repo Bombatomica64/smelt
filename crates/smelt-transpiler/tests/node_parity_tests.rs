@@ -2329,6 +2329,13 @@ fn cell_fields_of_callables() -> TestResult {
     verify_node_parity("cell_fields_of_callables")
 }
 
+/// A record marked `@columns` that is a shared object keeps its rows and its `Cell`s, and
+/// an object with `Cell`s holds a list that is stored as columns.
+#[test]
+fn cell_fields_beside_columns() -> TestResult {
+    verify_node_parity("cell_fields_beside_columns")
+}
+
 /// The same written through a wider type of the object, which may leave a value of
 /// another type there: a wider instance of a generic class, a union, an interface and
 /// a base class. Every read that takes any value finds it, also where the field is not
