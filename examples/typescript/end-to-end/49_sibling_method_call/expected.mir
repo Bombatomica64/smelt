@@ -57,8 +57,7 @@ fn main (FuncId(4)) -> None
   bb2:
     %3 = call fn2(copy %0, "b") -> bb3
   bb3:
-    %4 = copy %0.field2 + ","
-    %5 = move %4 + copy %0.field1
+    %5 = text_concat copy %0.field2, ",", copy %0.field1
     %6 = call @console_log(move %5) -> bb4
   bb4:
     return undefined

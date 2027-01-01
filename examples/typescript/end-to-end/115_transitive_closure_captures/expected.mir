@@ -195,8 +195,7 @@ closure ClosureId(8) -> String
     %3 temp: String
     %4 temp: String
   bb0:
-    %3 = copy %1 + move %0
-    %4 = move %3 + copy %2
+    %4 = text_concat copy %1, move %0, copy %2
     return move %4
 
 closure ClosureId(9) -> fn(Float) -> Float

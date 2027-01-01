@@ -787,6 +787,7 @@ impl FunctionEmitter<'_> {
             | Rvalue::StringCodePointAt { .. }
             | Rvalue::StringContains { .. }
             | Rvalue::StringFromCodes { .. }
+            | Rvalue::TextConcat { .. }
             | Rvalue::StringIsWellFormed { .. }
             | Rvalue::StringJoin { .. }
             | Rvalue::StringLocaleCompare { .. }

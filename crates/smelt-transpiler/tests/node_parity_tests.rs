@@ -410,6 +410,13 @@ fn locale_compare_ascii() -> TestResult {
     verify_node_parity("locale_compare_ascii")
 }
 
+/// Texts of several pieces, and what may change a piece before its text is made: a
+/// call, a getter, a closure, an object's `toString`, a write in the template.
+#[test]
+fn text_concat() -> TestResult {
+    verify_node_parity("text_concat")
+}
+
 /// Date parsing, setters and ISO output, and URL host accessors.
 #[test]
 fn date_semantics() -> TestResult {

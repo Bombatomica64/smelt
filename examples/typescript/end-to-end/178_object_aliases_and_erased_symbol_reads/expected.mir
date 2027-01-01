@@ -15,11 +15,9 @@ fn configure (FuncId(0)) -> String
   bb0:
     %1 = copy %0?.field7
     %2 = move %1 ?? "default"
-    %3 = "" + move %2
-    %4 = move %3 + "/"
     %5 = move %0?.field8
     %6 = move %5 ?? 3.0
-    %7 = move %4 + move %6
+    %7 = text_concat move %2, "/", move %6
     return move %7
 
 fn first (FuncId(1)) -> String

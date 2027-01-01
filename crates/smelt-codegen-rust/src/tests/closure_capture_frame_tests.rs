@@ -247,11 +247,11 @@ console.log(tag('<')('>')('mid'))
     );
     let concatenation = source
         .lines()
-        .find(|line| line.matches("smelt_captured_").count() == 1 && line.contains(" + &"))
+        .find(|line| line.matches("smelt_captured_").count() == 2 && line.contains("smelt_concat!("))
         .unwrap_or_default()
         .to_owned();
     assert!(
         !concatenation.is_empty(),
-        "expected the emitted concatenation to read a capture: {source}"
+        "expected the emitted concatenation to read both captures: {source}"
     );
 }

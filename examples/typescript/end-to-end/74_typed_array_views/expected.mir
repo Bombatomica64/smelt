@@ -374,8 +374,6 @@ closure ClosureId(0) -> String
   bb0:
     %1 = tuple_index copy %0, 0
     %2 = tuple_index move %0, 1
-    %5 = "" + move %1
-    %6 = move %5 + "="
-    %7 = move %6 + move %2
+    %7 = text_concat move %1, "=", move %2
     return move %7
 

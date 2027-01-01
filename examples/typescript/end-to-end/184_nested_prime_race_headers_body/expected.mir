@@ -137,9 +137,7 @@ async fn run (FuncId(7)) -> None
     %1 = copy %14[copy %15]!inb
     %2 = tuple_index copy %1, 0
     %3 = tuple_index move %1, 1
-    %20 = "" + move %2
-    %21 = move %20 + "="
-    %22 = move %21 + move %3
+    %22 = text_concat move %2, "=", move %3
     %23 = call @console_log(move %22) -> bb9
   bb7:
     %15 = copy %15 + 1
@@ -186,7 +184,6 @@ closure ClosureId(0) -> String
     %1 temp: String
     %2 temp: String
   bb0:
-    %1 = "deadline " + copy %0
-    %2 = move %1 + " won"
+    %2 = text_concat "deadline ", copy %0, " won"
     return move %2
 

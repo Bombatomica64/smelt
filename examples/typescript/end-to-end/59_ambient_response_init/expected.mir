@@ -15,12 +15,10 @@ fn status_of (FuncId(0)) -> String
   bb0:
     %1 = response_new body="body" status=copy %0.field1 status_text=copy %0.field2 headers=copy %0.field4
     %3 = response_status copy %1
-    %4 = "" + move %3
-    %5 = move %4 + " "
     %6 = response_headers move %1
     %7 = headers_get move %6, "content-type"
     %8 = move %7 ?? "none"
-    %9 = move %5 + move %8
+    %9 = text_concat move %3, " ", move %8
     return move %9
 
 fn main (FuncId(1)) -> None

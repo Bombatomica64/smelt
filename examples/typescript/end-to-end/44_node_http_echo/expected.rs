@@ -89,9 +89,9 @@ fn smelt_number_round_significant(value: f64, count: usize) -> (Vec<u8>, i32) {
 }
 
 /// `Number.prototype.toFixed(digits)` with `digits` already checked to be in `0..=100`.
-fn smelt_number_to_fixed(value: f64, digits: usize) -> String {
-    if !value.is_finite() { return smelt_number_to_string(value); }
-    ::ryu_js::Buffer::new().format_to_fixed(value, u8::try_from(digits).unwrap_or(100)).to_owned()
+fn smelt_number_to_fixed<T: for<'text> From<&'text str>>(value: f64, digits: usize) -> T {
+    if !value.is_finite() { return T::from(&smelt_number_to_string(value)); }
+    T::from(::ryu_js::Buffer::new().format_to_fixed(value, u8::try_from(digits).unwrap_or(100)))
 }
 
 /// `Number.prototype.toExponential(digits)`, `digits` checked to be in `0..=100`;
@@ -389,22 +389,22 @@ impl<'a> JsStr<'a> {
         pieces
     }
 
-    fn replace_units(self, pattern: &[u16], all: bool, mut write: impl FnMut(usize, &mut Vec<u16>)) -> JsString {
+    fn replace_units(self, pattern: &[u16], all: bool, mut write: impl FnMut(usize, &mut Vec<u16>)) -> Option<JsString> {
+        let mut next = Some(self.index_of_units(pattern, 0)?);
         let mut out = Vec::with_capacity(self.0.len());
-        let (mut start, mut from) = (0, 0);
-        while from <= self.0.len() {
-            let Some(at) = self.index_of_units(pattern, from) else { break };
+        let mut start = 0;
+        while let Some(at) = next {
             out.extend_from_slice(&self.0[start..at]);
             write(at, &mut out);
             start = at + pattern.len();
-            from = start.max(at + 1);
-            if !all { break; }
+            let from = start.max(at + 1);
+            next = if all && from <= self.0.len() { self.index_of_units(pattern, from) } else { None };
         }
         out.extend_from_slice(&self.0[start..]);
-        JsString::from(out)
+        Some(JsString::from(out))
     }
 
-    fn replace_text(self, pattern: &[u16], all: bool, replacement: JsStr<'_>) -> JsString {
+    fn replace_text(self, pattern: &[u16], all: bool, replacement: JsStr<'_>) -> Option<JsString> {
         self.replace_units(pattern, all, |at, out| smelt_js_substitution(replacement.0, self.0, at..at + pattern.len(), &[], None, out))
     }
 
@@ -442,10 +442,19 @@ impl JsString {
         Self(::std::rc::Rc::new(units.to_vec()))
     }
 
+    fn concat(pieces: &[JsStr<'_>]) -> Self {
+        let mut out = Vec::with_capacity(pieces.iter().map(|piece| piece.0.len()).sum());
+        for piece in pieces { out.extend_from_slice(piece.0); }
+        Self::from(out)
+    }
+
     fn push_str(&mut self, other: impl SmeltJsText) {
         let other = other.as_js_str();
         if other.is_empty() { return; }
-        ::std::rc::Rc::make_mut(&mut self.0).extend_from_slice(other.0);
+        match ::std::rc::Rc::get_mut(&mut self.0) {
+            Some(units) => units.extend_from_slice(other.0),
+            None => *self = Self::concat(&[self.as_js_str(), other]),
+        }
     }
 
     fn push_unit(&mut self, unit: u16) {
@@ -533,15 +542,15 @@ pub trait SmeltJsText {
     }
 
     fn replace_first(&self, pattern: impl SmeltJsPattern, replacement: impl SmeltJsText) -> JsString {
-        pattern.with_units(|pattern| self.as_js_str().replace_text(pattern, false, replacement.as_js_str()))
+        pattern.with_units(|pattern| self.as_js_str().replace_text(pattern, false, replacement.as_js_str())).unwrap_or_else(|| self.to_js_string())
     }
 
     fn replace_all(&self, pattern: impl SmeltJsPattern, replacement: impl SmeltJsText) -> JsString {
-        pattern.with_units(|pattern| self.as_js_str().replace_text(pattern, true, replacement.as_js_str()))
+        pattern.with_units(|pattern| self.as_js_str().replace_text(pattern, true, replacement.as_js_str())).unwrap_or_else(|| self.to_js_string())
     }
 
     fn replace_by(&self, pattern: impl SmeltJsPattern, all: bool, mut replacer: impl FnMut(usize) -> JsString) -> JsString {
-        pattern.with_units(|pattern| self.as_js_str().replace_units(pattern, all, |at, out| out.extend_from_slice(replacer(at).units())))
+        pattern.with_units(|pattern| self.as_js_str().replace_units(pattern, all, |at, out| out.extend_from_slice(replacer(at).units()))).unwrap_or_else(|| self.to_js_string())
     }
 
     fn chars_lossless(&self) -> impl Iterator<Item = Result<char, u16>> + '_ { self.as_js_str().chars_lossless() }
@@ -5636,6 +5645,14 @@ macro_rules! smelt_text {
 #[allow(unused_imports)]
 pub(crate) use smelt_text;
 
+/// A template or a sum of several pieces, each a text, in a buffer of their size.
+#[allow(unused_macros)]
+macro_rules! smelt_concat {
+    ($($piece:expr),+) => { JsString::concat(&[$($piece.as_js_str()),+]) };
+}
+#[allow(unused_imports)]
+pub(crate) use smelt_concat;
+
 impl serde::Serialize for SmeltUnknown {
     fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error> where S: serde::Serializer {
         match self {
@@ -7754,12 +7771,10 @@ smelt_local.block_on(&smelt_runtime, async move {
     let _smelt_tmp_11: bool;
     let _smelt_tmp_12: bool;
     let _smelt_tmp_15: AddressInfo;
-    let _smelt_tmp_17: JsString;
     let _smelt_tmp_18: JsString;
     let _smelt_tmp_19: SmeltRequest;
     let _smelt_tmp_22: f64;
     let _smelt_tmp_25: JsString;
-    let _smelt_tmp_27: JsString;
     let _smelt_tmp_28: JsString;
     let _smelt_tmp_31: f64;
     let _smelt_tmp_34: JsString;
@@ -7840,8 +7855,7 @@ smelt_local.block_on(&smelt_runtime, async move {
     port = 0.0;
     }
     base = smelt_text!("http://127.0.0.1:").clone() + &JsString::from(smelt_number_to_string(port));
-    _smelt_tmp_17 = smelt_text!("").clone() + &base;
-    _smelt_tmp_18 = _smelt_tmp_17 + smelt_text!("/echo?q=1");
+    _smelt_tmp_18 = smelt_concat!(base, smelt_text!("/echo?q=1"));
     _smelt_tmp_19 = SmeltRequest::from_parts_with_init(&_smelt_tmp_18, (smelt_text!("POST").clone()).to_string(), SmeltHeaders::new(), SmeltBody::from_text(smelt_text!("hello body")), { let mut smelt_request_init = SmeltRequestInit::default(); smelt_request_init.referrer = "about:client".to_owned(); smelt_request_init.referrer_policy = String::new(); smelt_request_init });
     let _smelt_tmp_20: SmeltFuture<SmeltResponse> = SmeltFuture::from_future(Box::pin(async move { let smelt_request = _smelt_tmp_19; let smelt_method = reqwest::Method::from_bytes(smelt_request.method().as_bytes()).unwrap_or(reqwest::Method::GET); let mut smelt_builder = reqwest::Client::new().request(smelt_method, smelt_request.url()); for (smelt_name, smelt_value) in smelt_request.headers().entries_in_insertion_order() { smelt_builder = smelt_builder.header(smelt_name, smelt_value); } let smelt_sent = smelt_request.body().take_bytes()?; if !smelt_sent.is_empty() { smelt_builder = smelt_builder.body(smelt_sent); } let smelt_http = smelt_builder.send().await.expect("HTTP request failed"); let smelt_status = f64::from(smelt_http.status().as_u16()); let smelt_reason = smelt_http.status().canonical_reason().unwrap_or_default().to_owned(); let smelt_pairs: Vec<(String, String)> = smelt_http.headers().iter().map(|(smelt_name, smelt_value)| (smelt_name.as_str().to_owned(), smelt_value.to_str().unwrap_or_default().to_owned())).collect(); let smelt_bytes = smelt_http.bytes().await.expect("HTTP response body read failed").to_vec(); Ok::<_, Box<dyn std::error::Error>>(SmeltResponse::from_parts(smelt_status, smelt_reason, SmeltHeaders::from_pairs(smelt_pairs), SmeltBody::from_bytes(smelt_bytes))) }));
     posted = _smelt_tmp_20.await?;
@@ -7850,8 +7864,7 @@ smelt_local.block_on(&smelt_runtime, async move {
     let _smelt_tmp_24: SmeltFuture<JsString> = { let smelt_response = posted; SmeltFuture::from_future(Box::pin(async move { Ok::<_, Box<dyn std::error::Error>>(JsString::from(smelt_response.take_text()?)) })) };
     _smelt_tmp_25 = _smelt_tmp_24.await?;
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_25)); };
-    _smelt_tmp_27 = smelt_text!("").clone() + &base;
-    _smelt_tmp_28 = _smelt_tmp_27 + smelt_text!("/again");
+    _smelt_tmp_28 = smelt_concat!(base, smelt_text!("/again"));
     let _smelt_tmp_29: SmeltFuture<SmeltResponse> = SmeltFuture::from_future(Box::pin(async move { let _smelt_io = SmeltIoGuard::new();                      let smelt_http = reqwest::get(_smelt_tmp_28.to_string()).await.expect("HTTP request failed");                      let smelt_status = f64::from(smelt_http.status().as_u16());                      let smelt_reason = smelt_http.status().canonical_reason().unwrap_or_default().to_owned();                      let smelt_pairs: Vec<(String, String)> = smelt_http.headers().iter().map(|(smelt_name, smelt_value)| (smelt_name.as_str().to_owned(), smelt_value.to_str().unwrap_or_default().to_owned())).collect();                      let smelt_bytes = smelt_http.bytes().await.expect("HTTP response body read failed").to_vec();                      Ok::<_, Box<dyn std::error::Error>>(SmeltResponse::from_parts(smelt_status, smelt_reason, SmeltHeaders::from_pairs(smelt_pairs), SmeltBody::from_bytes(smelt_bytes))) }));
     plain = _smelt_tmp_29.await?;
     _smelt_tmp_31 = plain.status();

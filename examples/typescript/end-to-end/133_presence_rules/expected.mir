@@ -43,8 +43,7 @@ fn segments (FuncId(0)) -> List<String>
   bb4:
     return move %2
   bb5:
-    %15 = "" + move %4
-    %14 = move %15 + "<last>"
+    %14 = text_concat move %4, "<last>"
     goto bb7
   bb6:
     %14 = move %4

@@ -235,22 +235,22 @@ impl<'a> JsStr<'a> {
         pieces
     }
 
-    fn replace_units(self, pattern: &[u16], all: bool, mut write: impl FnMut(usize, &mut Vec<u16>)) -> JsString {
+    fn replace_units(self, pattern: &[u16], all: bool, mut write: impl FnMut(usize, &mut Vec<u16>)) -> Option<JsString> {
+        let mut next = Some(self.index_of_units(pattern, 0)?);
         let mut out = Vec::with_capacity(self.0.len());
-        let (mut start, mut from) = (0, 0);
-        while from <= self.0.len() {
-            let Some(at) = self.index_of_units(pattern, from) else { break };
+        let mut start = 0;
+        while let Some(at) = next {
             out.extend_from_slice(&self.0[start..at]);
             write(at, &mut out);
             start = at + pattern.len();
-            from = start.max(at + 1);
-            if !all { break; }
+            let from = start.max(at + 1);
+            next = if all && from <= self.0.len() { self.index_of_units(pattern, from) } else { None };
         }
         out.extend_from_slice(&self.0[start..]);
-        JsString::from(out)
+        Some(JsString::from(out))
     }
 
-    fn replace_text(self, pattern: &[u16], all: bool, replacement: JsStr<'_>) -> JsString {
+    fn replace_text(self, pattern: &[u16], all: bool, replacement: JsStr<'_>) -> Option<JsString> {
         self.replace_units(pattern, all, |_, out| out.extend_from_slice(replacement.0))
     }
 
@@ -288,10 +288,19 @@ impl JsString {
         Self(::std::rc::Rc::new(units.to_vec()))
     }
 
+    fn concat(pieces: &[JsStr<'_>]) -> Self {
+        let mut out = Vec::with_capacity(pieces.iter().map(|piece| piece.0.len()).sum());
+        for piece in pieces { out.extend_from_slice(piece.0); }
+        Self::from(out)
+    }
+
     fn push_str(&mut self, other: impl SmeltJsText) {
         let other = other.as_js_str();
         if other.is_empty() { return; }
-        ::std::rc::Rc::make_mut(&mut self.0).extend_from_slice(other.0);
+        match ::std::rc::Rc::get_mut(&mut self.0) {
+            Some(units) => units.extend_from_slice(other.0),
+            None => *self = Self::concat(&[self.as_js_str(), other]),
+        }
     }
 
     fn push_unit(&mut self, unit: u16) {
@@ -379,15 +388,15 @@ pub trait SmeltJsText {
     }
 
     fn replace_first(&self, pattern: impl SmeltJsPattern, replacement: impl SmeltJsText) -> JsString {
-        pattern.with_units(|pattern| self.as_js_str().replace_text(pattern, false, replacement.as_js_str()))
+        pattern.with_units(|pattern| self.as_js_str().replace_text(pattern, false, replacement.as_js_str())).unwrap_or_else(|| self.to_js_string())
     }
 
     fn replace_all(&self, pattern: impl SmeltJsPattern, replacement: impl SmeltJsText) -> JsString {
-        pattern.with_units(|pattern| self.as_js_str().replace_text(pattern, true, replacement.as_js_str()))
+        pattern.with_units(|pattern| self.as_js_str().replace_text(pattern, true, replacement.as_js_str())).unwrap_or_else(|| self.to_js_string())
     }
 
     fn replace_by(&self, pattern: impl SmeltJsPattern, all: bool, mut replacer: impl FnMut(usize) -> JsString) -> JsString {
-        pattern.with_units(|pattern| self.as_js_str().replace_units(pattern, all, |at, out| out.extend_from_slice(replacer(at).units())))
+        pattern.with_units(|pattern| self.as_js_str().replace_units(pattern, all, |at, out| out.extend_from_slice(replacer(at).units()))).unwrap_or_else(|| self.to_js_string())
     }
 
     fn chars_lossless(&self) -> impl Iterator<Item = Result<char, u16>> + '_ { self.as_js_str().chars_lossless() }
@@ -891,6 +900,14 @@ macro_rules! smelt_text {
 #[allow(unused_imports)]
 pub(crate) use smelt_text;
 
+/// A template or a sum of several pieces, each a text, in a buffer of their size.
+#[allow(unused_macros)]
+macro_rules! smelt_concat {
+    ($($piece:expr),+) => { JsString::concat(&[$($piece.as_js_str()),+]) };
+}
+#[allow(unused_imports)]
+pub(crate) use smelt_concat;
+
 fn smelt_json_quote(text: impl SmeltJsText, out: &mut String) {
     use ::std::fmt::Write as _;
     let text = text.as_js_str();
@@ -1183,11 +1200,9 @@ fn main() {
     let _smelt_tmp_6 = ::std::rc::Rc::new(|closure_arg_0: JsString, closure_arg_1: f64, closure_arg_2: bool| {
     let args: (JsString, f64, bool) = (closure_arg_0, closure_arg_1, closure_arg_2);
     let _smelt_tmp_5: JsString = args.0;
-    let _smelt_tmp_6: JsString = smelt_text!("").clone() + &_smelt_tmp_5;
     let _smelt_tmp_7: f64 = args.1;
-    let _smelt_tmp_8: JsString = _smelt_tmp_6 + &JsString::from(smelt_number_to_string(_smelt_tmp_7));
     let _smelt_tmp_9: bool = args.2;
-    let _smelt_tmp_10: JsString = _smelt_tmp_8 + &JsString::from(_smelt_tmp_9.to_string());
+    let _smelt_tmp_10: JsString = smelt_concat!(_smelt_tmp_5, JsString::from(smelt_number_to_string(_smelt_tmp_7)), JsString::from(_smelt_tmp_9.to_string()));
     _smelt_tmp_10
     });
     let triple = { let _smelt_adapted_callback = _smelt_tmp_6; ::std::rc::Rc::new(move |smelt_arg0: JsString, smelt_arg1: f64, smelt_arg2: bool| (_smelt_adapted_callback)(smelt_arg0, smelt_arg1, smelt_arg2)) };
@@ -1201,10 +1216,8 @@ fn main() {
     let _smelt_tmp_8 = ::std::rc::Rc::new(|closure_arg_0: JsString, closure_arg_1: f64| {
     let args: (JsString, f64) = (closure_arg_0, closure_arg_1);
     let _smelt_tmp_4: f64 = 2 as f64;
-    let _smelt_tmp_5: JsString = smelt_text!("").clone() + &JsString::from(smelt_number_to_string(_smelt_tmp_4));
-    let _smelt_tmp_6: JsString = _smelt_tmp_5 + smelt_text!(":");
     let _smelt_tmp_7: JsString = args.0;
-    let _smelt_tmp_8: JsString = _smelt_tmp_6 + &_smelt_tmp_7;
+    let _smelt_tmp_8: JsString = smelt_concat!(JsString::from(smelt_number_to_string(_smelt_tmp_4)), smelt_text!(":"), _smelt_tmp_7);
     _smelt_tmp_8
     });
     let forward = { let _smelt_adapted_callback = _smelt_tmp_8; ::std::rc::Rc::new(move |smelt_arg0: JsString, smelt_arg1: f64| (_smelt_adapted_callback)(smelt_arg0, smelt_arg1)) };
@@ -1255,13 +1268,9 @@ impl Ctx {
     return this;
     }
     fn _respond(&self, data: JsString, status: Option<f64>, note: Option<JsString>) -> JsString {
-    let _smelt_tmp_4: JsString = smelt_text!("").clone() + &data;
-    let _smelt_tmp_5: JsString = _smelt_tmp_4 + smelt_text!(":");
     let _smelt_tmp_6: f64 = status.unwrap_or(200.0);
-    let _smelt_tmp_7: JsString = _smelt_tmp_5 + &JsString::from(smelt_number_to_string(_smelt_tmp_6));
-    let _smelt_tmp_8: JsString = _smelt_tmp_7 + smelt_text!(":");
     let _smelt_tmp_9: JsString = note.unwrap_or(smelt_text!("-").clone());
-    let _smelt_tmp_10: JsString = _smelt_tmp_8 + &_smelt_tmp_9;
+    let _smelt_tmp_10: JsString = smelt_concat!(data, smelt_text!(":"), JsString::from(smelt_number_to_string(_smelt_tmp_6)), smelt_text!(":"), _smelt_tmp_9);
     return _smelt_tmp_10;
     }
     fn __smelt_get_respond(&self) -> Respond {
@@ -1289,17 +1298,13 @@ use super::*;
 
 pub(crate) fn pair(args__0: JsString, args__1: Option<f64>) -> JsString {
     let _smelt_tmp_7: JsString;
-    let _smelt_tmp_8: JsString;
-    let _smelt_tmp_9: JsString;
     let _smelt_tmp_10: Option<f64>;
     let _smelt_tmp_11: f64;
     let _smelt_tmp_12: JsString;
     let args: (JsString, Option<f64>) = (args__0, args__1);
     _smelt_tmp_7 = args.0;
-    _smelt_tmp_8 = smelt_text!("").clone() + &_smelt_tmp_7;
-    _smelt_tmp_9 = _smelt_tmp_8 + smelt_text!(":");
     _smelt_tmp_10 = args.1;
     _smelt_tmp_11 = _smelt_tmp_10.unwrap_or(0.0);
-    _smelt_tmp_12 = _smelt_tmp_9 + &JsString::from(smelt_number_to_string(_smelt_tmp_11));
+    _smelt_tmp_12 = smelt_concat!(_smelt_tmp_7, smelt_text!(":"), JsString::from(smelt_number_to_string(_smelt_tmp_11)));
     return _smelt_tmp_12;
 }

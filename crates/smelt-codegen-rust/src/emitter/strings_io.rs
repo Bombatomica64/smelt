@@ -540,7 +540,10 @@ impl FunctionEmitter<'_> {
             smelt_hir::DateZone::Local => local_time(&timestamp, context.as_ref()),
         };
         let (trait_use, accessor) = match part {
-            smelt_hir::DatePart::FullYear => ("chrono::Datelike as _", "(smelt_date.year() + smelt_years) as f64"),
+            smelt_hir::DatePart::FullYear => (
+                "chrono::Datelike as _",
+                "(smelt_date.year() + smelt_years) as f64",
+            ),
             smelt_hir::DatePart::Month => ("chrono::Datelike as _", "smelt_date.month0() as f64"),
             smelt_hir::DatePart::Date => ("chrono::Datelike as _", "smelt_date.day() as f64"),
             smelt_hir::DatePart::Day => (

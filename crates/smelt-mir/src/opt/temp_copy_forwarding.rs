@@ -305,7 +305,7 @@ fn find_consumer(block: &BasicBlock, from: usize, temp: LocalId) -> Option<Consu
 }
 
 /// Whether `statement` changes `local`, wholly or in part.
-fn writes(statement: &Statement, local: LocalId) -> bool {
+pub(super) fn writes(statement: &Statement, local: LocalId) -> bool {
     if statement.defs() == Some(local) {
         return true;
     }

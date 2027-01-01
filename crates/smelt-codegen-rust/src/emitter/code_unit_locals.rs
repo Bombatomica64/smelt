@@ -79,6 +79,10 @@ fn adds(mir: &Mir, body: Body<'_>, statement: &Statement, local: LocalId) -> boo
             ..
         } => is_piece(piece),
         Statement::Assign {
+            value: Rvalue::TextConcat { pieces },
+            ..
+        } => pieces.iter().any(is_piece),
+        Statement::Assign {
             dest,
             value:
                 Rvalue::Binary {

@@ -138,10 +138,8 @@ fn brand_of (FuncId(4)) -> String
     %2 = call @data_view_getFloat64(move %0, 0.0) -> bb3 unwind bb2
   bb2:
     %3 = instanceof copy %1, class14
-    %4 = "" + move %3
-    %5 = move %4 + " "
     %6 = instanceof move %1, class22
-    %7 = move %5 + move %6
+    %7 = text_concat move %3, " ", move %6
     return move %7
   bb3:
     return "no throw"

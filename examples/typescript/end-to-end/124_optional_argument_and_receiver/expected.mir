@@ -187,8 +187,7 @@ closure ClosureId(1) -> String
     %4 = "/"
     goto bb3
   bb3:
-    %5 = "" + move %4
-    %6 = move %5 + copy %0
+    %6 = text_concat move %4, copy %0
     %7 = copy %1 == "/"
     switch move %7 ? bb4 : bb5
   bb4:

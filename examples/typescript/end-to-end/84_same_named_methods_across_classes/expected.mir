@@ -39,9 +39,8 @@ fn describe (FuncId(3)) -> String
     %3 temp: String
     %4 temp: String
   bb0:
-    %2 = copy %0.field5 + "/"
     %3 = primitive_cast_string move %1
-    %4 = move %2 + move %3
+    %4 = text_concat copy %0.field5, "/", move %3
     return move %4
 
 fn new (FuncId(4)) -> Labeller

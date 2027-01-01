@@ -911,6 +911,16 @@ macro_rules! op_group_transcribed {
                 codes: many,
             }
                 => (format!("{kind} {}", codes.join(", ")));
+            // The string forms of `pieces` after one another, made in one go.
+            //
+            // Made only by `smelt_mir::opt::JoinedTexts`, of pieces whose string form
+            // runs no code.
+            TextConcat {
+                // The pieces, in order.
+                pieces: many @READ,
+            }
+                moves(Some(Moves::new(&[READ], READ)))
+                => (format!("text_concat {}", pieces.join(", ")));
             // Pad a string to a target length.
             StringPad {
                 // Padding side.

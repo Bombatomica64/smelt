@@ -106,9 +106,7 @@ closure ClosureId(0) -> String
     %6 temp: String
   bb0:
     %2 = move %1 ?? "hello"
-    %4 = "" + move %2
-    %5 = move %4 + ", "
-    %6 = move %5 + move %0
+    %6 = text_concat move %2, ", ", move %0
     return move %6
 
 closure ClosureId(1) -> Float

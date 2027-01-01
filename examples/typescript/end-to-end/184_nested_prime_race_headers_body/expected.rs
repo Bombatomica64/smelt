@@ -94,9 +94,9 @@ fn smelt_number_round_significant(value: f64, count: usize) -> (Vec<u8>, i32) {
 }
 
 /// `Number.prototype.toFixed(digits)` with `digits` already checked to be in `0..=100`.
-fn smelt_number_to_fixed(value: f64, digits: usize) -> String {
-    if !value.is_finite() { return smelt_number_to_string(value); }
-    ::ryu_js::Buffer::new().format_to_fixed(value, u8::try_from(digits).unwrap_or(100)).to_owned()
+fn smelt_number_to_fixed<T: for<'text> From<&'text str>>(value: f64, digits: usize) -> T {
+    if !value.is_finite() { return T::from(&smelt_number_to_string(value)); }
+    T::from(::ryu_js::Buffer::new().format_to_fixed(value, u8::try_from(digits).unwrap_or(100)))
 }
 
 /// `Number.prototype.toExponential(digits)`, `digits` checked to be in `0..=100`;
@@ -394,22 +394,22 @@ impl<'a> JsStr<'a> {
         pieces
     }
 
-    fn replace_units(self, pattern: &[u16], all: bool, mut write: impl FnMut(usize, &mut Vec<u16>)) -> JsString {
+    fn replace_units(self, pattern: &[u16], all: bool, mut write: impl FnMut(usize, &mut Vec<u16>)) -> Option<JsString> {
+        let mut next = Some(self.index_of_units(pattern, 0)?);
         let mut out = Vec::with_capacity(self.0.len());
-        let (mut start, mut from) = (0, 0);
-        while from <= self.0.len() {
-            let Some(at) = self.index_of_units(pattern, from) else { break };
+        let mut start = 0;
+        while let Some(at) = next {
             out.extend_from_slice(&self.0[start..at]);
             write(at, &mut out);
             start = at + pattern.len();
-            from = start.max(at + 1);
-            if !all { break; }
+            let from = start.max(at + 1);
+            next = if all && from <= self.0.len() { self.index_of_units(pattern, from) } else { None };
         }
         out.extend_from_slice(&self.0[start..]);
-        JsString::from(out)
+        Some(JsString::from(out))
     }
 
-    fn replace_text(self, pattern: &[u16], all: bool, replacement: JsStr<'_>) -> JsString {
+    fn replace_text(self, pattern: &[u16], all: bool, replacement: JsStr<'_>) -> Option<JsString> {
         self.replace_units(pattern, all, |at, out| smelt_js_substitution(replacement.0, self.0, at..at + pattern.len(), &[], None, out))
     }
 
@@ -447,10 +447,19 @@ impl JsString {
         Self(::std::rc::Rc::new(units.to_vec()))
     }
 
+    fn concat(pieces: &[JsStr<'_>]) -> Self {
+        let mut out = Vec::with_capacity(pieces.iter().map(|piece| piece.0.len()).sum());
+        for piece in pieces { out.extend_from_slice(piece.0); }
+        Self::from(out)
+    }
+
     fn push_str(&mut self, other: impl SmeltJsText) {
         let other = other.as_js_str();
         if other.is_empty() { return; }
-        ::std::rc::Rc::make_mut(&mut self.0).extend_from_slice(other.0);
+        match ::std::rc::Rc::get_mut(&mut self.0) {
+            Some(units) => units.extend_from_slice(other.0),
+            None => *self = Self::concat(&[self.as_js_str(), other]),
+        }
     }
 
     fn push_unit(&mut self, unit: u16) {
@@ -538,15 +547,15 @@ pub trait SmeltJsText {
     }
 
     fn replace_first(&self, pattern: impl SmeltJsPattern, replacement: impl SmeltJsText) -> JsString {
-        pattern.with_units(|pattern| self.as_js_str().replace_text(pattern, false, replacement.as_js_str()))
+        pattern.with_units(|pattern| self.as_js_str().replace_text(pattern, false, replacement.as_js_str())).unwrap_or_else(|| self.to_js_string())
     }
 
     fn replace_all(&self, pattern: impl SmeltJsPattern, replacement: impl SmeltJsText) -> JsString {
-        pattern.with_units(|pattern| self.as_js_str().replace_text(pattern, true, replacement.as_js_str()))
+        pattern.with_units(|pattern| self.as_js_str().replace_text(pattern, true, replacement.as_js_str())).unwrap_or_else(|| self.to_js_string())
     }
 
     fn replace_by(&self, pattern: impl SmeltJsPattern, all: bool, mut replacer: impl FnMut(usize) -> JsString) -> JsString {
-        pattern.with_units(|pattern| self.as_js_str().replace_units(pattern, all, |at, out| out.extend_from_slice(replacer(at).units())))
+        pattern.with_units(|pattern| self.as_js_str().replace_units(pattern, all, |at, out| out.extend_from_slice(replacer(at).units()))).unwrap_or_else(|| self.to_js_string())
     }
 
     fn chars_lossless(&self) -> impl Iterator<Item = Result<char, u16>> + '_ { self.as_js_str().chars_lossless() }
@@ -5569,6 +5578,14 @@ macro_rules! smelt_text {
 #[allow(unused_imports)]
 pub(crate) use smelt_text;
 
+/// A template or a sum of several pieces, each a text, in a buffer of their size.
+#[allow(unused_macros)]
+macro_rules! smelt_concat {
+    ($($piece:expr),+) => { JsString::concat(&[$($piece.as_js_str()),+]) };
+}
+#[allow(unused_imports)]
+pub(crate) use smelt_concat;
+
 thread_local! { static SMELT_REGRESS_CACHE: ::std::cell::RefCell<::std::collections::HashMap<String, ::std::option::Option<::std::rc::Rc<regress::Regex>>>> = ::std::cell::RefCell::new(::std::collections::HashMap::new()); }
 
 #[derive(Clone, Debug)]
@@ -6311,8 +6328,7 @@ pub(crate) async fn with_deadline(ms: f64) -> Result<JsString, Box<dyn std::erro
     let _smelt_tmp_7: JsString;
     let _smelt_tmp_2 = sleep__module_main(ms);
     _smelt_tmp_3 = ::std::rc::Rc::new(move || {
-    let _smelt_tmp_1: JsString = smelt_text!("deadline ").clone() + &JsString::from(smelt_number_to_string(ms));
-    let _smelt_tmp_2: JsString = _smelt_tmp_1 + smelt_text!(" won");
+    let _smelt_tmp_2: JsString = smelt_concat!(smelt_text!("deadline "), JsString::from(smelt_number_to_string(ms)), smelt_text!(" won"));
     _smelt_tmp_2
     });
     let deadline: SmeltFuture<JsString> = { let smelt_promise_callback = _smelt_tmp_3; let smelt_reaction_source = _smelt_tmp_2; let smelt_source = smelt_reaction_source.clone(); smelt_reaction_source.reaction(Box::pin(async move { let smelt_value = smelt_source.smelt_reaction_read().await?; let smelt_callback_value = ({ let _ = smelt_value; (smelt_promise_callback)() }); Ok::<_, Box<dyn std::error::Error>>(smelt_callback_value) })) };
@@ -6336,8 +6352,6 @@ pub(crate) async fn run() -> Result<(), Box<dyn std::error::Error>> {
     let mut _smelt_tmp_15: usize;
     let mut _smelt_tmp_16: usize;
     let mut _smelt_tmp_17: bool;
-    let mut _smelt_tmp_20: JsString;
-    let mut _smelt_tmp_21: JsString;
     let mut _smelt_tmp_22: JsString;
     let mut _smelt_tmp_25: Option<SmeltBody>;
     let mut _smelt_tmp_26: f64;
@@ -6360,9 +6374,7 @@ pub(crate) async fn run() -> Result<(), Box<dyn std::error::Error>> {
     __smelt_for_item = _smelt_tmp_14.borrow()[_smelt_tmp_15].clone();
     name = __smelt_for_item.0;
     value = __smelt_for_item.1;
-    _smelt_tmp_20 = smelt_text!("").clone() + &name;
-    _smelt_tmp_21 = _smelt_tmp_20 + smelt_text!("=");
-    _smelt_tmp_22 = _smelt_tmp_21 + &value;
+    _smelt_tmp_22 = smelt_concat!(name, smelt_text!("="), value);
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_22)); };
     _smelt_tmp_15 = _smelt_tmp_15 + 1;
     }

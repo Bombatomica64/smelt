@@ -1322,6 +1322,7 @@ impl FunctionEmitter<'_> {
             Rvalue::PyStrSlice { text, start, end } => {
                 self.py_str_slice_expr(text, start.as_ref(), end.as_ref())
             }
+            Rvalue::TextConcat { pieces } => self.text_concat_expr(pieces),
             Rvalue::StringJoin { items, separator } => self.string_join_expr(items, separator),
             Rvalue::JsonStringify {
                 value: json_value,
@@ -1466,8 +1467,17 @@ impl FunctionEmitter<'_> {
 /// Whether `value` is a host API call (URLs, headers, bodies, form data,
 /// blobs, crypto, text codecs, the environment, files) or a formatting
 /// operation (number radix and fixed-point text, dates, `toString` tags)
-/// whose string results are UTF-8 `String`s built by Rust formatting.
+/// whose string results are UTF-8 `String`s built by Rust formatting. `toFixed`
+/// with digits known to be in range answers the text its caller asks for.
 fn rvalue_answers_host_text(value: &Rvalue) -> bool {
+    if let Rvalue::NumericFormat {
+        method: smelt_hir::NumericFormatMethod::Fixed,
+        digits_checked,
+        ..
+    } = value
+    {
+        return *digits_checked;
+    }
     matches!(
         value,
         Rvalue::CryptoOp { .. }

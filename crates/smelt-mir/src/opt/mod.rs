@@ -19,6 +19,7 @@ mod dict_entry_update;
 mod empty_tests;
 mod index_bounds;
 mod integer_range;
+mod joined_texts;
 mod local_use;
 pub use local_use::inline_absent_constant_temps;
 mod let_temp_elision;
@@ -49,6 +50,7 @@ pub use dict_entry_update::DictEntryUpdate;
 pub use empty_tests::EmptyTests;
 pub use index_bounds::InBoundsReads;
 pub use integer_range::IntegerRange;
+pub use joined_texts::JoinedTexts;
 pub use let_temp_elision::LetTempElision;
 pub use list_ascending_fill::ListAscendingFill;
 pub use list_copy_elision::ListCopyElision;
@@ -187,13 +189,15 @@ fn fixpoint_passes() -> Vec<Box<dyn Pass>> {
 /// fixpoint passes until a round changes nothing, then
 /// [`OverwrittenUndefined`], [`AppendInPlace`], [`IntegerRange`],
 /// [`CapturedOperands`], [`OwnedOnOneSide`], [`MoveOnLastUse::settled`],
-/// [`InBoundsReads`] and [`EmptyTests`] once each.
+/// [`JoinedTexts`], [`InBoundsReads`] and [`EmptyTests`] once each.
 ///
 /// [`OverwrittenUndefined`] comes after the fixpoint because the passes there
 /// fold a temporary into the assignment of a declared local, and it turns such
 /// assignments into the local's definitions. [`AppendInPlace`] reads the settled
 /// shape of a text append, and splits a store in two where the fixpoint passes
 /// only remove statements.
+/// [`JoinedTexts`] leaves a text that grows alone, and only the moves
+/// [`MoveOnLastUse::settled`] makes say which do.
 /// [`InBoundsReads`] needs the integers [`IntegerRange`] found, and a mark holds
 /// only where the read stays, which [`CapturedOperands`] changes. [`EmptyTests`]
 /// is last: it moves no read, and it removes lengths the others learn from.
@@ -331,6 +335,7 @@ fn run_pipeline(mir: &mut Mir, budget: &mut PassBudget) -> Result<(), OptimizeEr
     budget.run_pass(mir, &CapturedOperands)?;
     budget.run_pass(mir, &OwnedOnOneSide)?;
     budget.run_pass(mir, &MoveOnLastUse::settled())?;
+    budget.run_pass(mir, &JoinedTexts)?;
     budget.run(mir, "InBoundsReads", |program| InBoundsReads.run(program))?;
     budget.run_pass(mir, &EmptyTests)?;
     check_after(mir, UNREPORTED_CHANGE)

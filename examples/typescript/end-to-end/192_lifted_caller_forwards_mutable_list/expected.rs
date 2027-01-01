@@ -171,22 +171,22 @@ impl<'a> JsStr<'a> {
         pieces
     }
 
-    fn replace_units(self, pattern: &[u16], all: bool, mut write: impl FnMut(usize, &mut Vec<u16>)) -> JsString {
+    fn replace_units(self, pattern: &[u16], all: bool, mut write: impl FnMut(usize, &mut Vec<u16>)) -> Option<JsString> {
+        let mut next = Some(self.index_of_units(pattern, 0)?);
         let mut out = Vec::with_capacity(self.0.len());
-        let (mut start, mut from) = (0, 0);
-        while from <= self.0.len() {
-            let Some(at) = self.index_of_units(pattern, from) else { break };
+        let mut start = 0;
+        while let Some(at) = next {
             out.extend_from_slice(&self.0[start..at]);
             write(at, &mut out);
             start = at + pattern.len();
-            from = start.max(at + 1);
-            if !all { break; }
+            let from = start.max(at + 1);
+            next = if all && from <= self.0.len() { self.index_of_units(pattern, from) } else { None };
         }
         out.extend_from_slice(&self.0[start..]);
-        JsString::from(out)
+        Some(JsString::from(out))
     }
 
-    fn replace_text(self, pattern: &[u16], all: bool, replacement: JsStr<'_>) -> JsString {
+    fn replace_text(self, pattern: &[u16], all: bool, replacement: JsStr<'_>) -> Option<JsString> {
         self.replace_units(pattern, all, |_, out| out.extend_from_slice(replacement.0))
     }
 
@@ -224,10 +224,19 @@ impl JsString {
         Self(::std::rc::Rc::new(units.to_vec()))
     }
 
+    fn concat(pieces: &[JsStr<'_>]) -> Self {
+        let mut out = Vec::with_capacity(pieces.iter().map(|piece| piece.0.len()).sum());
+        for piece in pieces { out.extend_from_slice(piece.0); }
+        Self::from(out)
+    }
+
     fn push_str(&mut self, other: impl SmeltJsText) {
         let other = other.as_js_str();
         if other.is_empty() { return; }
-        ::std::rc::Rc::make_mut(&mut self.0).extend_from_slice(other.0);
+        match ::std::rc::Rc::get_mut(&mut self.0) {
+            Some(units) => units.extend_from_slice(other.0),
+            None => *self = Self::concat(&[self.as_js_str(), other]),
+        }
     }
 
     fn push_unit(&mut self, unit: u16) {
@@ -315,15 +324,15 @@ pub trait SmeltJsText {
     }
 
     fn replace_first(&self, pattern: impl SmeltJsPattern, replacement: impl SmeltJsText) -> JsString {
-        pattern.with_units(|pattern| self.as_js_str().replace_text(pattern, false, replacement.as_js_str()))
+        pattern.with_units(|pattern| self.as_js_str().replace_text(pattern, false, replacement.as_js_str())).unwrap_or_else(|| self.to_js_string())
     }
 
     fn replace_all(&self, pattern: impl SmeltJsPattern, replacement: impl SmeltJsText) -> JsString {
-        pattern.with_units(|pattern| self.as_js_str().replace_text(pattern, true, replacement.as_js_str()))
+        pattern.with_units(|pattern| self.as_js_str().replace_text(pattern, true, replacement.as_js_str())).unwrap_or_else(|| self.to_js_string())
     }
 
     fn replace_by(&self, pattern: impl SmeltJsPattern, all: bool, mut replacer: impl FnMut(usize) -> JsString) -> JsString {
-        pattern.with_units(|pattern| self.as_js_str().replace_units(pattern, all, |at, out| out.extend_from_slice(replacer(at).units())))
+        pattern.with_units(|pattern| self.as_js_str().replace_units(pattern, all, |at, out| out.extend_from_slice(replacer(at).units()))).unwrap_or_else(|| self.to_js_string())
     }
 
     fn chars_lossless(&self) -> impl Iterator<Item = Result<char, u16>> + '_ { self.as_js_str().chars_lossless() }
@@ -694,18 +703,50 @@ impl<T: SmeltHostText + ?Sized> SmeltHostText for &T {
 
 /// JavaScript `String.prototype.localeCompare(other)` with no `locales` or
 /// `options` arguments, i.e. the host's default collation.
-fn smelt_locale_compare(left: &(impl SmeltHostText + ?Sized), right: &(impl SmeltHostText + ?Sized)) -> f64 { let left = left.host_text(); let left: &str = &left; let right = right.host_text(); let right: &str = &right;
+fn smelt_locale_compare(left: impl SmeltJsText, right: impl SmeltJsText) -> f64 {
     thread_local! {
         static SMELT_COLLATOR: Option<icu_collator::CollatorBorrowed<'static>> = icu_collator::Collator::try_new(icu_collator::CollatorPreferences::default(), icu_collator::options::CollatorOptions::default()).ok();
     }
-    let ordering = SMELT_COLLATOR.with(|collator| collator.as_ref().map_or_else(|| left.cmp(right), |collator| collator.compare(left, right)));
+    let (left, right) = (left.units(), right.units());
+    let ordering = smelt_ascii_collation(left, right).unwrap_or_else(|| SMELT_COLLATOR.with(|collator| collator.as_ref().map_or_else(|| left.cmp(right), |collator| collator.compare_utf16(left, right))));
     match ordering {
         ::std::cmp::Ordering::Less => -1.0,
         ::std::cmp::Ordering::Greater => 1.0,
         ::std::cmp::Ordering::Equal => 0.0,
     }
 }
-
+/// The order of two texts when ASCII alone decides it, `None` when a character
+/// outside ASCII may have a part in it.
+fn smelt_ascii_collation(left: &[u16], right: &[u16]) -> Option<::std::cmp::Ordering> {
+    const WEIGHTS: [u8; 128] = {
+        let order = b"\t\n\x0B\x0C\r _-,;:!?.'\"()[]{}@*/\\&#%`^+<=>|~$0123456789abcdefghijklmnopqrstuvwxyz";
+        let mut weights = [0; 128];
+        let mut place: u8 = 0;
+        while (place as usize) < order.len() {
+            let unit = order[place as usize];
+            weights[unit.to_ascii_uppercase() as usize] = 2 * place + 2 + unit.is_ascii_lowercase() as u8;
+            weights[unit as usize] = 2 * place + 2;
+            place += 1;
+        }
+        weights
+    };
+    let next = |units: &mut ::std::slice::Iter<'_, u16>| loop {
+        let Some(unit) = units.next() else { return Some(0) };
+        let weight = *WEIGHTS.get(usize::from(*unit))?;
+        if weight != 0 { return Some(weight); }
+    };
+    let (mut left, mut right) = (left.iter(), right.iter());
+    let mut case = ::std::cmp::Ordering::Equal;
+    loop {
+        let (a, b) = (next(&mut left)?, next(&mut right)?);
+        if a / 2 != b / 2 {
+            let alone = |rest: &[u16]| rest.first().is_none_or(|unit| *unit < 128);
+            return (alone(left.as_slice()) && alone(right.as_slice())).then(|| a.cmp(&b));
+        }
+        if a == 0 { return Some(case); }
+        case = case.then(a.cmp(&b));
+    }
+}
 thread_local! {
     static SMELT_NEXT_OBJECT_ID: ::std::cell::Cell<usize> = const { ::std::cell::Cell::new(1) };
 }
@@ -835,6 +876,14 @@ macro_rules! smelt_text {
 }
 #[allow(unused_imports)]
 pub(crate) use smelt_text;
+
+/// A template or a sum of several pieces, each a text, in a buffer of their size.
+#[allow(unused_macros)]
+macro_rules! smelt_concat {
+    ($($piece:expr),+) => { JsString::concat(&[$($piece.as_js_str()),+]) };
+}
+#[allow(unused_imports)]
+pub(crate) use smelt_concat;
 
 /// `console.log`: one line to standard output.
 #[allow(dead_code)]

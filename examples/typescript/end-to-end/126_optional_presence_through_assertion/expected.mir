@@ -70,8 +70,7 @@ fn lookup (FuncId(1)) -> List<String>
     return move %2
   bb5:
     %23 = move %5
-    %18 = copy %23.field0 + ":"
-    %20 = move %18 + copy %23.field1
+    %20 = text_concat copy %23.field0, ":", copy %23.field1
     %21 = list_push copy %2, move %20
     goto bb6
   bb6:

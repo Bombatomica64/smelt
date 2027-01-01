@@ -102,11 +102,8 @@ fn main (FuncId(0)) -> None
     %2 = copy %30[copy %31]!inb
     %3 = tuple_index copy %2, 1
     %4 = tuple_index move %2, 0
-    %36 = "" + copy %4
-    %37 = move %36 + "="
     %38 = primitive_cast_string move %3
-    %39 = move %37 + move %38
-    %40 = move %39 + ":"
+    %40 = text_concat copy %4, "=", move %38, ":"
     %42 = "[]"
     %43 = string_ends_with move %4, move %42
     %44 = move %40 + move %43
@@ -176,9 +173,7 @@ fn main (FuncId(0)) -> None
     %16 = collection_at entries set=false unwritten copy %13[copy %68]
     %17 = tuple_index copy %16, 1
     %18 = tuple_index move %16, 0
-    %72 = "" + move %18
-    %73 = move %72 + ":"
-    %74 = move %73 + move %17
+    %74 = text_concat move %18, ":", move %17
     %75 = list_push copy %14, move %74
     goto bb20
   bb20:

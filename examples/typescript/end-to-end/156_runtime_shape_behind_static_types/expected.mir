@@ -180,8 +180,7 @@ closure ClosureId(4) -> String
     %3 temp: String
     %4 temp: String
   bb0:
-    %2 = "hello " + move %0
     %3 = move %1 ?? "!"
-    %4 = move %2 + move %3
+    %4 = text_concat "hello ", move %0, move %3
     return move %4
 

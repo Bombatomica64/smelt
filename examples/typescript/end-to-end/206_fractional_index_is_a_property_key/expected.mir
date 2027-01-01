@@ -126,8 +126,6 @@ fn main (FuncId(4)) -> None
     switch move %20 ? bb2 : bb4
   bb2:
     %3 = copy %2[copy %18]!inb
-    %21 = "xs[" + copy %3
-    %22 = move %21 + "] = "
     %23 = call fn0(copy %0, copy %3) -> bb5
   bb3:
     %18 = copy %18 + 1
@@ -138,25 +136,21 @@ fn main (FuncId(4)) -> None
   bb5:
     %24 = call fn3(move %23) -> bb6
   bb6:
-    %25 = move %22 + move %24
+    %25 = text_concat "xs[", copy %3, "] = ", move %24
     %26 = call @console_log(move %25) -> bb7
   bb7:
-    %27 = "s[" + copy %3
-    %28 = move %27 + "] = "
     %29 = call fn1(copy %1, copy %3) -> bb8
   bb8:
     %30 = call fn3(move %29) -> bb9
   bb9:
-    %31 = move %28 + move %30
+    %31 = text_concat "s[", copy %3, "] = ", move %30
     %32 = call @console_log(move %31) -> bb10
   bb10:
-    %33 = "xs?.[" + copy %3
-    %34 = move %33 + "] = "
     %35 = call fn2(copy %0, move %3) -> bb11
   bb11:
     %36 = call fn3(move %35) -> bb12
   bb12:
-    %37 = move %34 + move %36
+    %37 = text_concat "xs?.[", copy %3, "] = ", move %36
     %38 = call @console_log(move %37) -> bb13
   bb13:
     goto bb3
@@ -167,8 +161,6 @@ fn main (FuncId(4)) -> None
     %61 = primitive_cast_float copy %4
     %5 = move %61 / 2.0
     %62 = primitive_cast_float copy %4
-    %41 = "xs[" + move %62
-    %42 = move %41 + "/2] = "
     %43 = call fn3(copy %0[copy %5]) -> bb18
   bb16:
     %4 = move %4 + 1
@@ -178,16 +170,12 @@ fn main (FuncId(4)) -> None
     %53 = 0
     goto bb22
   bb18:
-    %44 = move %42 + move %43
-    %45 = move %44 + "; s["
     %63 = primitive_cast_float copy %4
-    %46 = move %45 + move %63
-    %47 = move %46 + "/2] = "
     %48 = call fn1(copy %1, move %5) -> bb19
   bb19:
     %49 = call fn3(move %48) -> bb20
   bb20:
-    %50 = move %47 + move %49
+    %50 = text_concat "xs[", move %62, "/2] = ", move %43, "; s[", move %63, "/2] = ", move %49
     %51 = call @console_log(move %50) -> bb21
   bb21:
     goto bb16

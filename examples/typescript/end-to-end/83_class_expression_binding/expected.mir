@@ -160,11 +160,9 @@ fn main (FuncId(9)) -> None
     %15 = call fn7(copy %2, 7.0) -> bb11
   bb11:
     %16 = primitive_cast_string move %15
-    %17 = "generic: " + move %16
-    %18 = move %17 + " "
     %19 = copy %2.field8
     %20 = primitive_cast_string copy %19[0.0]
-    %21 = move %18 + move %20
+    %21 = text_concat "generic: ", move %16, " ", move %20
     %22 = call @console_log(move %21) -> bb12
   bb12:
     %23 = instanceof move %2, class7

@@ -67,12 +67,9 @@ fn describe (FuncId(4)) -> String
   bb0:
     %1 = call fn5(copy %0) -> bb1
   bb1:
-    %2 = "" + move %1
-    %3 = move %2 + " with "
     %4 = call fn6(move %0) -> bb2
   bb2:
-    %5 = move %3 + move %4
-    %6 = move %5 + " sides"
+    %6 = text_concat move %1, " with ", move %4, " sides"
     return move %6
 
 fn name (FuncId(5)) -> String

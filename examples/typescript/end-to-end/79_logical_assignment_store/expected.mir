@@ -161,35 +161,27 @@ fn main (FuncId(1)) -> None
     %0 = 5.0
     %1 = 5.0
     %33 = primitive_cast_string move %1
-    %34 = "local: " + move %33
-    %35 = move %34 + " "
     %36 = primitive_cast_string move %0
-    %37 = move %35 + move %36
+    %37 = text_concat "local: ", move %33, " ", move %36
     %38 = call @console_log(move %37) -> bb1
   bb1:
     %2 = {"field": 0.0}
     %2.field2 = 5.0
     %3 = 5.0
     %40 = primitive_cast_string move %3
-    %41 = "field: " + move %40
-    %42 = move %41 + " "
     %43 = primitive_cast_string copy %2.field2
-    %44 = move %42 + move %43
+    %44 = text_concat "field: ", move %40, " ", move %43
     %45 = call @console_log(move %44) -> bb2
   bb2:
     %4 = {}
     %4["a"] = 5.0
     %5 = 5.0
     %47 = primitive_cast_string move %5
-    %48 = "element: " + move %47
-    %49 = move %48 + " "
     %50 = dict_keys copy %4
     %51 = string_join move %50, ","
-    %52 = move %49 + move %51
-    %53 = move %52 + " "
     %54 = move %4?.["a"]
     %55 = primitive_cast_string move %54
-    %56 = move %53 + move %55
+    %56 = text_concat "element: ", move %47, " ", move %51, " ", move %55
     %57 = call @console_log(move %56) -> bb3
   bb3:
     %6 = 0.0
@@ -210,10 +202,8 @@ fn main (FuncId(1)) -> None
   bb6:
     %9 = move %7
     %63 = primitive_cast_string move %9
-    %64 = "or local: " + move %63
-    %65 = move %64 + " "
     %66 = primitive_cast_string move %6
-    %67 = move %65 + move %66
+    %67 = text_concat "or local: ", move %63, " ", move %66
     %68 = call @console_log(move %67) -> bb7
   bb7:
     %10 = {"field": 0.0}
@@ -234,10 +224,8 @@ fn main (FuncId(1)) -> None
   bb10:
     %13 = move %11
     %75 = primitive_cast_string move %13
-    %76 = "or field: " + move %75
-    %77 = move %76 + " "
     %78 = primitive_cast_string copy %10.field2
-    %79 = move %77 + move %78
+    %79 = text_concat "or field: ", move %75, " ", move %78
     %80 = call @console_log(move %79) -> bb11
   bb11:
     %14 = {}
@@ -256,8 +244,7 @@ fn main (FuncId(1)) -> None
     goto bb15
   bb15:
     %17 = move %15
-    %85 = "or element: " + copy %17.field1
-    %86 = move %85 + " "
+    %86 = text_concat "or element: ", copy %17.field1, " "
     %87 = dict_keys copy %14
     %88 = string_join move %87, ","
     %89 = move %86 + move %88
@@ -278,8 +265,7 @@ fn main (FuncId(1)) -> None
     goto bb20
   bb20:
     %20 = move %18
-    %94 = "or element again: " + copy %20.field1
-    %95 = move %94 + " "
+    %95 = text_concat "or element again: ", copy %20.field1, " "
     %96 = dict_keys move %14
     %97 = string_join move %96, ","
     %98 = move %95 + move %97
@@ -296,11 +282,9 @@ fn main (FuncId(1)) -> None
   bb23:
     %103 = dict_keys copy %21
     %104 = string_join move %103, ","
-    %105 = "nullish absent: " + move %104
-    %106 = move %105 + " "
     %107 = move %21?.["a"]
     %108 = primitive_cast_string move %107
-    %109 = move %106 + move %108
+    %109 = text_concat "nullish absent: ", move %104, " ", move %108
     %110 = call @console_log(move %109) -> bb24
   bb24:
     %23 = {}

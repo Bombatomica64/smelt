@@ -58,9 +58,7 @@ fn subclass_field (FuncId(3)) -> String
     %0.field1 = 4.0
     %2 = call fn4(copy %0, "s") -> bb2
   bb2:
-    %3 = "" + move %2
-    %4 = move %3 + " "
-    %5 = move %4 + copy %0.field6
+    %5 = text_concat move %2, " ", copy %0.field6
     return move %5
 
 fn json (FuncId(4)) -> String
@@ -71,9 +69,7 @@ fn json (FuncId(4)) -> String
     %3 temp: String
     %4 temp: String
   bb0:
-    %2 = "" + copy %0.field1
-    %3 = move %2 + ":"
-    %4 = move %3 + move %1
+    %4 = text_concat copy %0.field1, ":", move %1
     return move %4
 
 fn later (FuncId(5)) -> fn() -> String

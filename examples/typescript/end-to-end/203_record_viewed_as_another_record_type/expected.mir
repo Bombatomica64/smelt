@@ -29,8 +29,7 @@ fn move (FuncId(1)) -> Spot
   bb0:
     %2 = copy %0.field10 + move %1
     %0.field10 = move %2
-    %3 = copy %0.field0 + "@"
-    %4 = move %3 + copy %0.field10
+    %4 = text_concat copy %0.field0, "@", copy %0.field10
     %0.field0 = move %4
     %5 = global_set #1 = copy %0
     return move %0
@@ -62,8 +61,7 @@ fn entitle (FuncId(3)) -> None
     %1 temp: String
     %2 temp: String
   bb0:
-    %1 = "<" + copy %0.field0
-    %2 = move %1 + ">"
+    %2 = text_concat "<", copy %0.field0, ">"
     %0.field0 = move %2
     return undefined
 

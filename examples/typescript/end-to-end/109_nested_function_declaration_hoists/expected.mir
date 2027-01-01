@@ -142,7 +142,6 @@ closure ClosureId(3) -> String
     %1 temp: String
     %2 temp: String
   bb0:
-    %1 = "[" + move %0
-    %2 = move %1 + "]"
+    %2 = text_concat "[", move %0, "]"
     return move %2
 

@@ -12,8 +12,7 @@ fn describe (FuncId(0)) -> String
     %1 temp: String
     %2 temp: String
   bb0:
-    %1 = "Base(" + copy %0.field1
-    %2 = move %1 + ")"
+    %2 = text_concat "Base(", copy %0.field1, ")"
     return move %2
 
 fn new (FuncId(1)) -> Base

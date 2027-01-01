@@ -20,10 +20,8 @@ fn read_p (FuncId(1)) -> String
     %1 = move %2?.[move %0]
     %4 = present move %1 else "Cannot read properties of undefined (reading '0')"
     %5 = tuple_index copy %4, 0
-    %6 = "" + move %5
-    %7 = move %6 + ":"
     %9 = tuple_index move %4, 1
-    %10 = move %7 + move %9
+    %10 = text_concat move %5, ":", move %9
     return move %10
 
 fn greet (FuncId(2)) -> String

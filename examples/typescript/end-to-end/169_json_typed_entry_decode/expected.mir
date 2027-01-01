@@ -167,9 +167,7 @@ async fn main (FuncId(5)) -> None throws
     %43 temp: Future<None>
     %44 temp: None
   bb0:
-    %5 = "{"id":42,"priority":"high","shapes":[{"kind":"circle","radius":2},{"kind":"square","side":3}]," + ""totals":{"net":10,"tax":2},"range":[1,5],"
-    %6 = move %5 + ""tree":{"label":"root","children":[{"label":"a","children":[]},{"label":"b","children":[{"label":"c","children":[]}]}]},"
-    %0 = move %6 + ""ignored":"undeclared properties are dropped"}"
+    %0 = text_concat "{"id":42,"priority":"high","shapes":[{"kind":"circle","radius":2},{"kind":"square","side":3}],", ""totals":{"net":10,"tax":2},"range":[1,5],", ""tree":{"label":"root","children":[{"label":"a","children":[]},{"label":"b","children":[{"label":"c","children":[]}]}]},", ""ignored":"undeclared properties are dropped"}"
     %8 = call fn2(copy %0) -> bb1
   bb1:
     %1 = move %8

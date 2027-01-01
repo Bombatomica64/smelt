@@ -67,8 +67,7 @@ async fn main (FuncId(0)) -> None throws
     goto bb5
   bb5:
     %3 = "http://127.0.0.1:" + move %2
-    %17 = "" + copy %3
-    %18 = move %17 + "/echo?q=1"
+    %18 = text_concat copy %3, "/echo?q=1"
     %19 = request_new input=move %18 method="POST" body="hello body"
     %20 = async_http_fetch(move %19)
     %4 = await move %20
@@ -79,8 +78,7 @@ async fn main (FuncId(0)) -> None throws
     %25 = await move %24
     %26 = call @console_log(move %25) -> bb7
   bb7:
-    %27 = "" + move %3
-    %28 = move %27 + "/again"
+    %28 = text_concat move %3, "/again"
     %29 = async_http_fetch(move %28)
     %5 = await move %29
     %31 = response_status copy %5

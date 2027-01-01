@@ -150,20 +150,10 @@ impl FunctionEmitter<'_> {
         &self,
         piece: &Operand,
     ) -> Result<RustExpr, EmitError> {
-        if let Operand::Copy(Place::Local(local)) | Operand::Move(Place::Local(local)) = piece
-            && self.code_unit_locals.contains_key(local)
-        {
-            return Ok(RustExpr::atom(format!(
-                "JsStr::from_units(&{units})",
-                units = self.local_value(*local)?.tight()
-            )));
+        if let Some(units) = self.code_unit_view(piece)? {
+            return Ok(units);
         }
-        // A text in an object is lent from its cell, also through the guard that the
-        // accessor of a view answers.
-        if let Some(place) = piece.place()
-            && self.is_text_type(self.operand_ty(piece)?)
-            && let Some(field) = self.borrowed_field_expr(place)?
-        {
+        if let Some(field) = self.lent_text_field(piece)? {
             return Ok(field.looked_at());
         }
         let text = self.string_like_operand_expr(piece, "string addition")?;
@@ -174,6 +164,65 @@ impl FunctionEmitter<'_> {
                 text.looked_at()
             },
         )
+    }
+
+    /// The view of a piece whose code units are in a plain array
+    /// ([`super::super::code_unit_locals`]).
+    fn code_unit_view(&self, piece: &Operand) -> Result<Option<RustExpr>, EmitError> {
+        let Some(local) = piece
+            .local()
+            .filter(|local| self.code_unit_locals.contains_key(local))
+        else {
+            return Ok(None);
+        };
+        Ok(Some(RustExpr::atom(format!(
+            "JsStr::from_units(&{units})",
+            units = self.local_value(local)?.tight()
+        ))))
+    }
+
+    /// A piece that is a text in an object, lent from its cell, also through the guard
+    /// that the accessor of a view answers.
+    fn lent_text_field(&self, piece: &Operand) -> Result<Option<RustExpr>, EmitError> {
+        match piece.place() {
+            Some(place) if self.is_text_type(self.operand_ty(piece)?) => {
+                self.borrowed_field_expr(place)
+            }
+            _ => Ok(None),
+        }
+    }
+
+    /// The texts of `pieces` after one another, each only looked at.
+    pub(in crate::emitter) fn text_concat_expr(
+        &self,
+        pieces: &[Operand],
+    ) -> Result<RustExpr, EmitError> {
+        let view = |piece| {
+            if let Some(units) = self.code_unit_view(piece)? {
+                return Ok(units);
+            }
+            let text = match self.lent_text_field(piece)? {
+                Some(field) => field,
+                None => self
+                    .string_like_operand_expr(piece, "text concatenation")?
+                    .inspected(),
+            };
+            Ok(text)
+        };
+        let borrow = |piece| self.appended_text_borrow(piece);
+        let is_js = self.indexes_utf16();
+        let texts: Result<Vec<RustExpr>, EmitError> = if is_js {
+            pieces.iter().map(view).collect()
+        } else {
+            pieces.iter().map(borrow).collect()
+        };
+        let texts: Vec<String> = texts?.into_iter().map(RustExpr::into_string).collect();
+        let listed = texts.join(", ");
+        Ok(RustExpr::chain(if is_js {
+            format!("smelt_concat!({listed})")
+        } else {
+            format!("<[&str]>::concat(&[{listed}])")
+        }))
     }
 
     /// The statement adding `piece` at the end of a string: `push` writes it from

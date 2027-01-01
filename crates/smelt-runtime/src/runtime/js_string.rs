@@ -276,11 +276,21 @@ impl JsString {
         Self(::std::rc::Rc::new(units.to_vec()))
     }
 
+    //~ The `pieces` after one another, in a buffer of their size.
+    fn concat(pieces: &[JsStr<'_>]) -> Self {
+        let mut out = Vec::with_capacity(pieces.iter().map(|piece| piece.0.len()).sum());
+        for piece in pieces { out.extend_from_slice(piece.0); }
+        Self::from(out)
+    }
+
     //~ Appends `other`, in place when this handle is the buffer's only owner.
     fn push_str(&mut self, other: impl SmeltJsText) {
         let other = other.as_js_str();
         if other.is_empty() { return; }
-        ::std::rc::Rc::make_mut(&mut self.0).extend_from_slice(other.0);
+        match ::std::rc::Rc::get_mut(&mut self.0) {
+            Some(units) => units.extend_from_slice(other.0),
+            None => *self = Self::concat(&[self.as_js_str(), other]),
+        }
     }
 
     //~ Appends one code unit, in place when this handle is the only owner.
@@ -830,6 +840,14 @@ macro_rules! smelt_text {
 }
 #[allow(unused_imports)]
 pub(crate) use smelt_text;
+
+/// A template or a sum of several pieces, each a text, in a buffer of their size.
+#[allow(unused_macros)]
+macro_rules! smelt_concat {
+    ($($piece:expr),+) => { JsString::concat(&[$($piece.as_js_str()),+]) };
+}
+#[allow(unused_imports)]
+pub(crate) use smelt_concat;
 
 // @smelt:item-end
 

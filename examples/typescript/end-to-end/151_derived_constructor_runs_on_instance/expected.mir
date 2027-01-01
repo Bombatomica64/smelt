@@ -396,9 +396,7 @@ closure ClosureId(0) -> String
     %2 temp: String
     %3 temp: String
   bb0:
-    %1 = "base:" + copy %0.field1
-    %2 = move %1 + ":"
-    %3 = move %2 + copy %0.field2
+    %3 = text_concat "base:", copy %0.field1, ":", copy %0.field2
     return move %3
 
 closure ClosureId(1) -> Float

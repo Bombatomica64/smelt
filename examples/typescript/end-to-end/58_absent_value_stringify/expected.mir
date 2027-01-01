@@ -61,8 +61,7 @@ fn main (FuncId(1)) -> None
     %17 = "" + "null"
     %18 = call @console_log(move %17) -> bb7
   bb7:
-    %19 = "" + "null"
-    %20 = "x" + move %19
+    %20 = text_concat "x", "null"
     %21 = call @console_log(move %20) -> bb8
   bb8:
     %22 = call fn0("p:", "v") -> bb9

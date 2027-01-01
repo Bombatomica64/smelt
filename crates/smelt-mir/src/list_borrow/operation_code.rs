@@ -221,6 +221,7 @@ impl<'v> Runs<'v> {
             | Rvalue::StringRemoveAffix { .. }
             | Rvalue::StringRepeat { .. }
             | Rvalue::StringFromCodes { .. }
+            | Rvalue::TextConcat { .. }
             | Rvalue::StringPad { .. }
             | Rvalue::StringPredicate { .. }
             | Rvalue::GlobalPattern { .. }

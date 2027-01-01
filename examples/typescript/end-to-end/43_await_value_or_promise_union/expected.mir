@@ -81,10 +81,8 @@ async fn run (FuncId(2)) -> String
     %14 = move %13
     %3 = await move %14
     %16 = copy %0.field1 + copy %1.field1
-    %17 = "" + move %16
-    %18 = move %17 + "/"
     %19 = move %2 + move %3
-    %20 = move %18 + move %19
+    %20 = text_concat move %16, "/", move %19
     return move %20
 
 fn new (FuncId(3)) -> Cell

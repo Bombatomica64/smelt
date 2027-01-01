@@ -10,10 +10,8 @@ fn show_fn (FuncId(0)) -> String
     %5 temp: String
   bb0:
     %1 = copy %0.field1 ?? 0.0
-    %2 = "fn " + move %1
-    %3 = move %2 + " "
     %4 = copy %0.field2 ?? "-"
-    %5 = move %3 + move %4
+    %5 = text_concat "fn ", move %1, " ", move %4
     return move %5
 
 fn main (FuncId(1)) -> None
@@ -91,11 +89,9 @@ closure ClosureId(0) -> String
   bb0:
     %1 = copy %0?.field1
     %2 = move %1 ?? 0.0
-    %3 = "optional " + move %2
-    %4 = move %3 + " "
     %5 = move %0?.field2
     %6 = move %5 ?? "-"
-    %7 = move %4 + move %6
+    %7 = text_concat "optional ", move %2, " ", move %6
     return move %7
 
 closure ClosureId(1) -> String
@@ -108,10 +104,8 @@ closure ClosureId(1) -> String
     %5 temp: String
   bb0:
     %1 = copy %0.field1 ?? 0.0
-    %2 = "required " + move %1
-    %3 = move %2 + " "
     %4 = copy %0.field2 ?? "-"
-    %5 = move %3 + move %4
+    %5 = text_concat "required ", move %1, " ", move %4
     return move %5
 
 closure ClosureId(2) -> Float

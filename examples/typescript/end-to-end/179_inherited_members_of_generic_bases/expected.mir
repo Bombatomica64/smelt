@@ -236,8 +236,7 @@ closure ClosureId(1) -> String
     %4 temp: String
   bb0:
     %1 = len copy %0
-    %2 = "" + move %1
-    %3 = move %2 + ":"
+    %3 = text_concat move %1, ":"
     %4 = move %3 + copy %0[0.0]
     return move %4
 

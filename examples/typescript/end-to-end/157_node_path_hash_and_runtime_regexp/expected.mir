@@ -8,9 +8,7 @@ fn own_join (FuncId(0)) -> String
     %3 temp: String
     %4 temp: String
   bb0:
-    %2 = "" + move %0
-    %3 = move %2 + "+"
-    %4 = move %3 + move %1
+    %4 = text_concat move %0, "+", move %1
     return move %4
 
 fn hex_of (FuncId(1)) -> String
@@ -60,8 +58,7 @@ fn digest_twice (FuncId(2)) -> String throws
     %6 = call @hash.digest_text(move %0, "hex") -> bb6 unwind bb5
   bb5:
     %7 = len move %1
-    %8 = "" + move %7
-    %9 = move %8 + " then threw"
+    %9 = text_concat move %7, " then threw"
     return move %9
   bb6:
     return "no throw"
@@ -76,8 +73,7 @@ fn compile_route (FuncId(3)) -> RegExp throws
   bb0:
     goto bb1
   bb1:
-    %1 = "^" + move %0
-    %2 = move %1 + "$"
+    %2 = text_concat "^", move %0, "$"
     %3 = call @regexp_compile(move %2, "") -> bb3 unwind bb2
   bb2:
     %4 = call fn6() -> bb4

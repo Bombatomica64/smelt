@@ -24,11 +24,9 @@ fn pair (FuncId(0)) -> String
     goto bb2
   bb2:
     %7 = tuple_index copy %2, 0
-    %8 = "" + move %7
-    %9 = move %8 + ":"
     %10 = tuple_index move %2, 1
     %11 = move %10 ?? 0.0
-    %12 = move %9 + move %11
+    %12 = text_concat move %7, ":", move %11
     return move %12
 
 fn put (FuncId(1)) -> String
@@ -69,13 +67,9 @@ fn #respond (FuncId(3)) -> String
     %9 temp: String
     %10 temp: String
   bb0:
-    %4 = "" + move %1
-    %5 = move %4 + ":"
     %6 = move %2 ?? 200.0
-    %7 = move %5 + move %6
-    %8 = move %7 + ":"
     %9 = move %3 ?? "-"
-    %10 = move %8 + move %9
+    %10 = text_concat move %1, ":", move %6, ":", move %9
     return move %10
 
 fn __smelt_get_respond (FuncId(4)) -> Respond
@@ -205,11 +199,9 @@ closure ClosureId(1) -> String
   bb0:
     %3 = (move %0, move %1, move %2)
     %5 = tuple_index copy %3, 0
-    %6 = "" + move %5
     %7 = tuple_index copy %3, 1
-    %8 = move %6 + move %7
     %9 = tuple_index move %3, 2
-    %10 = move %8 + move %9
+    %10 = text_concat move %5, move %7, move %9
     return move %10
 
 closure ClosureId(2) -> String
@@ -241,9 +233,7 @@ closure ClosureId(3) -> String
   bb0:
     %2 = (move %0, move %1)
     %4 = len copy %2
-    %5 = "" + move %4
-    %6 = move %5 + ":"
     %7 = tuple_index move %2, 0
-    %8 = move %6 + move %7
+    %8 = text_concat move %4, ":", move %7
     return move %8
 

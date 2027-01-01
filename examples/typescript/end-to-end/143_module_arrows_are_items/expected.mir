@@ -132,15 +132,13 @@ fn join (FuncId(4)) -> String
     %3 = is_not_empty copy %1
     switch move %3 ? bb1 : bb2
   bb1:
-    %5 = "" + move %0
-    %6 = move %5 + "/"
     %7 = list_slice copy %1, 1.0, _
     %8 = call fn4(copy %1[0.0], move %7) -> bb3
   bb2:
     %4 = move %0
     goto bb4
   bb3:
-    %4 = move %6 + move %8
+    %4 = text_concat move %0, "/", move %8
     goto bb4
   bb4:
     return move %4

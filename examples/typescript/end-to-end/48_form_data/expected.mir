@@ -276,8 +276,7 @@ async fn main (FuncId(1)) -> None throws
     %11 = "----SmeltBoundary"
     %90 = "--" + copy %11
     %91 = "--" + copy %11
-    %92 = "--" + copy %11
-    %93 = move %92 + "--"
+    %93 = text_concat "--", copy %11, "--"
     %94 = [move %90, "Content-Disposition: form-data; name="title"", "", "hello", move %91, "Content-Disposition: form-data; name="doc"; filename="a.txt"", "Content-Type: text/plain", "", "file body", move %93, ""]
     %12 = string_join move %94, "
 "

@@ -373,8 +373,7 @@ closure ClosureId(0) -> String
     %3 temp: String
     %4 temp: String
   bb0:
-    %3 = "" + copy %2
-    %4 = move %3 + move %1
+    %4 = text_concat copy %2, move %1
     return move %4
 
 closure ClosureId(1) -> String

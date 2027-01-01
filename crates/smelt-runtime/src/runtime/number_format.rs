@@ -311,9 +311,12 @@ fn smelt_number_round_significant(value: f64, count: usize) -> (Vec<u8>, i32) {
 //~ `ryu-js` rounds as the spec does, an exact tie going away from zero:
 //~ `(2.5).toFixed(0)` is `"3"`. A magnitude of `1e21` or more, and a
 //~ non-finite value, print as `String(value)`.
-fn smelt_number_to_fixed(value: f64, digits: usize) -> String {
-    if !value.is_finite() { return smelt_number_to_string(value); }
-    ::ryu_js::Buffer::new().format_to_fixed(value, u8::try_from(digits).unwrap_or(100)).to_owned()
+//~
+//~ It answers the text of the caller: a `JsString` is made from the digits with no
+//~ `String` in between.
+fn smelt_number_to_fixed<T: for<'text> From<&'text str>>(value: f64, digits: usize) -> T {
+    if !value.is_finite() { return T::from(&smelt_number_to_string(value)); }
+    T::from(::ryu_js::Buffer::new().format_to_fixed(value, u8::try_from(digits).unwrap_or(100)))
 }
 
 /// `Number.prototype.toExponential(digits)`, `digits` checked to be in `0..=100`;

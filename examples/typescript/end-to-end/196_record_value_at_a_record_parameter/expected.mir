@@ -80,8 +80,7 @@ closure ClosureId(0) -> String
     %4 temp: Optional<String>
     %5 temp: String
   bb0:
-    %2 = "" + copy %0
-    %3 = move %2 + "="
+    %3 = text_concat copy %0, "="
     %4 = copy %1?.[move %0]
     %5 = move %3 + move %4
     return move %5

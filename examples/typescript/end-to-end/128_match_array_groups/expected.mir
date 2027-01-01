@@ -32,11 +32,8 @@ fn pick (FuncId(0)) -> String
     %20 = move %1
     %7 = copy %20
     %2 = list_find move %7, "", 1.0
-    %9 = "" + move %2
-    %10 = move %9 + ":"
     %12 = len copy %20
-    %13 = move %10 + move %12
-    %14 = move %13 + ":"
+    %14 = text_concat move %2, ":", move %12, ":"
     %16 = move %20?.[1.0]
     %17 = move %16 == undefined
     switch move %17 ? bb3 : bb4
@@ -218,11 +215,7 @@ fn digits (FuncId(2)) -> String
     goto bb6
   bb6:
     %22 = move %19 ?? 0.0
-    %23 = "" + move %22
-    %24 = move %23 + " "
-    %25 = move %24 + move %2
-    %26 = move %25 + " "
-    %27 = move %26 + move %3
+    %27 = text_concat move %22, " ", move %2, " ", move %3
     return move %27
 
 fn first_two (FuncId(3)) -> String
@@ -323,8 +316,7 @@ closure ClosureId(1) -> String
     %1 temp: String
     %2 temp: String
   bb0:
-    %1 = "<" + move %0
-    %2 = move %1 + ">"
+    %2 = text_concat "<", move %0, ">"
     return move %2
 
 closure ClosureId(2) -> String

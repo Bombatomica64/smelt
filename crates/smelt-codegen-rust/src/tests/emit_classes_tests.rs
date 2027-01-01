@@ -2064,14 +2064,10 @@ let this: Self = smelt_receiver;
 return this;
 }
 fn describe(&self) -> JsString {
-let _smelt_tmp_2: JsString;
-let _smelt_tmp_3: JsString;
 let _smelt_tmp_5: JsString;
 let _smelt_tmp_1: JsString = { let smelt_callable = self.clone().0.borrow().name.clone(); (smelt_callable)() };
-_smelt_tmp_2 = smelt_text!("").clone() + &_smelt_tmp_1;
-_smelt_tmp_3 = _smelt_tmp_2 + smelt_text!(" ");
 let _smelt_tmp_4: f64 = { let smelt_callable = self.clone().0.borrow().sides.clone(); (smelt_callable)() };
-_smelt_tmp_5 = _smelt_tmp_3 + &JsString::from(smelt_number_to_string(_smelt_tmp_4));
+_smelt_tmp_5 = smelt_concat!(_smelt_tmp_1, smelt_text!(" "), JsString::from(smelt_number_to_string(_smelt_tmp_4)));
 return _smelt_tmp_5;
 }
 fn name(&self) -> JsString {

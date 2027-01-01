@@ -1733,6 +1733,12 @@ mod js_string_family {
         assert_eq!(JsString::from("\u{85}x").trim(), "\u{85}x", "NEL is not JavaScript white space");
         assert_eq!(JsString::from("ab").repeat(3), "ababab", "repeat");
         assert_eq!(JsString::join([JsString::from("a"), JsString::from("b")], JsString::from(", ")), "a, b", "join");
+        let whole = smelt_concat!(text, smelt_text!("-"), JsStr::from_units(&[0xD83D]), JsString::new());
+        assert_eq!(whole, smelt_concat!(JsString::from("a,b,,c-"), units(&[0xD83D])), "concat");
+        assert_eq!(whole.0.capacity(), whole.len(), "concat asks for the memory once");
+        let (mut grown, kept) = (text.clone(), text.clone());
+        grown.push_str("!");
+        assert_eq!((grown, kept), (JsString::from("a,b,,c!"), text), "a shared text is copied before it grows");
     }
 }
 

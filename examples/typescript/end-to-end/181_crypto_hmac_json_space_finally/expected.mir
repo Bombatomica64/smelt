@@ -258,9 +258,7 @@ fn rethrow_through__module_main (FuncId(6)) -> String
   bb1:
     goto bb3
   bb2:
-    %6 = "kind " + move %0
-    %7 = move %6 + " caught, finally ran "
-    %8 = move %7 + move %1
+    %8 = text_concat "kind ", move %0, " caught, finally ran ", move %1
     return move %8
   bb3:
     goto bb6

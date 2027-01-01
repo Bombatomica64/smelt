@@ -86,9 +86,8 @@ fn step_two (FuncId(2)) -> String
     switch move %4 ? bb2 : bb4
   bb2:
     %13 = primitive_cast_float copy %1
-    %5 = "" + move %13
-    %6 = move %5 + ":"
-    %7 = move %6 + copy %0[copy %1]!inb
+    %6 = text_concat move %13, ":"
+    %7 = move %6 + copy %0[copy %1]
     %8 = move %7 + " "
     %2 = move %2 + move %8
     goto bb3

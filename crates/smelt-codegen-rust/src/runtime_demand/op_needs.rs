@@ -830,6 +830,7 @@ impl RuntimeDemand {
             | Rvalue::StringAffix { .. }
             | Rvalue::StringRemoveAffix { .. }
             | Rvalue::StringFromCodes { .. }
+            | Rvalue::TextConcat { .. }
             | Rvalue::StringPad { .. }
             | Rvalue::StringPredicate { .. }
             | Rvalue::StringCharAt { .. }

@@ -37,10 +37,8 @@ closure ClosureId(0) -> String
     %4 temp: String
     %5 temp: String
   bb0:
-    %2 = "" + move %0
-    %3 = move %2 + "="
     %4 = closure_call move %1()
-    %5 = move %3 + move %4
+    %5 = text_concat move %0, "=", move %4
     return move %5
 
 closure ClosureId(1) -> String

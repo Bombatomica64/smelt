@@ -397,6 +397,7 @@ impl<'mir> ItemUse<'mir> {
             | Rvalue::StringRemoveAffix { .. }
             | Rvalue::StringRepeat { .. }
             | Rvalue::StringFromCodes { .. }
+            | Rvalue::TextConcat { .. }
             | Rvalue::StringPad { .. }
             | Rvalue::StringPredicate { .. }
             | Rvalue::ErasedPatternCall { .. }

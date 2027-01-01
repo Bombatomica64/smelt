@@ -21,17 +21,13 @@ fn #respond (FuncId(0)) -> String
     %3 = unknown_is Number copy %2
     switch move %3 ? bb1 : bb2
   bb1:
-    %5 = "" + move %1
-    %6 = move %5 + ":"
     %7 = unknown_cast move %2 as t1
-    %4 = move %6 + move %7
+    %4 = text_concat move %1, ":", move %7
     goto bb3
   bb2:
-    %9 = "" + move %1
-    %10 = move %9 + ":"
     %11 = unknown_cast move %2 as t0
     %12 = string_upper move %11
-    %4 = move %10 + move %12
+    %4 = text_concat move %1, ":", move %12
     goto bb3
   bb3:
     return move %4
@@ -46,10 +42,8 @@ fn direct (FuncId(1)) -> String
     %5 temp: String
     %6 temp: String
   bb0:
-    %3 = "" + move %1
-    %4 = move %3 + "/"
     %5 = move %2 ?? "-"
-    %6 = move %4 + move %5
+    %6 = text_concat move %1, "/", move %5
     return move %6
 
 fn __smelt_get_respond (FuncId(2)) -> Respond

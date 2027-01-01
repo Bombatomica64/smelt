@@ -68,8 +68,7 @@ closure ClosureId(0) -> Wrapper
     %2 temp: String
     %3 temp: Wrapper
   bb0:
-    %1 = "[" + move %0
-    %2 = move %1 + "]"
+    %2 = text_concat "[", move %0, "]"
     %3 = call fn2(move %2) -> bb1
   bb1:
     return move %3

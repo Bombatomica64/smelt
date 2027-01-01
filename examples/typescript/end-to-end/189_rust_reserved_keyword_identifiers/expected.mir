@@ -83,8 +83,7 @@ fn loop (FuncId(6)) -> String
     %1 temp: String
     %2 temp: String
   bb0:
-    %1 = copy %0.field2 + ":"
-    %2 = move %1 + copy %0.field1
+    %2 = text_concat copy %0.field2, ":", copy %0.field1
     return move %2
 
 fn main (FuncId(7)) -> None
