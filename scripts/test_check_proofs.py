@@ -329,6 +329,15 @@ class Render(unittest.TestCase):
             with self.subTest(change), self.assertRaises((check_proofs.CaseError, KeyError)):
                 check_proofs.render_presence({**TESTED, **change})
 
+    def test_a_counted_case_names_the_clocks_around_each_step(self):
+        case = {"name": "x", "starts": [0, 1], "steps": [{"adds": [-1, 1], "clocks": [[0, 3]]}], "result": None}
+        self.assertEqual(
+            check_proofs.render_counted(case),
+            "Counted.stretched (Int32.range (0) (1)) (Counted.site (-1) (1) "
+            "(Counted.runs_of ((Int32.range (0) (3)) ∷ [])) ∷ []) ≡ none")
+        with self.assertRaises(check_proofs.CaseError):
+            check_proofs.render_counted({**case, "loops": 1})
+
     def test_a_turns_case_numbers_its_locals(self):
         self.assertEqual(
             check_proofs.render_turns(CALLBACK),
