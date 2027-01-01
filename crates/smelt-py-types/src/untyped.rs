@@ -27,9 +27,12 @@ fn has_unknown_arguments(spelling: &str) -> bool {
     })
 }
 
+/// A generic class and its type arguments, as they are spelled.
+type GenericSpelling<'a> = (&'a str, Vec<String>);
+
 /// The class and the type arguments of `Box[int]`; an argument that is a literal is of
 /// the type of the literal.
-fn generic_class(spelling: &str) -> Option<(&str, Vec<String>)> {
+fn generic_class(spelling: &str) -> Option<GenericSpelling<'_>> {
     let (class, inside) = spelling.strip_suffix(']')?.split_once('[')?;
     let arguments = slots::top_level_parts(inside, ',')
         .into_iter()
@@ -175,9 +178,9 @@ impl TypeCollector<'_, '_> {
                     if !class.arguments.patterns.is_empty() {
                         self.resolved.matched_classes.insert(name.to_owned());
                     }
-                    let named = class.arguments.keywords.iter();
-                    let names = named.map(|named| named.attr.to_string());
-                    self.resolved.generic_attributes.extend(names);
+                    let keywords = class.arguments.keywords.iter();
+                    let attributes = keywords.map(|keyword| keyword.attr.to_string());
+                    self.resolved.generic_attributes.extend(attributes);
                 }
                 let named = class.arguments.keywords.iter().map(|named| &named.pattern);
                 for inner in class.arguments.patterns.iter().chain(named) {
@@ -225,29 +228,30 @@ impl TypeCollector<'_, '_> {
     /// Record the generic classes that `left` and `right` may both be instances of, at
     /// type arguments that differ.
     fn record_compared(&mut self, left: &Expr, right: &Expr) {
-        let [left, right] =
+        let spellings =
             [left, right].map(|side| self.reader.whole_spelling(side).unwrap_or_default());
-        let [left, right] = [&left, &right].map(|side| slots::union_members(side));
-        let is_open = |side: &[&str]| side.iter().any(|member| says_nothing(member));
-        let (left_open, right_open) = (is_open(&left), is_open(&right));
+        let [left_members, right_members] =
+            spellings.each_ref().map(|side| slots::union_members(side));
+        let is_open = |members: &[&str]| members.iter().any(|member| says_nothing(member));
+        let (left_open, right_open) = (is_open(&left_members), is_open(&right_members));
         let apart = &mut self.resolved.compared_apart;
         if left_open && right_open {
             apart.insert("object".to_owned());
         }
-        let [left, right] = [left, right].map(|side| {
-            side.into_iter()
-                .filter_map(generic_class)
-                .collect::<Vec<_>>()
-        });
-        for (class, arguments) in &left {
+        let left_classes: Vec<_> = left_members.into_iter().filter_map(generic_class).collect();
+        let right_classes: Vec<_> = right_members
+            .into_iter()
+            .filter_map(generic_class)
+            .collect();
+        for (class, arguments) in &left_classes {
             let is_apart =
-                |(other, given): &(&str, Vec<String>)| other == class && given != arguments;
-            if right_open || right.iter().any(is_apart) {
+                |(other, given): &GenericSpelling<'_>| other == class && given != arguments;
+            if right_open || right_classes.iter().any(is_apart) {
                 apart.insert((*class).to_owned());
             }
         }
         if left_open {
-            apart.extend(right.iter().map(|(class, _)| (*class).to_owned()));
+            apart.extend(right_classes.iter().map(|(class, _)| (*class).to_owned()));
         }
     }
 }

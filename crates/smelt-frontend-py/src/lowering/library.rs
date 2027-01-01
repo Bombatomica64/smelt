@@ -568,7 +568,9 @@ impl ModuleBuilder<'_> {
                 let pat = body.push_pattern(HirPattern::Binding(local));
                 body.push_stmt_to_block(block, HirStmt::Let { pat, ty, value: Some(value) });
                 value = body.push_expr(HirExpr { kind: ExprKind::Local(local), ty, span });
-                answer_local = answer_local.or(is_answer.then_some(local));
+                if is_answer {
+                    answer_local = Some(local);
+                }
             }
             if let Some(slot) = args.get_mut(at) {
                 *slot = Some(value);

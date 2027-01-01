@@ -96,7 +96,7 @@ fn put_in(sink: &mut impl PutSink, place: &Expr, put: Put) {
 }
 
 /// The place whose items or values the loop `each` goes over, with the name it gives them.
-fn looped_containers(each: &ruff_python_ast::StmtFor) -> Option<(&Expr, &str)> {
+fn looped_containers(each: &StmtFor) -> Option<(&Expr, &str)> {
     let over = each.iter.as_ref();
     let view = over.as_call_expr().filter(|call| call.arguments.is_empty()).and_then(|call| call.func.as_attribute_expr());
     let (place, target) = match (view, each.target.as_ref()) {
@@ -359,13 +359,13 @@ impl ModuleBuilder<'_> {
     /// never filled is of the type of another of its kind, in it or put there later. `None`
     /// where nothing says what one of them holds.
     fn holding_type(&mut self, value: &Expr, puts: &[Put], span: Span) -> Option<TypeId> {
-        let inside = puts.iter().filter_map(|put| match put {
+        let given = puts.iter().filter_map(|put| match put {
             Put::Inside(_, inner) => Some(inner.as_ref().clone()),
             // `groups[key] += lines`
             Put::Combined(_, all) => Some(Put::Items(all.clone())),
             _ => None,
         });
-        let inside = inside.collect::<Vec<_>>();
+        let inside = given.collect::<Vec<_>>();
         let (mut items, mut unfilled) = (Vec::new(), Vec::new());
         for held in self.held_values(value) {
             let item = match self.empty_container(held) {
@@ -387,7 +387,7 @@ impl ModuleBuilder<'_> {
         }
         let item = self.put_union(items, span)?;
         let keys = match value {
-            Expr::Dict(dict) => dict.items.iter().map(|item| item.key.as_ref().and_then(|key| self.display_item_type(key))).collect::<Option<Vec<_>>>()?,
+            Expr::Dict(dict) => dict.items.iter().map(|item| item.key.as_ref().and_then(|written| self.display_item_type(written))).collect::<Option<Vec<_>>>()?,
             Expr::DictComp(dict) => vec![self.put_type(dict.key.as_ref()?, span)],
             Expr::Call(call) => vec![self.put_items(self.keyed_alike(call)?.keys, span)],
             _ => return Some(self.intern_type(Type::List(item))),
@@ -582,7 +582,7 @@ impl ModuleBuilder<'_> {
                     }
                 }
                 Put::Inside(key, inner) => {
-                    keys.extend(key.as_ref().map(|key| self.put_type(key, span)));
+                    keys.extend(key.as_ref().map(|written| self.put_type(written, span)));
                     inside.push(inner.as_ref());
                 }
                 Put::Whole(_) | Put::Into(_) | Put::Among(_) => {}
