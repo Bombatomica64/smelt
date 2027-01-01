@@ -1737,7 +1737,7 @@ mod js_string_family {
         assert_eq!(whole, smelt_concat!(JsString::from("a,b,,c-"), units(&[0xD83D])), "concat");
         assert_eq!(whole.0.capacity(), whole.len(), "concat asks for the memory once");
         let (mut grown, kept) = (text.clone(), text.clone());
-        grown.push_str("!");
+        grown.push_str(smelt_text!("!"));
         assert_eq!((grown, kept), (JsString::from("a,b,,c!"), text), "a shared text is copied before it grows");
     }
 }

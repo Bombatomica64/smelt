@@ -30,6 +30,8 @@
 //!   be one that looks at such values only and runs no code.
 //! * The concatenations are in one block, or in blocks that can only follow one
 //!   another: `${f(a)}-${f(b)}` has a call in the middle. A call may run any code.
+//!   And it ends a chain with a number, which would be held through the call: where
+//!   the call is inlined, a loop in it then has one register less.
 //!
 //! A chain that begins with a text nothing else holds (`move %text + a + b`), or with
 //! the one it is stored to (`%text = copy %text + a`), stays: it grows that text. A
@@ -136,7 +138,7 @@ impl Facts<'_> {
             {
                 for (position, statement) in block.statements.iter().enumerate() {
                     let made = self.extended(statement, (index, position), &mut open, &mut found);
-                    self.close(&mut open, &mut found, |chain| {
+                    close(&mut open, &mut found, |chain| {
                         self.changes(statement, &chain.pieces)
                     });
                     if let Some(chain) = made {
@@ -150,7 +152,7 @@ impl Facts<'_> {
                     }
                 }
                 if let Some(terminator) = &block.terminator {
-                    self.close(&mut open, &mut found, |chain| {
+                    close(&mut open, &mut found, |chain| {
                         self.ends(terminator, &chain.pieces)
                     });
                 }
@@ -165,16 +167,6 @@ impl Facts<'_> {
             !chain.grows && chain.sites.len() > 1 && chain.pieces.len() > 1
         });
         found
-    }
-
-    /// Ends the chains of `open` that `changed` picks.
-    fn close(
-        &self,
-        open: &mut Vec<Chain>,
-        found: &mut Vec<Chain>,
-        changed: impl Fn(&Chain) -> bool,
-    ) {
-        found.extend(open.extract_if(.., |chain| changed(chain)));
     }
 
     /// The chain `statement` at `site` ends, when it is a concatenation: with the
@@ -201,7 +193,7 @@ impl Facts<'_> {
                 .position(|chain| operand.local() == Some(chain.text))?;
             Some(open.swap_remove(at))
         };
-        let (left, right) = (taken(lhs), taken(rhs));
+        let (left, mut right) = (taken(lhs), taken(rhs));
         let stands =
             |operand: &Operand, chain: &Option<Chain>| chain.is_some() || self.is_plain(operand);
         // The local that is given the text, and whether the statement stores it on.
@@ -219,12 +211,9 @@ impl Facts<'_> {
             matches!(lhs, Operand::Move(Place::Local(local)) if self.is_text(*local));
         let grows = left.as_ref().map_or(is_text_taken, |chain| chain.grows);
         // Such a text stays, and what it grows by is a text of its own.
-        let right = if grows {
-            found.extend(right);
-            None
-        } else {
-            right
-        };
+        if grows {
+            found.extend(right.take());
+        }
         let adds_to_itself = match statement {
             Statement::Assign { dest, .. } => lhs.local() == Some(*dest),
             Statement::AssignPlace { place, .. } => lhs.place() == Some(place),
@@ -349,11 +338,16 @@ impl Facts<'_> {
             Some(Place::Local(local)) => {
                 terminator.defs() == Some(*local)
                     || !self.is_scalar(*local) && moves(*local)
-                    || calls && self.shared.contains(local)
+                    || calls && (self.shared.contains(local) || self.is_scalar(*local))
             }
             Some(_) => calls,
         })
     }
+}
+
+/// Ends the chains of `open` that `changed` picks.
+fn close(open: &mut Vec<Chain>, found: &mut Vec<Chain>, changed: impl Fn(&Chain) -> bool) {
+    found.extend(open.extract_if(.., |chain| changed(chain)));
 }
 
 /// Whether the values of `ty` are primitives, or absent.
@@ -523,6 +517,16 @@ mod tests {
         )
     }
 
+    /// A number is not held through a call.
+    #[test]
+    fn a_number_is_written_before_a_call() -> Result<(), String> {
+        check(
+            "function g(s: string): string { return s; }",
+            "return `${n}-${g(b)}-${a}`;",
+            &[r#"%2, "-""#],
+        )
+    }
+
     /// What the call may write is read before it.
     #[test]
     fn a_call_ends_a_chain_with_what_it_may_write() -> Result<(), String> {
@@ -566,6 +570,10 @@ mod tests {
     /// A variable written in between is read before the write.
     #[test]
     fn a_write_ends_a_chain() -> Result<(), String> {
-        check("", "let x = a; return `${x}-${(x = b)}-${x}`;", &[r#"%3, "-""#])
+        check(
+            "",
+            "let x = a; return `${x}-${(x = b)}-${x}`;",
+            &[r#"%3, "-""#],
+        )
     }
 }
