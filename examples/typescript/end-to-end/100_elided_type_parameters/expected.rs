@@ -995,7 +995,7 @@ impl Route {
 
 impl Session {
     fn new(name: JsString) -> Self {
-    let mut this: Self = Session(::std::rc::Rc::new(::std::cell::RefCell::new(SessionInner { name: JsString::new(), renew: None::<::std::rc::Rc<dyn Fn(Session) -> JsString>> })));
+    let mut this: Self = Session(::std::rc::Rc::new(::std::cell::RefCell::new(SessionInner { name: JsString::new(), renew: None })));
     this.0.borrow_mut().name = name;
     this.0.borrow_mut().renew = None::<::std::rc::Rc<dyn Fn(Session) -> JsString>>;
     return this;

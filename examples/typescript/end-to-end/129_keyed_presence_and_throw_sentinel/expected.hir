@@ -75,8 +75,8 @@ interned types
   t12 = Router
   t13 = fn(Router, String, String) -> None
   t14 = UnsupportedPathError
-  t15 = Unknown
-  t16 = Optional<String>
+  t15 = Optional<String>
+  t16 = Unknown
   t17 = Optional<Unknown>
   t18 = Optional<TrieNode>
   t19 = Optional<fn(List<String>) -> None>

@@ -5139,14 +5139,15 @@ impl<T> ::std::ops::Deref for SmeltFieldRead<'_, T> { type Target = T; fn deref(
 enum SmeltFieldWrite<'a, T> {
     Cell(::std::cell::RefMut<'a, T>),
     Converted(Option<T>, Option<Box<dyn FnOnce(T) + 'a>>),
+    Copied(Option<T>, &'a ::std::cell::Cell<T>),
 }
 #[allow(dead_code)]
 impl<'a, T> SmeltFieldWrite<'a, T> {
     fn converted(value: T, write_back: impl FnOnce(T) + 'a) -> Self { Self::Converted(Some(value), Some(Box::new(write_back))) }
 }
-impl<T> ::std::ops::Deref for SmeltFieldWrite<'_, T> { type Target = T; fn deref(&self) -> &T { match self { Self::Cell(guard) => guard, Self::Converted(value, _) => value.as_ref().expect("a field guard is read before its drop") } } }
-impl<T> ::std::ops::DerefMut for SmeltFieldWrite<'_, T> { fn deref_mut(&mut self) -> &mut T { match self { Self::Cell(guard) => guard, Self::Converted(value, _) => value.as_mut().expect("a field guard is written before its drop") } } }
-impl<T> Drop for SmeltFieldWrite<'_, T> { fn drop(&mut self) { if let Self::Converted(value, write_back) = self && let (Some(value), Some(write_back)) = (value.take(), write_back.take()) { write_back(value); } } }
+impl<T> ::std::ops::Deref for SmeltFieldWrite<'_, T> { type Target = T; fn deref(&self) -> &T { match self { Self::Cell(guard) => guard, Self::Converted(value, _) | Self::Copied(value, _) => value.as_ref().expect("a field guard is read before its drop") } } }
+impl<T> ::std::ops::DerefMut for SmeltFieldWrite<'_, T> { fn deref_mut(&mut self) -> &mut T { match self { Self::Cell(guard) => guard, Self::Converted(value, _) | Self::Copied(value, _) => value.as_mut().expect("a field guard is written before its drop") } } }
+impl<T> Drop for SmeltFieldWrite<'_, T> { fn drop(&mut self) { match self { Self::Cell(_) => {} Self::Converted(value, write_back) => { if let (Some(value), Some(write_back)) = (value.take(), write_back.take()) { write_back(value); } } Self::Copied(value, cell) => { if let Some(value) = value.take() { cell.set(value); } } } } }
 /// Store a value written through a view at a wider type than the object's
 /// field has (`{ n: number }` seen as `{ n: number | string }`, written a
 /// string): the field keeps its declared type, and the value is converted to
@@ -5163,20 +5164,6 @@ struct SmeltCodec<T> { erase: fn(T) -> SmeltUnknown, take: fn(SmeltUnknown) -> T
 impl<T> Clone for SmeltCodec<T> { fn clone(&self) -> Self { *self } }
 impl<T> Copy for SmeltCodec<T> {}
 impl<T: IntoSmeltUnknown + SmeltFromUnknown> Default for SmeltCodec<T> { fn default() -> Self { Self { erase: T::into_smelt_unknown, take: T::smelt_from_unknown } } }
-/// An access a placeholder for an object seen at other type arguments cannot
-/// answer: a callable slot over the class's parameters that takes its
-/// arguments by reference, an upcast or a conversion into an instantiation no
-/// view is built at. Reported instead of answering from the placeholder's
-/// empty record.
-#[allow(dead_code)]
-fn smelt_widened_view_storage(class: &str) -> ! { panic!("a `{class}` seen at other type arguments than it was built with cannot answer this access through its converting view") }
-/// Run a method's forward to a converting view out of line, so the method's
-/// direct path stays small enough to inline: a real cell only tests the
-/// `smelt_is_view` flag.
-#[cold]
-#[inline(never)]
-#[allow(dead_code)]
-fn smelt_widened_cold<R>(forward: impl FnOnce() -> R) -> R { forward() }
 
 /// Concatenate an erased `BlobPart` array into the bytes it contributes.
 fn smelt_blob_parts_bytes(parts: SmeltUnknown) -> Vec<u8> {
@@ -6059,7 +6046,11 @@ impl<T: SmeltFromUnknown + IntoSmeltUnknown> SmeltSharedErasure for T { fn smelt
 /// and not another object that says the same.
 fn smelt_is_linked(value: &SmeltUnknown, typed: &SmeltUnknown) -> bool {
     match (value, typed) {
-        (SmeltUnknown::Object(object), _) => object.store.is_live() || object.store.origin().is_some() || false,
+        (SmeltUnknown::Object(object), _) => {
+            if object.store.is_live() || object.store.origin().is_some() { return true; }
+            
+            false
+        }
         (SmeltUnknown::Array(array), SmeltUnknown::Array(list)) => array.live_view().is_some() || ::std::rc::Rc::ptr_eq(&array.values, &list.values),
         _ => true,
     }
@@ -6257,13 +6248,19 @@ fn smelt_unknown_structural_eq(left: &SmeltUnknown, right: &SmeltUnknown, seen: 
 /// Whether an erased object key is an OWN property for structural comparison.
 fn smelt_is_own_structural_key(key: impl SmeltJsText) -> bool { let key = key.as_js_str(); !key.eq_str_prefix("__smelt_proto:") && !key.eq_str_prefix("__smelt_method:") && !key.eq_str("__smelt_class") }
 
+/// Whether deep equality compares the property `key` of `object`, whose value is `value`.
+fn smelt_is_compared_property(object: &SmeltObject, key: &JsString, value: &SmeltUnknown) -> bool {
+    let of_error = key.eq_str("stack") || (key.eq_str("cause") && matches!(value, SmeltUnknown::Undefined));
+    smelt_is_own_structural_key(key) && !(of_error && object.contains_key("__smelt_error"))
+}
+
 fn smelt_object_structural_eq(left: &SmeltObject, right: &SmeltObject, seen: &mut ::std::collections::HashSet<(usize, usize)>) -> bool {
     if left.contains_key("__smelt_date") || right.contains_key("__smelt_date") { let left_date = smelt_unknown_date_value(&SmeltUnknown::Object(left.clone())); let right_date = smelt_unknown_date_value(&SmeltUnknown::Object(right.clone())); return left_date == right_date || (left_date.is_nan() && right_date.is_nan()); }
     if left.id == right.id { return true; }
     let key = (left.id, right.id);
     if !seen.insert(key) { return true; }
-    let left_entries = left.iter().filter(|(key, _)| smelt_is_own_structural_key(key)).collect::<Vec<_>>();
-    let right_own = right.iter().filter(|(key, _)| smelt_is_own_structural_key(key)).count();
+    let left_entries = left.iter().filter(|(key, value)| smelt_is_compared_property(left, key, value)).collect::<Vec<_>>();
+    let right_own = right.iter().filter(|(key, value)| smelt_is_compared_property(right, key, value)).count();
     if left_entries.len() != right_own { return false; }
     left_entries.into_iter().all(|(key, left_value)| right.get(&key).is_some_and(|right_value| smelt_unknown_structural_eq(&left_value, &right_value, seen)))
 }
@@ -6292,7 +6289,7 @@ fn smelt_unknown_stable_hash_key(value: &SmeltUnknown) -> u64 {
 
 fn smelt_object_structural_hash<H: ::std::hash::Hasher>(object: &SmeltObject, state: &mut H, seen: &mut ::std::collections::HashSet<usize>) {
     if !seen.insert(object.id) { 255_u8.hash(state); return; }
-    let mut entries = object.iter().filter(|(key, _)| smelt_is_own_structural_key(key)).collect::<Vec<_>>();
+    let mut entries = object.iter().filter(|(key, value)| smelt_is_compared_property(object, key, value)).collect::<Vec<_>>();
     entries.sort_by(|left, right| left.0.cmp(&right.0));
     entries.len().hash(state);
     for (key, value) in entries { key.hash(state); smelt_unknown_structural_hash(&value, state, seen); }
@@ -7773,6 +7770,8 @@ fn smelt_output_written(written: ::std::io::Result<()>, stderr: bool, console: b
 #[allow(dead_code)]
 struct Router(RouterSmeltView);
 #[allow(dead_code)]
+type RouterShared = ::std::cell::RefCell<RouterInner>;
+#[allow(dead_code)]
 struct RouterInner {
     name: JsString,
     add: ::std::rc::Rc<dyn Fn(JsString, JsString, JsString) -> ()>,
@@ -7793,7 +7792,7 @@ impl ::std::fmt::Debug for RouterInner {
     }
 }
 #[derive(Clone)]
-enum RouterSmeltView { Router(::std::rc::Rc<::std::cell::RefCell<RouterInner>>), TableRouter(::std::rc::Rc<::std::cell::RefCell<TableRouterInner>>) }
+enum RouterSmeltView { Router(::std::rc::Rc<RouterShared>), TableRouter(::std::rc::Rc<TableRouterShared>) }
 #[allow(dead_code, non_snake_case)]
 impl RouterSmeltView {
     fn name(&self) -> ::std::cell::Ref<'_, JsString> { match self { Self::Router(smelt_viewed) => ::std::cell::Ref::map(smelt_viewed.borrow(), |smelt_inner| &smelt_inner.name), Self::TableRouter(smelt_viewed) => ::std::cell::Ref::map(smelt_viewed.borrow(), |smelt_inner| &smelt_inner.name), } }
@@ -7821,7 +7820,7 @@ impl PartialEq for Router {
 smelt_key_by_erasure!(Router);
 impl Default for Router {
     fn default() -> Self {
-        Router(RouterSmeltView::Router(::std::rc::Rc::new(::std::cell::RefCell::new(RouterInner::default()))))
+        Router(RouterSmeltView::Router(::std::rc::Rc::new(RouterShared::default())))
     }
 }
 impl ::std::fmt::Debug for Router {
@@ -7900,7 +7899,9 @@ impl SmeltFromUnknown for Router {
 }
 
 #[allow(dead_code)]
-struct SmeltRecord24754b52e541c7b2(::std::rc::Rc<::std::cell::RefCell<SmeltRecord24754b52e541c7b2Inner>>);
+struct SmeltRecord24754b52e541c7b2(::std::rc::Rc<SmeltRecord24754b52e541c7b2Shared>);
+#[allow(dead_code)]
+type SmeltRecord24754b52e541c7b2Shared = ::std::cell::RefCell<SmeltRecord24754b52e541c7b2Inner>;
 #[derive(Debug, Default)]
 #[allow(dead_code)]
 struct SmeltRecord24754b52e541c7b2Inner {
@@ -7919,7 +7920,7 @@ impl PartialEq for SmeltRecord24754b52e541c7b2 {
 smelt_key_by_erasure!(SmeltRecord24754b52e541c7b2);
 impl Default for SmeltRecord24754b52e541c7b2 {
     fn default() -> Self {
-        SmeltRecord24754b52e541c7b2(::std::rc::Rc::new(::std::cell::RefCell::new(SmeltRecord24754b52e541c7b2Inner::default())))
+        SmeltRecord24754b52e541c7b2(::std::rc::Rc::new(SmeltRecord24754b52e541c7b2Shared::default()))
     }
 }
 impl ::std::fmt::Debug for SmeltRecord24754b52e541c7b2 {
@@ -7976,7 +7977,9 @@ impl SmeltFromUnknown for SmeltRecord24754b52e541c7b2 {
 }
 
 #[allow(dead_code)]
-struct TableRouter(::std::rc::Rc<::std::cell::RefCell<TableRouterInner>>);
+struct TableRouter(::std::rc::Rc<TableRouterShared>);
+#[allow(dead_code)]
+type TableRouterShared = ::std::cell::RefCell<TableRouterInner>;
 #[allow(dead_code)]
 struct TableRouterInner {
     name: JsString,
@@ -8012,7 +8015,7 @@ impl PartialEq for TableRouter {
 smelt_key_by_erasure!(TableRouter);
 impl Default for TableRouter {
     fn default() -> Self {
-        TableRouter(::std::rc::Rc::new(::std::cell::RefCell::new(TableRouterInner::default())))
+        TableRouter(::std::rc::Rc::new(TableRouterShared::default()))
     }
 }
 impl ::std::fmt::Debug for TableRouter {
@@ -8077,7 +8080,9 @@ impl SmeltFromUnknown for TableRouter {
 }
 
 #[allow(dead_code)]
-struct SmartRouter(::std::rc::Rc<::std::cell::RefCell<SmartRouterInner>>);
+struct SmartRouter(::std::rc::Rc<SmartRouterShared>);
+#[allow(dead_code)]
+type SmartRouterShared = ::std::cell::RefCell<SmartRouterInner>;
 #[allow(dead_code)]
 struct SmartRouterInner {
     name: JsString,
@@ -8114,7 +8119,7 @@ impl PartialEq for SmartRouter {
 smelt_key_by_erasure!(SmartRouter);
 impl Default for SmartRouter {
     fn default() -> Self {
-        SmartRouter(::std::rc::Rc::new(::std::cell::RefCell::new(SmartRouterInner::default())))
+        SmartRouter(::std::rc::Rc::new(SmartRouterShared::default()))
     }
 }
 impl ::std::fmt::Debug for SmartRouter {
@@ -8177,7 +8182,9 @@ impl SmeltFromUnknown for SmartRouter {
 }
 
 #[allow(dead_code)]
-struct App(::std::rc::Rc<::std::cell::RefCell<AppInner>>);
+struct App(::std::rc::Rc<AppShared>);
+#[allow(dead_code)]
+type AppShared = ::std::cell::RefCell<AppInner>;
 #[allow(dead_code)]
 struct AppInner {
     get: ::std::rc::Rc<dyn Fn(JsString) -> f64>,
@@ -8214,7 +8221,7 @@ impl PartialEq for App {
 smelt_key_by_erasure!(App);
 impl Default for App {
     fn default() -> Self {
-        App(::std::rc::Rc::new(::std::cell::RefCell::new(AppInner::default())))
+        App(::std::rc::Rc::new(AppShared::default()))
     }
 }
 impl ::std::fmt::Debug for App {
@@ -8524,7 +8531,7 @@ impl App {
     let mut _smelt_tmp_8: usize;
     let mut _smelt_tmp_9: bool;
     let mut _smelt_tmp_10: ::std::rc::Rc<dyn Fn(JsString) -> Result<f64, Box<dyn std::error::Error>>>;
-    let mut this: Self = App(::std::rc::Rc::new(::std::cell::RefCell::new(AppInner { get: { let smelt_default_callback: ::std::rc::Rc<dyn Fn(JsString) -> f64> = ::std::rc::Rc::new(move |smelt_arg0: JsString| -> f64 { 0.0 }); smelt_default_callback }, post: { let smelt_default_callback: ::std::rc::Rc<dyn Fn(JsString) -> f64> = ::std::rc::Rc::new(move |smelt_arg0: JsString| -> f64 { 0.0 }); smelt_default_callback }, _routes: None::<SmeltList<JsString>> })));
+    let mut this: Self = App(::std::rc::Rc::new(::std::cell::RefCell::new(AppInner { get: { let smelt_default_callback: ::std::rc::Rc<dyn Fn(JsString) -> f64> = ::std::rc::Rc::new(move |smelt_arg0: JsString| -> f64 { 0.0 }); smelt_default_callback }, post: { let smelt_default_callback: ::std::rc::Rc<dyn Fn(JsString) -> f64> = ::std::rc::Rc::new(move |smelt_arg0: JsString| -> f64 { 0.0 }); smelt_default_callback }, _routes: None })));
     let _smelt_tmp_3: SmeltList<JsString> = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![]; smelt_list_items });
     this.0.borrow_mut()._routes = Some(_smelt_tmp_3);
     let _smelt_tmp_4: SmeltList<JsString> = SMELT_GLOBAL_SMELT_IDENTITY__VERBS_0.with(|smelt_value| smelt_value.borrow().clone());

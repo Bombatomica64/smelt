@@ -1967,7 +1967,7 @@ fn main() {
 
 impl Bag {
     fn new() -> Self {
-    let this: Self = Bag(::std::rc::Rc::new(::std::cell::RefCell::new(BagInner { prepared: None::<SmeltHeaders>, current: None::<SmeltHeaders> })));
+    let this: Self = Bag(::std::rc::Rc::new(::std::cell::RefCell::new(BagInner { prepared: None, current: None })));
     return this;
     }
     fn write(&self, name: JsString, value: JsString) -> () {

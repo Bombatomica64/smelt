@@ -1720,7 +1720,6 @@ fn smelt_finish_reference_view(id: usize, view: SmeltObject, entries: Vec<(Strin
 struct SmeltFunctionIdentityState {
     length: ::std::cell::Cell<Option<f64>>,
     name: ::std::cell::RefCell<Option<String>>,
-    kind: ::std::cell::Cell<Option<&'static str>>,
     properties: ::std::cell::RefCell<Option<SmeltObject>>,
     constructor: ::std::cell::Cell<bool>,
 }
@@ -1736,8 +1735,6 @@ impl SmeltFunctionIdentity {
     fn constructor() -> Self { let identity = Self::default(); identity.0.constructor.set(true); identity }
     #[allow(dead_code)]
     fn named(self, name: &str) -> Self { *self.0.name.borrow_mut() = Some(name.to_owned()); self }
-    #[allow(dead_code)]
-    fn of_kind(self, kind: &'static str) -> Self { self.0.kind.set(Some(kind)); self }
 }
 
 impl PartialEq for SmeltFunctionIdentity {
@@ -1911,26 +1908,6 @@ fn smelt_register_function_name_once<T: ?Sized + 'static>(function: &::std::rc::
 #[allow(dead_code)]
 fn smelt_callable_name_or<F: ?Sized>(function: &::std::rc::Rc<F>, fallback: &str) -> String { smelt_read_callable(function, |meta| meta.identity.as_ref().and_then(|identity| identity.0.name.borrow().clone())).unwrap_or_else(|| fallback.to_owned()) }
 
-/// Record `name` as the `Function.prototype.name` of `function`, unless it has
-/// one already; answers `function`.
-fn smelt_named_function<F: ?Sized + 'static>(function: ::std::rc::Rc<F>, name: impl AsRef<str>) -> ::std::rc::Rc<F> {
-    smelt_register_function_name_once(&function, name.as_ref());
-    function
-}
-
-/// Record that `console.log` prints `function` as a `kind` (`AsyncFunction`);
-/// answers `function`.
-fn smelt_function_of_kind<F: ?Sized + 'static>(kind: &'static str, function: ::std::rc::Rc<F>) -> ::std::rc::Rc<F> {
-    smelt_canonical_function_identity(&function).0.kind.set(Some(kind));
-    function
-}
-
-/// The `Function.prototype.name` recorded for the function `function` points
-/// into, or `""` (an anonymous function's name) when none is.
-fn smelt_typed_function_name<F: ?Sized>(function: &F) -> String {
-    let key = ::std::ptr::from_ref(function).cast::<()>() as usize;
-    SMELT_CALLABLES.with(|table| table.borrow().get(key).and_then(|meta| meta.identity.as_ref()).and_then(|identity| identity.0.name.borrow().clone())).unwrap_or_default()
-}
 /// Stamp the live host value an erased record was made from into its origin slot.
 #[allow(dead_code)]
 fn smelt_with_host_origin<T: 'static>(erased: SmeltUnknown, origin: T) -> SmeltUnknown {
@@ -4909,13 +4886,19 @@ fn smelt_unknown_structural_eq(left: &SmeltUnknown, right: &SmeltUnknown, seen: 
 /// Whether an erased object key is an OWN property for structural comparison.
 fn smelt_is_own_structural_key(key: impl SmeltJsText) -> bool { let key = key.as_js_str(); !key.eq_str_prefix("__smelt_proto:") && !key.eq_str_prefix("__smelt_method:") && !key.eq_str("__smelt_class") }
 
+/// Whether deep equality compares the property `key` of `object`, whose value is `value`.
+fn smelt_is_compared_property(object: &SmeltObject, key: &JsString, value: &SmeltUnknown) -> bool {
+    let of_error = key.eq_str("stack") || (key.eq_str("cause") && matches!(value, SmeltUnknown::Undefined));
+    smelt_is_own_structural_key(key) && !(of_error && object.contains_key("__smelt_error"))
+}
+
 fn smelt_object_structural_eq(left: &SmeltObject, right: &SmeltObject, seen: &mut ::std::collections::HashSet<(usize, usize)>) -> bool {
     if left.contains_key("__smelt_date") || right.contains_key("__smelt_date") { let left_date = smelt_unknown_date_value(&SmeltUnknown::Object(left.clone())); let right_date = smelt_unknown_date_value(&SmeltUnknown::Object(right.clone())); return left_date == right_date || (left_date.is_nan() && right_date.is_nan()); }
     if left.id == right.id { return true; }
     let key = (left.id, right.id);
     if !seen.insert(key) { return true; }
-    let left_entries = left.iter().filter(|(key, _)| smelt_is_own_structural_key(key)).collect::<Vec<_>>();
-    let right_own = right.iter().filter(|(key, _)| smelt_is_own_structural_key(key)).count();
+    let left_entries = left.iter().filter(|(key, value)| smelt_is_compared_property(left, key, value)).collect::<Vec<_>>();
+    let right_own = right.iter().filter(|(key, value)| smelt_is_compared_property(right, key, value)).count();
     if left_entries.len() != right_own { return false; }
     left_entries.into_iter().all(|(key, left_value)| right.get(&key).is_some_and(|right_value| smelt_unknown_structural_eq(&left_value, &right_value, seen)))
 }
@@ -4944,7 +4927,7 @@ fn smelt_unknown_stable_hash_key(value: &SmeltUnknown) -> u64 {
 
 fn smelt_object_structural_hash<H: ::std::hash::Hasher>(object: &SmeltObject, state: &mut H, seen: &mut ::std::collections::HashSet<usize>) {
     if !seen.insert(object.id) { 255_u8.hash(state); return; }
-    let mut entries = object.iter().filter(|(key, _)| smelt_is_own_structural_key(key)).collect::<Vec<_>>();
+    let mut entries = object.iter().filter(|(key, value)| smelt_is_compared_property(object, key, value)).collect::<Vec<_>>();
     entries.sort_by(|left, right| left.0.cmp(&right.0));
     entries.len().hash(state);
     for (key, value) in entries { key.hash(state); smelt_unknown_structural_hash(&value, state, seen); }
@@ -6639,10 +6622,6 @@ pub(crate) fn read_at(target: &SmeltDataView, offset: f64) -> JsString {
     let _smelt_tmp_8: JsString;
     let _smelt_tmp_9: SmeltError;
     let _smelt_tmp_10: JsString;
-    let _smelt_tmp_11: SmeltUnknown;
-    let _smelt_tmp_12: SmeltUnknown;
-    let _smelt_tmp_13: SmeltUnknown;
-    let _smelt_tmp_14: SmeltUnknown;
     let smelt_outcome = match smelt_catch_panic(|| smelt_data_view_get_throwing(&target.clone(), SmeltTypedArrayKind::Int16, (offset) as f64, false)) {
         Ok(Ok(__smelt_value)) => Ok(__smelt_value),
         Ok(Err(__smelt_error)) => Err(smelt_thrown_value(&*__smelt_error)),
@@ -6658,14 +6637,10 @@ pub(crate) fn read_at(target: &SmeltDataView, offset: f64) -> JsString {
     _smelt_tmp_5 = matches!(&error, SmeltUnknown::Object(smelt_value) if matches!(smelt_value.get("__smelt_error"), Some(SmeltUnknown::String(smelt_error_class)) if smelt_error_class == "RangeError"));
     if _smelt_tmp_5 {
     _smelt_tmp_6 = <SmeltError as SmeltFromUnknown>::smelt_from_unknown(error.clone());
-    _smelt_tmp_14 = _smelt_tmp_6.clone().into_smelt_unknown();
-    _smelt_tmp_13 = smelt_get_unknown_field(&_smelt_tmp_14, "name");
-    _smelt_tmp_7 = smelt_text!("E:").clone() + &match _smelt_tmp_13.clone() { SmeltUnknown::String(smelt_text) => smelt_text, smelt_value => JsString::from(match smelt_value {   SmeltUnknown::Object(smelt_value) if smelt_host_buffer_is_view(&SmeltUnknown::Object(smelt_value.clone())) => smelt_host_buffer_elements(&SmeltUnknown::Object(smelt_value)).unwrap_or_default().into_iter().map(|smelt_element| match smelt_element { SmeltUnknown::Number(smelt_element) => smelt_element.to_string(), _ => String::new() }).collect::<Vec<_>>().join(","), SmeltUnknown::Null => "null".to_owned(), SmeltUnknown::Undefined => "undefined".to_owned(), SmeltUnknown::Bool(smelt_value) => smelt_value.to_string(), SmeltUnknown::Number(smelt_value) => smelt_number_to_string(smelt_value), SmeltUnknown::String(smelt_value) => smelt_value.to_string(), SmeltUnknown::Symbol(smelt_value) => smelt_symbol_to_string(&smelt_value), SmeltUnknown::Object(smelt_value) if smelt_value.contains_key("__smelt_regexp") => smelt_regexp_literal(&smelt_value), SmeltUnknown::Array(smelt_values) => smelt_erased_to_js_string(&SmeltUnknown::Array(smelt_values)).to_string_lossy(), SmeltUnknown::Object(smelt_object) => smelt_erased_object_to_string(&smelt_object), SmeltUnknown::Function(_) => "function () { [native code] }".to_owned(), SmeltUnknown::Promise(_) => "[object Promise]".to_owned() }) };
+    _smelt_tmp_7 = smelt_text!("E:").clone() + &JsString::from(_smelt_tmp_6.name());
     _smelt_tmp_8 = _smelt_tmp_7 + smelt_text!(":");
     _smelt_tmp_9 = <SmeltError as SmeltFromUnknown>::smelt_from_unknown(error);
-    _smelt_tmp_12 = _smelt_tmp_9.clone().into_smelt_unknown();
-    _smelt_tmp_11 = smelt_get_unknown_field(&_smelt_tmp_12, "message");
-    _smelt_tmp_10 = _smelt_tmp_8 + &match _smelt_tmp_11.clone() { SmeltUnknown::String(smelt_text) => smelt_text, smelt_value => JsString::from(match smelt_value {   SmeltUnknown::Object(smelt_value) if smelt_host_buffer_is_view(&SmeltUnknown::Object(smelt_value.clone())) => smelt_host_buffer_elements(&SmeltUnknown::Object(smelt_value)).unwrap_or_default().into_iter().map(|smelt_element| match smelt_element { SmeltUnknown::Number(smelt_element) => smelt_element.to_string(), _ => String::new() }).collect::<Vec<_>>().join(","), SmeltUnknown::Null => "null".to_owned(), SmeltUnknown::Undefined => "undefined".to_owned(), SmeltUnknown::Bool(smelt_value) => smelt_value.to_string(), SmeltUnknown::Number(smelt_value) => smelt_number_to_string(smelt_value), SmeltUnknown::String(smelt_value) => smelt_value.to_string(), SmeltUnknown::Symbol(smelt_value) => smelt_symbol_to_string(&smelt_value), SmeltUnknown::Object(smelt_value) if smelt_value.contains_key("__smelt_regexp") => smelt_regexp_literal(&smelt_value), SmeltUnknown::Array(smelt_values) => smelt_erased_to_js_string(&SmeltUnknown::Array(smelt_values)).to_string_lossy(), SmeltUnknown::Object(smelt_object) => smelt_erased_object_to_string(&smelt_object), SmeltUnknown::Function(_) => "function () { [native code] }".to_owned(), SmeltUnknown::Promise(_) => "[object Promise]".to_owned() }) };
+    _smelt_tmp_10 = _smelt_tmp_8 + &JsString::from(_smelt_tmp_9.message());
     return _smelt_tmp_10;
     } else {
     return smelt_text!("E:unexpected").clone();
@@ -6678,8 +6653,6 @@ pub(crate) fn write_at(target: &SmeltDataView, offset: f64) -> JsString {
     let _smelt_tmp_4: bool;
     let _smelt_tmp_5: SmeltError;
     let _smelt_tmp_6: JsString;
-    let _smelt_tmp_7: SmeltUnknown;
-    let _smelt_tmp_8: SmeltUnknown;
     let smelt_outcome = match smelt_catch_panic(|| smelt_data_view_set_throwing(&target.clone(), SmeltTypedArrayKind::Int32, (offset) as f64, 7.0, false)) {
         Ok(Ok(__smelt_value)) => Ok(__smelt_value),
         Ok(Err(__smelt_error)) => Err(smelt_thrown_value(&*__smelt_error)),
@@ -6694,9 +6667,7 @@ pub(crate) fn write_at(target: &SmeltDataView, offset: f64) -> JsString {
     _smelt_tmp_4 = matches!(&error, SmeltUnknown::Object(smelt_value) if matches!(smelt_value.get("__smelt_error"), Some(SmeltUnknown::String(smelt_error_class)) if smelt_error_class == "RangeError"));
     if _smelt_tmp_4 {
     _smelt_tmp_5 = <SmeltError as SmeltFromUnknown>::smelt_from_unknown(error);
-    _smelt_tmp_8 = _smelt_tmp_5.clone().into_smelt_unknown();
-    _smelt_tmp_7 = smelt_get_unknown_field(&_smelt_tmp_8, "name");
-    _smelt_tmp_6 = smelt_text!("E:").clone() + &match _smelt_tmp_7.clone() { SmeltUnknown::String(smelt_text) => smelt_text, smelt_value => JsString::from(match smelt_value {   SmeltUnknown::Object(smelt_value) if smelt_host_buffer_is_view(&SmeltUnknown::Object(smelt_value.clone())) => smelt_host_buffer_elements(&SmeltUnknown::Object(smelt_value)).unwrap_or_default().into_iter().map(|smelt_element| match smelt_element { SmeltUnknown::Number(smelt_element) => smelt_element.to_string(), _ => String::new() }).collect::<Vec<_>>().join(","), SmeltUnknown::Null => "null".to_owned(), SmeltUnknown::Undefined => "undefined".to_owned(), SmeltUnknown::Bool(smelt_value) => smelt_value.to_string(), SmeltUnknown::Number(smelt_value) => smelt_number_to_string(smelt_value), SmeltUnknown::String(smelt_value) => smelt_value.to_string(), SmeltUnknown::Symbol(smelt_value) => smelt_symbol_to_string(&smelt_value), SmeltUnknown::Object(smelt_value) if smelt_value.contains_key("__smelt_regexp") => smelt_regexp_literal(&smelt_value), SmeltUnknown::Array(smelt_values) => smelt_erased_to_js_string(&SmeltUnknown::Array(smelt_values)).to_string_lossy(), SmeltUnknown::Object(smelt_object) => smelt_erased_object_to_string(&smelt_object), SmeltUnknown::Function(_) => "function () { [native code] }".to_owned(), SmeltUnknown::Promise(_) => "[object Promise]".to_owned() }) };
+    _smelt_tmp_6 = smelt_text!("E:").clone() + &JsString::from(_smelt_tmp_5.name());
     return _smelt_tmp_6;
     } else {
     return smelt_text!("E:unexpected").clone();
@@ -6714,8 +6685,6 @@ pub(crate) fn read_wide(target: &SmeltDataView, width: f64) -> JsString {
     let _smelt_tmp_11: bool;
     let _smelt_tmp_12: SmeltError;
     let _smelt_tmp_13: JsString;
-    let _smelt_tmp_14: SmeltUnknown;
-    let _smelt_tmp_15: SmeltUnknown;
     _smelt_tmp_3 = width == 2.0;
     let error;
     'smelt_try_2: {
@@ -6769,9 +6738,7 @@ pub(crate) fn read_wide(target: &SmeltDataView, width: f64) -> JsString {
     _smelt_tmp_11 = matches!(&error, SmeltUnknown::Object(smelt_value) if matches!(smelt_value.get("__smelt_error"), Some(SmeltUnknown::String(smelt_error_class)) if smelt_error_class == "RangeError"));
     if _smelt_tmp_11 {
     _smelt_tmp_12 = <SmeltError as SmeltFromUnknown>::smelt_from_unknown(error);
-    _smelt_tmp_15 = _smelt_tmp_12.clone().into_smelt_unknown();
-    _smelt_tmp_14 = smelt_get_unknown_field(&_smelt_tmp_15, "name");
-    _smelt_tmp_13 = smelt_text!("E:").clone() + &match _smelt_tmp_14.clone() { SmeltUnknown::String(smelt_text) => smelt_text, smelt_value => JsString::from(match smelt_value {   SmeltUnknown::Object(smelt_value) if smelt_host_buffer_is_view(&SmeltUnknown::Object(smelt_value.clone())) => smelt_host_buffer_elements(&SmeltUnknown::Object(smelt_value)).unwrap_or_default().into_iter().map(|smelt_element| match smelt_element { SmeltUnknown::Number(smelt_element) => smelt_element.to_string(), _ => String::new() }).collect::<Vec<_>>().join(","), SmeltUnknown::Null => "null".to_owned(), SmeltUnknown::Undefined => "undefined".to_owned(), SmeltUnknown::Bool(smelt_value) => smelt_value.to_string(), SmeltUnknown::Number(smelt_value) => smelt_number_to_string(smelt_value), SmeltUnknown::String(smelt_value) => smelt_value.to_string(), SmeltUnknown::Symbol(smelt_value) => smelt_symbol_to_string(&smelt_value), SmeltUnknown::Object(smelt_value) if smelt_value.contains_key("__smelt_regexp") => smelt_regexp_literal(&smelt_value), SmeltUnknown::Array(smelt_values) => smelt_erased_to_js_string(&SmeltUnknown::Array(smelt_values)).to_string_lossy(), SmeltUnknown::Object(smelt_object) => smelt_erased_object_to_string(&smelt_object), SmeltUnknown::Function(_) => "function () { [native code] }".to_owned(), SmeltUnknown::Promise(_) => "[object Promise]".to_owned() }) };
+    _smelt_tmp_13 = smelt_text!("E:").clone() + &JsString::from(_smelt_tmp_12.name());
     return _smelt_tmp_13;
     } else {
     return smelt_text!("E:unexpected").clone();
@@ -6783,8 +6750,6 @@ pub(crate) fn read_byte(target: &SmeltDataView, offset: f64) -> JsString {
     let _smelt_tmp_5: bool;
     let _smelt_tmp_6: SmeltError;
     let _smelt_tmp_7: JsString;
-    let _smelt_tmp_8: SmeltUnknown;
-    let _smelt_tmp_9: SmeltUnknown;
     let smelt_outcome = match smelt_catch_panic(|| smelt_data_view_get_throwing(&target.clone(), SmeltTypedArrayKind::Uint8, (offset) as f64, false)) {
         Ok(Ok(__smelt_value)) => Ok(__smelt_value),
         Ok(Err(__smelt_error)) => Err(smelt_thrown_value(&*__smelt_error)),
@@ -6800,9 +6765,7 @@ pub(crate) fn read_byte(target: &SmeltDataView, offset: f64) -> JsString {
     _smelt_tmp_5 = matches!(&error, SmeltUnknown::Object(smelt_value) if matches!(smelt_value.get("__smelt_error"), Some(SmeltUnknown::String(smelt_error_class)) if smelt_error_class == "RangeError"));
     if _smelt_tmp_5 {
     _smelt_tmp_6 = <SmeltError as SmeltFromUnknown>::smelt_from_unknown(error);
-    _smelt_tmp_9 = _smelt_tmp_6.clone().into_smelt_unknown();
-    _smelt_tmp_8 = smelt_get_unknown_field(&_smelt_tmp_9, "name");
-    _smelt_tmp_7 = smelt_text!("E:").clone() + &match _smelt_tmp_8.clone() { SmeltUnknown::String(smelt_text) => smelt_text, smelt_value => JsString::from(match smelt_value {   SmeltUnknown::Object(smelt_value) if smelt_host_buffer_is_view(&SmeltUnknown::Object(smelt_value.clone())) => smelt_host_buffer_elements(&SmeltUnknown::Object(smelt_value)).unwrap_or_default().into_iter().map(|smelt_element| match smelt_element { SmeltUnknown::Number(smelt_element) => smelt_element.to_string(), _ => String::new() }).collect::<Vec<_>>().join(","), SmeltUnknown::Null => "null".to_owned(), SmeltUnknown::Undefined => "undefined".to_owned(), SmeltUnknown::Bool(smelt_value) => smelt_value.to_string(), SmeltUnknown::Number(smelt_value) => smelt_number_to_string(smelt_value), SmeltUnknown::String(smelt_value) => smelt_value.to_string(), SmeltUnknown::Symbol(smelt_value) => smelt_symbol_to_string(&smelt_value), SmeltUnknown::Object(smelt_value) if smelt_value.contains_key("__smelt_regexp") => smelt_regexp_literal(&smelt_value), SmeltUnknown::Array(smelt_values) => smelt_erased_to_js_string(&SmeltUnknown::Array(smelt_values)).to_string_lossy(), SmeltUnknown::Object(smelt_object) => smelt_erased_object_to_string(&smelt_object), SmeltUnknown::Function(_) => "function () { [native code] }".to_owned(), SmeltUnknown::Promise(_) => "[object Promise]".to_owned() }) };
+    _smelt_tmp_7 = smelt_text!("E:").clone() + &JsString::from(_smelt_tmp_6.name());
     return _smelt_tmp_7;
     } else {
     return smelt_text!("E:unexpected").clone();
@@ -6848,8 +6811,6 @@ pub(crate) fn propagated(target: &SmeltDataView) -> JsString {
     let _smelt_tmp_4: bool;
     let _smelt_tmp_5: SmeltError;
     let _smelt_tmp_6: JsString;
-    let _smelt_tmp_7: SmeltUnknown;
-    let _smelt_tmp_8: SmeltUnknown;
     let smelt_outcome = match smelt_catch_panic(|| uncaught(target)) {
         Ok(Ok(__smelt_value)) => Ok(__smelt_value),
         Ok(Err(__smelt_error)) => Err(smelt_thrown_value(&*__smelt_error)),
@@ -6865,9 +6826,7 @@ pub(crate) fn propagated(target: &SmeltDataView) -> JsString {
     _smelt_tmp_4 = matches!(&error, SmeltUnknown::Object(smelt_value) if matches!(smelt_value.get("__smelt_error"), Some(SmeltUnknown::String(smelt_error_class)) if smelt_error_class == "RangeError"));
     if _smelt_tmp_4 {
     _smelt_tmp_5 = <SmeltError as SmeltFromUnknown>::smelt_from_unknown(error);
-    _smelt_tmp_8 = _smelt_tmp_5.clone().into_smelt_unknown();
-    _smelt_tmp_7 = smelt_get_unknown_field(&_smelt_tmp_8, "name");
-    _smelt_tmp_6 = smelt_text!("E:").clone() + &match _smelt_tmp_7.clone() { SmeltUnknown::String(smelt_text) => smelt_text, smelt_value => JsString::from(match smelt_value {   SmeltUnknown::Object(smelt_value) if smelt_host_buffer_is_view(&SmeltUnknown::Object(smelt_value.clone())) => smelt_host_buffer_elements(&SmeltUnknown::Object(smelt_value)).unwrap_or_default().into_iter().map(|smelt_element| match smelt_element { SmeltUnknown::Number(smelt_element) => smelt_element.to_string(), _ => String::new() }).collect::<Vec<_>>().join(","), SmeltUnknown::Null => "null".to_owned(), SmeltUnknown::Undefined => "undefined".to_owned(), SmeltUnknown::Bool(smelt_value) => smelt_value.to_string(), SmeltUnknown::Number(smelt_value) => smelt_number_to_string(smelt_value), SmeltUnknown::String(smelt_value) => smelt_value.to_string(), SmeltUnknown::Symbol(smelt_value) => smelt_symbol_to_string(&smelt_value), SmeltUnknown::Object(smelt_value) if smelt_value.contains_key("__smelt_regexp") => smelt_regexp_literal(&smelt_value), SmeltUnknown::Array(smelt_values) => smelt_erased_to_js_string(&SmeltUnknown::Array(smelt_values)).to_string_lossy(), SmeltUnknown::Object(smelt_object) => smelt_erased_object_to_string(&smelt_object), SmeltUnknown::Function(_) => "function () { [native code] }".to_owned(), SmeltUnknown::Promise(_) => "[object Promise]".to_owned() }) };
+    _smelt_tmp_6 = smelt_text!("E:").clone() + &JsString::from(_smelt_tmp_5.name());
     return _smelt_tmp_6;
     } else {
     return smelt_text!("E:unexpected").clone();
