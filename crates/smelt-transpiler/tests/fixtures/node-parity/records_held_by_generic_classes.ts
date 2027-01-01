@@ -3,12 +3,19 @@ interface Box<V> { value: V }
 interface Page<V> { boxes: Box<V>[]; top?: Box<V> }
 interface Lens<V> { own: V; map(x: V): V; each?(x: V[]): void }
 
+class Holder<V> {
+  value: V;
+  constructor(value: V) { this.value = value; }
+}
+
 // What its functions give: a record, a list, a list of records and its own kind.
 interface Giver<V> {
   own: V;
   box: () => Box<V>;
   maybe: () => Box<V> | undefined;
   list: () => V[];
+  some: () => V[] | undefined;
+  held: () => Holder<V>;
   boxes: () => Box<V>[];
   next?: () => Giver<V>;
 }
@@ -25,6 +32,9 @@ function give(store: Store<unknown>): void {
   giver.box().value = "box";
   giver.maybe()!.value = "maybe";
   giver.list().push("list");
+  giver.some()!.push("some");
+  giver.held().value = "held";
+  console.log(giver.held() === giver.held());
   giver.boxes()[0]!.value = "item";
   giver.boxes().push({ value: "pushed" });
   const next = giver.next!();
@@ -37,8 +47,10 @@ function makeGiver(own: string, next?: () => Giver<string>): Giver<string> {
   const box: Box<string> = { value: own };
   const maybe: Box<string> = { value: own };
   const list = [own];
+  const some = [own];
+  const held = new Holder(own);
   const boxes: Box<string>[] = [{ value: own }];
-  return { own, box: () => box, maybe: () => maybe, list: () => list, boxes: () => boxes, next };
+  return { own, box: () => box, maybe: () => maybe, list: () => list, some: () => some, held: () => held, boxes: () => boxes, next };
 }
 
 // The record's functions take and give the values of the class's own type.
@@ -74,4 +86,5 @@ const giver = makeGiver("a", () => middle);
 store.giver = giver;
 give(store);
 console.log(giver.box().value, giver.maybe()!.value, giver.list().join(), JSON.stringify(giver.boxes()));
+console.log(giver.some()!.join(), giver.held().value);
 console.log(giver.own, middle.own, last.own, store.giver === giver);

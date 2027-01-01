@@ -1306,12 +1306,15 @@ fn is_generic(mir: &Mir, name: Symbol) -> bool {
 /// Move into `edges` every pair of `open` one of whose records is shared for
 /// another reason, or through a pair already in `edges`; the others are
 /// answered as copies.
+///
+/// A record of `held`, those a generic class holds, that is seen as another is shares the
+/// records its functions give: the view of the class hands on each as the one it is.
 fn settle_open_edges(
     mir: &Mir,
     edges: &mut BTreeSet<(usize, usize)>,
     mut open: BTreeSet<(usize, usize)>,
     name_at: &impl Fn(usize) -> Option<Symbol>,
-    others: &OtherNames,
+    (others, held): (&OtherNames, &HashSet<Symbol>),
 ) -> HashSet<(Symbol, Symbol)> {
     if open.is_empty() {
         return HashSet::new();
@@ -1332,7 +1335,12 @@ fn settle_open_edges(
             break;
         }
         for (from, to) in views {
-            shared.extend([name_at(from), name_at(to)].into_iter().flatten());
+            for name in [name_at(from), name_at(to)].into_iter().flatten() {
+                shared.insert(name);
+                if held.contains(&name) {
+                    shared.extend(crate::class_widening::given_records(mir, [name]));
+                }
+            }
             edges.insert((from, to));
         }
     }
@@ -1616,9 +1624,11 @@ impl StructuralViews {
         crate::classify::for_each_value_flow_into_parts(mir, &mut see_flow);
         for_each_generic_closure_flow(mir, &mut see_flow);
         // A view of a generic class sees the records in its fields so too.
+        let class_records = crate::class_widening::viewed_records(mir);
         open_edges.extend(
-            crate::class_widening::viewed_records(mir)
-                .into_iter()
+            class_records
+                .iter()
+                .copied()
                 .filter(|record| wrapped.contains(record))
                 .filter_map(|record| position.get(&record).map(|index| (*index, *index))),
         );
@@ -1634,7 +1644,13 @@ impl StructuralViews {
             open_edges.remove(&refused);
         }
         let other_names = OtherNames::of(mir);
-        let copies = settle_open_edges(mir, &mut edges, open_edges, &name_at, &other_names);
+        let copies = settle_open_edges(
+            mir,
+            &mut edges,
+            open_edges,
+            &name_at,
+            (&other_names, &class_records),
+        );
         let records = nested::Records {
             mir,
             order: &order,
