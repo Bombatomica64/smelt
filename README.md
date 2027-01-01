@@ -261,7 +261,7 @@ sandbox and never runs in the generated program. Detail lives in:
 | `smelt-runtime` | Source of truth for the runtime code inlined into every generated crate. |
 | `smelt-stdlib` | Standard-library mapping metadata and diagnostic categories shared across frontends. |
 | `smelt-transpiler` | The `smelt` binary: manifest handling, lowering orchestration, reports. |
-| `smelt-parity-tests` | The parity suites and command-line tests of `smelt-transpiler` built without the compiler, for the edit loop (`scripts/parity.sh`). `scripts/parity.sh changed` runs the tests that show what an edit changed in the generated programs. |
+| `smelt-parity-tests` | The parity suites and command-line tests of `smelt-transpiler` built without the compiler, for the edit loop (`scripts/parity.sh`). `scripts/parity.sh changed` runs the tests that an edit of the compiler or of the runtime can break, and says what it leaves to CI. |
 | `smelt-gui` | GPUI desktop playground: edit TypeScript or Python and watch the Rust output. |
 
 The [architecture map](docs/architecture/index.html) shows where each concern

@@ -3147,11 +3147,15 @@ name = "smelt-parity-tests"
 version = "0.1.1"
 dependencies = [
  "hex",
+ "nix",
+ "object",
+ "proc-macro2",
  "serde",
  "serde_json",
  "sha2 0.11.1",
  "smelt-specialize",
  "smelt-stdlib",
+ "syn 2.0.119",
  "workspace-hack",
 ]
 
@@ -3253,6 +3257,7 @@ dependencies = [
  "smelt-frontend-ts",
  "smelt-hir",
  "smelt-mir",
+ "smelt-parity-tests",
  "smelt-specialize",
  "smelt-stdlib",
  "smelt-ts-model",
