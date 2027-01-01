@@ -29,3 +29,17 @@ fn keys_of_a_generic_record_copy() -> TestResult {
 fn record_at_wider_type_parameter() -> TestResult {
     verify_node_parity("record_at_wider_type_parameter")
 }
+
+/// `structuredClone` of a record with a getter and a `null` beside values nothing
+/// clones. Only the types a clone may reach have a copy of their own.
+///
+/// Planted: every record of the program.
+#[test]
+fn clones_next_to_others() -> TestResult {
+    let source = crate::verified_program("clones_next_to_others", &[])?;
+    crate::common::ensure(
+        source.contains("SmeltStructuredClone for Box")
+            && !source.contains("SmeltStructuredClone for Counter"),
+        "a clone of a record nothing clones",
+    )
+}

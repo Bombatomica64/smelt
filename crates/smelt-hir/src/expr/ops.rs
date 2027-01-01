@@ -1732,25 +1732,31 @@ impl ByteArrayOp {
     }
 }
 
-/// A directly lowered `AbortSignal` STATIC.
+/// An operation of `AbortController` or `AbortSignal`.
 ///
-/// The two class-side members, which build a signal rather than reading one.
-/// Neither takes a receiver — `AbortSignal` is a constructor used as a
-/// namespace here — so the shape is the arguments alone, like
-/// [`CryptoOp`]'s.
-///
-/// The instance members (`aborted`, `reason`, `addEventListener`,
-/// `throwIfAborted`, ...) are deliberately absent: they are read off the
-/// signal RECORD and bound by the `smelt_abort_method` runtime helper, which
-/// is what lets an optional-chained `signal?.addEventListener(..)` resolve
-/// them. Giving them HIR nodes would mean two dispatch paths for one surface.
+/// The methods of an instance take it as their first argument. Its properties
+/// (`signal`, `aborted`, `reason`) are ordinary reads (`smelt_stdlib::host_data_property`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-pub enum AbortSignalOp {
+pub enum AbortOp {
+    /// `new AbortController()`.
+    Controller,
+    /// `controller.abort(reason?)`.
+    Fire,
     /// `AbortSignal.abort(reason?)`: a signal that is already aborted.
-    Abort,
+    Aborted,
     /// `AbortSignal.timeout(ms)`: a signal that aborts after `ms`, with the
     /// spec's `TimeoutError` reason.
     Timeout,
+    /// `AbortSignal.any(signals)`: a signal that aborts when the first of them does.
+    Any,
+    /// `signal.addEventListener(kind, listener)`.
+    Listen,
+    /// `signal.removeEventListener(kind, listener)`.
+    Unlisten,
+    /// `signal.dispatchEvent(event)`.
+    Dispatch,
+    /// `signal.throwIfAborted()`: throws the reason itself.
+    Check,
 }
 
 /// A directly lowered `WebCrypto` member.

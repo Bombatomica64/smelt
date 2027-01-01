@@ -221,13 +221,10 @@ impl ModuleBuilder<'_> {
 
     /// Whether `ty` holds an unevaluated indexed access anywhere.
     pub(in crate::lowering) fn mentions_indexed_access(&self, ty: TypeId) -> bool {
-        match self.ctx.krate.types.get(ty) {
-            Some(Type::IndexedAccess { .. }) => true,
-            Some(other) => other
-                .children()
-                .any(|child| self.mentions_indexed_access(child)),
-            None => false,
-        }
+        self.ctx
+            .krate
+            .types
+            .holds(ty, |kind| matches!(kind, Type::IndexedAccess { .. }))
     }
 
     /// The property keys the literal arguments of a call fix: for each

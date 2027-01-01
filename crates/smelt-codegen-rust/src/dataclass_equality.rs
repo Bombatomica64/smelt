@@ -18,7 +18,7 @@
 
 use std::collections::HashSet;
 
-use smelt_hir::{Symbol, TypeId};
+use smelt_hir::{Step, Symbol, TypeId};
 use smelt_mir::{Mir, MirClass, MirField};
 
 use crate::EmitError;
@@ -38,7 +38,7 @@ pub(crate) fn compared_fields(mir: &Mir, class: Symbol) -> Option<Vec<MirField>>
     declared_compared_fields(mir, class).filter(|compared| {
         compared
             .iter()
-            .all(|field| type_has_value_equality(mir, field.ty, 0))
+            .all(|field| type_has_value_equality(mir, field.ty))
     })
 }
 
@@ -68,41 +68,61 @@ fn declared_compared_fields(mir: &Mir, class: Symbol) -> Option<Vec<MirField>> {
 /// The `eq` body of the handle of class `class`, or `None` when every instance
 /// it can hold compares by identity.
 ///
-/// `compare` writes the comparison of one field of `smelt_left` and
-/// `smelt_right`. The caller has already excluded the widened and view-target
+/// `compare` writes the comparison of one field, given where each of the two objects
+/// has it. The caller has already excluded the widened and view-target
 /// classes, whose handles may hold a view.
 pub(crate) fn contents_equality(
     mir: &Mir,
     context: &EmitContext,
     class: Symbol,
-    compare: &dyn Fn(&MirField) -> Result<String, EmitError>,
+    compare: &dyn Fn(&MirField, (&str, &str)) -> Result<String, EmitError>,
 ) -> Result<Option<String>, EmitError> {
-    let compared = |concrete: Symbol| -> Result<Option<String>, EmitError> {
+    // The comparison of two objects of the class `concrete`, whose cells are `cells` and
+    // whose `RefCell`s `smelt_left` and `smelt_right` borrow.
+    let compared = |concrete: Symbol, cells: (&str, &str)| -> Result<Option<String>, EmitError> {
         let Some(fields) = compared_fields(mir, concrete) else {
             return Ok(None);
         };
         if fields.is_empty() {
             return Ok(Some("true".to_owned()));
         }
-        let texts = fields.iter().map(compare).collect::<Result<Vec<_>, _>>()?;
+        let compared_field = |field: &MirField| {
+            let place = |cell: &str, guard: &str| {
+                crate::record_cell::held_place(mir, context, concrete, (cell, guard), field.name)
+            };
+            let sides = (
+                &*place(cells.0, "smelt_left"),
+                &*place(cells.1, "smelt_right"),
+            );
+            compare(field, sides)
+        };
+        let texts = fields
+            .iter()
+            .map(compared_field)
+            .collect::<Result<Vec<_>, _>>()?;
         Ok(Some(texts.join(" && ")))
     };
     if !context.is_polymorphic_class(class) {
-        return Ok(compared(class)?.map(|fields| {
+        return Ok(compared(class, ("self.0", "other.0"))?.map(|fields| {
             format!(
-                "::std::rc::Rc::ptr_eq(&self.0, &other.0) || {{ let (smelt_left, smelt_right) = (self.0.borrow(), other.0.borrow()); {fields} }}"
+                "::std::rc::Rc::ptr_eq(&self.0, &other.0) || {{ {}{}{fields} }}",
+                crate::record_cell::hold(context, class, "self.0", "smelt_left"),
+                crate::record_cell::hold(context, class, "other.0", "smelt_right")
             )
         }));
     }
     let mut arms = String::new();
     for concrete in concrete_classes(mir, context.polymorphic_classes(), class) {
-        let (Some(fields), Some(found)) = (compared(concrete)?, find_class(mir, class)) else {
+        let (Some(fields), Some(found)) = (
+            compared(concrete, ("smelt_one", "smelt_other"))?,
+            find_class(mir, class),
+        ) else {
             continue;
         };
         for handle in descendant_handles(mir, context, found, concrete)? {
-            let cell = format!("::std::cell::RefCell<{}Inner{}>", handle.name, handle.args);
+            let cell = crate::record_cell::cell_type(&handle.name, &handle.args);
             arms.push_str(&format!(
-                "if let (Some(smelt_left), Some(smelt_right)) = (smelt_left.downcast_ref::<{cell}>(), smelt_right.downcast_ref::<{cell}>()) {{ let (smelt_left, smelt_right) = (::std::cell::RefCell::borrow(smelt_left), ::std::cell::RefCell::borrow(smelt_right)); return {fields}; }} "
+                "if let (Some(smelt_one), Some(smelt_other)) = (smelt_left.downcast_ref::<{cell}>(), smelt_right.downcast_ref::<{cell}>()) {{ let (smelt_left, smelt_right) = (::std::cell::RefCell::borrow(smelt_one), ::std::cell::RefCell::borrow(smelt_other)); return {fields}; }} "
             ));
         }
     }
@@ -167,24 +187,23 @@ pub(crate) fn asks_a_field(mir: &Mir, class: Symbol) -> bool {
             })
 }
 
-/// The comparison of one field of `smelt_left` and `smelt_right`, spelled
-/// `slot`: `==` itself, where two items of a container are equal when they are
+/// The comparison of one field of two objects, which is at `left` and at `right`: `==`
+/// itself, where two items of a container are equal when they are
 /// one object.
 pub(crate) fn field_equality(
     mir: &Mir,
     context: &EmitContext,
     field: &MirField,
-    slot: &str,
+    (left, right): (&str, &str),
 ) -> Result<String, EmitError> {
-    let (left, right) = (format!("smelt_left.{slot}"), format!("smelt_right.{slot}"));
     match mir.types.get(field.ty) {
         Some(smelt_hir::Type::PyValue) => return Ok(format!("{left}.py_eq(&{right})")),
         Some(smelt_hir::Type::Class { name, .. }) if !holds_objects(mir, context, field) => {
             if let Some(method) = equality_method(mir, *name)
                 && let smelt_mir::HirOrigin::ClassMethod { class: owner, .. } = method.origin
             {
-                let one = held_as(mir, context, (*name, owner), &left)?;
-                let other = held_as(mir, context, (*name, owner), &right)?;
+                let one = held_as(mir, context, (*name, owner), left)?;
+                let other = held_as(mir, context, (*name, owner), right)?;
                 let call = protocol_method_call(mir, context, method, ("smelt_field", &other))?;
                 return Ok(format!("({{ let smelt_field = {one}; {call} }})"));
             }
@@ -278,7 +297,7 @@ pub(crate) fn object_equality(
     own_type: &str,
 ) -> Result<String, EmitError> {
     let Some(method) = equality_method(mir, class) else {
-        return Ok("|_, _| None".to_owned());
+        return Ok("|_, _| SmeltPyAsked::Unwritten".to_owned());
     };
     let smelt_mir::HirOrigin::ClassMethod { class: owner, .. } = method.origin else {
         return Err(EmitError::new("a Python `==` is not an instance method"));
@@ -313,16 +332,41 @@ pub(crate) fn object_equality(
                 mir.types.get(function.return_ty),
                 Some(smelt_hir::Type::Optional(..))
             ) {
-                call
+                format!("{call}.map_or(SmeltPyAsked::Declined, SmeltPyAsked::Answer)")
             } else {
-                format!("Some({call})")
+                format!("SmeltPyAsked::Answer({call})")
             }
         }
-        None => "None".to_owned(),
+        None => "SmeltPyAsked::Unwritten".to_owned(),
     };
     Ok(format!(
-        "|smelt_value, smelt_other| {{ if let Some(smelt_right) = <{related} as SmeltPyTyped>::from_py_value(smelt_other) {{ let smelt_left = {left}; return Some({compared}); }} {other} }}"
+        "|smelt_value, smelt_other| {{ if let Some(smelt_right) = <{related} as SmeltPyTyped>::from_py_value(smelt_other) {{ let smelt_left = {left}; return SmeltPyAsked::Answer({compared}); }} {other} }}"
     ))
+}
+
+/// The named tuple that `class` is, or is below.
+pub(crate) fn named_tuple_of(mir: &Mir, class: Symbol) -> Option<&MirClass> {
+    let order = mir.class_mro(class);
+    let mut classes = order.iter().filter_map(|name| mir.class_named(*name));
+    classes.find(|above| {
+        let mut protocols = above.protocols.iter();
+        protocols.any(|protocol| matches!(protocol, smelt_mir::MirClassProtocol::PyNamedTuple))
+    })
+}
+
+/// Whether some class of the program is a named tuple.
+pub(crate) fn has_named_tuple(mir: &Mir) -> bool {
+    let mut classes = mir.classes.iter();
+    classes.any(|class| named_tuple_of(mir, class.name).is_some())
+}
+
+/// Whether some named tuple, or enum whose members are `int`s or `str`s, writes an
+/// `__eq__`.
+pub(crate) fn writes_a_builtin_equality(mir: &Mir) -> bool {
+    mir.classes.iter().any(|class| {
+        (crate::int_enums::enum_data(class).is_some() || named_tuple_of(mir, class.name).is_some())
+            && equality_method(mir, class.name).is_some()
+    })
 }
 
 /// The method two instances of `class` compare with, when `==` runs one.
@@ -448,24 +492,20 @@ pub(crate) fn holds_class(mir: &Mir, ty: TypeId, class: Symbol) -> bool {
 /// Whether values of `ty` compare by value with `==` in generated Rust: no
 /// callable and no erased value anywhere in the type. One of a type parameter
 /// compares as its type argument does, which the impl's `where` clause asks.
-fn type_has_value_equality(mir: &Mir, ty: TypeId, depth: u32) -> bool {
+#[expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "a walk names the types it is about"
+)]
+fn type_has_value_equality(mir: &Mir, ty: TypeId) -> bool {
     use smelt_hir::Type;
-    if depth > 32 {
-        return false;
-    }
-    match mir.types.get(ty) {
-        Some(Type::Function(_) | Type::Unknown | Type::Future(_) | Type::Generator { .. })
-        | None => false,
-        Some(Type::List(item) | Type::Set(item) | Type::Optional(item, _)) => {
-            type_has_value_equality(mir, *item, depth.saturating_add(1))
-        }
-        Some(Type::Dict(key, value)) => {
-            type_has_value_equality(mir, *key, depth.saturating_add(1))
-                && type_has_value_equality(mir, *value, depth.saturating_add(1))
-        }
-        Some(Type::Tuple(items) | Type::Union(items)) => items
-            .iter()
-            .all(|item| type_has_value_equality(mir, *item, depth.saturating_add(1))),
-        Some(_) => true,
-    }
+    !mir.types.search(ty, |_, kind| match kind {
+        Type::Function(_) | Type::Unknown | Type::Future(_) | Type::Generator { .. } => Step::Found,
+        Type::List(_)
+        | Type::Set(_)
+        | Type::Optional(..)
+        | Type::Dict(..)
+        | Type::Tuple(_)
+        | Type::Union(_) => Step::Into,
+        _ => Step::Past,
+    })
 }

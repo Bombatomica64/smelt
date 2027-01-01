@@ -15,7 +15,7 @@
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 
-use smelt_hir::{Symbol, Type, TypeId};
+use smelt_hir::{Late, Step, Symbol, Type, TypeId, substituted};
 use smelt_mir::int_bools::operand_ty;
 use smelt_mir::{BasicBlock, Callee, LocalId, Mir, MirBody, Operand, Rvalue, Terminator};
 
@@ -57,7 +57,7 @@ pub fn parted_classes(mir: &Mir, kept: &BTreeSet<String>) -> BTreeSet<String> {
     let answers = flows.results.iter().filter_map(|(operands, slot)| {
         let wanted = strip_optionals(mir, *slot);
         let held = parts_of(mir, operands);
-        let is_new = has_part(mir, wanted, &is_container) && !held.contains(&wanted);
+        let is_new = mir.types.holds(wanted, is_container) && !held.contains(&wanted);
         is_new.then_some((held, wanted))
     });
     let results: Vec<_> = answers.collect();
@@ -330,20 +330,8 @@ fn at_arguments(mir: &Mir, declared: TypeId, instance: TypeId) -> Option<TypeId>
     };
     let params = record_type_params(mir, *name).into_iter();
     let given: HashMap<Symbol, TypeId> = params.zip(args.iter().copied()).collect();
-    (!given.is_empty()).then(|| replaced(mir, declared, &given))
-}
-
-/// `ty` with each type parameter in it that `given` has replaced.
-fn replaced(mir: &Mir, ty: TypeId, given: &HashMap<Symbol, TypeId>) -> TypeId {
-    let Some(kind) = mir.types.get(ty) else {
-        return ty;
-    };
-    if let Type::TypeParam { name } = kind {
-        return given.get(name).copied().unwrap_or(ty);
-    }
-    let rewritten = kind.try_map_children(|part| Some(replaced(mir, part, given)));
-    let changed = rewritten.filter(|made| made != kind);
-    changed.map_or(ty, |made| mir.types.intern_late(made))
+    (!given.is_empty())
+        .then(|| substituted(&mut Late(&mir.types), declared, &given).unwrap_or(declared))
 }
 
 /// The variables of `body` that hold a container just made and are among those
@@ -402,44 +390,46 @@ impl Kept<'_> {
     /// does not as a `slot`, or the other way round. A text or a number is a value of its
     /// own at each place, so it does not matter which of them keep it.
     fn is_parted(self, source: TypeId, slot: TypeId) -> bool {
-        let [from, to] = [source, slot].map(|ty| strip_optionals(self.mir, ty));
-        if from == to {
-            return false;
-        }
         let types = &self.mir.types;
-        let (Some(given), Some(held)) = (types.get(from), types.get(to)) else {
-            return false;
-        };
-        match (given, held) {
-            (Type::Union(arms), _) => arms.iter().any(|arm| self.is_parted(*arm, to)),
-            (_, Type::Union(arms)) => {
-                !arms.contains(&from) && arms.iter().any(|arm| self.is_parted(from, *arm))
+        types.search_pairs((source, slot), |(own, wanted), _, _| {
+            let from = strip_optionals(self.mir, own);
+            let to = strip_optionals(self.mir, wanted);
+            if from == to {
+                return Step::Past;
             }
-            (Type::List(_), Type::List(_))
-            | (Type::Set(_), Type::Set(_))
-            | (Type::Dict(..), Type::Dict(..)) => self.differs(from, to),
-            // An instance of a class goes to a place for one that it inherits from.
-            (Type::Class { .. }, Type::Class { .. }) => {
-                let above = lineage(self.mir, from).into_iter().map(|class| (class, to));
-                let below = lineage(self.mir, to).into_iter().map(|class| (class, from));
-                let mut both = above.chain(below);
-                both.any(|(class, other)| {
-                    self.is_same_kind(class, other) && self.differs(class, other)
-                })
+            let (Some(given), Some(held)) = (types.get(from), types.get(to)) else {
+                return Step::Past;
+            };
+            match (given, held) {
+                (Type::Union(arms), _) => Step::Each(arms.iter().map(|arm| (*arm, to)).collect()),
+                (_, Type::Union(arms)) if arms.contains(&from) => Step::Past,
+                (_, Type::Union(arms)) => Step::Each(arms.iter().map(|arm| (from, *arm)).collect()),
+                (Type::List(_), Type::List(_))
+                | (Type::Set(_), Type::Set(_))
+                | (Type::Dict(..), Type::Dict(..)) => Step::found(self.differs(from, to)),
+                (Type::Class { .. }, Type::Class { .. }) => {
+                    let above = lineage(self.mir, from).into_iter().map(|class| (class, to));
+                    let below = lineage(self.mir, to).into_iter().map(|class| (class, from));
+                    let mut both = above.chain(below);
+                    Step::found(both.any(|(class, other)| {
+                        self.is_same_kind(class, other) && self.differs(class, other)
+                    }))
+                }
+                (Type::Tuple(_), Type::Tuple(_)) | (Type::Function(_), Type::Function(_)) => {
+                    Step::Each(given.children().zip(held.children()).collect())
+                }
+                _ => {
+                    let shared = |ty: &TypeId| is_shared(self.mir, *ty);
+                    let places: Vec<TypeId> = held.children().filter(shared).collect();
+                    let parts = given.children().filter(shared);
+                    Step::Each(
+                        parts
+                            .flat_map(|part| places.iter().map(move |place| (part, *place)))
+                            .collect(),
+                    )
+                }
             }
-            // These cannot change, but what they hold can.
-            (Type::Tuple(_), Type::Tuple(_)) | (Type::Function(_), Type::Function(_)) => {
-                let mut parts = given.children().zip(held.children());
-                parts.any(|(part, place)| self.is_parted(part, place))
-            }
-            // One takes its items from the other: `iter(rows)`.
-            _ => {
-                let shared = |ty: &TypeId| is_shared(self.mir, *ty);
-                let places: Vec<TypeId> = held.children().filter(shared).collect();
-                let mut parts = given.children().filter(shared);
-                parts.any(|part| places.iter().any(|place| self.is_parted(part, *place)))
-            }
-        }
+        })
     }
 
     /// Whether two types are both lists, or of one class, whatever they are made of.
@@ -457,36 +447,38 @@ impl Kept<'_> {
     /// Whether at one place of two types of a container one has the class and the other
     /// only the type it is made of.
     fn differs(self, one: TypeId, other: TypeId) -> bool {
-        if one == other {
-            return false;
-        }
         let of_int = self.class == "int";
         let base = if of_int { Type::Float } else { Type::PyStr };
         let is_class = |ty: &Type| {
             matches!(ty, Type::PyInt if of_int)
                 || matches!(ty, Type::Class { name, .. } if self.mir.symbols.get(*name) == Some(self.class))
         };
-        let (first, second) = (arms_of(self.mir, one), arms_of(self.mir, other));
         let has = |arms: &[TypeId], is_wanted: &dyn Fn(&Type) -> bool| {
             let mut found = arms.iter().filter_map(|arm| self.mir.types.get(*arm));
             found.any(is_wanted)
         };
         let is_base = |ty: &Type| *ty == base;
-        let is_one_sided = has(&first, &is_class) != has(&second, &is_class);
-        if is_one_sided && has(&first, &is_base) && has(&second, &is_base) {
-            return true;
-        }
-        let mut pairs = first
-            .iter()
-            .flat_map(|from| second.iter().map(move |to| (*from, *to)));
-        pairs.any(|(from, to)| self.is_same_kind(from, to) && self.differs_within(from, to))
-    }
-
-    /// [`Self::differs`] for the types that two of one kind are made of.
-    fn differs_within(self, one: TypeId, other: TypeId) -> bool {
         let parts = |ty| self.mir.types.get(ty).into_iter().flat_map(Type::children);
-        let mut both = parts(one).zip(parts(other));
-        both.any(|(from, to)| self.differs(from, to))
+        let types = &self.mir.types;
+        types.search_pairs((one, other), |(from, to), _, _| {
+            if from == to {
+                return Step::Past;
+            }
+            let (first, second) = (arms_of(self.mir, from), arms_of(self.mir, to));
+            let is_one_sided = has(&first, &is_class) != has(&second, &is_class);
+            if is_one_sided && has(&first, &is_base) && has(&second, &is_base) {
+                return Step::Found;
+            }
+            let pairs = first
+                .iter()
+                .flat_map(|arm| second.iter().map(move |known| (*arm, *known)))
+                .filter(|(arm, known)| self.is_same_kind(*arm, *known));
+            Step::Each(
+                pairs
+                    .flat_map(|(arm, known)| parts(arm).zip(parts(known)))
+                    .collect(),
+            )
+        })
     }
 }
 
@@ -512,7 +504,7 @@ fn arms_of(mir: &Mir, ty: TypeId) -> Vec<TypeId> {
 /// Whether `ty` has a part that is one object at each place it goes to and that may keep
 /// a class: a container, or an instance of a class that has or inherits type arguments.
 fn is_shared(mir: &Mir, ty: TypeId) -> bool {
-    has_part(mir, ty, &|part| {
+    mir.types.holds(ty, |part| {
         let may_inherit = |name: &Symbol| {
             mir.class_named(*name)
                 .is_some_and(|class| class.base.is_some())
@@ -528,15 +520,6 @@ fn is_shared(mir: &Mir, ty: TypeId) -> bool {
 /// Whether `ty` is a container that can change.
 const fn is_container(ty: &Type) -> bool {
     matches!(ty, Type::List(_) | Type::Set(_) | Type::Dict(..))
-}
-
-/// Whether `ty` is, or is made of, a type that `is_wanted`. The types that `ty` is
-/// written with are a tree: a class says its arguments, not its fields.
-fn has_part(mir: &Mir, ty: TypeId, is_wanted: &dyn Fn(&Type) -> bool) -> bool {
-    let Some(found) = mir.types.get(ty) else {
-        return false;
-    };
-    is_wanted(found) || found.children().any(|part| has_part(mir, part, is_wanted))
 }
 
 /// The types `given` and all that they are made of.

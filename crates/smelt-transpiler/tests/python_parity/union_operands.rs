@@ -46,3 +46,10 @@ fn unions_at_a_wider_type() -> TestResult {
 fn unions_read_by_their_value() -> TestResult {
     verified_program("unions_read_by_their_value").map(|_| ())
 }
+
+/// A tuple fits a wider one item by item, and a test for several classes proves each of
+/// them, so that both are stored at the narrower union they are declared at.
+#[test]
+fn values_stored_at_wider_unions() -> TestResult {
+    verified_program("values_stored_at_wider_unions").map(drop)
+}

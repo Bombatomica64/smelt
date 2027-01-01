@@ -7,7 +7,7 @@ use crate::runtime_demand::Need;
 use crate::rust::RustExpr;
 use crate::rust::RustShape;
 use crate::rust::RustType;
-use smelt_hir::FunctionType;
+use smelt_hir::{FunctionType, Step};
 
 /// Whether a callback parameter declared mutable gets a `&mut ` prefix.
 ///
@@ -38,6 +38,9 @@ impl FunctionEmitter<'_> {
         substitution: &TypeSubstitution<'_>,
     ) -> Result<RustType, EmitError> {
         let param_text = self.rust_type(param, false, substitution)?;
+        if self.has_columns(param) {
+            return Ok(Self::row_type(&param_text));
+        }
         if self.param_passed_by_mut_ref(function, index) {
             Ok(RustType::raw(format!("&mut {param_text}")))
         } else if self.callback_param_is_shared_reference(function, index, param) {
@@ -172,22 +175,15 @@ impl FunctionEmitter<'_> {
     /// included (a union renders as one generated enum or the carrier, and
     /// which one can depend on the arms a binding substitutes).
     pub(super) fn type_param_reaches_rust(&self, ty: TypeId, name: Symbol) -> bool {
-        let Some(kind) = self.mir.types.get(ty) else {
-            return false;
-        };
-        if let Type::TypeParam { name: found } = kind {
-            return *found == name;
-        }
-        if let Type::Class { name: class, args } = kind {
-            // A Python collection spells its arguments
-            // (`SmeltPyDeque<T>`); an undecidable name counts as spelled.
+        self.mir.types.search(ty, |_, kind| {
+            let Type::Class { name: class, args } = kind else {
+                return Step::found_or_into(kind.param() == Some(name));
+            };
             if self
                 .py_collection_rust_name(*class)
                 .map_or(true, |found| found.is_some())
             {
-                return args
-                    .iter()
-                    .any(|arg| self.type_param_reaches_rust(*arg, name));
+                return Step::Into;
             }
             let defined = self.mir.has_class(*class)
                 || self
@@ -196,19 +192,13 @@ impl FunctionEmitter<'_> {
                     .iter()
                     .any(|interface| interface.name == *class);
             if !defined {
-                return false;
+                return Step::Past;
             }
             let positions = (0..args.len()).collect::<Vec<_>>();
-            return self
-                .context
-                .type_param_elision()
-                .retain_carried(*class, positions)
-                .into_iter()
-                .filter_map(|index| args.get(index))
-                .any(|arg| self.type_param_reaches_rust(*arg, name));
-        }
-        kind.children()
-            .any(|child| self.type_param_reaches_rust(child, name))
+            let elision = self.context.type_param_elision();
+            let carried = elision.retain_carried(*class, positions);
+            Step::each(carried.into_iter().filter_map(|index| args.get(index)))
+        })
     }
 
     /// Converts a type ID to its Rust text at a signature root, where a callable
@@ -477,7 +467,10 @@ impl FunctionEmitter<'_> {
             }
             Representation::List(element) => {
                 let item = self.rust_type(element, false, substitution)?;
-                Ok(RustType::composed(format!("SmeltList<{item}>"), [&item]))
+                Ok(RustType::composed(
+                    format!("{}<{item}>", self.list_container(element)),
+                    [&item],
+                ))
             }
             // An insertion-ORDERED set, because JavaScript specifies `Set`
             // iteration as insertion order and a Rust `HashSet` has none (H52).

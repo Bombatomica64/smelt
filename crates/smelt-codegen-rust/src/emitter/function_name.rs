@@ -21,7 +21,7 @@
 use super::operators::FunctionKeyForm;
 use super::slot_function_names::{CalledBody, FunctionSlot, HeldFunction, OwnBody, SlotFunctions};
 use super::*;
-use crate::rust::RustExpr;
+use crate::rust::{FieldInit, RustExpr};
 use smelt_hir::FunctionLength;
 use smelt_mir::DeclaredValue;
 
@@ -568,10 +568,7 @@ impl FunctionEmitter<'_> {
                 None => return Ok(None),
             };
             let field_name = self.context.names().field_text(self.mir, field.name);
-            parts.push(format!(
-                "{field_name}: {stored}",
-                stored = stored.delimited()
-            ));
+            parts.push(FieldInit::new(field_name, stored.delimited()));
         }
         // The record IS the function in JavaScript: it carries the function's
         // identity, so `===` and `Object.is` still see one object
@@ -586,9 +583,9 @@ impl FunctionEmitter<'_> {
                     self.function_reference_token(&bound, source)?
                 }
             };
-            parts.push(format!(
-                "{}: {token}",
-                crate::function_identity::FUNCTION_IDENTITY_FIELD
+            parts.push(FieldInit::new(
+                crate::function_identity::FUNCTION_IDENTITY_FIELD,
+                token,
             ));
         }
         let record = self.finish_record_literal(*class, args.len(), target, parts)?;

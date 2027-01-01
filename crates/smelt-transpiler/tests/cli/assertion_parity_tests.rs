@@ -58,12 +58,8 @@ build = false
     )?;
     // `@fast-check/vitest` has no installed types here.
     smelt_in(root, &["build", "--allow-type-errors"])?;
-    let build = common::build_generated_tests(
-        common::nested_cargo()
-            .current_dir(root)
-            .env("RUSTFLAGS", "-Awarnings"),
-        &root.join("dist/Cargo.toml"),
-    )?;
+    let build =
+        common::build_generated_tests(&mut common::nested_cargo(), &root.join("dist/Cargo.toml"))?;
     let output = common::run_generated_tests(build.executables(), |run| {
         run.current_dir(root);
     })?;

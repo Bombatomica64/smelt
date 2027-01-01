@@ -1,0 +1,16 @@
+const prices: Record<string, number> = { a: 1, b: 2 };
+let sum = 0;
+for (const key in prices) sum += prices[key];
+const next = sum + 1;
+export const isThree: boolean = sum === 3;
+export const afterNext = next + 1;
+let text = "";
+for (const part of ["x", "y"]) text += part;
+export const summary = { text, length: text.length };
+let size = "abc".length;
+size += 3;
+const doubled = size * 2;
+export { doubled };
+console.log(isThree, afterNext, summary, doubled);
+sum = 50;
+console.log(isThree, afterNext, next, sum);

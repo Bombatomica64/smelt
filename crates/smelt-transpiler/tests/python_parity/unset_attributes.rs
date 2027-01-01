@@ -2,7 +2,7 @@
 
 use std::fs;
 
-use crate::common::{TempProject, TestResult, ensure, ensure_build_prints};
+use crate::common::{TempProject, TestResult, ensure, ensure_build_prints, some_record_stores};
 use crate::verified_program;
 
 /// Reading an attribute nothing stored raises `AttributeError`, wherever the
@@ -11,7 +11,7 @@ use crate::verified_program;
 fn an_attribute_without_a_value_is_missing_until_stored() -> TestResult {
     let sources = verified_program("unset_attributes")?;
     ensure(
-        sources.contains("side: Option<f64>"),
+        some_record_stores(&sources, "side: Option<f64>,"),
         "an attribute that may be missing is not kept as an optional",
     )?;
     ensure(

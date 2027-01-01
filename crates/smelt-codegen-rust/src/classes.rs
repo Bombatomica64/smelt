@@ -240,7 +240,7 @@ pub(crate) fn class_type_args_text(
 /// instead ([`crate::record_keys`]).
 fn map_key_bounds(context: &EmitContext, keys_a_map: bool, name: Symbol) -> Option<&'static str> {
     if context.record_keys().contains(name) {
-        return Some(crate::record_keys::KEY_BOUNDS);
+        return Some(context.record_keys().bounds());
     }
     keys_a_map.then_some("SmeltKey")
 }
@@ -320,7 +320,7 @@ pub(crate) fn default_impl_generics_text(
             Ok(if context.record_keys().contains(name) {
                 bounded_param(
                     &listed,
-                    &format!("{bounds} + {}", crate::record_keys::KEY_BOUNDS),
+                    &format!("{bounds} + {}", context.record_keys().bounds()),
                 )
             } else {
                 bounded_param(&listed, &bounds)
@@ -518,8 +518,12 @@ pub(crate) fn effective_class_fields(mir: &Mir, class: &MirClass) -> Vec<MirFiel
     } else {
         HashSet::new()
     };
+    let answers_name = accessor_answers_error_name(mir, &chain);
     for (owner, substitutions) in chain.iter().zip(&level_substitutions).rev() {
         for declared in &owner.fields {
+            if answers_name && mir.symbols.get(declared.name) == Some("name") {
+                continue;
+            }
             if owner.name != class.name && redirected.contains(&declared.name) {
                 continue;
             }
@@ -553,6 +557,20 @@ pub(crate) fn effective_class_fields(mir: &Mir, class: &MirClass) -> Vec<MirFiel
         }
     }
     fields
+}
+
+/// Whether an accessor of a class in `chain`, the instance's own first, answers the
+/// `name` of its errors. The slot for a `name` of their own is no property then.
+fn accessor_answers_error_name(mir: &Mir, chain: &[&MirClass]) -> bool {
+    let is_name = |name| mir.symbols.get(name) == Some("name");
+    let Some(root) = chain.last().filter(|root| root.base.is_some()) else {
+        return false;
+    };
+    let declaring = chain.iter().find(|class| {
+        (class.descriptors.iter()).any(|own| !own.is_static && is_name(own.name))
+            || (class.name != root.name && class.fields.iter().any(|own| is_name(own.name)))
+    });
+    declaring.is_some_and(|class| (class.descriptors.iter()).any(|own| is_name(own.name)))
 }
 
 /// Moves `name` among the `fields` of an error class to where JavaScript lists

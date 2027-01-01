@@ -17,7 +17,7 @@ use smelt_mir::{Mir, opt};
 use smelt_ts_types::{SourceInput, TsDiagnosticCategory, TsTypeFacts, analyze};
 
 use crate::{
-    harness::{SharedTarget, nested_rustc, output_until},
+    harness::{NO_WARNINGS, SharedTarget, nested_rustc, output_until},
     render::ONLY,
 };
 
@@ -179,6 +179,15 @@ impl Built {
             let read = |path: &str| std::fs::read_to_string(emitted.join(path));
             let source = read("src/main.rs").expect("read the emitted program");
             std::fs::write(binaries.join(format!("{name}.rs")), &source).expect("write a binary");
+            // The AVX2 flags and the check that goes with them, the same for each.
+            for (from, to) in [
+                (".cargo/config.toml", ".cargo/config.toml"),
+                ("src/smelt_avx2_check.rs", "src/bin/smelt_avx2_check/mod.rs"),
+            ] {
+                let to = root.path().join(to);
+                std::fs::create_dir_all(to.parent().expect("a folder")).expect("create a folder");
+                std::fs::write(to, read(from).expect("read an AVX2 file")).expect("write it");
+            }
             sources.insert(name.clone(), source);
             merge_dependencies(
                 &mut dependencies,
@@ -259,7 +268,8 @@ fn compile(root: &Path, target: &Path) -> HashMap<String, Vec<RustError>> {
         .arg(root.join("Cargo.toml"))
         .env("CARGO_TARGET_DIR", target)
         .env("RUSTC", nested_rustc())
-        .env("RUSTFLAGS", "-Awarnings")
+        .args(NO_WARNINGS)
+        .current_dir(root)
         .output()
         .expect("spawn cargo build");
     let mut errors: HashMap<String, Vec<RustError>> = HashMap::new();

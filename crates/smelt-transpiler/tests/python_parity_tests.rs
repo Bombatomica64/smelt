@@ -13,7 +13,7 @@ use std::path::PathBuf;
 use std::process::Command;
 
 use common::{
-    CachedCrateCheck, PYTHON_ORACLE, TempProject, TestResult, cargo_run_manifest,
+    BUILD, CachedCrateCheck, PYTHON_ORACLE, TempProject, TestResult, cargo_run_manifest,
     cargo_run_manifest_release, ensure, ensure_python_agrees, output_within, parity_cache,
     program_run_limit, python_runs_corpus, smelt_in, verify_generated_crate_stdout, workspace_root,
 };
@@ -213,7 +213,7 @@ crate-name = "python_parity"
 build = false
 "#,
     )?;
-    smelt_in(root, &["build"])?;
+    smelt_in(root, BUILD)?;
     Ok(())
 }
 
@@ -1035,6 +1035,19 @@ fn functools_basics() -> TestResult {
 #[test]
 fn functools_lru_cache_heavy() -> TestResult {
     verify_python_parity_release("functools_lru_cache_heavy")
+}
+
+/// Lists of dataclass objects marked `# @columns`, stored as one array per field: loops, comprehensions, and an index past either end.
+#[test]
+fn record_columns() -> TestResult {
+    let source = verified_program("record_columns")?;
+    for record in ["Reading", "Step"] {
+        ensure(
+            source.contains(&format!("SmeltColumns<{record}>")),
+            format!("the lists of `{record}` keep whole objects"),
+        )?;
+    }
+    Ok(())
 }
 
 /// `itertools` adapters are lazy and typed: `chain`, `islice` (pulling a

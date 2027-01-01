@@ -168,8 +168,8 @@ pub(super) fn own_class_text(idents: &[String], below: &[Subclass]) -> (String, 
             "if let Some(smelt_handle) = smelt_own.downcast_ref::<{source}>() {{ return ::std::rc::Rc::new({seen}::smelt_retarget(smelt_handle.clone())); }} "
         ));
         held.push_str(&format!(
-            "let smelt_any = match smelt_any.downcast::<::std::cell::RefCell<{}>>() {{ Ok(smelt_cell) => return ::std::rc::Rc::new({seen}::smelt_retarget({made}(smelt_cell))), Err(smelt_other) => smelt_other }}; ",
-            source.replacen(name.as_str(), &format!("{name}Inner"), 1)
+            "let smelt_any = match smelt_any.downcast::<{}>() {{ Ok(smelt_cell) => return ::std::rc::Rc::new({seen}::smelt_retarget({made}(smelt_cell))), Err(smelt_other) => smelt_other }}; ",
+            crate::record_cell::cell_type(name, source.strip_prefix(name.as_str()).unwrap_or_default())
         ));
     }
     let body = format!(

@@ -259,7 +259,7 @@ impl Getters {
 
     /// Those of `mir`.
     pub(crate) fn of_mir(mir: &Mir) -> Self {
-        Self::of_mir_with(mir, &|member| member.getter.is_some(), &|_| false)
+        Self::of_mir_with(mir, |member| member.getter.is_some(), |_| false)
     }
 
     /// The accessors of `mir` as a store finds them: it runs the setter, or throws
@@ -268,7 +268,7 @@ impl Getters {
         Self {
             stored: mir.accessor_names.clone(),
             declared: mir.accessor_names.clone(),
-            ..Self::of_mir_with(mir, &|_| true, &|_| false)
+            ..Self::of_mir_with(mir, |_| true, |_| false)
         }
     }
 
@@ -276,8 +276,8 @@ impl Getters {
     /// each property `added` admits.
     fn of_mir_with(
         mir: &Mir,
-        counts: &dyn Fn(&MirDescriptor) -> bool,
-        added: &dyn Fn(Symbol) -> bool,
+        counts: impl Fn(&MirDescriptor) -> bool,
+        added: impl Fn(Symbol) -> bool,
     ) -> Self {
         let mut classes = Classes::new();
         for class in &mir.classes {
@@ -583,7 +583,7 @@ pub fn untyped_getters(mir: &Mir) -> impl Fn(Symbol, Symbol) -> bool {
         }
     }
     let added = |name| is_any || spelled(name).is_none_or(|text| names.contains(text));
-    let found = Getters::of_mir_with(mir, &|member| member.getter.is_some(), &added);
+    let found = Getters::of_mir_with(mir, |member| member.getter.is_some(), &added);
     move |record, name| found.stored.may_be(name) || found.members.contains(&(record, name))
 }
 

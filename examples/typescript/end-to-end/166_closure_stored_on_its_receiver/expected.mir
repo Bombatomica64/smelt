@@ -112,13 +112,13 @@ fn new (FuncId(7)) -> Sub
 
 fn main (FuncId(8)) -> None
   locals
-    %0 user total: Float
+    %0 user total: usize
     %1 user i: usize
     %2 user field: fn(String) -> String
     %3 user nested: fn() -> String
     %4 temp: Bool
     %5 temp: String
-    %6 temp: Float
+    %6 temp: usize
     %7 temp: Float
     %8 temp: Float
     %9 temp: fn(String) -> String
@@ -129,8 +129,9 @@ fn main (FuncId(8)) -> None
     %14 temp: String
     %15 temp: None
     %16 temp: Float
+    %17 temp: Float
   bb0:
-    %0 = 0.0
+    %0 = 0
     %1 = 0
     goto bb1
   bb1:
@@ -155,7 +156,8 @@ fn main (FuncId(8)) -> None
     %3 = move %10
     %11 = closure_call move %2("z")
     %12 = closure_call move %3()
-    %13 = call @console_log(move %0, move %11, move %12) -> bb8
+    %17 = primitive_cast_float move %0
+    %13 = call @console_log(move %17, move %11, move %12) -> bb8
   bb8:
     %14 = call fn3() -> bb9
   bb9:

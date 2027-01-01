@@ -66,7 +66,7 @@ pub struct ProgramCode {
     setter_names: GetterNames,
     /// The declared type of every `(class or interface, field)`, inherited
     /// ones included.
-    field_types: HashMap<(Symbol, Symbol), TypeId>,
+    field_types: FieldTypes,
     /// See [`Mir::objects_convert_themselves`].
     objects_convert: bool,
     /// Classes and interfaces a value of which may convert itself to a primitive.
@@ -155,9 +155,7 @@ impl ProgramCode {
     fn operation_may_run(&self, at: Scope<'_>, operation: &Rvalue) -> bool {
         Runs::by(operation).iter().any(|code| {
             if let Runs::Calls(called) = code {
-                called
-                    .iter()
-                    .any(|operand| self.may_be_callable(at, operand))
+                called.iter().any(|operand| may_be_callable(at, operand))
             } else {
                 matches!(code, Runs::Invokes(..)) || self.is_run(at, operation, code)
             }
@@ -285,7 +283,7 @@ impl ProgramCode {
     fn compares_in_source(&self, at: Scope<'_>, operand: &Operand) -> bool {
         operand.place().is_some_and(|place| {
             self.place_ty(at, place)
-                .is_none_or(|known| self.type_runs(at.types, known, &self.comparing_classes, 0))
+                .is_none_or(|known| type_runs(at.types, known, &self.comparing_classes, 0))
         })
     }
 
@@ -311,7 +309,7 @@ impl ProgramCode {
             Operand::Const(_) => false,
             Operand::Copy(place) | Operand::Move(place) => self
                 .place_ty(at, place)
-                .is_none_or(|known| self.type_runs(at.types, known, &self.converting_classes, 0)),
+                .is_none_or(|known| type_runs(at.types, known, &self.converting_classes, 0)),
         }
     }
 
@@ -345,75 +343,6 @@ impl ProgramCode {
         }
     }
 
-    /// Whether a value of type `ty`, or one it holds, may bring its own
-    /// conversion or comparison: a dynamic or generic value, or an instance of one
-    /// of `classes`, which have such a method in their hierarchy.
-    fn type_runs(
-        &self,
-        types: &TypeInterner,
-        ty: TypeId,
-        classes: &HashSet<Symbol>,
-        depth: usize,
-    ) -> bool {
-        let inner = |item: &TypeId| self.type_runs(types, *item, classes, depth.saturating_add(1));
-        if depth > TYPE_DEPTH {
-            return true;
-        }
-        match types.get(ty) {
-            Some(
-                Type::Bool
-                | Type::Int
-                | Type::PyInt
-                | Type::Float
-                | Type::FixedInt(_)
-                | Type::BigInt
-                | Type::String
-                | Type::Variants(_)
-                | Type::PyStr
-                | Type::Symbol
-                | Type::PropKey
-                | Type::None(_)
-                | Type::Never
-                | Type::Function(_),
-            ) => false,
-            Some(Type::List(item) | Type::Set(item) | Type::Optional(item, _)) => inner(item),
-            Some(Type::Dict(key, value) | Type::JsMap(key, value)) => inner(key) || inner(value),
-            Some(Type::Tuple(items) | Type::Union(items)) => items.iter().any(inner),
-            Some(Type::Class { name, .. }) => classes.contains(name),
-            _ => true,
-        }
-    }
-
-    /// Whether `operand` may hold a function value: anything but a scalar,
-    /// a string or a collection.
-    pub(crate) fn may_be_callable(&self, at: Scope<'_>, operand: &Operand) -> bool {
-        let Some(local) = operand.local() else {
-            return false;
-        };
-        !matches!(
-            at.local_ty(local).and_then(|ty| at.types.get(ty)),
-            Some(
-                Type::Bool
-                    | Type::Int
-                    | Type::PyInt
-                    | Type::Float
-                    | Type::FixedInt(_)
-                    | Type::BigInt
-                    | Type::String
-                    | Type::Variants(_)
-                    | Type::PyStr
-                    | Type::Symbol
-                    | Type::PropKey
-                    | Type::None(_)
-                    | Type::List(_)
-                    | Type::Set(_)
-                    | Type::Dict(..)
-                    | Type::JsMap(..)
-                    | Type::Tuple(_)
-            )
-        )
-    }
-
     /// Whether the key of `place` is an object that says itself which property it
     /// names. TypeScript lets no other object than an untyped one be a key.
     pub(crate) fn key_runs_code(&self, at: Scope<'_>, place: &Place) -> bool {
@@ -445,12 +374,78 @@ impl ProgramCode {
     }
 }
 
+/// Whether a value of type `ty`, or one it holds, may bring its own
+/// conversion or comparison: a dynamic or generic value, or an instance of one
+/// of `classes`, which have such a method in their hierarchy.
+fn type_runs(types: &TypeInterner, ty: TypeId, classes: &HashSet<Symbol>, depth: usize) -> bool {
+    let inner = |item: &TypeId| type_runs(types, *item, classes, depth.saturating_add(1));
+    if depth > TYPE_DEPTH {
+        return true;
+    }
+    match types.get(ty) {
+        Some(
+            Type::Bool
+            | Type::Int
+            | Type::PyInt
+            | Type::Float
+            | Type::FixedInt(_)
+            | Type::BigInt
+            | Type::String
+            | Type::Variants(_)
+            | Type::PyStr
+            | Type::Symbol
+            | Type::PropKey
+            | Type::None(_)
+            | Type::Never
+            | Type::Function(_),
+        ) => false,
+        Some(Type::List(item) | Type::Set(item) | Type::Optional(item, _)) => inner(item),
+        Some(Type::Dict(key, value) | Type::JsMap(key, value)) => inner(key) || inner(value),
+        Some(Type::Tuple(items) | Type::Union(items)) => items.iter().any(inner),
+        Some(Type::Class { name, .. }) => classes.contains(name),
+        _ => true,
+    }
+}
+
+/// Whether `operand` may hold a function value: anything but a scalar,
+/// a string or a collection.
+pub(crate) fn may_be_callable(at: Scope<'_>, operand: &Operand) -> bool {
+    let Some(local) = operand.local() else {
+        return false;
+    };
+    !matches!(
+        at.local_ty(local).and_then(|ty| at.types.get(ty)),
+        Some(
+            Type::Bool
+                | Type::Int
+                | Type::PyInt
+                | Type::Float
+                | Type::FixedInt(_)
+                | Type::BigInt
+                | Type::String
+                | Type::Variants(_)
+                | Type::PyStr
+                | Type::Symbol
+                | Type::PropKey
+                | Type::None(_)
+                | Type::List(_)
+                | Type::Set(_)
+                | Type::Dict(..)
+                | Type::JsMap(..)
+                | Type::Tuple(_)
+        )
+    )
+}
+
+/// The type of each field, by class or interface and field name.
+type FieldTypes = HashMap<(Symbol, Symbol), TypeId>;
+
 /// The fields a class or an interface declares, and what it extends.
 type FieldsAndBases<'mir> = (&'mir [MirField], Vec<Symbol>);
 
 /// The declared type of each field, by class or interface and field name. An
 /// inherited field has the type that the nearest base declares.
-fn field_types(mir: &Mir) -> HashMap<(Symbol, Symbol), TypeId> {
+fn field_types(mir: &Mir) -> FieldTypes {
     let classes = mir
         .classes
         .iter()

@@ -193,57 +193,65 @@ impl ModuleBuilder<'_> {
         program: &Program<'_>,
         test_module: bool,
     ) -> HashSet<String> {
-        use oxc::ast_visit::Visit;
         let mut reads = Self::collect_hoisted_body_reads(program, test_module);
-        let mut declarators: Vec<(&str, &Expression<'_>)> = Vec::new();
         for statement in &program.body {
-            let (variable, is_item) = match statement {
-                Statement::VariableDeclaration(variable) => (variable, false),
-                Statement::ExportDeclaration(export) => {
-                    let Declaration::VariableDeclaration(variable) = &export.declaration else {
-                        continue;
-                    };
-                    (variable, true)
-                }
-                _ => continue,
-            };
-            if variable.declare {
-                continue;
-            }
-            for declarator in &variable.declarations {
-                if let BindingPattern::BindingIdentifier(binding) = &declarator.id
-                    && let Some(init) = &declarator.init
+            // An exported constant is an item of its own.
+            if let Statement::ExportDeclaration(export) = statement
+                && let Declaration::VariableDeclaration(variable) = &export.declaration
+                && !variable.declare
+            {
+                for init in variable
+                    .declarations
+                    .iter()
+                    .filter(|declarator| declarator.id.is_binding_identifier())
+                    .filter_map(|declarator| declarator.init.as_ref())
                 {
-                    // An exported constant is an item of its own.
-                    if is_item {
-                        reads.extend(Self::expression_free_names(init));
-                    }
-                    declarators.push((binding.name.as_str(), init));
+                    reads.extend(Self::expression_free_names(init));
                 }
             }
         }
+        Self::close_over_initializers(program, reads)
+    }
+
+    /// `names`, with every name that the initializer of one of them reads, and so on.
+    pub(super) fn close_over_initializers(
+        program: &Program<'_>,
+        mut names: HashSet<String>,
+    ) -> HashSet<String> {
+        let initializers = program
+            .body
+            .iter()
+            .filter_map(|statement| match statement {
+                Statement::VariableDeclaration(variable) => Some(variable),
+                Statement::ExportDeclaration(export) => match &export.declaration {
+                    Declaration::VariableDeclaration(variable) => Some(variable),
+                    _ => None,
+                },
+                _ => None,
+            })
+            .filter(|variable| !variable.declare)
+            .flat_map(|variable| &variable.declarations)
+            .filter_map(|declarator| match (&declarator.id, &declarator.init) {
+                (BindingPattern::BindingIdentifier(binding), Some(init)) => {
+                    Some((binding.name.as_str(), init))
+                }
+                _ => None,
+            })
+            .collect::<Vec<_>>();
         let mut expanded: HashSet<&str> = HashSet::new();
         loop {
             let mut changed = false;
-            for (name, init) in &declarators {
-                if !reads.contains(*name) || !expanded.insert(name) {
-                    continue;
-                }
-                let mut collector = ReadNameCollector {
-                    names: HashSet::new(),
-                    bound: HashSet::new(),
-                };
-                collector.visit_expression(init);
-                #[expect(clippy::iter_over_hash_type, reason = "set union")]
-                for free in collector.into_free_names() {
-                    changed |= reads.insert(free);
+            for (name, init) in &initializers {
+                if names.contains(*name) && expanded.insert(name) {
+                    let known = names.len();
+                    names.extend(Self::expression_free_names(init));
+                    changed |= names.len() != known;
                 }
             }
             if !changed {
-                break;
+                return names;
             }
         }
-        reads
     }
 
     /// Names of the module-level identifier bindings declared WITH an

@@ -1,0 +1,16 @@
+{ name: 'c', data: [ 1, [ 2 ] ] } true
+{ name: 'c', data: null, extra: [ 1, [ 2 ] ] } [ 1, [ 2 ] ]
+[ [ 1, 2 ], [ 1, 2 ] ] true 2
+[ null ] undefined Map(2) { 'a' => 1, 'b' => [ null ] }
+[ 1, 2, 3, 'x', null ]
+true 1,2,3 t
+[ 1, 2, 3 ] true 2
+3 { a: [ 1, [ 2, 'x' ] ], b: null, c: true, d: 'text', e: {} }
+{"a":[1,[2,"x"]],"b":null,"c":true,"d":"text","e":{}}
+a list of 2
+b null
+c yes
+d text TEXT
+e object of 
+number 2; text TWO; null; list of 2; object of four [ 1, 'two', null, [ 3, false ], { four: 4 } ]
+true

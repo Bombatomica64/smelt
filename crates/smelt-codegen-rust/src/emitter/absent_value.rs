@@ -114,15 +114,20 @@ impl FunctionEmitter<'_> {
 
     /// What the type parameter `name`, a generic of the function being emitted,
     /// spells `absence` as. Its instantiation says, through the parameter's
-    /// conversion: `None` for an optional, `NaN` for a number, `"undefined"` for
-    /// a string, a thrown `TypeError` for an object. It is what a caller reads
-    /// out of the same value erased.
+    /// conversion: `None` for an optional, the number hole for an `undefined`
+    /// number, `"undefined"` for a string, a thrown `TypeError` for an object.
     pub(super) fn absence_of_type_param(
         &self,
         name: Symbol,
         absence: smelt_hir::Absence,
     ) -> Result<RustExpr, EmitError> {
         let parameter = crate::names::type_param(self.symbol_name(name)?);
+        if absence == smelt_hir::Absence::Undefined {
+            return Ok(RustExpr::atom(self.carrier_format(
+                self.carrier()?,
+                format_args!("<{parameter} as SmeltFromUnknown>::smelt_undefined()"),
+            )));
+        }
         Ok(RustExpr::atom(self.carrier_format(
             self.carrier()?,
             format_args!(
@@ -482,6 +487,23 @@ impl FunctionEmitter<'_> {
         }
         let base = method.trim_end_matches("()");
         Ok(format!("{base}_with({arguments})"))
+    }
+
+    /// The method that erases a list of functions, each of type `item`, to a live
+    /// view of it. `None` for a list of anything else.
+    pub(super) fn callback_list_erasure(&self, item: TypeId) -> Result<Option<String>, EmitError> {
+        let is_live = crate::runtime_prelude::flag(self.context, "live_arrays") == Some(true);
+        if !is_live || !self.holds_bare_function(item) {
+            return Ok(None);
+        }
+        let Some(erase) = self.element_erasure_closure(item, "smelt_value")? else {
+            return Ok(None);
+        };
+        self.context.note_emitted_need(Need::CallbackListViews);
+        let restore = self.element_restores(&[item], &self.render_scope())?;
+        Ok(Some(format!(
+            ".into_live_smelt_unknown_through({erase}, {restore})"
+        )))
     }
 
     /// The closures that read each of a `Set`'s or a `Map`'s `elements` back from

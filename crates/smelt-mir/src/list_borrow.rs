@@ -116,7 +116,7 @@ use crate::list_escape::{
     rvalue_called_operands, rvalue_mints_fresh_list, rvalue_mutated_list_operands,
     rvalue_passed_through_operands,
 };
-use crate::program_code::{ProgramCode, Runs, Scope};
+use crate::program_code::{ProgramCode, Runs, Scope, may_be_callable};
 use crate::{
     BasicBlock, BuiltinFn, Callee, ClosureId, FuncId, GlobalProjection, LocalDecl, LocalId,
     LocalKind, Mir, Operand, Place, Read, Rvalue, Statement, Terminator,
@@ -1595,7 +1595,7 @@ impl<'mir> Analysis<'mir> {
                 self.invoke(frame, callee, bound, effect);
             } else if let Runs::Calls(called) = code {
                 for operand in called {
-                    if self.code.may_be_callable(self.scope(frame.body), operand) {
+                    if may_be_callable(self.scope(frame.body), operand) {
                         self.invoke(frame, operand, None, effect);
                     }
                 }

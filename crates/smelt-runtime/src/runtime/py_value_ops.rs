@@ -395,7 +395,7 @@ fn smelt_py_counts(value: &SmeltPyValue) -> Option<SmeltPyCounter<SmeltPyValue>>
 
 //~ `c += d` and `c -= d` count `d` in or out, then drop every count that is
 //~ not positive, `c`'s own included. `d` may be any mapping of counts.
-fn smelt_py_change_counter<K: SmeltPyTyped + Eq + ::std::hash::Hash>(counter: &SmeltPyCounter<K>, op: SmeltPyArithmetic, right: &SmeltPyValue) -> Option<Result<bool, Box<dyn ::std::error::Error>>> {
+fn smelt_py_change_counter<K: SmeltPyTyped + SmeltKey>(counter: &SmeltPyCounter<K>, op: SmeltPyArithmetic, right: &SmeltPyValue) -> Option<Result<bool, Box<dyn ::std::error::Error>>> {
     if !matches!(op, SmeltPyArithmetic::Add | SmeltPyArithmetic::Sub) { return None; }
     let Some(SmeltPyParts::Dict(entries)) = right.parts() else {
         let message = format!("'{}' object has no attribute 'items'", smelt_py_operand_name(right));
@@ -405,10 +405,10 @@ fn smelt_py_change_counter<K: SmeltPyTyped + Eq + ::std::hash::Hash>(counter: &S
     let Some(counts) = counts else { return Some(Ok(false)) };
     let mut store = counter.store.borrow_mut();
     for (key, count) in counts {
-        let total = store.entry(key).or_default();
+        let total = store.held_or(key, SmeltPyInt::default());
         *total = if op == SmeltPyArithmetic::Add { &*total + &count } else { &*total - &count };
     }
-    store.retain(|_, count| *count > SmeltPyInt::Small(0));
+    store.retain(|count| *count > SmeltPyInt::Small(0));
     Some(Ok(true))
 }
 // @smelt:end

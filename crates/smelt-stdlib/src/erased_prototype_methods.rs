@@ -139,6 +139,17 @@ pub const ERASED_NUMBER_PROTOTYPE_METHODS: &[&str] = &[
     "valueOf",
 ];
 
+/// Every `Object.prototype` method an erased value of any kind answers; each reads its
+/// receiver from the call.
+pub const ERASED_OBJECT_PROTOTYPE_METHODS: &[&str] = &[
+    "toString",
+    "toLocaleString",
+    "valueOf",
+    "hasOwnProperty",
+    "isPrototypeOf",
+    "propertyIsEnumerable",
+];
+
 /// Look an erased `Number.prototype` method up by name.
 #[must_use]
 pub fn erased_number_prototype_method(name: &str) -> Option<&'static str> {
@@ -247,16 +258,7 @@ impl BuiltinValueKind {
             Self::Function => matches!(member, "name" | "length" | "call" | "apply" | "bind"),
             Self::Promise => matches!(member, "then" | "catch" | "finally"),
         };
-        own || matches!(
-            member,
-            "constructor"
-                | "toString"
-                | "toLocaleString"
-                | "valueOf"
-                | "hasOwnProperty"
-                | "isPrototypeOf"
-                | "propertyIsEnumerable"
-        )
+        own || member == "constructor" || ERASED_OBJECT_PROTOTYPE_METHODS.contains(&member)
     }
 }
 

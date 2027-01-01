@@ -205,6 +205,7 @@ fn is_foldable_payload_rvalue(value: &Rvalue) -> bool {
             | Rvalue::Dict(_)
             | Rvalue::Tuple(_)
             | Rvalue::Struct { .. }
+            | Rvalue::ErrorNew { .. }
             | Rvalue::UnknownCast { .. }
     )
 }

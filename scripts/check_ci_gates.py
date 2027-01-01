@@ -295,7 +295,7 @@ def corpus_identity_violations(jobs):
     """The corpus byte-identity check still compares what the regression jobs compile.
 
     `corpus-gen` regenerates every corpus and uploads main's; `corpus-identity`
-    fails an unlabelled change to it. Both hold only while every regression
+    fails an unchecked change to it. Both hold only while every regression
     job generates through the same scripts/ci_corpus.py entry.
     """
     found = []
