@@ -804,10 +804,7 @@ impl ModuleBuilder<'_> {
 
     /// The base-class symbol declared by a lowered class, if it has one.
     fn class_base_symbol(&self, class_sym: Symbol) -> Option<Symbol> {
-        self.ctx.krate.items.iter().find_map(|item| match item {
-            Item::Class(class) if class.name == class_sym => class.base,
-            _ => None,
-        })
+        self.class_item_named(class_sym)?.base
     }
 
     /// The instance fields a derived class inherits, walking the base chain so

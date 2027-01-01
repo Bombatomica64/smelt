@@ -112,15 +112,15 @@ calls get a concrete Rust type, a real Rust generic, or an erased type
 | examples, 190 programs ([`typedness-baseline.json`](blocker-logs/typedness-baseline.json)) | values | 9371 | 191 | 57 | 0.6% |
 |  | reads | 1005 | 48 | 20 | 1.9% |
 |  | calls | 2621 | 17 | 2 | 0.1% |
-| es-toolkit, 744 programs ([`typedness-baseline-es-toolkit.json`](blocker-logs/typedness-baseline-es-toolkit.json)) | values | 14860 | 643 | 6065 | 28.1% |
-|  | reads | 403 | 72 | 962 | 66.9% |
-|  | calls | 2359 | 97 | 1015 | 29.2% |
-| remeda, 390 programs ([`typedness-baseline-remeda.json`](blocker-logs/typedness-baseline-remeda.json)) | values | 15209 | 683 | 5875 | 27.0% |
-|  | reads | 323 | 42 | 758 | 67.5% |
-|  | calls | 2955 | 77 | 1601 | 34.6% |
-| hono, 76 programs ([`typedness-baseline-hono.json`](blocker-logs/typedness-baseline-hono.json)) | values | 14659 | 352 | 3298 | 18.0% |
-|  | reads | 2209 | 114 | 680 | 22.6% |
-|  | calls | 2111 | 21 | 1451 | 40.5% |
+| es-toolkit, 744 programs ([`typedness-baseline-es-toolkit.json`](blocker-logs/typedness-baseline-es-toolkit.json)) | values | 14869 | 653 | 5921 | 27.6% |
+|  | reads | 501 | 74 | 846 | 59.5% |
+|  | calls | 2330 | 96 | 1028 | 29.8% |
+| remeda, 390 programs ([`typedness-baseline-remeda.json`](blocker-logs/typedness-baseline-remeda.json)) | values | 14973 | 671 | 6095 | 28.0% |
+|  | reads | 304 | 42 | 777 | 69.2% |
+|  | calls | 2933 | 73 | 1624 | 35.1% |
+| hono, 76 programs ([`typedness-baseline-hono.json`](blocker-logs/typedness-baseline-hono.json)) | values | 14719 | 355 | 3228 | 17.6% |
+|  | reads | 2215 | 114 | 677 | 22.5% |
+|  | calls | 2113 | 22 | 1448 | 40.4% |
 <!-- results:typedness:end -->
 
 The examples corpus is almost fully typed. The libraries are not: see the
@@ -144,9 +144,9 @@ narrowing guards) or avoidable erasure (everything else). Methodology:
 | Corpus (baseline file) | Files | Runtime prelude | Legitimate boundary | Avoidable erasure | Gate |
 | --- | ---: | ---: | ---: | ---: | --- |
 | examples ([`smelt-unknown-baseline.json`](blocker-logs/smelt-unknown-baseline.json)) | 190 | 162785 | 3554 | 0 | blocking, must stay 0 |
-| es-toolkit ([`smelt-unknown-baseline-es-toolkit.json`](blocker-logs/smelt-unknown-baseline-es-toolkit.json)) | 681 | 3648 | 12615 | 10606 | blocking, may only fall |
-| remeda ([`smelt-unknown-baseline-remeda.json`](blocker-logs/smelt-unknown-baseline-remeda.json)) | 353 | 3025 | 14782 | 11199 | blocking, may only fall |
-| hono ([`smelt-unknown-baseline-hono.json`](blocker-logs/smelt-unknown-baseline-hono.json)) | 55 | 3333 | 13869 | 5949 | blocking, may only fall |
+| es-toolkit ([`smelt-unknown-baseline-es-toolkit.json`](blocker-logs/smelt-unknown-baseline-es-toolkit.json)) | 682 | 3612 | 12329 | 10334 | blocking, may only fall |
+| remeda ([`smelt-unknown-baseline-remeda.json`](blocker-logs/smelt-unknown-baseline-remeda.json)) | 354 | 2966 | 14773 | 11506 | blocking, may only fall |
+| hono ([`smelt-unknown-baseline-hono.json`](blocker-logs/smelt-unknown-baseline-hono.json)) | 56 | 3301 | 13832 | 5906 | blocking, may only fall |
 <!-- results:unknown:end -->
 
 Every erasure site in the frontends names an `ErasureReason`
@@ -261,7 +261,7 @@ sandbox and never runs in the generated program. Detail lives in:
 | `smelt-runtime` | Source of truth for the runtime code inlined into every generated crate. |
 | `smelt-stdlib` | Standard-library mapping metadata and diagnostic categories shared across frontends. |
 | `smelt-transpiler` | The `smelt` binary: manifest handling, lowering orchestration, reports. |
-| `smelt-parity-tests` | The parity suites and command-line tests of `smelt-transpiler` built without the compiler, for the edit loop (`scripts/parity.sh`). `scripts/parity.sh changed` runs the tests that show what an edit changed in the generated programs. |
+| `smelt-parity-tests` | The parity suites and command-line tests of `smelt-transpiler` built without the compiler, for the edit loop (`scripts/parity.sh`). `scripts/parity.sh changed` runs the tests that an edit of the compiler or of the runtime can break, and says what it leaves to CI. |
 | `smelt-gui` | GPUI desktop playground: edit TypeScript or Python and watch the Rust output. |
 
 The [architecture map](docs/architecture/index.html) shows where each concern
@@ -386,28 +386,32 @@ label.
 
 | Metric | Coverage |
 | --- | ---: |
-| Functions | 83.99% |
-| Lines | 88.07% |
-| Regions | 82.03% |
-| Branches | 79.88% |
+| Functions | 83.95% |
+| Lines | 88.18% |
+| Regions | 82.13% |
+| Branches | 80.07% |
 
 ### Per Crate
 
 | Crate | Functions | Lines | Branches |
 | --- | ---: | ---: | ---: |
-| `smelt-codegen-rust` | 94.94% | 92.39% | 84.07% |
-| `smelt-frontend-py` | 94.19% | 91.07% | 82.36% |
-| `smelt-frontend-ts` | 95.24% | 90.96% | 81.11% |
-| `smelt-hir` | 92.69% | 87.95% | 80.30% |
-| `smelt-mir` | 96.60% | 95.59% | 86.60% |
-| `smelt-py-types` | 89.91% | 96.53% | 88.89% |
-| `smelt-runtime` | 29.27% | 34.83% | 41.05% |
-| `smelt-specialize` | 73.37% | 80.44% | 61.74% |
-| `smelt-stdlib` | 84.01% | 83.16% | 94.76% |
-| `smelt-transpiler` | 85.59% | 83.29% | 73.66% |
+| `smelt-codegen-rust` | 95.00% | 92.47% | 84.21% |
+| `smelt-frontend-py` | 94.34% | 91.23% | 82.64% |
+| `smelt-frontend-ts` | 95.37% | 91.12% | 81.36% |
+| `smelt-hir` | 92.78% | 88.10% | 80.64% |
+| `smelt-mir` | 96.49% | 95.53% | 86.45% |
+| `smelt-py-types` | 95.36% | 96.15% | 89.34% |
+| `smelt-runtime` | 28.83% | 34.52% | 41.13% |
+| `smelt-specialize` | 73.77% | 80.57% | 61.74% |
+| `smelt-stdlib` | 84.01% | 83.17% | 95.24% |
+| `smelt-transpiler` | 85.65% | 83.35% | 73.69% |
 | `smelt-ts-model` | 97.06% | 95.50% | 84.62% |
 | `smelt-ts-types` | 95.19% | 95.98% | 91.51% |
 <!-- COVERAGE:END -->
+
+
+
+
 
 
 

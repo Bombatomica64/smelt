@@ -88,7 +88,7 @@ impl FunctionEmitter<'_> {
         // union arm uses. An erased class is a runtime object and keeps the
         // live lookup below.
         if matches!(self.mir.types.get(dict_ty), Some(Type::Class { .. }))
-            && !self.is_erased_class_type(dict_ty)
+            && !self.dict_contains_key_uses_erased_object(dict_ty)
             && let Some(field) = self.operand_string_literal(key)
         {
             // An OPTIONAL data field is a property the value may not carry:
@@ -153,7 +153,10 @@ impl FunctionEmitter<'_> {
                 // Read by borrow: the emitted helper takes its receiver by
                 // reference, so cloning here copied the whole record for a
                 // membership test.
-                let dict_text = self.operand_borrow_expr(dict)?;
+                let mut dict_text = self.operand_borrow_expr(dict)?;
+                if self.is_object_handle_type(dict_ty) {
+                    dict_text = RustExpr::loose(format!("*{}.value()", dict_text.tight()));
+                }
                 let key_text = self.operand_expr(key)?;
                 let key_value = match self.mir.types.get(self.operand_ty(key)?) {
                     Some(Type::String | Type::PyStr) => key_text,
@@ -355,7 +358,9 @@ impl FunctionEmitter<'_> {
         match self.mir.types.get(ty) {
             Some(Type::Unknown | Type::Union(_)) => true,
             Some(Type::TypeParam { name }) => !self.current_function_has_type_param(*name),
-            Some(Type::Class { .. }) => self.is_erased_class_type(ty),
+            Some(Type::Class { .. }) => {
+                self.is_erased_class_type(ty) || self.is_object_handle_type(ty)
+            }
             _ => false,
         }
     }

@@ -1,4 +1,4 @@
-class UnsupportedPathError fields [Public name: String, Public message: String, Public stack: Optional<String>, Public cause: Unknown] constructor Some(FuncId(1)) methods []
+class UnsupportedPathError fields [Public name: String, Public message: String, Public stack: Optional<String>, Public cause: Optional<Unknown>] constructor Some(FuncId(1)) methods []
 class TrieNode fields [Public children: Dict<String, TrieNode>, Public terminal: Bool] constructor Some(FuncId(3)) methods [FuncId(2)]
 class Router fields [Public tries: Dict<String, TrieNode>, Public routes: Dict<String, Dict<String, List<String>>>, Public log: List<String>] constructor Some(FuncId(7)) methods [FuncId(4), FuncId(6)]
 
@@ -34,7 +34,7 @@ fn try_add (FuncId(0)) -> None
     goto bb2
   bb6:
     %8 = instanceof copy %3, class1
-    %9 = "" + copy %3.field20
+    %9 = "" + copy %3.field22
     %10 = move %9 + ":"
     %11 = move %10 + copy %3.field19
     %12 = call @console_log("rejected", move %2, move %8, move %11) -> bb8
@@ -51,14 +51,39 @@ fn new (FuncId(1)) -> UnsupportedPathError
   locals
     %0 user this: UnsupportedPathError
     %1 param message: Optional<String>
-    %2 temp: String
+    %2 param options: Optional<Unknown>
+    %3 temp: Unknown
+    %4 temp: Unknown
+    %5 temp: Bool
+    %6 temp: Bool
+    %7 temp: Bool
+    %8 temp: Bool
+    %9 temp: String
   bb0:
     %0 = struct0 {}
-    %0.field20 = "Error"
-    %2 = move %1 ?? ""
-    %0.field19 = move %2
-    %0.field21 = ""
+    %3 = unknown_cast move %2 as t15
+    %5 = unknown_is Object copy %3
+    switch move %5 ? bb1 : bb2
+  bb1:
+    %6 = unknown_is Null copy %3
+    %7 = !move %6
+    switch move %7 ? bb3 : bb4
+  bb2:
+    %0.field22 = "Error"
+    %9 = move %1 ?? ""
+    %0.field19 = move %9
+    %0.field23 = ""
     return move %0
+  bb3:
+    %8 = dict_contains_key copy %3, "cause", chain
+    switch move %8 ? bb5 : bb6
+  bb4:
+    goto bb2
+  bb5:
+    %0.field21 = copy %3.field21
+    goto bb6
+  bb6:
+    goto bb4
 
 fn insert (FuncId(2)) -> None throws
   locals
@@ -211,7 +236,7 @@ fn smelt_global_init__regexp__7 (FuncId(5)) -> RegExp
   locals
     %0 temp: RegExp
   bb0:
-    %0 = external_new36("\((?!\?:)", "")
+    %0 = external_new37("\((?!\?:)", "")
     return move %0
 
 fn add (FuncId(6)) -> None throws

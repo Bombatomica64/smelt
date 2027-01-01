@@ -29,6 +29,33 @@ macro_rules! smelt_key_of_no_identity {
         }
     };
 }
+/// Makes a struct with one field, `value`, a handle on the object it holds.
+#[allow(unused_macros)]
+macro_rules! smelt_object_handle {
+    ($name:ident) => {
+        #[allow(dead_code)]
+        impl $name {
+            /// The object it is wherever its type is not known.
+            pub fn value(&self) -> &SmeltUnknown { &self.value }
+            /// The value `?.` reads on: none where the program asserted an absent value to have this type.
+            pub fn present(&self) -> Option<&Self> { (!matches!(self.value, SmeltUnknown::Undefined | SmeltUnknown::Null)).then_some(self) }
+            /// A property as it is, whatever was written there.
+            pub fn property(&self, name: &str) -> SmeltUnknown { smelt_get_unknown_field(&self.value, name) }
+            /// `object[name] = value`.
+            pub fn set_property(&self, name: &str, value: impl IntoSmeltUnknown) { smelt_index_assign(&mut self.value.clone(), name, value.into_smelt_unknown()); }
+            /// What `===` compares: which object it is, and for a value that is none, which value.
+            pub fn id(&self) -> usize { match &self.value { SmeltUnknown::Object(object) => object.id, other => other.key_hash().map_or(0, |hash| hash as usize) } }
+        }
+        impl Default for $name { fn default() -> Self { Self { value: SmeltUnknown::Undefined } } }
+        impl PartialEq for $name { fn eq(&self, other: &Self) -> bool { self.value == other.value } }
+        impl ::std::fmt::Debug for $name { fn fmt(&self, formatter: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result { ::std::fmt::Debug::fmt(&self.value, formatter) } }
+        /// `String(object)`.
+        impl ::std::fmt::Display for $name { fn fmt(&self, formatter: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result { formatter.write_str(&smelt_erased_to_js_string(&self.value).to_string()) } }
+        smelt_key_by_erasure!($name);
+        impl IntoSmeltUnknown for $name { fn into_smelt_unknown(self) -> SmeltUnknown { self.value } }
+        impl SmeltFromUnknown for $name { fn smelt_from_unknown(value: SmeltUnknown) -> Self { Self { value } } }
+    };
+}
 /// The bits a hole of a `number[]` is stored as: a signaling NaN.
 const SMELT_NUMBER_HOLE_BITS: u64 = 0x7FF4_0000_0000_0000;
 
@@ -2801,31 +2828,38 @@ trait SmeltLiveList {
     fn holds(&self, value: &SmeltUnknown) -> bool;
     fn holds_holes(&self) -> bool;
     fn grow_with_holes(&self, len: usize);
+    fn vacate(&self, index: usize);
     fn is_hole(&self, index: usize) -> bool;
 }
 
-struct SmeltLiveListWith<T, E> {
+struct SmeltLiveListWith<T, E, R> {
     list: SmeltList<T>,
     erase: E,
+    restore: R,
 }
 
-impl<T: SmeltFromUnknown + Clone + 'static, E: Fn(T) -> SmeltUnknown + 'static> SmeltLiveList for SmeltLiveListWith<T, E> {
+impl<T: Clone + 'static, E: Fn(T) -> SmeltUnknown + 'static, R: Fn(SmeltUnknown) -> T + 'static> SmeltLiveList for SmeltLiveListWith<T, E, R> {
     fn element_count(&self) -> usize { self.list.borrow().len() }
     fn element(&self, index: usize) -> Option<SmeltUnknown> { self.list.borrow().get(index).cloned().map(|value| smelt_list_slot_unknown(value, &self.erase)) }
-    fn set_element(&self, index: usize, value: SmeltUnknown) { let value = T::smelt_from_unknown(value); let mut values = self.list.borrow_mut(); if index >= values.len() { values.resize_with(index.saturating_add(1), smelt_list_hole::<T>); } values[index] = value; }
+    fn set_element(&self, index: usize, value: SmeltUnknown) { let value = (self.restore)(value); let mut values = self.list.borrow_mut(); if index < values.len() { values[index] = value; return; } if index > values.len() { values.resize_with(index, || smelt_list_hole_from(&self.restore)); } values.push(value); }
     fn elements(&self) -> Vec<SmeltUnknown> { self.list.borrow().iter().cloned().map(|value| smelt_list_slot_unknown(value, &self.erase)).collect() }
-    fn splice_elements(&self, start: usize, delete: usize, items: Vec<SmeltUnknown>) -> Vec<SmeltUnknown> { let items = items.into_iter().map(T::smelt_from_unknown).collect::<Vec<_>>(); let removed = { let mut values = self.list.borrow_mut(); let start = start.min(values.len()); let end = start.saturating_add(delete).min(values.len()); values.splice(start..end, items).collect::<Vec<_>>() }; removed.into_iter().map(&self.erase).collect() }
-    fn replace_elements(&self, values: Vec<SmeltUnknown>) { *self.list.borrow_mut() = values.into_iter().map(T::smelt_from_unknown).collect(); }
+    fn splice_elements(&self, start: usize, delete: usize, items: Vec<SmeltUnknown>) -> Vec<SmeltUnknown> { let items = items.into_iter().map(&self.restore).collect::<Vec<_>>(); let removed = { let mut values = self.list.borrow_mut(); let start = start.min(values.len()); let end = start.saturating_add(delete).min(values.len()); values.splice(start..end, items).collect::<Vec<_>>() }; removed.into_iter().map(&self.erase).collect() }
+    fn replace_elements(&self, values: Vec<SmeltUnknown>) { *self.list.borrow_mut() = values.into_iter().map(&self.restore).collect(); }
     fn typed_list(&self) -> &dyn ::std::any::Any { &self.list }
-    fn holds(&self, value: &SmeltUnknown) -> bool { smelt_converted(|| T::smelt_from_unknown(value.clone())).is_ok_and(|held| smelt_live_same_content(&(self.erase)(held), value, 0)) }
-    fn holds_holes(&self) -> bool { smelt_converted(smelt_list_hole::<T>).is_ok_and(|hole| matches!(smelt_list_slot_unknown(hole, &self.erase), SmeltUnknown::Undefined)) }
-    fn grow_with_holes(&self, len: usize) { let mut values = self.list.borrow_mut(); if len > values.len() { values.resize_with(len, smelt_list_hole::<T>); } }
+    fn holds(&self, value: &SmeltUnknown) -> bool { smelt_converted(|| (self.restore)(value.clone())).is_ok_and(|held| smelt_live_same_content(&(self.erase)(held), value, 0)) }
+    fn holds_holes(&self) -> bool { smelt_converted(|| smelt_list_hole_from(&self.restore)).is_ok_and(|hole| matches!(smelt_list_slot_unknown(hole, &self.erase), SmeltUnknown::Undefined)) }
+    fn grow_with_holes(&self, len: usize) { let mut values = self.list.borrow_mut(); if len > values.len() { values.resize_with(len, || smelt_list_hole_from(&self.restore)); } }
+    fn vacate(&self, index: usize) { let hole = smelt_list_hole_from(&self.restore); if let Some(slot) = self.list.borrow_mut().get_mut(index) { *slot = hole; } }
     fn is_hole(&self, index: usize) -> bool { self.list.borrow().get(index).is_some_and(smelt_list_value_is_hole) }
 }
 
-fn smelt_list_hole<T: SmeltFromUnknown + 'static>() -> T {
+fn smelt_live_list<T: SmeltFromUnknown + Clone + 'static>(list: SmeltList<T>, erase: impl Fn(T) -> SmeltUnknown + 'static) -> ::std::rc::Rc<dyn SmeltLiveList> {
+    ::std::rc::Rc::new(SmeltLiveListWith { list, erase, restore: T::smelt_from_unknown })
+}
+
+fn smelt_list_hole_from<T: 'static>(restore: &impl Fn(SmeltUnknown) -> T) -> T {
     let hole: Box<dyn ::std::any::Any> = Box::new(smelt_number_hole());
-    hole.downcast::<T>().map_or_else(|_| T::smelt_from_unknown(SmeltUnknown::Undefined), |hole| *hole)
+    hole.downcast::<T>().map_or_else(|_| restore(SmeltUnknown::Undefined), |hole| *hole)
 }
 
 fn smelt_list_value_is_hole<T: 'static>(value: &T) -> bool { (value as &dyn ::std::any::Any).downcast_ref::<f64>().is_some_and(|value| smelt_is_number_hole(*value)) }
@@ -2847,7 +2881,7 @@ fn smelt_live_same_content(left: &SmeltUnknown, right: &SmeltUnknown, depth: usi
 
 impl<T: SmeltFromUnknown + Clone + 'static> SmeltList<T> {
     fn into_live_smelt_unknown(self) -> SmeltUnknown where T: IntoSmeltUnknown { self.into_live_smelt_unknown_with(IntoSmeltUnknown::into_smelt_unknown) }
-    fn into_live_smelt_unknown_with(self, erase: impl Fn(T) -> SmeltUnknown + 'static) -> SmeltUnknown { SmeltUnknown::Array(SmeltArray { identity: SmeltArrayIdentity::owned(self.id()), values: ::std::rc::Rc::new(::std::cell::RefCell::new(Vec::new())), live: Some(::std::rc::Rc::new(::std::cell::RefCell::new(Some(::std::rc::Rc::new(SmeltLiveListWith { list: self, erase }))))) }) }
+    fn into_live_smelt_unknown_with(self, erase: impl Fn(T) -> SmeltUnknown + 'static) -> SmeltUnknown { SmeltUnknown::Array(SmeltArray { identity: SmeltArrayIdentity::owned(self.id()), values: ::std::rc::Rc::new(::std::cell::RefCell::new(Vec::new())), live: Some(::std::rc::Rc::new(::std::cell::RefCell::new(Some(smelt_live_list(self, erase))))) }) }
 }
 
 
@@ -3049,7 +3083,7 @@ fn smelt_reflected_construct(kind: &'static str, args: Vec<SmeltUnknown>) -> Sme
             }
             SmeltUnknown::Object(SmeltObject::new(Vec::from([(marker.to_owned(), SmeltUnknown::Array(SmeltArray::new(items)))])))
         }
-        "Error" | "EvalError" | "RangeError" | "ReferenceError" | "SyntaxError" | "TypeError" | "URIError" | "AggregateError" => { let mut fields = Vec::from([("__smelt_error".to_owned(), SmeltUnknown::String(kind.into()))]); let mut it = args.into_iter(); let errors = if kind == "AggregateError" { it.next() } else { None }; if let Some(message) = it.next() { fields.push(("message".to_owned(), message)); } fields.push(("stack".to_owned(), SmeltUnknown::Undefined)); let cause = match it.next() { Some(SmeltUnknown::Object(options)) => options.get("cause").unwrap_or(SmeltUnknown::Undefined), _ => SmeltUnknown::Undefined }; fields.push(("cause".to_owned(), cause)); if let Some(errors) = errors { fields.push(("errors".to_owned(), errors)); } SmeltUnknown::Object(SmeltObject::new(fields)) }
+        "Error" | "EvalError" | "RangeError" | "ReferenceError" | "SyntaxError" | "TypeError" | "URIError" | "AggregateError" => { let mut it = args.into_iter(); let errors = if kind == "AggregateError" { it.next() } else { None }; let message = match it.next() { None | Some(SmeltUnknown::Undefined) => JsString::new(), Some(given) => smelt_erased_to_js_string(&given) }; let made = smelt_error_object(kind, message); if let SmeltUnknown::Object(object) = &made { if let Some(options @ SmeltUnknown::Object(_)) = it.next() && smelt_has_property(&options, "cause") { object.insert("cause".to_owned(), smelt_get_unknown_field(&options, "cause")); } if let Some(errors) = errors { object.insert("errors".to_owned(), errors); } } made }
         "arraybuffer" | "sharedarraybuffer" | "int8array" | "uint8array" | "uint8clampedarray" | "int16array" | "uint16array" | "int32array" | "uint32array" | "float32array" | "float64array" | "bigint64array" | "biguint64array" | "buffer" | "dataview" => { let marker = [("arraybuffer", "__smelt_arraybuffer"), ("sharedarraybuffer", "__smelt_sharedarraybuffer"), ("int8array", "__smelt_int8array"), ("uint8array", "__smelt_uint8array"), ("uint8clampedarray", "__smelt_uint8clampedarray"), ("int16array", "__smelt_int16array"), ("uint16array", "__smelt_uint16array"), ("int32array", "__smelt_int32array"), ("uint32array", "__smelt_uint32array"), ("float32array", "__smelt_float32array"), ("float64array", "__smelt_float64array"), ("bigint64array", "__smelt_bigint64array"), ("biguint64array", "__smelt_biguint64array"), ("buffer", "__smelt_buffer"), ("dataview", "__smelt_dataview")].into_iter().find(|(entry, _)| *entry == kind).map_or("__smelt_arraybuffer", |(_, marker)| marker); smelt_host_buffer_construct(marker, args) }
         "blob" | "file" => { let mut it = args.into_iter(); let parts = it.next().unwrap_or(SmeltUnknown::Undefined); let (name, options) = if kind == "file" { let name = it.next().map(|value| value.to_string()); (name, it.next()) } else { (None, it.next()) }; let option_field = |field: &str| match &options { Some(SmeltUnknown::Object(map)) => map.get(field), _ => None }; let blob_type = match option_field("type") { Some(SmeltUnknown::String(text)) => text.to_string(), _ => String::new() }; let last_modified = match option_field("lastModified") { Some(SmeltUnknown::Number(value)) => Some(value), _ => None }; smelt_blob_record_from_parts(parts, blob_type, name, last_modified) }
         "object" => match args.into_iter().next() { None | Some(SmeltUnknown::Undefined | SmeltUnknown::Null) => SmeltUnknown::Object(SmeltObject::new(Vec::<(JsString, SmeltUnknown)>::new())), Some(value) => value },
@@ -3062,7 +3096,7 @@ fn smelt_reflected_prototype(class: String) -> SmeltUnknown { smelt_builtin_prot
 /// identity.
 fn smelt_builtin_construct_kind(name: &str) -> Option<&'static str> { [("Object", "object"), ("Array", "array"), ("ArrayBuffer", "arraybuffer"), ("SharedArrayBuffer", "sharedarraybuffer"), ("Int8Array", "int8array"), ("Uint8Array", "uint8array"), ("Uint8ClampedArray", "uint8clampedarray"), ("Int16Array", "int16array"), ("Uint16Array", "uint16array"), ("Int32Array", "int32array"), ("Uint32Array", "uint32array"), ("Float32Array", "float32array"), ("Float64Array", "float64array"), ("BigInt64Array", "bigint64array"), ("BigUint64Array", "biguint64array"), ("Buffer", "buffer"), ("DataView", "dataview"), ("WeakMap", "weakmap"), ("WeakSet", "weakset"), ("File", "file"), ("Blob", "blob"), ("DOMException", "domexception"), ("Intl.Collator", "intl_collator"), ("Intl.DisplayNames", "intl_displaynames"), ("Intl.DurationFormat", "intl_durationformat"), ("Intl.ListFormat", "intl_listformat"), ("Intl.Locale", "intl_locale"), ("Intl.NumberFormat", "intl_numberformat"), ("Intl.PluralRules", "intl_pluralrules"), ("Intl.Segmenter", "intl_segmenter"), ("Number", "number"), ("Boolean", "boolean"), ("String", "string"), ("Symbol", "symbol"), ("Date", "date"), ("Map", "map"), ("Set", "set"), ("RegExp", "regexp"), ("Error", "Error"), ("EvalError", "EvalError"), ("RangeError", "RangeError"), ("ReferenceError", "ReferenceError"), ("SyntaxError", "SyntaxError"), ("TypeError", "TypeError"), ("URIError", "URIError"), ("AggregateError", "AggregateError"), ("Error", "Error"), ("EvalError", "EvalError"), ("RangeError", "RangeError"), ("ReferenceError", "ReferenceError"), ("SyntaxError", "SyntaxError"), ("TypeError", "TypeError"), ("URIError", "URIError"), ("AggregateError", "AggregateError")].into_iter().find(|(class, _)| *class == name).map(|(_, kind)| kind) }
 thread_local! { static SMELT_BUILTIN_NAMESPACES: ::std::cell::RefCell<::std::collections::HashMap<String, SmeltUnknown>> = ::std::cell::RefCell::new(::std::collections::HashMap::new()); }
-fn smelt_builtin_namespace(name: &str) -> SmeltUnknown { if let Some(class) = name.strip_suffix(".prototype") { return smelt_builtin_prototype_object(class); } SMELT_BUILTIN_NAMESPACES.with(|cache| cache.borrow_mut().entry(name.to_owned()).or_insert_with(|| { let record = SmeltObject::new(Vec::from([("__smelt_builtin_namespace".to_owned(), SmeltUnknown::Bool(true)), ("name".to_owned(), SmeltUnknown::String(name.into()))])); if let Some(kind) = smelt_builtin_construct_kind(name) { record.insert("__smelt_call".to_owned(), SmeltUnknown::Function(::std::rc::Rc::new(move |args: Vec<SmeltUnknown>| { if kind == "array" && let [SmeltUnknown::Number(length)] = args.as_slice() && (!(0.0..=f64::from(u32::MAX)).contains(length) || length.fract() != 0.0) { return Err(smelt_throw(SmeltUnknown::Object(SmeltObject::new(Vec::from([("__smelt_error".to_owned(), SmeltUnknown::String("RangeError".into())), ("message".to_owned(), SmeltUnknown::String("Invalid array length".into())), ("stack".to_owned(), SmeltUnknown::Undefined), ("cause".to_owned(), SmeltUnknown::Undefined)]))))); } Ok(smelt_reflected_construct(kind, args)) }))); } SmeltUnknown::Object(record) }).clone()) }
+fn smelt_builtin_namespace(name: &str) -> SmeltUnknown { if let Some(class) = name.strip_suffix(".prototype") { return smelt_builtin_prototype_object(class); } SMELT_BUILTIN_NAMESPACES.with(|cache| cache.borrow_mut().entry(name.to_owned()).or_insert_with(|| { let record = SmeltObject::new(Vec::from([("__smelt_builtin_namespace".to_owned(), SmeltUnknown::Bool(true)), ("name".to_owned(), SmeltUnknown::String(name.into()))])); if let Some(kind) = smelt_builtin_construct_kind(name) { record.insert("__smelt_call".to_owned(), SmeltUnknown::Function(::std::rc::Rc::new(move |args: Vec<SmeltUnknown>| { if kind == "array" && let [SmeltUnknown::Number(length)] = args.as_slice() && (!(0.0..=f64::from(u32::MAX)).contains(length) || length.fract() != 0.0) { return Err(smelt_throw(smelt_error_object("RangeError", "Invalid array length"))); } Ok(smelt_reflected_construct(kind, args)) }))); } SmeltUnknown::Object(record) }).clone()) }
 fn smelt_fresh_identity(value: SmeltUnknown) -> SmeltUnknown { match value { SmeltUnknown::Object(map) => SmeltUnknown::Object(SmeltObject::with_id(smelt_next_object_id(), map.iter().collect())), SmeltUnknown::Array(array) => SmeltUnknown::Array(SmeltArray::with_id(smelt_next_object_id(), array.into_vec())), other => other } }
 /// Whether an `Object.create` prototype has to be recorded to stay observable.
 fn smelt_prototype_slot_is_observable(prototype: &SmeltUnknown) -> bool { !matches!(prototype, SmeltUnknown::String(sentinel) if *sentinel == "__smelt_proto:object" || *sentinel == "__smelt_proto:class") }
@@ -3369,6 +3403,7 @@ impl SmeltArray {
     fn get(&self, index: usize) -> Option<SmeltUnknown> { if let Some(live) = self.live_view() { return live.element(index); } self.values.borrow().get(index).cloned() }
     fn iter(&self) -> ::std::vec::IntoIter<SmeltUnknown> { self.clone().into_vec().into_iter() }
     fn set_index(&self, index: usize, value: SmeltUnknown) { if let Some(live) = self.live_view_for(index.saturating_add(1), ::std::slice::from_ref(&value)) { live.set_element(index, value); return; } let mut values = self.values.borrow_mut(); if index >= values.len() { values.resize(index.saturating_add(1), SmeltUnknown::Undefined); } values[index] = value; }
+    fn vacate(&self, index: usize) { if let Some(live) = self.live_view().filter(|live| live.holds_holes()) { live.vacate(index); return; } self.set_index(index, SmeltUnknown::Undefined); }
     fn push(&self, value: SmeltUnknown) { if let Some(live) = self.live_view_for(0, ::std::slice::from_ref(&value)) { let end = live.element_count(); live.splice_elements(end, 0, vec![value]); return; } self.values.borrow_mut().push(value); }
     fn splice(&self, start: usize, delete: usize, items: Vec<SmeltUnknown>) -> Vec<SmeltUnknown> { if let Some(live) = self.live_view_for(0, &items) { return live.splice_elements(start, delete, items); } let mut values = self.values.borrow_mut(); let start = start.min(values.len()); let end = start.saturating_add(delete).min(values.len()); values.splice(start..end, items).collect() }
     fn set_len(&self, len: usize) { let current = self.len(); if len > current && let Some(live) = self.live_view_for(len, &[]) { live.grow_with_holes(len); return; } if len < current { self.splice(len, current - len, Vec::new()); } else if len > current { self.splice(current, 0, vec![SmeltUnknown::Undefined; len - current]); } }
@@ -3947,17 +3982,60 @@ fn smelt_untyped_other_number(value: &SmeltUnknown) -> f64 {
 /// Resolve the AbortSignal record behind an abort controller or signal object.
 fn smelt_abort_signal_object(object: &SmeltObject) -> Option<SmeltObject> { if object.contains_key("__smelt_abortsignal") { return Some(object.clone()); } match object.get("signal") { Some(SmeltUnknown::Object(signal)) if signal.contains_key("__smelt_abortsignal") => Some(signal), _ => None } }
 /// The `AbortError` reason `abort()` uses when the caller names none.
-fn smelt_abort_default_reason() -> SmeltUnknown { SmeltUnknown::Object(SmeltObject::new(Vec::from([("__smelt_error".to_owned(), SmeltUnknown::String("AbortError".into())), ("__smelt_domexception".to_owned(), SmeltUnknown::Bool(true)), ("message".to_owned(), SmeltUnknown::String("This operation was aborted".into())), ("stack".to_owned(), SmeltUnknown::Undefined), ("cause".to_owned(), SmeltUnknown::Undefined)]))) }
+fn smelt_abort_default_reason() -> SmeltUnknown { smelt_dom_exception("AbortError", "This operation was aborted") }
 /// The `TimeoutError` reason `AbortSignal.timeout(ms)` aborts with.
-fn smelt_abort_timeout_reason() -> SmeltUnknown { SmeltUnknown::Object(SmeltObject::new(Vec::from([("__smelt_error".to_owned(), SmeltUnknown::String("TimeoutError".into())), ("__smelt_domexception".to_owned(), SmeltUnknown::Bool(true)), ("message".to_owned(), SmeltUnknown::String("The operation was aborted due to timeout".into())), ("stack".to_owned(), SmeltUnknown::Undefined), ("cause".to_owned(), SmeltUnknown::Undefined)]))) }
+fn smelt_abort_timeout_reason() -> SmeltUnknown { smelt_dom_exception("TimeoutError", "The operation was aborted due to timeout") }
 /// The reason an `abort`/`AbortSignal.abort` argument list asks for.
 fn smelt_abort_reason_argument(args: &[SmeltUnknown]) -> SmeltUnknown { match args.first() { None | Some(SmeltUnknown::Undefined) => smelt_abort_default_reason(), Some(reason) => reason.clone() } }
 /// Build a fresh AbortSignal record, optionally already aborted.
 fn smelt_abort_signal_record(reason: Option<SmeltUnknown>) -> SmeltObject { let aborted = reason.is_some(); let mut fields = Vec::from([("__smelt_abortsignal".to_owned(), SmeltUnknown::Bool(true)), ("aborted".to_owned(), SmeltUnknown::Bool(aborted)), ("__smelt_abort_listeners".to_owned(), SmeltUnknown::Array(Vec::new().into()))]); if let Some(reason) = reason { fields.push(("reason".to_owned(), reason)); } SmeltObject::new(fields) }
 /// Mark an AbortSignal aborted with a reason, fire its listeners, and propagate to its dependents.
-fn smelt_abort_signal_fire(signal: &SmeltObject, reason: SmeltUnknown) { if matches!(signal.get("aborted"), Some(SmeltUnknown::Bool(true))) { return; } signal.insert("aborted".to_owned(), SmeltUnknown::Bool(true)); signal.insert("reason".to_owned(), reason.clone()); smelt_abort_signal_pin(signal, vec![SmeltUnknown::Bool(false)]); let listeners = match signal.get("__smelt_abort_listeners") { Some(SmeltUnknown::Array(values)) => values.clone().into_vec(), _ => Vec::new() }; signal.insert("__smelt_abort_listeners".to_owned(), SmeltUnknown::Array(Vec::new().into())); for listener in listeners { if let SmeltUnknown::Function(callback) = listener { let event = SmeltObject::new(Vec::from([("type".to_owned(), SmeltUnknown::String("abort".into()))])); let _ = callback(vec![SmeltUnknown::Object(event)]); } } let follows = match signal.get("__smelt_abort_follows") { Some(SmeltUnknown::Array(values)) => values.clone().into_vec(), _ => Vec::new() }; for follower in follows { if let SmeltUnknown::Function(follower) = follower { let _ = follower(vec![reason.clone()]); } } }
+fn smelt_abort_signal_fire(signal: &SmeltObject, reason: SmeltUnknown) {
+    if matches!(signal.get("aborted"), Some(SmeltUnknown::Bool(true))) { return; }
+    signal.insert("aborted".to_owned(), SmeltUnknown::Bool(true));
+    signal.insert("reason".to_owned(), reason.clone());
+    smelt_abort_signal_pin(signal, vec![SmeltUnknown::Bool(false)]);
+    let event = SmeltObject::new(Vec::from([("type".to_owned(), SmeltUnknown::String("abort".into())), ("target".to_owned(), SmeltUnknown::Object(signal.clone()))]));
+    smelt_abort_signal_notify(signal, &SmeltUnknown::Object(event));
+    signal.insert("__smelt_abort_listeners".to_owned(), SmeltUnknown::Array(Vec::new().into()));
+    for follower in smelt_abort_signal_list(signal, "__smelt_abort_follows") { if let SmeltUnknown::Function(follower) = follower { let _ = follower(vec![reason.clone()]); } }
+}
+/// The functions a signal keeps under `name`.
+fn smelt_abort_signal_list(signal: &SmeltObject, name: &str) -> Vec<SmeltUnknown> { match signal.get(name) { Some(SmeltUnknown::Array(values)) => values.into_vec(), _ => Vec::new() } }
+/// Call `onabort` and every `abort` listener of a signal with `event`.
+fn smelt_abort_signal_notify(signal: &SmeltObject, event: &SmeltUnknown) {
+    if signal.contains_key("onabort") { smelt_abort_signal_listen(signal, "abort", SmeltUnknown::Null); }
+    let mut at = 0;
+    while let Some(SmeltUnknown::Array(listeners)) = signal.get("__smelt_abort_listeners") {
+        let Some(listener) = listeners.get(at) else { break };
+        let called = if matches!(listener, SmeltUnknown::Null) { signal.get("onabort") } else { Some(listener.clone()) };
+        if let Some(SmeltUnknown::Function(called)) = called { let _ = called(vec![event.clone()]); }
+        let left = smelt_abort_signal_list(signal, "__smelt_abort_listeners");
+        if let Some(own) = left.iter().position(|known| known.js_strict_eq(&listener)) { at = own + 1; }
+    }
+}
+/// `signal.addEventListener(kind, listener)`; only `abort` is ever fired.
+fn smelt_abort_signal_listen(signal: &SmeltObject, kind: &str, listener: SmeltUnknown) {
+    if kind != "abort" || !matches!(listener, SmeltUnknown::Function(_) | SmeltUnknown::Null) { return; }
+    let mut listeners = smelt_abort_signal_list(signal, "__smelt_abort_listeners");
+    if listeners.iter().any(|known| known.js_strict_eq(&listener)) { return; }
+    listeners.push(listener);
+    signal.insert("__smelt_abort_listeners".to_owned(), SmeltUnknown::Array(listeners.into()));
+    smelt_abort_signal_pin(signal, Vec::new());
+}
+/// `signal.removeEventListener(kind, listener)`.
+fn smelt_abort_signal_unlisten(signal: &SmeltObject, kind: &str, listener: &SmeltUnknown) {
+    if kind != "abort" { return; }
+    let mut listeners = smelt_abort_signal_list(signal, "__smelt_abort_listeners");
+    listeners.retain(|known| !known.js_strict_eq(listener));
+    signal.insert("__smelt_abort_listeners".to_owned(), SmeltUnknown::Array(listeners.into()));
+}
+/// `signal.throwIfAborted()`.
+fn smelt_abort_signal_check(signal: &SmeltObject) -> Result<(), Box<dyn std::error::Error>> { if matches!(signal.get("aborted"), Some(SmeltUnknown::Bool(true))) { return Err(smelt_throw(signal.get("reason").unwrap_or(SmeltUnknown::Undefined))); } Ok(()) }
+/// The object of `new AbortController()`.
+fn smelt_abort_controller_record() -> SmeltObject { SmeltObject::new(Vec::from([("__smelt_abortcontroller".to_owned(), SmeltUnknown::Bool(true)), ("signal".to_owned(), SmeltUnknown::Object(smelt_abort_signal_record(None)))])) }
 /// Register `dependent` to abort whenever `source` does, settling it now when `source` already has.
-fn smelt_abort_signal_follow(source: &SmeltObject, dependent: &SmeltObject) { if matches!(source.get("aborted"), Some(SmeltUnknown::Bool(true))) { let reason = source.get("reason").unwrap_or(SmeltUnknown::Undefined); smelt_abort_signal_fire(dependent, reason); return; } let mut follows: Vec<SmeltUnknown> = match source.get("__smelt_abort_follows") { Some(SmeltUnknown::Array(values)) => values.into_vec(), _ => Vec::new() }; follows.retain(smelt_abort_follower_is_live); follows.push(smelt_abort_follower(dependent)); source.insert("__smelt_abort_follows".to_owned(), SmeltUnknown::Array(follows.into())); }
+fn smelt_abort_signal_follow(source: &SmeltObject, dependent: &SmeltObject) { if matches!(source.get("aborted"), Some(SmeltUnknown::Bool(true))) { let reason = source.get("reason").unwrap_or(SmeltUnknown::Undefined); smelt_abort_signal_fire(dependent, reason); return; } let mut follows = smelt_abort_signal_list(source, "__smelt_abort_follows"); follows.retain(smelt_abort_follower_is_live); follows.push(smelt_abort_follower(dependent)); source.insert("__smelt_abort_follows".to_owned(), SmeltUnknown::Array(follows.into())); }
 /// A source signal's entry for `dependent`, holding it weakly (strongly while pinned).
 fn smelt_abort_follower(dependent: &SmeltObject) -> SmeltUnknown {
     let state: ::std::rc::Rc<::std::cell::RefCell<(SmeltWeakObject, Option<SmeltObject>)>> = ::std::rc::Rc::new(::std::cell::RefCell::new((dependent.downgrade(), None)));
@@ -3971,7 +4049,24 @@ fn smelt_abort_follower_is_live(follower: &SmeltUnknown) -> bool { match followe
 /// Call a signal's hidden pin (`smelt_abort_follower`) with `args`, if it is a dependent.
 fn smelt_abort_signal_pin(signal: &SmeltObject, args: Vec<SmeltUnknown>) { if let Some(SmeltUnknown::Function(pin)) = signal.get("__smelt_abort_pin") { let _ = pin(args); } }
 /// Return an erased AbortController/AbortSignal method bound to its shared record.
-fn smelt_abort_method(object: SmeltObject, method: &str) -> SmeltUnknown { let method = method.to_owned(); SmeltUnknown::Function(::std::rc::Rc::new(move |args: Vec<SmeltUnknown>| { let signal = smelt_abort_signal_object(&object); match method.as_str() { "abort" => { if let Some(signal) = signal { smelt_abort_signal_fire(&signal, smelt_abort_reason_argument(&args)); } Ok(SmeltUnknown::Undefined) } "dispatchEvent" => { if let Some(signal) = signal { smelt_abort_signal_fire(&signal, smelt_abort_default_reason()); } Ok(SmeltUnknown::Bool(true)) } "throwIfAborted" => { if let Some(signal) = signal { if matches!(signal.get("aborted"), Some(SmeltUnknown::Bool(true))) { return Err(smelt_throw(signal.get("reason").unwrap_or(SmeltUnknown::Undefined))); } } Ok(SmeltUnknown::Undefined) } "addEventListener" => { if let Some(signal) = signal { let event_type = match args.first() { Some(SmeltUnknown::String(value)) => value.to_string(), _ => String::new() }; if event_type == "abort" { if let Some(listener @ SmeltUnknown::Function(_)) = args.get(1).cloned() { let mut listeners = match signal.get("__smelt_abort_listeners") { Some(SmeltUnknown::Array(values)) => values.into_vec(), _ => Vec::new() }; listeners.push(listener); signal.insert("__smelt_abort_listeners".to_owned(), SmeltUnknown::Array(listeners.into())); smelt_abort_signal_pin(&signal, Vec::new()); } } } Ok(SmeltUnknown::Undefined) } "removeEventListener" => { if let Some(signal) = signal { if let Some(target @ SmeltUnknown::Function(_)) = args.get(1).cloned() { let listeners: Vec<SmeltUnknown> = match signal.get("__smelt_abort_listeners") { Some(SmeltUnknown::Array(values)) => values.into_vec(), _ => Vec::new() }.into_iter().filter(|listener| !listener.js_strict_eq(&target)).collect(); signal.insert("__smelt_abort_listeners".to_owned(), SmeltUnknown::Array(listeners.into())); } } Ok(SmeltUnknown::Undefined) } _ => Ok(SmeltUnknown::Undefined) } })) }
+fn smelt_abort_method(object: SmeltObject, method: &str) -> SmeltUnknown {
+    let method = method.to_owned();
+    SmeltUnknown::Function(::std::rc::Rc::new(move |args: Vec<SmeltUnknown>| {
+        let Some(signal) = smelt_abort_signal_object(&object) else { return Ok(SmeltUnknown::Undefined) };
+        let kind = match args.first() { Some(SmeltUnknown::String(kind)) => kind.to_string(), _ => String::new() };
+        let listener = args.get(1).map_or(SmeltUnknown::Undefined, Clone::clone);
+        match method.as_str() {
+            "abort" => smelt_abort_signal_fire(&signal, smelt_abort_reason_argument(&args)),
+            "addEventListener" => smelt_abort_signal_listen(&signal, &kind, listener),
+            "removeEventListener" => smelt_abort_signal_unlisten(&signal, &kind, &listener),
+            "throwIfAborted" => smelt_abort_signal_check(&signal)?,
+            _ => { smelt_abort_signal_dispatch(&signal, args.first()); return Ok(SmeltUnknown::Bool(true)); }
+        }
+        Ok(SmeltUnknown::Undefined)
+    }))
+}
+/// `signal.dispatchEvent(event)`.
+fn smelt_abort_signal_dispatch(signal: &SmeltObject, event: Option<&SmeltUnknown>) { if let Some(event) = event { if matches!(smelt_get_unknown_field(event, "type"), SmeltUnknown::String(kind) if kind.eq_str("abort")) { smelt_abort_signal_notify(signal, event); } } }
 
 /// The synthesized host method a member read resolves to, if the object
 /// carries a host marker and has no OWN member of that name.
@@ -4048,7 +4143,7 @@ impl Clone for SmeltUnknown {
     }
 }
 /// A JavaScript `RangeError` from a `Number.prototype` formatting method.
-fn smelt_number_range_error(message: String) -> Box<dyn ::std::error::Error> { smelt_throw(SmeltUnknown::Object(SmeltObject::new(Vec::from([("__smelt_error".to_owned(), SmeltUnknown::String("RangeError".into())), ("message".to_owned(), SmeltUnknown::String(message.into())), ("stack".to_owned(), SmeltUnknown::Undefined), ("cause".to_owned(), SmeltUnknown::Undefined)])))) }
+fn smelt_number_range_error(message: String) -> Box<dyn ::std::error::Error> { smelt_throw(smelt_error_object("RangeError", message)) }
 
 /// A typed record as its map-shaped views read and write it.
 pub trait SmeltLiveObject {
@@ -4445,7 +4540,7 @@ fn smelt_delete_item(value: &SmeltUnknown, key: &JsString) -> bool {
         SmeltUnknown::Array(array) => {
             if key == "length" { return false; }
             match smelt_canonical_array_index(&key).map(|index| index as usize) {
-                Some(index) => if index < array.len() { array.set_index(index, SmeltUnknown::Undefined); },
+                Some(index) => if index < array.len() { array.vacate(index); },
                 None => SMELT_ARRAY_PROPS.with(|props| { if let Some(entry) = props.borrow_mut().entries.get_mut(&array.id()) { entry.props.retain(|(name, _)| *name != key); } }),
             }
         }
@@ -4662,7 +4757,9 @@ fn smelt_ordinary_field(map: &SmeltObject, field: &str) -> Option<SmeltUnknown> 
 
 fn smelt_get_object_field(map: &SmeltObject, field: &(impl SmeltHostText + ?Sized)) -> SmeltUnknown { let field = field.host_text(); let field: &str = &field;
     if let Some(own) = smelt_ordinary_field(map, field) { return smelt_resolve_accessor(own, || SmeltUnknown::Object(map.clone())); }
-    if field == "name" && !map.contains_key("name") { if let Some(SmeltUnknown::String(class_name)) = map.get("__smelt_error") { return SmeltUnknown::String(class_name); } }
+    if field == "name" && !map.contains_key("name") && !map.contains_key("__smelt_method:name") { if let Some(SmeltUnknown::String(class_name)) = map.get("__smelt_error") { return SmeltUnknown::String(class_name); } }
+    if field == "stack" && let Some(stack) = smelt_first_stack(map) { return stack; }
+    if field == "code" && !map.contains_key("code") && let Some(code) = smelt_dom_exception_code(map) { return code; }
     if field == "constructor" && !map.contains_key("constructor") { if let Some(SmeltUnknown::String(class_name)) = map.get("__smelt_class") { smelt_note_class_builder(map, &class_name); return smelt_class_value_of(&class_name.to_string_lossy()); } }
     if field == "constructor" && !map.contains_key("constructor") && let Some(tag) = smelt_class_prototype_tag(map) { return smelt_class_value_of(&tag.to_string_lossy()); }
     if field == "prototype" && !map.contains_key("prototype") && let Some(SmeltUnknown::String(covered)) = map.get("__smelt_class_value") { return smelt_class_prototype(covered.to_string_lossy().split(',').next().unwrap_or_default()); }
@@ -4876,12 +4973,9 @@ fn smelt_erased_to_js_string(value: &SmeltUnknown) -> JsString {
 /// is not empty), or its tag (`[object Object]`).
 #[allow(dead_code)]
 fn smelt_erased_object_to_string(object: &SmeltObject) -> String {
-    if let Some(class) = object.get("__smelt_error") {
-        let name = match (object.get("name"), class) {
-            (Some(SmeltUnknown::String(name)), _) | (_, SmeltUnknown::String(name)) => name.to_string(),
-            _ => "Error".to_owned(),
-        };
-        let message = match object.get("message") { Some(SmeltUnknown::String(message)) => message.to_string(), _ => String::new() };
+    if object.contains_key("__smelt_error") {
+        let text = |property: &str, absent: &str| match smelt_get_object_field(object, property) { SmeltUnknown::Undefined => absent.to_owned(), held => smelt_erased_to_js_string(&held).to_string() };
+        let (name, message) = (text("name", "Error"), text("message", ""));
         return if message.is_empty() { name } else if name.is_empty() { message } else { format!("{name}: {message}") };
     }
     smelt_object_to_string_tag(&SmeltUnknown::Object(object.clone()))
@@ -4925,7 +5019,7 @@ fn smelt_call_erased(callee: SmeltUnknown, args: Vec<SmeltUnknown>, name: &str) 
 }
 
 /// `Array.prototype` methods an erased array answers (see `smelt_array_prototype_apply`).
-const SMELT_ERASED_ARRAY_METHODS: [&str; 32] = ["map", "filter", "forEach", "reduce", "reduceRight", "some", "every", "find", "findIndex", "findLast", "findLastIndex", "includes", "indexOf", "lastIndexOf", "join", "slice", "concat", "at", "flat", "flatMap", "push", "pop", "shift", "unshift", "splice", "reverse", "sort", "fill", "keys", "values", "entries", "toString"];
+const SMELT_ERASED_ARRAY_METHODS: [&str; 37] = ["map", "filter", "forEach", "reduce", "reduceRight", "some", "every", "find", "findIndex", "findLast", "findLastIndex", "includes", "indexOf", "lastIndexOf", "join", "slice", "concat", "at", "flat", "flatMap", "push", "pop", "shift", "unshift", "splice", "reverse", "sort", "fill", "copyWithin", "toReversed", "toSorted", "toSpliced", "with", "keys", "values", "entries", "toString"];
 /// `String.prototype` methods an erased string answers (see `smelt_string_prototype_apply`).
 const SMELT_ERASED_STRING_METHODS: [&str; 21] = ["at", "charAt", "charCodeAt", "codePointAt", "concat", "endsWith", "includes", "indexOf", "lastIndexOf", "padEnd", "padStart", "repeat", "slice", "startsWith", "substring", "toLowerCase", "toUpperCase", "trim", "trimEnd", "trimStart", "toString"];
 /// `Number.prototype` methods an erased number answers (see `smelt_prototype_method_apply`).
@@ -4943,10 +5037,10 @@ impl SmeltPrototypeFamily {
 /// The `length` of `family.prototype[name]`.
 fn smelt_prototype_method_length(family: SmeltPrototypeFamily, name: &str) -> f64 {
     match (family, name) {
-        (_, "slice" | "splice" | "substring") => 2.0,
+        (_, "slice" | "splice" | "substring" | "copyWithin" | "toSpliced" | "with") => 2.0,
         (SmeltPrototypeFamily::Number, "valueOf") => 0.0,
         (SmeltPrototypeFamily::Number, _) => 1.0,
-        (_, "flat" | "pop" | "shift" | "reverse" | "keys" | "values" | "entries" | "toString" | "toLowerCase" | "toUpperCase" | "trim" | "trimEnd" | "trimStart") => 0.0,
+        (_, "flat" | "pop" | "shift" | "reverse" | "toReversed" | "keys" | "values" | "entries" | "toString" | "toLowerCase" | "toUpperCase" | "trim" | "trimEnd" | "trimStart") => 0.0,
         _ => 1.0,
     }
 }
@@ -4964,7 +5058,7 @@ fn smelt_unbound_prototype_method(family: SmeltPrototypeFamily, receiver: &Smelt
 }
 
 /// A JavaScript `TypeError` value from a prototype method called on the wrong receiver.
-fn smelt_prototype_type_error(message: String) -> Box<dyn ::std::error::Error> { smelt_throw(SmeltUnknown::Object(SmeltObject::new(Vec::from([("__smelt_error".to_owned(), SmeltUnknown::String("TypeError".into())), ("message".to_owned(), SmeltUnknown::String(message.into())), ("stack".to_owned(), SmeltUnknown::Undefined), ("cause".to_owned(), SmeltUnknown::Undefined)])))) }
+fn smelt_prototype_type_error(message: String) -> Box<dyn ::std::error::Error> { smelt_throw(smelt_error_object("TypeError", message)) }
 
 /// Run `family.prototype[name]` with `receiver` as its `this`.
 fn smelt_prototype_method_apply(family: SmeltPrototypeFamily, name: &'static str, receiver: SmeltUnknown, args: Vec<SmeltUnknown>) -> Result<SmeltUnknown, Box<dyn ::std::error::Error>> {
@@ -5080,6 +5174,24 @@ fn smelt_array_prototype_apply(receiver: &SmeltArray, name: &str, args: Vec<Smel
             array()
         }
         "fill" => { let value = arg(0); let start = smelt_erased_relative_position(args.get(1), len, 0); let end = smelt_erased_relative_position(args.get(2), len, len); for index in start..end { receiver.set_index(index, value.clone()); } array() }
+        "copyWithin" => {
+            let (target, start, end) = (smelt_erased_relative_position(args.first(), len, 0), smelt_erased_relative_position(args.get(1), len, 0), smelt_erased_relative_position(args.get(2), len, len));
+            let moved = (start..end.max(start)).take(len - target).map(item).collect::<Vec<_>>();
+            for (index, value) in (target..).zip(moved) { receiver.set_index(index, value); }
+            array()
+        }
+        "toReversed" | "toSorted" | "toSpliced" => {
+            let copy = SmeltArray::from(receiver.clone().into_vec());
+            let change = match name { "toReversed" => "reverse", "toSorted" => "sort", _ => "splice" };
+            smelt_array_prototype_apply(&copy, change, args);
+            SmeltUnknown::Array(copy)
+        }
+        "with" => {
+            let Some(index) = smelt_erased_at_index(args.first(), len) else { smelt_throw_builtin_error("RangeError", format!("Invalid index : {}", smelt_number_to_string(smelt_erased_integer(&arg(0))))) };
+            let copy = SmeltArray::from(receiver.clone().into_vec());
+            copy.set_index(index, arg(1));
+            SmeltUnknown::Array(copy)
+        }
         "keys" | "values" | "entries" => smelt_erased_array_iterator(receiver.clone(), if name == "keys" { 0 } else if name == "values" { 1 } else { 2 }),
         _ => SmeltUnknown::Undefined,
     }
@@ -5165,13 +5277,13 @@ fn smelt_string_prototype_apply(text: impl SmeltJsText, name: &str, args: Vec<Sm
 }
 
 /// Throw a JavaScript error of builtin class `class` through the error channel.
-fn smelt_throw_builtin_error(class: &str, message: String) -> ! { smelt_panic_throw(smelt_throw(SmeltUnknown::Object(SmeltObject::new(Vec::from([("__smelt_error".to_owned(), SmeltUnknown::String(class.into())), ("message".to_owned(), SmeltUnknown::String(message.into())), ("stack".to_owned(), SmeltUnknown::Undefined), ("cause".to_owned(), SmeltUnknown::Undefined)]))))) }
+fn smelt_throw_builtin_error(class: &str, message: String) -> ! { smelt_panic_throw(smelt_throw(smelt_error_object(class, message))) }
 /// Throw JavaScript's `TypeError: <callee> is not a function`.
 fn smelt_throw_not_callable(callee: &str) -> ! { smelt_throw_builtin_error("TypeError", format!("{callee} is not a function")) }
 /// Throw JavaScript's `TypeError` for a call of a value that holds no function,
 /// where the source spelling of the callee is not known.
 fn smelt_value_not_callable() -> ! { smelt_throw_not_callable("value") }
-fn smelt_erased_member(object: &SmeltObject, key: &str) -> Option<SmeltUnknown> { match object.get(key) { Some(SmeltUnknown::Undefined) => None, Some(SmeltUnknown::Object(accessor)) if smelt_is_accessor(&accessor) => Some(smelt_resolve_accessor(SmeltUnknown::Object(accessor), || SmeltUnknown::Object(object.clone()))), Some(value) => Some(value), None if !object.store.borrow().has_internal_keys() => match smelt_plain_object_field(None, key, || SmeltUnknown::Undefined) { SmeltUnknown::Undefined => None, value => Some(value) }, None => match smelt_get_unknown_field(&SmeltUnknown::Object(object.clone()), key) { SmeltUnknown::Undefined => None, value => Some(value) } } }
+fn smelt_erased_member(object: &SmeltObject, key: &str) -> Option<SmeltUnknown> { if key == "stack" && let Some(stack) = smelt_first_stack(object) { return Some(stack); } match object.get(key) { Some(SmeltUnknown::Undefined) => None, Some(SmeltUnknown::Object(accessor)) if smelt_is_accessor(&accessor) => Some(smelt_resolve_accessor(SmeltUnknown::Object(accessor), || SmeltUnknown::Object(object.clone()))), Some(value) => Some(value), None if !object.store.borrow().has_internal_keys() => match smelt_plain_object_field(None, key, || SmeltUnknown::Undefined) { SmeltUnknown::Undefined => None, value => Some(value) }, None => match smelt_get_unknown_field(&SmeltUnknown::Object(object.clone()), key) { SmeltUnknown::Undefined => None, value => Some(value) } } }
 /// [`smelt_erased_member`] on a string-keyed record view of an erased object.
 fn smelt_erased_record_member(record: &SmeltRecord<JsString, SmeltUnknown>, key: &str) -> Option<SmeltUnknown> { smelt_erased_member(&SmeltObject::from_unknown_record(record.clone()), key) }
 /// The placeholder an erased class view holds for a method it cannot bridge
@@ -5305,7 +5417,7 @@ fn smelt_has_property(value: &SmeltUnknown, key: &(impl SmeltHostText + ?Sized))
     // `Object.hasOwn` does not.
     if let SmeltUnknown::Object(map) = value && smelt_host_buffer_marker(map).is_some() && map.contains_key(key) { return true; }
     match value {
-        SmeltUnknown::Object(map) => ((map.contains_key("__smelt_map") || map.contains_key("__smelt_set")) && key == "size") || map.contains_key(&format!("__smelt_method:{key}")) || map.contains_key(&format!("__smelt_proto:{key}")) || (matches!(key, "call" | "apply" | "bind") && map.contains_key("__smelt_call")) || smelt_is_object_prototype_name(key),
+        SmeltUnknown::Object(map) => ((map.contains_key("__smelt_map") || map.contains_key("__smelt_set")) && key == "size") || (key == "name" && map.contains_key("__smelt_error")) || (key == "code" && map.contains_key("__smelt_domexception")) || map.contains_key(&format!("__smelt_method:{key}")) || map.contains_key(&format!("__smelt_proto:{key}")) || (matches!(key, "call" | "apply" | "bind") && map.contains_key("__smelt_call")) || smelt_is_object_prototype_name(key),
         SmeltUnknown::Array(_) | SmeltUnknown::String(_) => key == "__smelt_symbol_iterator" || smelt_is_object_prototype_name(key),
         SmeltUnknown::Function(_) => matches!(key, "call" | "apply" | "bind") || smelt_is_object_prototype_name(key),
         _ => false,
@@ -5628,14 +5740,14 @@ impl ::std::error::Error for SmeltThrown {}
 /// Enter the error channel, keeping the thrown value's structure and identity.
 fn smelt_throw(value: SmeltUnknown) -> Box<dyn ::std::error::Error> { Box::new(SmeltThrown { value }) }
 /// Recover the original thrown payload from the error channel.
-fn smelt_thrown_value(error: &(dyn ::std::error::Error + 'static)) -> SmeltUnknown { if let Some(thrown) = error.downcast_ref::<SmeltThrown>() { return thrown.value.clone(); } SmeltUnknown::Object(SmeltObject::new(Vec::from([("__smelt_error".to_owned(), SmeltUnknown::String("Error".into())), ("message".to_owned(), SmeltUnknown::String(error.to_string().into())), ("stack".to_owned(), SmeltUnknown::Undefined), ("cause".to_owned(), SmeltUnknown::Undefined)]))) }
+fn smelt_thrown_value(error: &(dyn ::std::error::Error + 'static)) -> SmeltUnknown { if let Some(thrown) = error.downcast_ref::<SmeltThrown>() { return thrown.value.clone(); } smelt_error_object("Error", error.to_string()) }
 
 /// Project a channel error's class and message across an unwind.
 /// The thrown value a panic-routed `throw` parked for its `catch`.
 thread_local! { static SMELT_PANIC_VALUE: ::std::cell::RefCell<Option<SmeltUnknown>> = const { ::std::cell::RefCell::new(None) }; }
 fn smelt_panic_payload(error: &(dyn ::std::error::Error + 'static)) -> SmeltPanic { let value = smelt_thrown_value(error); let message = smelt_thrown_message(&value); let mut class = "Error".to_owned(); if let SmeltUnknown::Object(object) = &value { if let Some(SmeltUnknown::String(name)) = object.get("__smelt_error") { class = name.to_string(); } else if let Some(SmeltUnknown::String(name)) = object.get("name") { class = name.to_string(); } } SMELT_PANIC_VALUE.with(|slot| { *slot.borrow_mut() = Some(value); }); SmeltPanic { class, message } }
 /// Present a caught panic as the value a `catch` binds.
-fn smelt_panic_error_value(panic: &(dyn ::std::any::Any + Send)) -> SmeltUnknown { if let Some(value) = SMELT_PANIC_VALUE.with(|slot| slot.borrow_mut().take()) { if panic.downcast_ref::<SmeltPanic>().is_some() { return value; } } SmeltUnknown::Object(SmeltObject::new(Vec::from([("__smelt_error".to_owned(), SmeltUnknown::String(smelt_panic_class(panic).into())), ("message".to_owned(), SmeltUnknown::String(smelt_panic_message(panic).into())), ("stack".to_owned(), SmeltUnknown::Undefined), ("cause".to_owned(), SmeltUnknown::Undefined)]))) }
+fn smelt_panic_error_value(panic: &(dyn ::std::any::Any + Send)) -> SmeltUnknown { if let Some(value) = SMELT_PANIC_VALUE.with(|slot| slot.borrow_mut().take()) { if panic.downcast_ref::<SmeltPanic>().is_some() { return value; } } smelt_error_object(smelt_panic_class(panic), smelt_panic_message(panic)) }
 
 impl Eq for SmeltUnknown {}
 
@@ -5845,6 +5957,8 @@ impl<K: Eq + ::std::hash::Hash + Clone + SmeltPropertyKey + Into<JsString>, V: C
 pub trait SmeltFromUnknown {
     const HOLDS_RECORD: bool = false;
     fn smelt_from_unknown(value: SmeltUnknown) -> Self;
+    /// What a generic function answers for an `undefined` it says is a value of this type.
+    fn smelt_undefined() -> Self where Self: Sized { Self::smelt_from_unknown(SmeltUnknown::Undefined) }
     fn smelt_into_shared_unknown(self) -> SmeltUnknown where Self: IntoSmeltUnknown + Sized {
         self.into_smelt_unknown()
     }
@@ -5890,6 +6004,7 @@ impl SmeltFromUnknown for bool {
 }
 
 impl SmeltFromUnknown for f64 {
+    fn smelt_undefined() -> Self { smelt_number_hole() }
     fn smelt_from_unknown(value: SmeltUnknown) -> Self {
         match smelt_not_null(value, "number") { SmeltUnknown::Number(value) => value, SmeltUnknown::Object(value) => match value.get("__smelt_date") { Some(SmeltUnknown::Number(value)) => value, _ => f64::NAN }, SmeltUnknown::String(value) => smelt_js_string_to_number(&value), SmeltUnknown::Bool(value) => if value { 1.0 } else { 0.0 }, SmeltUnknown::Null | SmeltUnknown::Undefined | SmeltUnknown::Symbol(_) | SmeltUnknown::Array(_) | SmeltUnknown::Function(_) | SmeltUnknown::Promise(_) => f64::NAN }
     }
@@ -6144,27 +6259,31 @@ impl SmeltRegExp {
         let _ = self.compiled.set(compiled.clone());
         compiled
     }
-    fn find_from(&self, regex: &regress::Regex, units: &[u16], start: usize) -> Option<regress::Match> {
-        if start > units.len() { return None; }
-        if self.is_unicode() { regex.find_from_utf16(units, start).next() } else { regex.find_from_ucs2(units, start).next() }
+    fn find_from(&self, regex: &regress::Regex, units: &[u16], start: usize, sticky: bool) -> Option<regress::Match> {
+        match (self.is_unicode(), sticky) {
+            (true, true) => regex.match_at_utf16(units, start),
+            (true, false) => regex.find_from_utf16(units, start).next(),
+            (false, true) => regex.match_at_ucs2(units, start),
+            (false, false) => regex.find_from_ucs2(units, start).next(),
+        }
     }
     fn find_all(&self, regex: &regress::Regex, units: &[u16], start: usize) -> Vec<regress::Match> {
-        if start > units.len() { return Vec::new(); }
         if !self.has_flag('y') { return if self.is_unicode() { regex.find_from_utf16(units, start).collect() } else { regex.find_from_ucs2(units, start).collect() }; }
         let (mut matches, mut next) = (Vec::new(), start);
-        while let Some(found) = self.find_from(regex, units, next).filter(|found| found.start() == next) {
-            next = if found.end() > next { found.end() } else { next.saturating_add(self.character_width(units, next)) };
+        while let Some(found) = self.find_from(regex, units, next, true) {
+            next = if found.range().is_empty() { self.next_character(units, found.end()) } else { found.end() };
             matches.push(found);
         }
         matches
     }
-    fn character_width(&self, units: &[u16], index: usize) -> usize {
-        if self.is_unicode() && JsStr::from_units(units).code_point_at(index).is_some_and(|point| point > 0xFFFF) { 2 } else { 1 }
+    fn next_character(&self, units: &[u16], index: usize) -> usize {
+        let pair = self.is_unicode() && JsStr::from_units(units).code_point_at(index).is_some_and(|point| point > 0xFFFF);
+        index.saturating_add(if pair { 2 } else { 1 })
     }
     fn find_next(&self, regex: &regress::Regex, units: &[u16]) -> Option<regress::Match> {
         let stateful = self.is_stateful();
         let start = if stateful { *self.last_index.borrow() } else { 0 };
-        let found = self.find_from(regex, units, start).filter(|found| !self.has_flag('y') || found.start() == start);
+        let found = self.find_from(regex, units, start, self.has_flag('y'));
         if stateful { *self.last_index.borrow_mut() = found.as_ref().map_or(0, regress::Match::end); }
         found
     }
@@ -6192,13 +6311,13 @@ impl SmeltRegExp {
         let regex = self.compiled();
         let units = haystack.units();
         let piece = |range: ::std::ops::Range<usize>| JsString::from_units(units.get(range).unwrap_or(&[]));
-        if units.is_empty() { return if self.find_from(&regex, units, 0).is_some() { Vec::new() } else { vec![JsString::new()] }; }
+        if units.is_empty() { return if self.find_from(&regex, units, 0, false).is_some() { Vec::new() } else { vec![JsString::new()] }; }
         let (mut pieces, mut start, mut cursor) = (Vec::new(), 0usize, 0usize);
         while cursor < units.len() {
-            let Some(found) = self.find_from(&regex, units, cursor) else { break; };
+            let Some(found) = self.find_from(&regex, units, cursor, false) else { break; };
             let (match_start, match_end) = (found.start(), found.end().min(units.len()));
             if match_start >= units.len() { break; }
-            if match_end == start { cursor = match_start.saturating_add(1); continue; }
+            if match_end == start { cursor = self.next_character(units, match_start); continue; }
             pieces.push(piece(start..match_start));
             pieces.extend(found.captures.iter().map(|group| group.clone().map_or_else(JsString::new, piece)));
             start = match_end;
@@ -6245,7 +6364,7 @@ impl SmeltRegExp {
     pub fn search_index(&self, haystack: impl SmeltJsText) -> Option<usize> {
         let haystack = haystack.as_js_str();
         let regex = self.compiled();
-        self.find_from(&regex, haystack.units(), 0).map(|found| found.start()).filter(|start| *start == 0 || !self.has_flag('y'))
+        self.find_from(&regex, haystack.units(), 0, self.has_flag('y')).map(|found| found.start())
     }
     pub fn is_match(&self, haystack: impl SmeltJsText) -> bool {
         let haystack = haystack.as_js_str();
@@ -6436,6 +6555,7 @@ fn smelt_erased_regexp_method(object: SmeltObject, name: &str) -> SmeltUnknown {
 pub struct SmeltHeaders {
     id: usize,
     entries: ::std::rc::Rc<::std::cell::RefCell<Vec<(String, String)>>>,
+    written: ::std::rc::Rc<::std::cell::RefCell<Vec<(String, String)>>>,
 }
 
 impl PartialEq for SmeltHeaders { fn eq(&self, other: &Self) -> bool { self.entries_sorted() == other.entries_sorted() } }
@@ -6444,7 +6564,7 @@ impl Default for SmeltHeaders { fn default() -> Self { Self::new() } }
 
 #[allow(dead_code)]
 impl SmeltHeaders {
-    pub fn new() -> Self { Self { id: smelt_next_object_id(), entries: ::std::rc::Rc::new(::std::cell::RefCell::new(Vec::new())) } }
+    pub fn new() -> Self { Self { id: smelt_next_object_id(), entries: ::std::rc::Rc::default(), written: ::std::rc::Rc::default() } }
     pub fn id(&self) -> usize { self.id }
     pub fn from_pairs<N: SmeltHostText, V: SmeltHostText>(pairs: Vec<(N, V)>) -> Self { let headers = Self::new(); for (name, value) in pairs { headers.append(&name, &value); } headers }
     fn normalize_name(name: &str) -> String { name.trim().to_ascii_lowercase() }
@@ -6455,10 +6575,39 @@ impl SmeltHeaders {
         if values.is_empty() { None } else { Some(values.join(", ")) }
     }
     pub fn has(&self, name: &(impl SmeltHostText + ?Sized)) -> bool { let name = name.host_text(); let name: &str = &name; let key = Self::normalize_name(name); self.entries.borrow().iter().any(|(entry_name, _)| *entry_name == key) }
-    pub fn append(&self, name: &(impl SmeltHostText + ?Sized), value: &(impl SmeltHostText + ?Sized)) { let name = name.host_text(); let name: &str = &name; let value = value.host_text(); let value: &str = &value; self.entries.borrow_mut().push((Self::normalize_name(name), Self::normalize_value(value))); }
+    pub fn append(&self, name: &(impl SmeltHostText + ?Sized), value: &(impl SmeltHostText + ?Sized)) { let name = name.host_text(); let name: &str = &name; let value = value.host_text(); let value: &str = &value;
+        let key = Self::normalize_name(name);
+        let is_new = !self.entries.borrow().iter().any(|(known, _)| *known == key);
+        if is_new { self.note_written(&key, name.trim()); }
+        self.entries.borrow_mut().push((key, Self::normalize_value(value)));
+    }
+    pub fn copied(&self) -> Self {
+        let copy = Self::new();
+        copy.entries.borrow_mut().clone_from(&self.entries.borrow());
+        copy.written.borrow_mut().clone_from(&self.written.borrow());
+        copy
+    }
+    fn note_written(&self, key: &str, name: &str) {
+        let mut written = self.written.borrow_mut();
+        written.retain(|(known, _)| known != key);
+        if key != name { written.push((key.to_owned(), name.to_owned())); }
+    }
+    fn entries_as_written(&self) -> Vec<(String, String)> {
+        let written = self.written.borrow();
+        let mut listed: Vec<(String, String)> = Vec::new();
+        for (key, value) in self.entries.borrow().iter() {
+            let shown = written.iter().find(|(known, _)| known == key).map_or(key, |(_, name)| name);
+            match listed.iter_mut().find(|(known, _)| known == shown) {
+                Some((_, joined)) => { joined.push_str(if key == "cookie" { "; " } else { ", " }); joined.push_str(value); }
+                None => listed.push((shown.clone(), value.clone())),
+            }
+        }
+        listed
+    }
     pub fn set(&self, name: &(impl SmeltHostText + ?Sized), value: &(impl SmeltHostText + ?Sized)) { let name = name.host_text(); let name: &str = &name; let value = value.host_text(); let value: &str = &value;
         let key = Self::normalize_name(name);
         let normalized = Self::normalize_value(value);
+        self.note_written(&key, name.trim());
         let mut entries = self.entries.borrow_mut();
         let position = entries.iter().position(|(entry_name, _)| *entry_name == key);
         let Some(index) = position else { entries.push((key, normalized)); return; };
@@ -6526,6 +6675,39 @@ impl SmeltFromUnknown for SmeltHeaders {
     }
 }
 
+/// What the `stack` of an error says: its name and message, then where it was made,
+/// which a compiled program does not know.
+fn smelt_error_stack(name: &JsString, message: &JsString) -> JsString {
+    let colon = if name.is_empty() || message.is_empty() { "" } else { ": " };
+    JsString::from(format!("{name}{colon}{message}\n    at <anonymous>"))
+}
+/// The object of `new TypeError(message)`, with what an error owns when it is given nothing more.
+fn smelt_error_object(class: impl Into<JsString>, message: impl Into<JsString>) -> SmeltUnknown { SmeltUnknown::Object(SmeltObject::new(Vec::from([("__smelt_error".to_owned(), SmeltUnknown::String(class.into())), ("message".to_owned(), SmeltUnknown::String(message.into())), ("stack".to_owned(), SmeltUnknown::Null)]))) }
+/// The object of `new DOMException(message, name)`.
+fn smelt_dom_exception(name: impl Into<JsString>, message: impl Into<JsString>) -> SmeltUnknown { let made = smelt_error_object(name, message); if let SmeltUnknown::Object(object) = &made { object.insert("__smelt_domexception".to_owned(), SmeltUnknown::Bool(true)); } made }
+/// The `code` of a `DOMException`, its getter on the prototype: the number its name has in
+/// WebIDL's table of legacy codes, 0 without one.
+fn smelt_dom_exception_code(error: &SmeltObject) -> Option<SmeltUnknown> {
+    if !error.contains_key("__smelt_domexception") { return None; }
+    let name = smelt_erased_to_js_string(&smelt_get_object_field(error, "name")).to_string_lossy();
+    let named = [(1, "IndexSizeError"), (3, "HierarchyRequestError"), (4, "WrongDocumentError"), (5, "InvalidCharacterError"), (7, "NoModificationAllowedError"), (8, "NotFoundError"), (9, "NotSupportedError"), (10, "InUseAttributeError"), (11, "InvalidStateError"), (12, "SyntaxError"), (13, "InvalidModificationError"), (14, "NamespaceError"), (15, "InvalidAccessError"), (17, "TypeMismatchError"), (18, "SecurityError"), (19, "NetworkError"), (20, "AbortError"), (21, "URLMismatchError"), (22, "QuotaExceededError"), (23, "TimeoutError"), (24, "InvalidNodeTypeError"), (25, "DataCloneError")];
+    Some(SmeltUnknown::Number(f64::from(named.iter().find(|(_, known)| *known == name).map_or(0, |(code, _)| *code))))
+}
+/// Whether `key` is the `stack` of the error `value`, which V8 makes an accessor of its
+/// own until a descriptor defines another.
+#[allow(dead_code)]
+fn smelt_has_stack_accessor(value: &SmeltUnknown, key: JsStr<'_>) -> bool {
+    let SmeltUnknown::Object(error) = value else { return false };
+    key == "stack" && error.contains_key("__smelt_error")
+}
+/// The `stack` of an error that nobody has read, which it keeps from now on.
+fn smelt_first_stack(error: &SmeltObject) -> Option<SmeltUnknown> {
+    if !error.contains_key("__smelt_error") || !matches!(error.get("stack"), Some(SmeltUnknown::Null)) { return None; }
+    let text = |name: &str| smelt_erased_to_js_string(&smelt_get_object_field(error, name));
+    let stack = SmeltUnknown::String(smelt_error_stack(&text("name"), &text("message")));
+    error.insert("stack".to_owned(), stack.clone());
+    Some(stack)
+}
 /// The bytes a `Request`/`Response` carries, and whether they were read.
 #[derive(Clone)]
 pub enum SmeltBodyPayload {
@@ -6573,7 +6755,7 @@ impl SmeltBody {
     }
     pub fn take_bytes(&self) -> Result<Vec<u8>, Box<dyn ::std::error::Error>> {
         if self.used.get() {
-            return Err(smelt_throw(SmeltUnknown::Object(SmeltObject::new(Vec::from([("__smelt_error".to_owned(), SmeltUnknown::String("TypeError".into())), ("message".to_owned(), SmeltUnknown::String("Body is unusable: Body has already been read".into())), ("stack".to_owned(), SmeltUnknown::Undefined), ("cause".to_owned(), SmeltUnknown::Undefined)])))));
+            return Err(smelt_throw(smelt_error_object("TypeError", "Body is unusable: Body has already been read")));
         }
         self.used.set(true);
         Ok(self.peek_bytes())
@@ -6629,7 +6811,7 @@ impl SmeltResponse {
     pub fn body_used(&self) -> bool { self.body.body_used() }
     pub fn body(&self) -> SmeltBody { self.body.clone() }
     pub fn take_text(&self) -> Result<String, Box<dyn ::std::error::Error>> { self.body.take_text() }
-    pub fn tee(&self) -> Self { Self::from_parts(self.status, self.status_text.clone(), SmeltHeaders::from_pairs(self.headers.entries_in_insertion_order()), self.body.tee()) }
+    pub fn tee(&self) -> Self { Self::from_parts(self.status, self.status_text.clone(), self.headers.copied(), self.body.tee()) }
 }
 
 /// Erase a response for a dynamic boundary (identity marker + status line).

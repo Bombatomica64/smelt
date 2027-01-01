@@ -48,7 +48,20 @@ impl<'mir> FunctionEmitter<'mir> {
                 .frame_owned_lists(mir, function.id)
                 .map_or_default(|owned| {
                     let has_strays = context.demand().has(Need::PyWide);
-                    vec_list_locals::vec_list_locals(mir, function, owned, has_strays)
+                    let mut plain =
+                        vec_list_locals::vec_list_locals(mir, function, owned, has_strays);
+                    // Columns are only stored in their own container.
+                    let holds_columns = |local: &LocalId| {
+                        let at = usize::try_from(local.0).unwrap_or(usize::MAX);
+                        let ty = function
+                            .locals
+                            .get(at)
+                            .and_then(|decl| mir.types.get(decl.ty));
+                        matches!(ty, Some(Type::List(item))
+                            if context.columns.stored_record(mir, *item).is_some())
+                    };
+                    plain.retain(|local| !holds_columns(local));
+                    plain
                 }),
             keyed_locals: keyed_record::keyed_locals(mir, context, function),
             folded_throw_payloads,
@@ -373,6 +386,9 @@ impl<'mir> FunctionEmitter<'mir> {
         }
         if self.local_is_maybe_unbound(local)? {
             return self.binding_value(local, false);
+        }
+        if let Some(row) = self.row_value(local)? {
+            return Ok(row);
         }
         // An element view binding reads as the slot it views
         // (`emitter::element_ref`).

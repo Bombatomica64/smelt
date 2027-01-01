@@ -2,9 +2,11 @@
 
 use std::fs;
 
+use smelt_specialize::prereq::missing_prerequisite;
+
 use crate::common::{
-    TestResult, ensure, ensure_eq, node_runs_typescript, node_typescript_stdout_in_zone,
-    workspace_root,
+    NODE_ORACLE, TestResult, ensure, ensure_eq, node_runs_typescript,
+    node_typescript_stdout_in_zone, workspace_root,
 };
 use crate::{build_fixture, run_in_zone, verified_program};
 
@@ -33,6 +35,13 @@ fn error_values() -> TestResult {
 #[test]
 fn error_unions() -> TestResult {
     verified_program("error_unions", &[]).map(drop)
+}
+
+/// `key in error` asks the object: an instance of a subclass has its methods, and an
+/// error keeps what it was given. Narrowed by it, the value is still that object.
+#[test]
+fn members_asked_of_an_error() -> TestResult {
+    verified_program("members_asked_of_an_error", &[]).map(drop)
 }
 
 /// Behaviour, against Node: a thrown value that is no error, asserted to be one, reads
@@ -79,7 +88,7 @@ fn printed_errors() -> TestResult {
         &expected,
     )?;
     if !node_runs_typescript() {
-        return Ok(());
+        return missing_prerequisite(name, NODE_ORACLE);
     }
     let borrowed: Vec<(&str, &str)> = files
         .iter()

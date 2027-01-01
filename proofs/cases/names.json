@@ -11,6 +11,11 @@
     {"name": "two_properties", "records": {"A": {"f": "X"}, "B": {"g": "Y"}, "X": {}, "Y": {}}, "meets": [["A", "B"]], "untyped": ["Y"], "marked": ["Y"]},
     {"name": "one_property_past_a_third", "records": {"A": {"f": "X"}, "B": {}, "C": {"f": "Y"}, "X": {}, "Y": {}}, "meets": [["A", "B"], ["B", "C"]], "untyped": ["Y"], "marked": ["X", "Y"]},
     {"name": "properties_that_meet_later", "records": {"A": {"f": "X"}, "B": {"f": "Y"}, "X": {"g": "V"}, "Y": {"g": "W"}, "V": {}, "W": {}}, "meets": [["A", "B"]], "untyped": ["V"], "marked": ["V", "W"]},
-    {"name": "held_by_itself", "records": {"A": {"f": "A"}, "B": {"f": "B"}, "C": {}}, "meets": [["A", "B"]], "untyped": ["B"], "marked": ["A", "B"]}
+    {"name": "held_by_itself", "records": {"A": {"f": "A"}, "B": {"f": "B"}, "C": {}}, "meets": [["A", "B"]], "untyped": ["B"], "marked": ["A", "B"]},
+    {"name": "a_container_of_one_type", "records": {"A": {"f": "C"}, "B": {"f": "C"}}, "containers": ["C"], "meets": [["A", "B"]], "untyped": [], "marked": [], "wider": []},
+    {"name": "two_container_types", "records": {"A": {"f": "C"}}, "containers": ["C", "D", "E"], "meets": [["C", "D"]], "untyped": [], "marked": [], "wider": ["C", "D"]},
+    {"name": "containers_of_one_property", "records": {"A": {"f": "C"}, "B": {"f": "D"}}, "containers": ["C", "D"], "meets": [["A", "B"]], "untyped": [], "marked": [], "wider": ["C", "D"]},
+    {"name": "a_container_in_a_marked_record", "records": {"A": {"f": "X"}, "X": {"g": "C"}, "B": {"f": "D"}}, "containers": ["C", "D"], "meets": [], "untyped": ["A"], "marked": ["A", "X"], "wider": ["C"]},
+    {"name": "a_container_without_a_type", "records": {"A": {"f": "C"}}, "containers": ["C", "D"], "meets": [], "untyped": ["C"], "marked": [], "wider": ["C"]}
   ]
 }

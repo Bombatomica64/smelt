@@ -1,7 +1,7 @@
 module examples/typescript/end-to-end/129_keyed_presence_and_throw_sentinel/input.ts (ModuleId(0))
   body BodyId(9)
   items
-    class UnsupportedPathError fields [Public name: String, Public message: String, Public stack: Optional<String>, Public cause: Unknown] constructor Some(ItemId(1)) methods [] implements []
+    class UnsupportedPathError fields [Public name: String, Public message: String, Public stack: Optional<String>, Public cause: Optional<Unknown>] constructor Some(ItemId(1)) methods [] implements []
     class TrieNode fields [Public children: Dict<String, TrieNode>, Public terminal: Bool] constructor Some(ItemId(4)) methods [ItemId(3)] implements []
     class Router fields [Public tries: Dict<String, TrieNode>, Public routes: Dict<String, Dict<String, List<String>>>, Public log: List<String>] constructor Some(ItemId(10)) methods [ItemId(6), ItemId(9)] implements []
     fn try_add owner Module
@@ -75,14 +75,15 @@ interned types
   t12 = Router
   t13 = fn(Router, String, String) -> None
   t14 = UnsupportedPathError
-  t15 = Optional<String>
-  t16 = Unknown
-  t17 = Optional<TrieNode>
-  t18 = Optional<fn(List<String>) -> None>
-  t19 = Float
-  t20 = fn(String, Float, List<String>) -> Bool
-  t21 = Optional<None>
-  t22 = Optional<Dict<String, List<String>>>
-  t23 = Optional<List<String>>
-  t24 = RegExp
-  t25 = fn(Router, String, String) -> None
+  t15 = Unknown
+  t16 = Optional<String>
+  t17 = Optional<Unknown>
+  t18 = Optional<TrieNode>
+  t19 = Optional<fn(List<String>) -> None>
+  t20 = Float
+  t21 = fn(String, Float, List<String>) -> Bool
+  t22 = Optional<None>
+  t23 = Optional<Dict<String, List<String>>>
+  t24 = Optional<List<String>>
+  t25 = RegExp
+  t26 = fn(Router, String, String) -> None

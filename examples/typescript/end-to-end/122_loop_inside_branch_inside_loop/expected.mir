@@ -6,7 +6,7 @@ fn main (FuncId(0)) -> None
     %3 user row: List<Float>
     %4 user i: usize
     %5 user len: usize
-    %6 user total: Float
+    %6 user total: usize
     %7 user k: usize
     %8 user j: usize
     %9 user x: String
@@ -105,7 +105,7 @@ fn main (FuncId(0)) -> None
   bb10:
     goto bb6
   bb11:
-    %6 = 0.0
+    %6 = 0
     %7 = 0
     goto bb12
   bb12:
@@ -116,7 +116,8 @@ fn main (FuncId(0)) -> None
     %33 = move %32 == 0
     switch move %33 ? bb15 : bb16
   bb14:
-    %39 = call @console_log(move %6) -> bb20
+    %63 = primitive_cast_float move %6
+    %39 = call @console_log(move %63) -> bb20
   bb15:
     %8 = 0
     goto bb17
@@ -128,8 +129,7 @@ fn main (FuncId(0)) -> None
     %35 = copy %8 < move %34
     switch move %35 ? bb18 : bb19
   bb18:
-    %63 = primitive_cast_float copy %8
-    %6 = move %6 + move %63
+    %6 = move %6 + copy %8
     %8 = move %8 + 1
     goto bb17
   bb19:

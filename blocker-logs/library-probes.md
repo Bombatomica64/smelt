@@ -1,6 +1,6 @@
 # Bug-library transpile probes (TypeScript + Python)
 
-_Generated 2026-12-31 by the `library-probes` workflow (`scripts/probe_libraries.py`)._
+_Generated 2027-01-01 by the `library-probes` workflow (`scripts/probe_libraries.py`)._
 
 Each library is checked out at a pinned ref (see `.github/compat/libraries.json`), prepared as the CI regression jobs prepare it (`scripts/ci_corpus.py`), given its `.github/compat/<name>/Smelt.toml`, and run through `smelt probe`. If a crate is emitted, its generated `cargo test` suite is run and counted. Otherwise the probe lowers the modules its entries and tests reach, past the first failure, to enumerate the distinct blocker classes. An abort at `(specialization: ...)` means the library's definition-time Python could not be run, usually because a dependency is not installed; what needed it is then counted as `definition-time metaprogramming ... requires host-runtime specialization`.
 
@@ -27,8 +27,8 @@ Each library is checked out at a pinned ref (see `.github/compat/libraries.json`
 | [returns](https://github.com/dry-python/returns) | PY | **no** | n/a | `(specialization: ModuleNotFoundError: No module named 'pytest')` | 14 | unsupported-lowering 359 |
 | [result](https://github.com/rustedpy/result) | PY | **no** | n/a | `(specialization: ModuleNotFoundError: No module named 'typing_extensions')` | 9 | unsupported-lowering 15 |
 | [more-itertools](https://github.com/more-itertools/more-itertools) | PY | **no** | n/a | `more_itertools/recipes.py` | 31 | unsupported-lowering 1859, type-constraint 71 |
-| [funcy](https://github.com/Suor/funcy) | PY | **no** | n/a | `(specialization: ModuleNotFoundError: No module named 'pytest')` | 23 | unsupported-lowering 503, type-constraint 152 |
-| [toolz](https://github.com/pytoolz/toolz) | PY | **no** | n/a | `toolz/itertoolz.py` | 27 | unsupported-lowering 532, type-constraint 88 |
+| [funcy](https://github.com/Suor/funcy) | PY | **no** | n/a | `(specialization: ModuleNotFoundError: No module named 'pytest')` | 22 | unsupported-lowering 500, type-constraint 152 |
+| [toolz](https://github.com/pytoolz/toolz) | PY | **no** | n/a | `toolz/itertoolz.py` | 27 | unsupported-lowering 526, type-constraint 88 |
 | [cachetools](https://github.com/tkem/cachetools) | PY | **no** | n/a | `src/cachetools/_cached.py` | 9 | unsupported-lowering 30, type-constraint 19 |
 
 ## remeda
@@ -223,9 +223,9 @@ Each library is checked out at a pinned ref (see `.github/compat/libraries.json`
 | 4 | 3 | unsupported-lowering | pytest.mark.parametrize supports only bool, number, string, None, tuple, and list literals |
 | 4 | 1 | unsupported-lowering | parameter 'X' admits None and defaults to something else; Smelt cannot tell an omitted argument from |
 | 3 | 2 | unsupported-lowering | a value of type `X` has no known method `X`: annotate it |
-| 3 | 2 | unsupported-lowering | defaultdict() takes a default factory and an optional mapping |
+| 3 | 1 | unsupported-lowering | str.startswith()/endswith() require str receiver and argument |
 
-9 less frequent classes are not listed.
+8 less frequent classes are not listed.
 
 ## toolz
 
@@ -236,10 +236,10 @@ Each library is checked out at a pinned ref (see `.github/compat/libraries.json`
 
 | Occurrences | Files | Category | Blocker class |
 | ---: | ---: | --- | --- |
-| 382 | 13 | unsupported-lowering | `X` is not supported: Smelt has no mapping for this imported API |
+| 383 | 13 | unsupported-lowering | `X` is not supported: Smelt has no mapping for this imported API |
 | 85 | 11 | type-constraint | function 'X' must have an explicit return type annotation |
-| 40 | 10 | unsupported-lowering | only calls to top-level functions, class constructors, and print() are supported |
-| 18 | 6 | unsupported-lowering | unresolved name 'X' |
+| 30 | 7 | unsupported-lowering | only calls to top-level functions, class constructors, and print() are supported |
+| 21 | 8 | unsupported-lowering | unresolved name 'X' |
 | 16 | 5 | unsupported-lowering | nested class definitions are not yet supported |
 | 16 | 2 | unsupported-lowering | unknown class field `X` |
 | 11 | 1 | unsupported-lowering | class 'X' takes no keyword arguments |
@@ -278,13 +278,13 @@ Blocker classes hit by more than one probed library; fixing these unlocks the mo
 
 | Libraries hit | Total occ. | Category | Blocker class |
 | ---: | ---: | --- | --- |
-| 6 (cachetools, funcy, more-itertools, result, returns, toolz) | 1255 | unsupported-lowering | `X` is not supported: Smelt has no mapping for this imported API |
-| 5 (cachetools, funcy, more-itertools, returns, toolz) | 397 | unsupported-lowering | only calls to top-level functions, class constructors, and print() are supported |
+| 6 (cachetools, funcy, more-itertools, result, returns, toolz) | 1256 | unsupported-lowering | `X` is not supported: Smelt has no mapping for this imported API |
+| 5 (cachetools, funcy, more-itertools, returns, toolz) | 387 | unsupported-lowering | only calls to top-level functions, class constructors, and print() are supported |
 | 5 (funcy, more-itertools, result, returns, toolz) | 10 | unsupported-lowering | attribute access is only supported on class instances |
 | 4 (cachetools, more-itertools, returns, toolz) | 1163 | unsupported-lowering | unknown class field `X` |
 | 4 (cachetools, funcy, more-itertools, toolz) | 304 | type-constraint | function 'X' must have an explicit return type annotation |
 | 4 (funcy, more-itertools, returns, toolz) | 65 | unsupported-lowering | the decorator `X` on a function inside a function |
-| 4 (funcy, more-itertools, returns, toolz) | 56 | unsupported-lowering | unresolved name 'X' |
+| 4 (funcy, more-itertools, returns, toolz) | 59 | unsupported-lowering | unresolved name 'X' |
 | 4 (cachetools, funcy, more-itertools, toolz) | 26 | type-constraint | method 'X' must have an explicit return type annotation |
 | 4 (cachetools, funcy, more-itertools, toolz) | 17 | unsupported-lowering | parameter 'X' admits None and defaults to something else; Smelt cannot tell an omitted argument from |
 | 3 (funcy, more-itertools, toolz) | 81 | unsupported-lowering | generator function 'X' needs an `X` or `X` return annotation |

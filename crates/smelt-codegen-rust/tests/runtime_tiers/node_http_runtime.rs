@@ -51,7 +51,7 @@ use std::{
     sync::atomic::{AtomicUsize, Ordering},
 };
 
-use crate::harness::to_hir;
+use crate::harness::{NO_WARNINGS, to_hir};
 use smelt_codegen_rust::{CrateKind, EmitOptions, emit_crate};
 use smelt_frontend_ts::HirCtx;
 use smelt_hir::FileId;
@@ -98,7 +98,8 @@ fn run_generated_program(crate_dir: &Path, target_dir: &Path) -> String {
         .arg("--manifest-path")
         .arg(crate_dir.join("Cargo.toml"))
         .env("CARGO_TARGET_DIR", target_dir)
-        .env("RUSTFLAGS", "-Awarnings")
+        .args(NO_WARNINGS)
+        .current_dir(crate_dir)
         .output()
         .expect("spawn cargo run");
     assert!(
@@ -165,7 +166,8 @@ fn run_failing_program(source: &str, crate_name: &str) -> (String, String) {
             .arg("--manifest-path")
             .arg(crate_dir.join("Cargo.toml"))
             .env("CARGO_TARGET_DIR", &target_dir)
-            .env("RUSTFLAGS", "-Awarnings")
+            .args(NO_WARNINGS)
+            .current_dir(&crate_dir)
             .output()
             .expect("spawn cargo build");
         assert!(
