@@ -11,7 +11,7 @@ permissions:
 #   feature sets) compiles in check mode beside it, off the critical path.
 #   `corpus-gen` regenerates every library corpus with this change's smelt and
 #   `corpus-identity` fails a change to their output that lacks the
-#   `run-regressions` label. Nothing else compiles the workspace.
+#   `run-regressions` label or its green FULL run. Nothing else compiles the workspace.
 # * FULL (push to main, the nightly schedule, workflow_dispatch, or a pull
 #   request labelled `run-regressions`): the same, plus every slow gate below,
 #   each consuming `build`'s archive or smelt binary rather than rebuilding.
@@ -783,10 +783,11 @@ jobs:
   # The verdict over corpus-gen's legs: which corpora this change regenerates
   # differently from main, in the job summary and in one pull request comment
   # (created when a corpus differs, kept up to date after). It FAILS when a
-  # corpus differs and the run is QUICK, that is, the pull request lacks the
-  # `run-regressions` label: a change to generated output never merges
-  # without the corpus compile-and-run jobs. A leg that failed to generate
-  # fails it too.
+  # corpus differs and no corpus compile-and-run job checks the change: the run
+  # is QUICK, and the pull request has no `run-regressions` label now, or no
+  # green FULL run on this head. It asks GitHub for both when it runs, because
+  # a rerun replays an event that may be older than the label; no answer fails
+  # it. A leg that failed to generate fails it too.
   corpus-identity:
     needs: [ build, corpus-gen ]
     if: ${{ !cancelled() && github.ref != 'refs/heads/main' }}
@@ -807,13 +808,14 @@ jobs:
           merge-multiple: true
           path: corpus-diff
 
-      - name: Report (fails an unlabelled change to generated output)
+      - name: Report (fails an unchecked change to generated output)
         env:
           GH_TOKEN: ${{ github.token }}
           SMELT: ${{ needs.build.outputs.smelt }}
           BUILD: ${{ needs.build.result }}
-          LABELLED: ${{ needs.build.outputs.full }}
+          FULL: ${{ needs.build.outputs.full }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
           skip=()
           if [ "$SMELT" != "true" ]; then
@@ -829,7 +831,7 @@ jobs:
             export PR_NUMBER
           fi
           mkdir -p corpus-diff
-          python3 scripts/ci_corpus.py report corpus-diff --labelled "${LABELLED:-false}" --comment "${skip[@]}"
+          python3 scripts/ci_corpus.py report corpus-diff --full "${FULL:-false}" --comment "${skip[@]}"
 
   application-regression:
     needs: build
