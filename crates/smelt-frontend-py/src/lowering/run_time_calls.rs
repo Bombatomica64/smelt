@@ -50,7 +50,11 @@ struct ArgumentSource {
 }
 
 /// The parameters of the function `callee` as a call binds them.
-fn call_shape((module, callee): (String, String), parameters: &ruff_python_ast::Parameters) -> smelt_hir::PyCallShape {
+fn call_shape((module, name): (String, String), parameters: &ruff_python_ast::Parameters) -> smelt_hir::PyCallShape {
+    // A decorated function, or a method made a function, has another name here than
+    // the program gives it.
+    let own = name.strip_prefix(UNDECORATED_PREFIX).unwrap_or(&name);
+    let callee = own.split_once(METHOD_OF).map_or_else(|| own.to_owned(), |(method, class)| format!("{class}.{method}"));
     smelt_hir::PyCallShape {
         module,
         callee,

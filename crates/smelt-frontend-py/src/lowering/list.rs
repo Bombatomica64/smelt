@@ -1047,14 +1047,31 @@ impl ModuleBuilder<'_> {
         let Some(item) = self.module_function_argument(value, body) else {
             return Ok(value);
         };
-        let received = expected.and_then(|ty| {
-            let (callable, ..) = smelt_hir::type_normalize::peel_optional(&self.ctx.krate.types, ty);
-            match self.ctx.krate.types.get(callable) {
-                Some(Type::Function(function)) => Some(function.params.clone()),
-                _ => None,
-            }
-        });
+        let received = expected.and_then(|slot| self.received_at(item, slot));
         self.function_item_closure(item, value, received.as_deref(), body)
+    }
+
+    /// The types of what the function `item` is called with through a slot of type `slot`.
+    fn received_at(&mut self, item: ItemId, slot: TypeId) -> Option<Vec<TypeId>> {
+        if let Some(any) = self.dynamic_slot(slot) {
+            return self.params_at_any(item, any);
+        }
+        self.callable_type(slot).map(|function| function.params.clone())
+    }
+
+    /// The types of the parameters of the function `item` for calls that say nothing
+    /// of its type parameters: each is `any`.
+    fn params_at_any(&mut self, item: ItemId, any: TypeId) -> Option<Vec<TypeId>> {
+        let Item::Function(function) = self.item_ref(item) else {
+            return None;
+        };
+        let mut types = function.params.iter().map(|param| param.ty).collect::<Vec<_>>();
+        let mut instantiation = Instantiation::new(function.type_params.iter().map(|param| param.name).collect());
+        instantiation.bound = instantiation.params.iter().map(|param| (*param, any)).collect();
+        for ty in &mut types {
+            *ty = self.instantiate(*ty, &instantiation);
+        }
+        Some(types)
     }
 
     /// Wrap a module-level function used as a value (`sorted(xs, key=neg)`) in
@@ -1163,7 +1180,7 @@ may_throw: function.may_throw,
             ty: closure_ty,
             span,
         });
-        Ok(self.described_item(closure, item, body))
+        Ok(self.described_item(closure, (item, None), body))
     }
 
     /// Lower `set(value)` for the currently supported direct container inputs.

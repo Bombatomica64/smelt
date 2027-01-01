@@ -1201,6 +1201,7 @@ include!("lowering/held_calls.rs");
 include!("lowering/call_instances.rs");
 // Functions made concrete for the types of their arguments.
 include!("lowering/abstract_slots.rs");
+include!("lowering/attributes_by_name.rs");
 include!("lowering/argument_instances.rs");
 // The same for the methods of a class.
 include!("lowering/method_instances.rs");
