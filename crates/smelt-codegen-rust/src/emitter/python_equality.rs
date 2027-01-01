@@ -10,7 +10,8 @@ use smelt_hir::{BinOp, Language, PyEnumData, Step, Symbol, Type, TypeId};
 use smelt_mir::{Mir, MirClassProtocol, Operand};
 
 use super::object_equality::{
-    ObjectEquality, is_builtin_value, named_tuple_fields, object_equality,
+    ObjectEquality, class_of_both, is_builtin_value, may_differ_from_itself, named_tuple_fields,
+    object_equality,
 };
 use super::operators::{Identity, Side};
 use super::{EmitError, FunctionEmitter};
@@ -35,6 +36,13 @@ pub(super) enum ContainerEquality {
     /// Two values of which only the objects can say, by the `__eq__` each one has:
     /// an instance whose class writes one, or two values of one kind of the library.
     Objects,
+    /// Two objects, read as instances of the nearest class that both derive from.
+    AsBoth {
+        /// The types they are held at.
+        held: [TypeId; 2],
+        /// The type of that class.
+        shared: TypeId,
+    },
     /// Two functions of these types, which may be one function: held at another
     /// type it is wrapped.
     SameFunction(TypeId, TypeId),
@@ -395,11 +403,31 @@ impl FunctionEmitter<'_> {
                     let is_handle = |name| self.context.is_reference_class(name);
                     match object_equality(self.mir, is_handle, left_kind, right_kind) {
                         ObjectEquality::Never => Some(ContainerEquality::Never),
+                        // The runtime's one type for exceptions compares them as objects.
+                        ObjectEquality::SameObject if self.is_py_exception_type(left) => {
+                            Some(ContainerEquality::Native)
+                        }
                         ObjectEquality::SameObject => Some(ContainerEquality::SameObject),
-                        // What a type parameter stands for need not be a Python value.
-                        ObjectEquality::Asks => (!self.holds_type_param(left)
-                            && !self.holds_type_param(right))
-                        .then_some(ContainerEquality::Objects),
+                        ObjectEquality::Asks => {
+                            // The `==` of a class takes an object for equal to itself, as
+                            // a container does.
+                            let as_both = || {
+                                let polymorphic = self.context.polymorphic_classes();
+                                class_of_both(self.mir, polymorphic, left_kind, right_kind)
+                            };
+                            let differs = || may_differ_from_itself(self.mir, is_handle, left_kind);
+                            if (place == Place::Inside || !differs())
+                                && let Some(shared) = as_both()
+                            {
+                                return Some(ContainerEquality::AsBoth {
+                                    held: [left, right],
+                                    shared,
+                                });
+                            }
+                            // What a type parameter stands for need not be a Python value.
+                            (!self.holds_type_param(left) && !self.holds_type_param(right))
+                                .then_some(ContainerEquality::Objects)
+                        }
                     }
                 }
             }
@@ -660,6 +688,19 @@ impl FunctionEmitter<'_> {
             ContainerEquality::Objects => format!(
                 "SmeltPyTyped::into_py_value({left}.clone()).py_eq(&SmeltPyTyped::into_py_value({right}.clone()))"
             ),
+            ContainerEquality::AsBoth {
+                held: [one_ty, other_ty],
+                shared,
+            } => {
+                let view = |text: &str, ty| {
+                    if ty == *shared {
+                        return Ok(format!("*{text}"));
+                    }
+                    self.write_upcast(&RustExpr::path(text), ty, *shared)
+                        .map(RustExpr::into_string)
+                };
+                format!("{} == {}", view(left, *one_ty)?, view(right, *other_ty)?)
+            }
             ContainerEquality::SameFunction(one_ty, other_ty) => {
                 let one_key = self.function_reference_key(&RustExpr::path(left), *one_ty)?;
                 let other_key = self.function_reference_key(&RustExpr::path(right), *other_ty)?;

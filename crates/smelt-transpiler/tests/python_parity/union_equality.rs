@@ -131,3 +131,25 @@ fn items_of_mixed_tuples() -> TestResult {
 fn equality_declined_by_both_sides() -> TestResult {
     verified_program("equality_declined_by_both_sides").map(drop)
 }
+
+/// Related classes in one union are compared as instances of a class both derive from.
+///
+/// Type preservation: no value of them is made an untyped one.
+#[test]
+fn related_classes_in_one_union() -> TestResult {
+    let program = verified_program("related_classes_in_one_union")?;
+    ensure(
+        !program.contains("(Self::M0(smelt_left), Self::M1(smelt_right)) => SmeltPyTyped"),
+        "an instance of a class and one of its base are compared untyped",
+    )
+}
+
+/// An exception equals itself only, beside numbers, texts and other exceptions.
+#[test]
+fn exceptions_beside_other_values() -> TestResult {
+    let program = verified_program("exceptions_beside_other_values")?;
+    ensure(
+        !program.contains("into_py_value"),
+        "a union of exceptions is compared untyped",
+    )
+}
