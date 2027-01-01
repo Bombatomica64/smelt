@@ -560,6 +560,14 @@ export function g(to: string): Event[] { return [{ kind: 'paid', mode: 'fast' },
 ";
     assert_eq!(property_enums(events, "mode"), ["fast|slow", "fast|slow"]);
     assert_eq!(property_enums(events, "kind"), ["lost|paid|sent"; 3]);
+    // A literal goes into the arm of its own type: the others have no `inner` to follow
+    // the object in it by.
+    let nested = "type Shape = { kind: 'dot'; size: number } | { kind: 'group'; inner: Shape; all: Shape[] };
+export function f(shape: Shape): string { return shape.kind === 'dot' ? 'dot' : f(shape.inner); }
+function dot(size: number): Shape { return { kind: 'dot', size }; }
+export function g(): Shape { return { kind: 'group', inner: { kind: 'dot', size: 1 }, all: [dot(2)] }; }
+";
+    assert_eq!(property_enums(nested, "kind"), ["dot|group"; 2]);
     let shapes = "class Base { constructor(public n: number) {} }
 class Car extends Base { constructor(public mode: Mode) { super(1); } }
 class Dot { constructor(public size: string) {} }

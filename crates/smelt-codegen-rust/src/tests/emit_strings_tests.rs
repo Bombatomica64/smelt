@@ -26,7 +26,7 @@ return _smelt_tmp_2;
     );
 }
 
-/// A `switch` over an optional string matches `Some("literal")` patterns.
+/// A `switch` over an optional string compares its code units, without a Rust string.
 #[test]
 fn emits_optional_string_match_with_some_patterns() {
     let source = source_for(
@@ -45,8 +45,8 @@ export function label(value?: string): string {
     assert_eq!(
         rust_fn(&source, "label"),
         r#"fn label(value: Option<JsString>) -> JsString {
-match value.map(|smelt_text| smelt_text.to_string_lossy()).as_deref() {
-Some("a") => {
+match value.as_ref().map(|smelt_text| smelt_text.units()) {
+Some([97] /* "a" */) => {
 return smelt_text!("A").clone();
 }
 _ => {

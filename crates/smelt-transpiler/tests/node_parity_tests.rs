@@ -6957,3 +6957,18 @@ fn literal_callees() -> TestResult {
 fn literal_objects() -> TestResult {
     verified_program("literal_objects", &[]).map(drop)
 }
+
+/// What tells the objects of a union apart is an enum where every text in it is known,
+/// also in a union that holds itself, and a `switch` on a text compares the text.
+#[test]
+fn union_tags() -> TestResult {
+    let program = verified_program("union_tags", &[])?;
+    ensure(
+        !program.contains("to_string_lossy().as_str()"),
+        "a switch makes a Rust string of its text",
+    )?;
+    ensure(
+        program.contains("CallOrNameOrNumberOrMore::Call => {"),
+        format!("the tag of a union that holds itself is a text:\n{program}"),
+    )
+}

@@ -327,14 +327,9 @@ impl FunctionEmitter<'_> {
         Ok(join)
     }
 
-    /// Whether a match over a JavaScript string compares code units: a label
-    /// has a lone surrogate, which Rust text cannot spell, or a U+FFFD, which is
-    /// also how the text of a lone surrogate reads.
-    fn match_reads_units(
-        &self,
-        scrutinee: &Operand,
-        arms: &[smelt_mir::MatchArm],
-    ) -> Result<bool, EmitError> {
+    /// Whether the match is over a JavaScript string, which is compared by its code
+    /// units: no Rust text is made of it, and a lone surrogate is one of them too.
+    fn match_reads_units(&self, scrutinee: &Operand) -> Result<bool, EmitError> {
         if let Some(Place::Local(local)) = scrutinee.place()
             && self.local_is_static_typeof_str(*local)
         {
@@ -345,11 +340,7 @@ impl FunctionEmitter<'_> {
             Some(Type::Optional(inner, _)) => types.get(*inner),
             whole => whole,
         };
-        Ok(text_ty == Some(&Type::String)
-            && arms.iter().any(|arm| {
-                matches!(&arm.label, Constant::StringUnits(_))
-                    || matches!(&arm.label, Constant::String(text) if text.contains(char::REPLACEMENT_CHARACTER))
-            }))
+        Ok(text_ty == Some(&Type::String))
     }
 
     /// Writes the head of a match over `scrutinee`, up to its first arm.
@@ -368,7 +359,7 @@ impl FunctionEmitter<'_> {
         let scrutinee_ty = self.operand_ty(scrutinee)?;
         let labels = MatchLabels {
             scrutinee_ty,
-            by_units: self.match_reads_units(scrutinee, arms)?,
+            by_units: self.match_reads_units(scrutinee)?,
             name_all: self.mir.arms_name_all(scrutinee_ty, arms),
         };
         let reads_element = scrutinee
@@ -432,13 +423,6 @@ impl FunctionEmitter<'_> {
                 {
                     self.place_expr(&Place::Local(*local))
                 }
-                // A JavaScript string is matched by its text against the
-                // `&str` case labels.
-                Operand::Copy(place) | Operand::Move(place)
-                    if self.mir.types.get(operand_ty) == Some(&Type::String) =>
-                {
-                    Ok(read(place)?.postfix(".to_string_lossy().as_str()"))
-                }
                 Operand::Copy(place) | Operand::Move(place) => {
                     Ok(read(place)?.postfix(".as_str()"))
                 }
@@ -451,14 +435,7 @@ impl FunctionEmitter<'_> {
             self.mir.types.get(operand_ty),
             Some(Type::Optional(inner, _)) if self.mir.types.get(*inner).is_some_and(Type::is_text)
         ) {
-            let receiver = owned()?;
-            if matches!(self.mir.types.get(operand_ty), Some(Type::Optional(inner, _)) if self.mir.types.get(*inner) == Some(&Type::String))
-            {
-                return Ok(
-                    receiver.postfix(".map(|smelt_text| smelt_text.to_string_lossy()).as_deref()")
-                );
-            }
-            Ok(receiver.postfix(".as_deref()"))
+            Ok(owned()?.postfix(".as_deref()"))
         } else if self.mir.types.get(operand_ty) == Some(&Type::PyInt) {
             // By its number, which a `bool` and a member of an `Enum` have too.
             Ok(borrowed()?.postfix(".as_small()"))
@@ -491,14 +468,18 @@ impl FunctionEmitter<'_> {
         }
         if by_units {
             let spelled = if let Constant::String(text) = constant {
-                Some(text.encode_utf16().collect::<Vec<_>>())
+                // What the numbers say, for who reads the match. Comments nest.
+                let said = format!("{text:?}")
+                    .replace("*/", "*\\u{2f}")
+                    .replace("/*", "/\\u{2a}");
+                let units: Vec<_> = text.encode_utf16().collect();
+                Some(format!("{units:?} /* {said} */"))
             } else if let Constant::StringUnits(units) = constant {
-                Some(units.clone())
+                Some(format!("{units:?}"))
             } else {
                 None
             };
-            if let Some(label_units) = spelled {
-                let label = format!("{label_units:?}");
+            if let Some(label) = spelled {
                 return Ok(MatchLabel::plain(
                     self.label_in_optional(scrutinee_ty, label),
                 ));
