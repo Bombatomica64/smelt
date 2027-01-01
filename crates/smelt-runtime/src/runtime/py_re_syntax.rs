@@ -47,7 +47,7 @@ impl SmeltPyReFlag {
 }
 
 /// What a text needs from the engine's pattern beyond the plain case.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Default)]
 struct SmeltPyTextNeeds {
     /// The text ends with a newline, before which `$` matches too.
     last_newline: bool,
