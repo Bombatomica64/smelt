@@ -4,7 +4,7 @@
 use super::*;
 use crate::runtime_prelude;
 use crate::rust::RustExpr;
-use crate::stored_shapes::keyed_erasure;
+use crate::stored_shapes::FunctionHolder;
 
 /// The `SmeltFromUnknown` impls of the function types a linked list holds
 /// (`crate::list_links`, "Functions as elements"): the extraction every other
@@ -109,28 +109,30 @@ impl Drop for ConversionGuard<'_> {
     }
 }
 
-/// The erased form of `self`, a container of type `ty`: a live view of it (for a `Map`
-/// and a `Set`, see [`keyed_erasure`]) that shows what it holds in that value's own erased
-/// form. `None` for a function, a tuple and a dictionary whose keys are no
+/// The erased form of `self`, a container of type `ty`, as
+/// [`FunctionHolder::shared_erasure`] writes it. `None` for a function, a tuple and a dictionary whose keys are no
 /// JavaScript strings, which the emitter writes whole.
 #[expect(
     clippy::wildcard_enum_match_arm,
     reason = "only the containers with a live view, and an optional one, are composed"
 )]
 fn container_erasure(mir: &Mir, context: &EmitContext, ty: TypeId) -> Option<RustExpr> {
-    let shared = "SmeltSharedErasure::smelt_shared_erasure";
-    let has_live_keyed = runtime_prelude::has_live_containers(context.demand());
-    Some(RustExpr::chain(match mir.types.get(ty)? {
-        Type::List(_) => format!("self.into_live_smelt_unknown_with({shared})"),
-        Type::Set(_) => keyed_erasure("self", 1, has_live_keyed),
-        Type::JsMap(..) => keyed_erasure("self", 2, has_live_keyed),
+    let holder = match mir.types.get(ty)? {
+        Type::List(_) => FunctionHolder::List,
+        Type::Set(_) => FunctionHolder::Set,
+        Type::JsMap(..) => FunctionHolder::Map,
         Type::Dict(key, _) if matches!(mir.types.get(*key), Some(Type::String)) => {
-            "self.into_live_smelt_unknown_with(|value| value.clone().smelt_shared_erasure())"
-                .to_owned()
+            FunctionHolder::Dictionary
         }
-        Type::Optional(..) => format!("self.map_or({}, {shared})", absent_erasure(mir, ty)?),
+        Type::Optional(..) => {
+            return Some(RustExpr::chain(format!(
+                "self.map_or({}, SmeltSharedErasure::smelt_shared_erasure)",
+                absent_erasure(mir, ty)?
+            )));
+        }
         _ => return None,
-    }))
+    };
+    Some(RustExpr::chain(holder.shared_erasure(context, "self")))
 }
 
 /// The erased form of the absent value of the optional type `ty`; `None` when

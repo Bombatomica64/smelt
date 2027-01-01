@@ -17,6 +17,14 @@ fn a_container_is_one_at_both_types() -> TestResult {
     )
 }
 
+/// Behaviour, against Node: a dictionary of functions that nothing sees untyped, beside a
+/// `Map` and a list of functions that are. It did not compile: its erased form asked for a
+/// live view this program has of the other two only.
+#[test]
+fn a_dictionary_of_functions_needs_no_view_of_its_own() -> TestResult {
+    verified_program("dictionary_of_functions_never_seen_wider", &[]).map(drop)
+}
+
 /// Behaviour, against Node: a `Cell<number>` seen as `Cell<unknown>` is the same object
 /// when a list or a `Map` of the parameter is among its properties. It was a copy.
 #[test]
