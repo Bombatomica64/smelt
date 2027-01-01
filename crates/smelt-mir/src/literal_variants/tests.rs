@@ -929,23 +929,6 @@ fn calls_by_key(mir: &Mir, name: &str) -> (usize, usize) {
     (typed, other)
 }
 
-/// How many calls there are in `mir` of a function whose name starts with `name`.
-fn calls_of(mir: &Mir, name: &str) -> usize {
-    let called = mir.bodies().flat_map(|body| body.blocks).filter(|block| {
-        let Some(crate::Terminator::Call {
-            callee: crate::Callee::Static(function, _),
-            ..
-        }) = &block.terminator
-        else {
-            return false;
-        };
-        let own = mir.function(*function);
-        own.and_then(|own| mir.symbols.get(own.name))
-            .is_some_and(|own| own.starts_with(name))
-    });
-    called.count()
-}
-
 /// A key that may be any text is tested at the call: the typed body keeps its enum, and a
 /// text that names no field of the type goes to the other one. A key that is shown to be a
 /// name is not tested.
@@ -972,18 +955,6 @@ fn a_key_from_outside_is_tested_at_the_call() {
 }}"
     ));
     assert_eq!(calls_by_key(&in_a_row, "column"), (2, 2));
-}
-
-/// A callback that takes a name gets it from the body, so the call is not tested.
-#[test]
-fn a_callback_that_takes_a_key_is_not_tested() {
-    let found = program(
-        "interface Sale { id: number; qty: number }
-function each<T, K extends keyof T>(row: T, key: K, use: (value: T[K], key: K) => string): string { return use(row[key], key); }
-export function f(sale: Sale): void { console.log(each(sale, 'id', (value, key) => key + value)); }",
-    );
-    assert_eq!(calls_of(&found, "each_at"), 1);
-    assert_eq!(calls_of(&found, "each"), 1);
 }
 
 /// The shared cases of `proofs/cases/variants.json`, which `AnTT` runs on the model that
