@@ -33,9 +33,10 @@
 //! * at most one piece is not quiet. Its runs stay in their order, and a quiet one
 //!   between them shows nothing;
 //! * that piece writes nothing the others read: no kind of storage of theirs and no
-//!   variable they capture ([`Cells::meet`](crate::footprint::Cells::meet)), and not
-//!   the list walked. The iterator holds that list for as long as the loop runs,
-//!   so a write of it would fail too;
+//!   variable they capture ([`Cells::meet`](crate::footprint::Cells::meet)). If it is
+//!   not the first, it does not write the list walked either, which the first method is
+//!   through with by then in the source. A first callback may: the source walks the
+//!   list as that one leaves it too;
 //! * where the end can stop early (`some`, `every`, `find`, a loop that is left), that
 //!   piece is the last: items after the stop never reach the others, whose runs
 //!   would be missing.
@@ -175,6 +176,13 @@ impl<'a> Step<'a> {
                 others,
             })
         };
+        let has_plain_text = |list: &Operand| {
+            let held = match item_type(list) {
+                Some(Type::Optional(held, _)) => mir.types.get(*held),
+                item => item,
+            };
+            matches!(held, Some(Type::String | Type::Float | Type::Bool))
+        };
         match value {
             Rvalue::ListCallback {
                 op, list, callback, ..
@@ -212,12 +220,7 @@ impl<'a> Step<'a> {
             Rvalue::IsEmpty { operand, .. } => plain(operand, Takes::Some, Vec::new()),
             Rvalue::ListToSet { list } => plain(list, Takes::All, Vec::new()),
             // Making the text of an object can run its `toString`.
-            Rvalue::StringJoin { items, separator }
-                if matches!(
-                    item_type(items),
-                    Some(Type::String | Type::Float | Type::Bool)
-                ) =>
-            {
+            Rvalue::StringJoin { items, separator } if has_plain_text(items) => {
                 plain(items, Takes::All, vec![separator])
             }
             Rvalue::NumericExtrema {
@@ -439,7 +442,10 @@ impl<'a> Finder<'a> {
         if !one_loop(&footprints, stops) {
             return false;
         }
-        let Some(loud) = pieces.iter().find(|it| !it.does.is_quiet()) else {
+        // The first method walks the list as its callback leaves it in the source too.
+        // The walk then holds no borrow of it, as that of the one method.
+        let mut later = pieces.iter().skip(1);
+        let Some(loud) = later.find(|it| !it.does.is_quiet()) else {
             return true;
         };
         // What only prints or throws takes nothing away from the iterator.
@@ -449,7 +455,8 @@ impl<'a> Finder<'a> {
         chain.source.is_some_and(|source| {
             let writes_items = || {
                 loud.does.writes.meet(&chain.items)
-                    && (loud.sites.iter()).any(|site| self.writes.code_writes(owner, *site, source))
+                    && (loud.sites.iter())
+                        .any(|site| self.writes.at(owner, *site).contains(&source))
             };
             !self.writes.is_rebound(owner, source) && !writes_items()
         })

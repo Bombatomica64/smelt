@@ -102,6 +102,16 @@ fn callbacks_that_only_answer_are_one_loop() -> Result<(), String> {
             (2, 0),
         ),
         (
+            "(xs: (string | undefined)[]): string",
+            "return xs.filter(Boolean).map((x) => x).join(',');",
+            (2, 0),
+        ),
+        (
+            "(xs: [string, number][]): string",
+            "return xs.filter(([, v]) => v > 1).map(([k, v]) => `${k}=${v}`).join('&');",
+            (2, 0),
+        ),
+        (
             "(xs: Row[]): number",
             "return xs.filter((r) => r.qty > 2).length;",
             (1, 0),
@@ -381,10 +391,16 @@ fn unknown_code_may_run_in_one_of_them() -> Result<(), String> {
             "return xs.slice().map((x) => g(x)).filter((x) => x > 1).length;",
             (2, 0),
         ),
-        // `g` may add to `xs`.
+        // `g` may add to `xs`, which the first method walks as it is by then.
         (
             "(xs: number[], g: (x: number) => number): number",
             "return xs.map((x) => g(x)).filter((x) => x > 1).length;",
+            (2, 0),
+        ),
+        // The source is through with `xs` when it calls `g`.
+        (
+            "(xs: number[], g: (x: number) => number): number",
+            "return xs.filter((x) => x > 1).map((x) => g(x)).length;",
             (1, 0),
         ),
     ])

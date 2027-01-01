@@ -18,6 +18,7 @@
 use super::*;
 use crate::rust::RustExpr;
 use smelt_hir::{FunctionType, ListCallbackOp};
+use smelt_mir::list_borrow::ElementBorrow;
 use smelt_mir::list_chains::{ChainWalk, ListChains};
 
 /// An iterator over the items a list would have.
@@ -28,16 +29,41 @@ pub(super) struct ListChain {
     pub(super) items: String,
     /// Whether it gives references to the items of a list that exists.
     pub(super) is_lent: bool,
+    /// What the iterator gives beside an item.
+    beside: Beside,
+    /// Whether the iterator borrows a handle on the list that `steps` binds, as it
+    /// does where the first callback may write the list.
+    pub(super) borrows_handle: bool,
     /// Whether an item may be the hole of a `number[]`.
     pub(super) has_holes: bool,
     /// How many callbacks are bound.
     count: usize,
 }
 
+/// What an iterator gives beside an item.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Beside {
+    /// Nothing.
+    Nothing,
+    /// The index: `(smelt_index, smelt_item)`.
+    Index,
+    /// The index, and nothing in place of an item that is gone by then:
+    /// `(smelt_index, smelt_slot)`.
+    IndexOfSlot,
+}
+
 impl ListChain {
     /// `answer`, an expression over [`Self::items`], after the callbacks are bound.
     pub(super) fn answering(&self, answer: &str) -> RustExpr {
-        RustExpr::atom(format!("{{ {}{answer} }}", self.steps))
+        RustExpr::atom(if self.borrows_handle {
+            // The value is there before the handle goes.
+            format!(
+                "{{ {}let smelt_value = {answer}; smelt_value }}",
+                self.steps
+            )
+        } else {
+            format!("{{ {}{answer} }}", self.steps)
+        })
     }
 
     /// An iterator over the items themselves.
@@ -115,8 +141,13 @@ impl FunctionEmitter<'_> {
         let dest_item_ty = item_type(dest_ty)?;
         let before = match self.chain_of(list)? {
             Some(chain) => chain,
+            None if self.walk_borrow(list, callback) == ElementBorrow::Release => {
+                self.released_items(op, list)?
+            }
             None => ListChain {
                 steps: String::new(),
+                beside: Beside::Nothing,
+                borrows_handle: false,
                 items: format!(
                     "{}.iter()",
                     list_read_expr(&self.operand_borrow_expr(list)?).tight()
@@ -141,8 +172,12 @@ impl FunctionEmitter<'_> {
         let is_given = !before.is_lent && op != ListCallbackOp::Filter;
         let arguments = self.item_arguments(function_ty, item_ty, is_given)?;
         let call = self.callback_answer(&name, function_ty, &arguments);
-        let takes_index = function_ty.params.len() > 1;
-        let items = &before.items;
+        let has_index = before.beside != Beside::Nothing || function_ty.params.len() > 1;
+        let items = if has_index && before.beside == Beside::Nothing {
+            format!("{}.enumerate()", before.items)
+        } else {
+            before.items
+        };
         let (step, is_lent) = match op {
             ListCallbackOp::Filter => {
                 let kept = self.callback_truth(&call, function_ty)?;
@@ -151,14 +186,14 @@ impl FunctionEmitter<'_> {
                 } else {
                     kept.into_string()
                 };
-                let step = match (takes_index, before.is_lent) {
+                let step = match (has_index, before.is_lent) {
                     (false, true) => format!(".filter(|&smelt_item| {test})"),
                     (false, false) => format!(".filter(|smelt_item| {test})"),
                     (true, true) => format!(
-                        ".enumerate().filter(|&(smelt_index, smelt_item)| {test}).map(|(_, smelt_item)| smelt_item)"
+                        ".filter(|&(smelt_index, smelt_item)| {test}).map(|(_, smelt_item)| smelt_item)"
                     ),
                     (true, false) => format!(
-                        ".enumerate().filter(|&(smelt_index, ref smelt_item)| {test}).map(|(_, smelt_item)| smelt_item)"
+                        ".filter(|&(smelt_index, ref smelt_item)| {test}).map(|(_, smelt_item)| smelt_item)"
                     ),
                 };
                 (step, before.is_lent)
@@ -190,8 +225,13 @@ impl FunctionEmitter<'_> {
                         self.flattened_answer(call, function_ty, dest_item_ty)?,
                     )
                 };
-                let step = if takes_index {
-                    format!(".enumerate().{method}(|(smelt_index, smelt_item)| {{ {answer} }})")
+                let step = if before.beside == Beside::IndexOfSlot {
+                    format!(
+                        ".{method}(|(smelt_index, smelt_slot)| match smelt_slot {{ Some(smelt_item) => {{ {answer} }}, None => {missing} }})",
+                        missing = self.removed_element_value(dest_item_ty)?.delimited()
+                    )
+                } else if has_index {
+                    format!(".{method}(|(smelt_index, smelt_item)| {{ {answer} }})")
                 } else {
                     format!(".{method}(|smelt_item| {{ {answer} }})")
                 };
@@ -211,9 +251,35 @@ impl FunctionEmitter<'_> {
             steps,
             items: format!("{items}{step}"),
             is_lent,
+            beside: Beside::Nothing,
+            borrows_handle: before.borrows_handle,
             // `filter` skips them.
             has_holes: op != ListCallbackOp::Filter && self.may_hold_holes(dest_item_ty),
             count,
+        })
+    }
+
+    /// The items of `list` for the callback of its method `op`, which may write the
+    /// list: each is read when its turn comes, as the one method does.
+    fn released_items(&self, op: ListCallbackOp, list: &Operand) -> Result<ListChain, EmitError> {
+        let handle = self.operand_expr(list)?;
+        // The list `map` answers keeps the place of an item that is gone by then.
+        let (walk, beside) = if op == ListCallbackOp::Map {
+            ("visit_slots", Beside::IndexOfSlot)
+        } else {
+            ("visit_entries", Beside::Index)
+        };
+        Ok(ListChain {
+            steps: format!(
+                "let smelt_array = {}; ",
+                handle.named_for_a_look().delimited()
+            ),
+            items: format!("smelt_array.{walk}()"),
+            is_lent: false,
+            beside,
+            borrows_handle: true,
+            has_holes: self.may_hold_holes(self.list_element_ty(self.operand_ty(list)?)?),
+            count: 0,
         })
     }
 

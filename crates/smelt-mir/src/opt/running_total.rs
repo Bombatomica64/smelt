@@ -21,10 +21,13 @@
 
 use std::collections::{BTreeMap, HashMap};
 
-use smelt_hir::{BinOp, IntWidth, Type, TypeInterner};
+use smelt_hir::{BinOp, Language, Type, TypeId};
 
 use super::Pass;
-use crate::{Constant, LocalId, LocalInit, Mir, MirBody, Operand, Place, Rvalue, Statement};
+use crate::{
+    BodyOwner, Constant, IndexBounds, LocalId, LocalInit, Mir, MirBody, Operand, Place, Rvalue,
+    Statement,
+};
 
 /// See the module docs.
 #[derive(Debug, Default)]
@@ -35,8 +38,8 @@ pub struct RunningTotal;
 enum Total {
     /// The sum of its items.
     Sum,
-    /// How many there are.
-    Count,
+    /// How many there are, as the type that the length is read at.
+    Count(TypeId),
 }
 
 impl Total {
@@ -44,29 +47,26 @@ impl Total {
     fn constant(self, value: u8) -> Operand {
         Operand::Const(match self {
             Self::Sum => Constant::PyInt(value.to_string()),
-            Self::Count => Constant::Int(value.into()),
+            Self::Count(_) => Constant::Int(value.into()),
         })
     }
 }
 
 impl Pass for RunningTotal {
     fn run(&self, mir: &mut Mir) -> bool {
-        let found: Vec<BTreeMap<LocalId, Total>> = mir
-            .bodies()
-            .map(|body| only_totalled(&mir.types, body))
-            .collect();
+        let found: Vec<BTreeMap<LocalId, Total>> =
+            mir.bodies().map(|body| only_totalled(mir, body)).collect();
         if found.iter().all(BTreeMap::is_empty) {
             return false;
         }
         let integer = mir.types.intern(Type::PyInt);
-        let count = mir.types.intern(Type::FixedInt(IntWidth::Usize));
         for (body, totals) in mir.bodies_mut().zip(found) {
             for (list, total) in &totals {
                 let index = usize::try_from(list.0).unwrap_or(usize::MAX);
                 if let Some(decl) = body.locals.get_mut(index) {
                     decl.ty = match total {
                         Total::Sum => integer,
-                        Total::Count => count,
+                        Total::Count(count) => *count,
                     };
                 }
             }
@@ -81,7 +81,12 @@ impl Pass for RunningTotal {
 }
 
 /// The lists of `body` that are only filled, and summed or measured once.
-fn only_totalled(types: &TypeInterner, body: MirBody<'_>) -> BTreeMap<LocalId, Total> {
+fn only_totalled(mir: &Mir, body: MirBody<'_>) -> BTreeMap<LocalId, Total> {
+    let types = &mir.types;
+    let language = match body.owner {
+        BodyOwner::Function(id) => mir.function(id).map(|it| it.language),
+        BodyOwner::Closure(id) => mir.closure(id).map(|it| it.language),
+    };
     let type_of = |local: LocalId| types.get(body.local_decl(local)?.ty);
     let (reads, writes) = (body.view().read_counts(), body.view().assignment_counts());
     let values = body.blocks.iter().flat_map(|block| &block.statements);
@@ -103,7 +108,11 @@ fn only_totalled(types: &TypeInterner, body: MirBody<'_>) -> BTreeMap<LocalId, T
                 wanted.extend(list.local().map(|list| (list, Total::Sum)));
             }
             Rvalue::Len { operand } => {
-                wanted.extend(operand.local().map(|list| (list, Total::Count)));
+                let counted = body.local_decl(*dest).map(|decl| decl.ty);
+                let as_integer = counted
+                    .filter(|ty| matches!(types.get(*ty), Some(Type::Int | Type::FixedInt(_))));
+                let list = operand.local().zip(as_integer);
+                wanted.extend(list.map(|(list, ty)| (list, Total::Count(ty))));
             }
             _ => {}
         }
@@ -115,11 +124,25 @@ fn only_totalled(types: &TypeInterner, body: MirBody<'_>) -> BTreeMap<LocalId, T
         })
     };
     // A value that is not added is not read either, which must do nothing.
+    let is_bound = |local: LocalId| {
+        let decl = body.local_decl(local);
+        decl.is_some_and(|decl| matches!(decl.init, LocalInit::Definite))
+    };
     let is_plain = |item: &Operand| match item {
         Operand::Const(_) => true,
-        Operand::Copy(Place::Local(local)) | Operand::Move(Place::Local(local)) => body
-            .local_decl(*local)
-            .is_some_and(|decl| matches!(decl.init, LocalInit::Definite)),
+        Operand::Copy(Place::Local(local)) | Operand::Move(Place::Local(local)) => is_bound(*local),
+        // JavaScript has an answer for an index past the end.
+        Operand::Copy(Place::Index {
+            base,
+            index,
+            bounds: IndexBounds::Total,
+            ..
+        }) => {
+            language == Some(Language::TypeScript)
+                && matches!(type_of(*base), Some(Type::List(_)))
+                && is_bound(*base)
+                && index.local().is_some_and(is_bound)
+        }
         Operand::Copy(_) | Operand::Move(_) => false,
     };
     let is_integer = |item: &Operand| match item {
@@ -134,7 +157,7 @@ fn only_totalled(types: &TypeInterner, body: MirBody<'_>) -> BTreeMap<LocalId, T
             matches!(type_of(list), Some(Type::List(item)) if types.get(*item) == Some(&Type::PyInt))
                 && items.iter().all(|item| is_integer(item))
         }
-        Total::Count => {
+        Total::Count(_) => {
             matches!(type_of(list), Some(Type::List(_))) && items.iter().all(|item| is_plain(item))
         }
     };
@@ -173,7 +196,7 @@ fn add_up(statement: &mut Statement, totals: &BTreeMap<LocalId, Total>) {
             };
             let more = match total {
                 Total::Sum => item.clone(),
-                Total::Count => total.constant(1),
+                Total::Count(_) => total.constant(1),
             };
             *value = Rvalue::Binary {
                 op: BinOp::Add,
@@ -188,5 +211,43 @@ fn add_up(statement: &mut Statement, totals: &BTreeMap<LocalId, Total>) {
             }
         }
         _ => {}
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::format::format_compact;
+    use crate::test_programs::mir_of;
+
+    /// Whether `f` with this body still makes the list `out`.
+    fn makes_a_list(body: &str) -> Result<bool, String> {
+        let mir = mir_of(&format!(
+            "export function f(xs: number[]): number {{ const out: number[] = []; {body} }}"
+        ))?;
+        Ok(format_compact(&mir).contains("= []"))
+    }
+
+    #[test]
+    fn a_list_that_is_only_counted_is_a_count() -> Result<(), String> {
+        assert!(!makes_a_list(
+            "for (const x of xs) { if (x > 2) out.push(x); } return out.length;"
+        )?);
+        Ok(())
+    }
+
+    #[test]
+    fn a_list_that_is_seen_stays() -> Result<(), String> {
+        for body in [
+            // The length is asked for twice, and an item once.
+            "for (const x of xs) { out.push(x); if (out.length > 9) break; } return out.length;",
+            "for (const x of xs) { out.push(x); } return out.length + out[0];",
+            // What `push` answers is the length too.
+            "let n = 0; for (const x of xs) { n = out.push(x); } return n + out.length;",
+            // Another function may keep it.
+            "const more = (x: number) => { out.push(x); }; xs.forEach(more); return out.length;",
+        ] {
+            assert!(makes_a_list(body)?, "{body}");
+        }
+        Ok(())
     }
 }

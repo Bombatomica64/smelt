@@ -139,9 +139,35 @@ function holes(): void {
   console.log(called, xs.map((x) => x + 1).every((x) => x > 0), xs.map((x, i) => i).reduce((a, i) => a + i, 0));
 }
 
+// What a callback may do besides reading its item.
+function more(xs: Row[], o: Record<string, number>, g: (x: number) => number): void {
+  console.log(Object.keys(o).filter((k) => o[k] > 1).map((k) => k + "=" + o[k]).join("&"));
+  console.log(Object.entries(o).filter(([, v]) => v > 1).map(([k, v]) => `${k}:${v}`).join());
+  console.log(["a", undefined, "b"].filter(Boolean).map((x) => x).join("+"));
+  console.log(new Set(xs.map((r) => r.qty % 2)).size, new Set(xs.map((r) => r.name[0])).has("b"));
+  console.log(xs.map((r) => g(r.qty)).filter((q) => q > 4).length, xs.length);
+  const ns = [1, 2, 3, 4, 5];
+  const pops = (x: number): number => { ns.pop(); return x; };
+  console.log(ns.map((x) => pops(x)).map((x) => x * 2).length, ns);
+  console.log(ns.filter((x) => pops(x) > 0).map((x, i) => x + i).join(), ns);
+  for (const n of [5, 6, 7].map((x) => { ns.push(x); return g(x); }).filter((x) => x !== 6)) console.log(n, ns.length);
+  const wanted = [1, 4];
+  console.log(xs.filter((r) => { const id = r.id; return wanted.some((w) => w === id); }).map((r) => r.name));
+  const kept: Row[] = [];
+  xs.filter((r) => r.id > 2).forEach((r) => kept.push(r));
+  kept[0].qty = 70;
+  console.log(xs[2].qty, kept.length);
+  let limit = 2;
+  const over = (r: Row): boolean => r.id > limit;
+  console.log(xs.filter(over).map((r) => { limit = r.id; return r.id; }), limit);
+  console.log(xs.slice(1).map(function () { return arguments.length; }).join());
+}
+
 ends(rows(), 2);
 order(rows());
 writes();
 throws(rows());
 console.log(loops(rows()));
 holes();
+const given = rows();
+more(given, { a: 1, b: 2, c: 3 }, (x) => { if (given.length < 6) given.push(given[0]); return x; });

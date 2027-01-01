@@ -8,6 +8,10 @@
 -- The world is a number of cells. Cell 0 is everything outside the program: what was printed, in order. No
 -- footprint says that it is read, and a piece that `shows` may write it. That a piece which shows nothing comes
 -- to its end is part of the model: every callback here is a function that answers.
+--
+-- A first callback may write the list walked: take the positions 0, 1, .. below the length at the start as the
+-- items, and a first step that reads the list at its position and then calls the callback. That step is one
+-- piece like any other, whose footprint has the list among its reads and writes.
 from Prim.Native.Nat use suc, ℕ
 from native.Bool use eqb
 from std.Bool use Bool, false, not, true, ◌&&◌, ◌||◌

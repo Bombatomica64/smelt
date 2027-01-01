@@ -264,6 +264,8 @@ pub(crate) struct Footprints<'a> {
     overridable: HashSet<usize>,
     /// Whether an object without a declared class may have a getter.
     has_getters: bool,
+    /// Whether one may have a setter, or a getter.
+    has_setters: bool,
     /// The body that makes each closure.
     creators: HashMap<BodyOwner, BodyOwner>,
     /// The variables that closures capture.
@@ -287,6 +289,8 @@ impl<'a> Footprints<'a> {
         let captured = captures
             .map(|variable| declared(mir, &creators, variable))
             .collect();
+        let has_getters = makes_erased_getters(mir);
+        let mut descriptors = mir.classes.iter().flat_map(|class| &class.descriptors);
         Self {
             creators,
             captured,
@@ -295,7 +299,8 @@ impl<'a> Footprints<'a> {
             captures: capture_types(&mir.closures),
             fields: StoredFields::of(&mir.classes, &mir.interfaces, &mir.accessor_fields),
             overridable: overridable_methods(mir),
-            has_getters: makes_erased_getters(mir),
+            has_getters,
+            has_setters: has_getters || descriptors.any(|it| it.setter.is_some()),
             known: RefCell::new(HashMap::new()),
         }
     }
@@ -413,6 +418,15 @@ impl<'a> Footprints<'a> {
             }
             Place::Index { base, .. } if self.is_list(body, *base) => {
                 Footprint::writing(self.items_of(body, &Operand::Copy(Place::Local(*base))))
+            }
+            Place::Index { base, index, .. }
+                if !self.has_setters
+                    && self.is_scalar(body, index)
+                    && self.type_is(body, &Operand::Copy(Place::Local(*base)), |ty| {
+                        matches!(ty, Type::Dict(..))
+                    }) =>
+            {
+                Footprint::writing(Cells::of_entries())
             }
             Place::Field { .. } | Place::Index { .. } | Place::Global { .. } => {
                 Footprint::anything()
@@ -583,6 +597,12 @@ impl<'a> Footprints<'a> {
                         .all(|bound| self.is_scalar(body, bound)) =>
             {
                 Footprint::reading(self.items_of(body, list))
+            }
+            // A tuple may be the buffer of a list.
+            Rvalue::TupleIndex { tuple, .. }
+                if self.type_is(body, tuple, |ty| matches!(ty, Type::Tuple(_))) =>
+            {
+                Footprint::reading(Cells::of_lists(Items::ANY))
             }
             Rvalue::SetContains { set, item }
                 if self.type_is(body, set, |ty| matches!(ty, Type::Set(_)))

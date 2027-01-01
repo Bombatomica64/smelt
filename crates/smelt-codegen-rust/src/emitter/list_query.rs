@@ -715,7 +715,7 @@ impl FunctionEmitter<'_> {
     /// The element of type `item_ty` a walk that holds no borrow reads where the
     /// callback removed one ([`Self::element_missing_value`]). The value beside
     /// it fixes the type, so the absent one does not spell it again.
-    fn removed_element_value(&self, item_ty: TypeId) -> Result<RustExpr, EmitError> {
+    pub(super) fn removed_element_value(&self, item_ty: TypeId) -> Result<RustExpr, EmitError> {
         if matches!(self.mir.types.get(item_ty), Some(Type::Optional(..))) {
             return Ok(RustExpr::path("None"));
         }
@@ -838,7 +838,7 @@ impl FunctionEmitter<'_> {
                 prefix: String::new(),
                 iter_text: chain.items,
                 call_args: vec![call_args],
-                borrows_snapshot: false,
+                borrows_snapshot: chain.borrows_handle,
                 borrow: ElementBorrow::Hold,
                 walk,
                 is_given: !chain.is_lent,
@@ -1371,13 +1371,21 @@ impl FunctionEmitter<'_> {
         // `operand_borrow_expr` is this borrow, plus the shared-capture guard the
         // hand-rolled version lacked (see its doc comment).
         let borrowed_list_text = self.operand_borrow_expr(list)?;
+        // A callback that does not take it gets no copy of the handle per element.
+        let bind_array = |array: &str| {
+            if function_ty.params.len() > ARRAY_ARG_INDEX {
+                format!("let smelt_array = {array}; ")
+            } else {
+                String::new()
+            }
+        };
         // `fold` borrows the receiver for the duration of iteration. JavaScript
         // also supplies that receiver as the callback's fourth array argument. A
         // callback that takes it by value owns its argument, so each invocation must
         // clone it even when MIR classified the original receiver operand as a final
         // `Move`; a callback that takes it by shared reference binds the same borrow
         // the fold is already iterating, and no copy happens at all.
-        let callback_array_text = if array_by_ref {
+        let callback_array_text = bind_array(&if array_by_ref {
             format!(
                 "&{borrowed_list_text}",
                 borrowed_list_text = borrowed_list_text.tight()
@@ -1387,16 +1395,16 @@ impl FunctionEmitter<'_> {
                 "{borrowed_list_text}",
                 borrowed_list_text = borrowed_list_text.cloned_value().tight()
             )
-        };
+        });
         if self.walk_borrow(list, callback) == ElementBorrow::Release {
             // The reducer may write the array: each element is read when its
             // turn comes, and no borrow is held while the reducer runs.
             let array = self.operand_expr(list)?;
-            let array_argument = if array_by_ref {
+            let array_argument = bind_array(if array_by_ref {
                 "&smelt_array"
             } else {
                 "smelt_array.clone()"
-            };
+            });
             let (first, seed) = match initial {
                 Some(initial_operand) => (String::new(), self.operand_expr(initial_operand)?),
                 None if dest_ty == element_ty => (
@@ -1411,7 +1419,7 @@ impl FunctionEmitter<'_> {
             };
             let direction = if from_right { ".rev()" } else { "" };
             return Ok(RustExpr::atom(format!(
-                "{{ let smelt_callback = {callback_closure}; let smelt_array = {array}; let mut smelt_entries = smelt_array.visit_entries(){direction}; {first}let smelt_value = smelt_entries.fold({seed}, |smelt_acc, (smelt_index, smelt_item)| {{ let smelt_array = {array_argument}; {callback_text} }}); smelt_value }}",
+                "{{ let smelt_callback = {callback_closure}; let smelt_array = {array}; let mut smelt_entries = smelt_array.visit_entries(){direction}; {first}let smelt_value = smelt_entries.fold({seed}, |smelt_acc, (smelt_index, smelt_item)| {{ {array_argument}{callback_text} }}); smelt_value }}",
                 array = array.named_for_a_look().delimited(),
                 seed = seed.delimited()
             )));
@@ -1421,14 +1429,14 @@ impl FunctionEmitter<'_> {
         if let Some(initial_operand) = initial {
             let initial_text = self.operand_expr(initial_operand)?;
             Ok(RustExpr::atom(format!(
-                "{{ let smelt_callback = {callback_closure}; {list_read}.iter().enumerate(){direction}.fold({initial_text}, |smelt_acc, (smelt_index, smelt_item)| {{ let smelt_item = (*smelt_item).clone(); let smelt_array = {callback_array_text}; {callback_text} }}) }}",
+                "{{ let smelt_callback = {callback_closure}; {list_read}.iter().enumerate(){direction}.fold({initial_text}, |smelt_acc, (smelt_index, smelt_item)| {{ let smelt_item = (*smelt_item).clone(); {callback_array_text}{callback_text} }}) }}",
                 list_read = list_read.tight(),
                 initial_text = initial_text.delimited()
             )))
         } else if dest_ty == element_ty {
             let (handle, reduced) = self.list_read_past_statement(list)?;
             Ok(RustExpr::atom(format!(
-                "{{ let smelt_callback = {callback_closure}; {handle}let smelt_reduce_items = {list_read}; let mut smelt_reduce_items = smelt_reduce_items.iter().enumerate(){direction}; let (_, smelt_first) = smelt_reduce_items.next().expect(\"Reduce of empty array with no initial value\"); smelt_reduce_items.fold(smelt_first.clone(), |smelt_acc, (smelt_index, smelt_item)| {{ let smelt_item = (*smelt_item).clone(); let smelt_array = {callback_array_text}; {callback_text} }}) }}",
+                "{{ let smelt_callback = {callback_closure}; {handle}let smelt_reduce_items = {list_read}; let mut smelt_reduce_items = smelt_reduce_items.iter().enumerate(){direction}; let (_, smelt_first) = smelt_reduce_items.next().expect(\"Reduce of empty array with no initial value\"); smelt_reduce_items.fold(smelt_first.clone(), |smelt_acc, (smelt_index, smelt_item)| {{ let smelt_item = (*smelt_item).clone(); {callback_array_text}{callback_text} }}) }}",
                 list_read = reduced.delimited()
             )))
         } else {
@@ -1448,25 +1456,31 @@ impl FunctionEmitter<'_> {
         takes_index: bool,
         next: &str,
     ) -> Result<RustExpr, EmitError> {
-        let items = chain.owned_items();
+        // `reduce` does not call its callback for a hole either.
+        let (entry, skip) = match (takes_index, chain.has_holes) {
+            (true, true) => (
+                "(smelt_index, smelt_item)",
+                ".enumerate().filter(|smelt_entry| !smelt_is_number_hole(smelt_entry.1))",
+            ),
+            (true, false) => ("(smelt_index, smelt_item)", ".enumerate()"),
+            (false, true) => (
+                "smelt_item",
+                ".filter(|smelt_item| !smelt_is_number_hole(*smelt_item))",
+            ),
+            (false, false) => ("smelt_item", ""),
+        };
+        let entries = format!("{}{skip}", chain.owned_items());
         let folded = match (initial, takes_index) {
-            (Some(initial), takes_index) => {
-                let (entries, entry) = if takes_index {
-                    (".enumerate()", "(smelt_index, smelt_item)")
-                } else {
-                    ("", "smelt_item")
-                };
-                format!(
-                    "{items}{entries}.fold({}, |smelt_acc, {entry}| {next})",
-                    self.operand_expr(initial)?.delimited()
-                )
-            }
+            (Some(initial), _) => format!(
+                "{entries}.fold({}, |smelt_acc, {entry}| {next})",
+                self.operand_expr(initial)?.delimited()
+            ),
             (None, false) => {
-                format!("{items}.reduce(|smelt_acc, smelt_item| {next}).expect({EMPTY_REDUCE:?})")
+                format!("{entries}.reduce(|smelt_acc, {entry}| {next}).expect({EMPTY_REDUCE:?})")
             }
             // The index goes along with the value so far, which does not read it.
             (None, true) => format!(
-                "{items}.enumerate().reduce(|(_, smelt_acc), (smelt_index, smelt_item)| (smelt_index, {next})).expect({EMPTY_REDUCE:?}).1"
+                "{entries}.reduce(|(_, smelt_acc), {entry}| (smelt_index, {next})).expect({EMPTY_REDUCE:?}).1"
             ),
         };
         Ok(chain.answering(&format!("let {CALLBACK} = {callback}; {folded}")))

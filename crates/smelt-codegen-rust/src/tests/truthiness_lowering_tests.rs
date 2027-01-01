@@ -110,10 +110,10 @@ export function firstDisabled(rows: Record<string, unknown>[]): number {
     assert_eq!(
         rust_fn(&source, "first_disabled"),
         r#"fn first_disabled(rows: SmeltList<SmeltRecord<JsString, SmeltUnknown>>) -> f64 {
-let _smelt_tmp_2: f64 = { let smelt_callback = ::std::rc::Rc::new(|closure_arg_0: SmeltRecord<JsString, SmeltUnknown>, _arg0: f64, _arg1: &SmeltList<SmeltRecord<JsString, SmeltUnknown>>| {
+let _smelt_tmp_2: f64 = { let smelt_callback = ::std::rc::Rc::new(|closure_arg_0: SmeltRecord<JsString, SmeltUnknown>| {
 let _smelt_tmp_1: bool = !(smelt_erased_truthy(&smelt_record_property(&closure_arg_0, smelt_text!("enabled"))));
 _smelt_tmp_1
-}); let smelt_array = &rows; let smelt_value = smelt_array.borrow().iter().enumerate().find_map(|(smelt_index, smelt_item)| if (smelt_callback)(smelt_item.clone(), smelt_index as f64, &smelt_array) { Some(smelt_index as f64) } else { None }).unwrap_or(-1.0); smelt_value };
+}); rows.borrow().iter().enumerate().find_map(|(smelt_index, smelt_item)| if (smelt_callback)(smelt_item.clone()) { Some(smelt_index as f64) } else { None }).unwrap_or(-1.0) };
 return _smelt_tmp_2;
 }"#
     );
