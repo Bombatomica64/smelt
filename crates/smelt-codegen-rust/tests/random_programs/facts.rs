@@ -26,7 +26,8 @@ use std::path::{Path, PathBuf};
 use smelt_hir::{Absence, BinOp, PrimitiveCastOp, Span, Type, TypeId, TypeInterner};
 use smelt_mir::{
     AbsentSpelling, BasicBlock, BlockId, BuiltinFn, Callee, ConsoleArgs, Constant, LocalDecl,
-    LocalId, LocalInit, LocalKind, Mir, MirBody, Operand, Place, Rvalue, Statement, Terminator,
+    LocalId, LocalInit, LocalKind, Mir, MirBody, Operand, Place, ReadMut, Rvalue, Statement,
+    Terminator,
     index::MirIndex,
     narrowing::AssertedOptionals,
     opt::{CopyPropagation, LetTempElision, Pass, TempCopyForwarding},
@@ -245,6 +246,7 @@ pub(crate) fn check_claims(mir: &mut Mir) -> usize {
 /// Adds to `program` a check of each copy that is read less in `after`, which is the
 /// program one pass later.
 fn check_forwarded(program: &mut Mir, after: &Mir) -> usize {
+    keep_moved(program);
     let kinds = Kinds::of(&mut program.types);
     let found = program.bodies().zip(after.bodies()).map(|(body, after)| {
         let (before, after) = (body.view().read_counts(), after.view().read_counts());
@@ -256,6 +258,28 @@ fn check_forwarded(program: &mut Mir, after: &Mir) -> usize {
     });
     let found = found.collect();
     insert(program, kinds, found)
+}
+
+/// Makes each move of a whole local a copy, as lowering wrote it: a check reads the source
+/// of a copy after what was its last use.
+fn keep_moved(program: &mut Mir) {
+    let keep = |operand: &mut Operand| {
+        if let Operand::Move(Place::Local(local)) = operand {
+            *operand = read(*local);
+        }
+    };
+    for block in program.bodies_mut().flat_map(|body| body.blocks) {
+        for statement in &mut block.statements {
+            statement.reads_mut(|found| {
+                if let ReadMut::Operand(operand) = found {
+                    keep(operand);
+                }
+            });
+        }
+        if let Some(terminator) = &mut block.terminator {
+            terminator.reads_mut(keep);
+        }
+    }
 }
 
 impl<'a> Checks<'a> {
