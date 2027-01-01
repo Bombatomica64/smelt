@@ -1606,10 +1606,11 @@ impl RuntimeDemand {
     pub(crate) fn of_with(
         mir: &Mir,
         reference_classes: &std::collections::HashSet<smelt_hir::Symbol>,
-        crate::stray_storage::PlannedViews { views, strays }: &crate::stray_storage::PlannedViews,
+        planned: &crate::stray_storage::PlannedViews,
         known: Self,
     ) -> Self {
         let mut demand = known;
+        let crate::stray_storage::PlannedViews { views, strays } = planned;
         if mir.objects_convert_themselves {
             demand.add(Need::ObjectToPrimitive);
         }
@@ -1864,11 +1865,11 @@ impl RuntimeDemand {
             demand.add(Need::Unknown);
         }
         // So is a list read through a view of a generic class's instance.
-        if crate::class_widening::program_views_lists(mir, reference_classes, strays) {
+        if crate::class_widening::program_views_lists(mir, reference_classes, planned) {
             demand.add(Need::ViewedLists);
         }
         // A list of one at a slot of the other is the same array there.
-        if flows.links_lists {
+        if flows.links_lists || crate::list_links::program_retargets_lists(mir, views) {
             demand.add(Need::RecordListLinks);
         }
         // A deep `==` over reference records reads them through their views

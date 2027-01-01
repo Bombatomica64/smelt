@@ -18,6 +18,11 @@
 //! constructor, shows no other instance: a write through it is of the type its object
 //! has.
 //!
+//! A function may have no Rust type for its type parameters, which the calls then hand
+//! over erased: its handle is a `Holder<unknown>` whatever object it is given. Only the
+//! code generator knows which functions those are, so such a write is told apart
+//! ([`InstanceWrite::if_erased`]).
+//!
 //! Neither does any handle in Python: a type parameter that a class writes is invariant
 //! there, so a `Holder[int]` is given for no other `Holder`.
 
@@ -60,6 +65,9 @@ pub struct InstanceWrite {
     pub through: TypeId,
     /// The property's type there.
     pub wide: TypeId,
+    /// Whether the handle has that type only where the function that writes through it
+    /// erases its type parameters.
+    pub if_erased: bool,
 }
 
 /// A write in one body, or what a call in it makes of another's.
@@ -80,6 +88,15 @@ type Bindings = HashMap<Symbol, TypeId>;
 
 /// The properties written through handles of each type.
 type Writes<'mir> = HashMap<TypeId, HashSet<PropertyKey<'mir>>>;
+
+/// What a program writes through the handles of each type.
+#[derive(Default)]
+struct AllWrites<'mir> {
+    /// Through those of the types its calls say.
+    said: Writes<'mir>,
+    /// Through those of a function that erases its type parameters, if it does.
+    if_erased: Writes<'mir>,
+}
 
 /// A class instance type: the class and its type arguments.
 struct Instance {
@@ -351,8 +368,8 @@ impl<'mir> Search<'mir, '_> {
     }
 
     /// The types of the handles that the program writes through, with what it writes.
-    fn concrete_writes(&mut self) -> Writes<'mir> {
-        let mut found = Writes::new();
+    fn concrete_writes(&mut self) -> AllWrites<'mir> {
+        let mut found = AllWrites::default();
         let mut pending = self.own_writes();
         if pending.is_empty() {
             return found;
@@ -363,12 +380,17 @@ impl<'mir> Search<'mir, '_> {
         let mut seen: HashSet<Write<'mir>> = pending.iter().copied().collect();
         while let Some(write) = pending.pop() {
             if !mentions_param(self.types, write.through) {
-                found.entry(write.through).or_default().insert(write.key);
+                let keys = found.said.entry(write.through).or_default();
+                keys.insert(write.key);
                 continue;
             }
             let Some(target) = self.mir.function(write.function) else {
                 continue;
             };
+            if let Some(through) = self.at_erased(target, write.through) {
+                let keys = found.if_erased.entry(through).or_default();
+                keys.insert(write.key);
+            }
             // One that only a closure has: the function it is made of is used as a value,
             // for calls of any type (`const act = store`).
             if !self.declares_all(target, write.through) {
@@ -390,8 +412,22 @@ impl<'mir> Search<'mir, '_> {
                 }
             }
         }
-        self.add_everywhere(&everywhere, &mut found);
+        self.add_everywhere(&everywhere, &mut found.said);
         found
+    }
+
+    /// `through`, the type of a handle in `function`, where the type parameters of the
+    /// function are erased. `None` if it names others too: a class has a Rust type for
+    /// those it stores.
+    fn at_erased(&mut self, function: &MirFunction, through: TypeId) -> Option<TypeId> {
+        let unknown = self.types.intern(Type::Unknown);
+        let at = function
+            .type_params
+            .iter()
+            .map(|param| (param.name, unknown))
+            .collect();
+        names_only(self.types, through, &at)
+            .then(|| substitute_and_intern(self.types, through, &at))
     }
 
     /// `write` as one that counts at every instance: the class and the property.
@@ -510,7 +546,7 @@ pub fn instance_writes(mir: &Mir, types: &mut TypeInterner) -> Vec<InstanceWrite
         built: HashMap::new(),
     };
     let writes = search.concrete_writes();
-    if writes.is_empty() {
+    if writes.said.is_empty() && writes.if_erased.is_empty() {
         return Vec::new();
     }
     let instances: Vec<TypeId> = type_ids(search.types)
@@ -522,7 +558,9 @@ pub fn instance_writes(mir: &Mir, types: &mut TypeInterner) -> Vec<InstanceWrite
     let declared = records(mir, search.types);
     let mut found = Vec::new();
     let mut objects: HashMap<Symbol, Vec<Object>> = HashMap::new();
-    for (through, keys) in writes {
+    let said = writes.said.into_iter().map(|write| (write, false));
+    let erased = writes.if_erased.into_iter().map(|write| (write, true));
+    for ((through, keys), if_erased) in said.chain(erased) {
         let (Some(handle), Some(view)) = (
             instance(search.types, through),
             seen_as(search.types, &declared, through),
@@ -550,6 +588,7 @@ pub fn instance_writes(mir: &Mir, types: &mut TypeInterner) -> Vec<InstanceWrite
                         class,
                         through,
                         wide,
+                        if_erased,
                     });
                 }
             }

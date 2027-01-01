@@ -312,7 +312,7 @@ impl FunctionEmitter<'_> {
             // too (see the reference-class read below).
             if self.is_reference_class_type(receiver_ty) {
                 return Ok(self
-                    .reference_field_read_expr(receiver_text, receiver_ty, field)?
+                    .handle_field_read_expr(receiver_text, receiver_ty, field)?
                     .cloned_value());
             }
             return Ok(receiver_text
@@ -349,7 +349,7 @@ impl FunctionEmitter<'_> {
         if self.is_reference_class_type(receiver_ty)
             && self.class_has_named_field(receiver_ty, field)
         {
-            let read = self.reference_field_read_expr(receiver_text, receiver_ty, field)?;
+            let read = self.handle_field_read_expr(receiver_text, receiver_ty, field)?;
             if accessor {
                 return Ok(crate::accessor_prelude::read_shared_expr(&read));
             }

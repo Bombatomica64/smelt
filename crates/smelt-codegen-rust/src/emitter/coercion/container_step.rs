@@ -186,7 +186,8 @@ impl FunctionEmitter<'_> {
             return Ok(ListStep::LinkedFromErased);
         }
         if self.context.demand().has(Need::RecordListLinks)
-            && crate::list_links::shares_elements(self.mir, held, wanted)
+            && (crate::list_links::shares_elements(self.mir, held, wanted)
+                || self.is_same_object(held, wanted))
         {
             return Ok(ListStep::LinkedObjects);
         }

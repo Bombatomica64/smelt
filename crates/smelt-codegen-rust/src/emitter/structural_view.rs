@@ -491,6 +491,32 @@ impl FunctionEmitter<'_> {
         Ok(place)
     }
 
+    /// [`Self::reference_field_read_expr`] for a handle that is no local of the body, as
+    /// the value an optional chain goes on from: one of a generic class that may be a view
+    /// (`crate::class_widening`) is read through its accessor.
+    pub(super) fn handle_field_read_expr(
+        &self,
+        base: &RustExpr,
+        base_ty: TypeId,
+        field: Symbol,
+    ) -> Result<RustExpr, EmitError> {
+        if self.is_view_target_type(base_ty)
+            || self.field_view_accessors(base_ty, field).is_some()
+            || !crate::class_widening::handle_may_be_view(self.mir, self.context, base_ty)
+        {
+            return self.reference_field_read_expr(base, base_ty, field);
+        }
+        let name = self.context.names().field_text(self.mir, field);
+        let read = base.postfix(format!(
+            ".{}()",
+            crate::class_widening::read_accessor(&name)
+        ));
+        if crate::presence_storage::is_presence_field_of_type(self.mir, base_ty, field) {
+            return Ok(crate::presence_storage::read_place(&read));
+        }
+        Ok(read)
+    }
+
     /// [`Self::reference_field_read_place`] over a rendered receiver, as an
     /// expression: for a record that owns its cell, exactly the postfix
     /// chain the emitter always built (`base.0.borrow().field`).

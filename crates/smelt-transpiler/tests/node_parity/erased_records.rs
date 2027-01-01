@@ -61,3 +61,22 @@ fn records_in_a_map_are_not_copied_without_a_word() -> TestResult {
         format!("the page is not given as it is in:\n{program}"),
     )
 }
+
+/// Rule: an object of a generic class given to a function whose type parameters are erased
+/// is the caller's, as a record is, and so is a list of objects or of records.
+///
+/// Behaviour, against Node: the function writes properties, calls methods and a callback,
+/// compares objects, walks a chain of them, adds to a list and stores a missing element,
+/// itself and through a method.
+#[test]
+fn an_object_given_to_an_erased_function_is_the_callers() -> TestResult {
+    verified_program("object_given_to_an_erased_function", &[]).map(drop)
+}
+
+/// Rule: a container held by an object, or of objects, seen at `unknown` is that container.
+///
+/// Behaviour, against Node: a function adds to a map, a set and two lists.
+#[test]
+fn containers_are_written_through_an_unknown_view() -> TestResult {
+    verified_program("containers_written_through_an_unknown_view", &[]).map(drop)
+}

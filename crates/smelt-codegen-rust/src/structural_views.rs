@@ -1588,7 +1588,12 @@ impl StructuralViews {
         let facts = RecordFacts::default();
         let assigned = code::Assigned::of(mir);
         let wrapped = crate::view_retarget::wrapped_records(mir);
-        let mut param_slots = ParamSlots::of(wrapped.clone());
+        let mut param_slots = ParamSlots::of(
+            crate::view_retarget::classes_seen_whole(mir, &wrapped)
+                .into_iter()
+                .chain(wrapped.iter().copied())
+                .collect(),
+        );
         let mut see_flow = |source: TypeId, slot: TypeId| {
             let mut at_params = |held, wanted| param_slots.crosses(mir, (held, wanted), erased);
             let mut see_pair = |from: Symbol, to: Symbol| {
@@ -1643,7 +1648,8 @@ impl StructuralViews {
         for_each_generic_closure_flow(mir, &mut see_flow);
         // A view of a generic class sees the records in its fields so too, and a view of
         // either kind of record those that its functions give.
-        let mut viewed = crate::class_widening::viewed_records(mir);
+        let mut viewed =
+            crate::class_widening::viewed_records(mir, param_slots.crossed_classes(mir));
         let seen_again = open_edges
             .iter()
             .filter(|(from, to)| from == to)
@@ -1869,6 +1875,20 @@ impl StructuralViews {
     /// its slot names.
     pub(crate) fn erased_instances(&self) -> impl Iterator<Item = TypeId> + '_ {
         self.param_slots.crossed()
+    }
+
+    /// The classes an object of which is seen at other type arguments because a function
+    /// erases the type parameters its slot names.
+    pub(crate) fn erased_classes<'plan>(
+        &'plan self,
+        mir: &'plan Mir,
+    ) -> impl Iterator<Item = Symbol> + 'plan {
+        self.param_slots.crossed_classes(mir)
+    }
+
+    /// Whether an object of `class` is seen at other type arguments with all it holds.
+    pub(crate) fn sees_class_whole(&self, class: Symbol) -> bool {
+        self.param_slots.sees_whole(class)
     }
 
     /// Whether a record is handed to a slot over a type parameter that would need a
