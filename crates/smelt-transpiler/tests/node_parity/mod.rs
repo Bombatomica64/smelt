@@ -51,6 +51,7 @@ mod declared_types;
 mod decorated_classes;
 mod decorated_fields;
 mod decorated_methods;
+mod delegated_generators;
 mod deleted_list_slots;
 mod destination_instances;
 mod destructured_assignments;

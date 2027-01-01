@@ -242,7 +242,7 @@ impl ModuleBuilder<'_> {
     /// Each `yield` hands `source` what this generator is resumed with: a value that is
     /// sent, and an exception that is thrown in (`throw`, `close`), which `source` may
     /// handle and which otherwise is raised here.
-    fn delegate_to(&mut self, source: smelt_hir::ExprId, yielded: smelt_hir::TypeId, span: Span, body: &mut Body) -> Result<smelt_hir::ExprId, SmeltError> {
+    fn delegate_to(&mut self, source: smelt_hir::ExprId, yielded: TypeId, span: Span, body: &mut Body) -> Result<smelt_hir::ExprId, SmeltError> {
         let ty = Self::expr_ty(body, source);
         let Some(Type::Generator { yield_ty, return_ty, .. }) = self.ctx.krate.types.get(ty).cloned() else {
             return Err(SmeltError::unsupported(span, "internal error: expected a generator"));

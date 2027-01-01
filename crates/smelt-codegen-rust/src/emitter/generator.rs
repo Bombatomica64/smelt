@@ -179,24 +179,43 @@ impl FunctionEmitter<'_> {
         let sent = self.rendered_at_type(&value, outer_next_ty, next_ty, &scope)?;
         let delegate_text = self.operand_expr(delegate)?;
         let receiver = delegate_text.parenthesized_if_needed();
-        let forwarded = self.forwarded_return(outer_return_ty, return_ty)?;
-        let (held, command, completed) = match forwarded {
-            Some(value) => (
-                "()",
-                value,
-                self.delegate_return_value(return_ty, outer_return_ty)?,
-            ),
-            None => (
-                "smelt_value.unwrap_or_default()",
-                "None".to_owned(),
-                RustExpr::bound("smelt_returned"),
-            ),
-        };
-        // Until the delegate completes, nothing the caller handed over does.
-        let (own, answered) = if !self.records_completion() {
-            ("", String::new())
+        // Python has no `return(v)`: there only `close` and `throw` end a
+        // generator from outside.
+        let forwarded = if self.function.language == smelt_hir::Language::Python {
+            None
         } else {
-            let completion = if held == "()" {
+            self.forwarded_return(outer_return_ty, return_ty)?
+        };
+        let outer_return = self.rendered_type(outer_return_ty)?;
+        // What the delegate completes with, and `v` itself where it was sent none.
+        let (command, held, completed) = match forwarded {
+            None => (
+                "None".to_owned(),
+                "Some(smelt_value.unwrap_or_default())",
+                "smelt_returned".to_owned(),
+            ),
+            Some(inner_return) => {
+                let passed =
+                    format!("smelt_value.and_then(|smelt_value: {outer_return}| {inner_return})");
+                let completed = self.delegate_return_value(return_ty, outer_return_ty)?;
+                if self.holds_every_return(outer_return_ty, return_ty) {
+                    (passed, "Some(())", completed.delimited().to_owned())
+                } else {
+                    (
+                        passed.replacen("smelt_value", "smelt_value.clone()", 1),
+                        "Some(smelt_sent.is_none().then(|| smelt_value.unwrap_or_default()))",
+                        format!(
+                            "match smelt_returned {{ Some(smelt_value) => smelt_value, None => {} }}",
+                            completed.delimited()
+                        ),
+                    )
+                }
+            }
+        };
+        let forwards = held == "Some(())";
+        // Until the delegate completes, nothing the caller handed over does.
+        let (own, answered) = if self.records_completion() {
+            let completion = if forwards {
                 format!("{receiver}.answered()")
             } else {
                 "SmeltCompletion::Returned".to_owned()
@@ -205,12 +224,13 @@ impl FunctionEmitter<'_> {
                 "smelt_generator_completion.set(SmeltCompletion::Own); ",
                 format!("smelt_generator_completion.set({completion}); "),
             )
+        } else {
+            ("", String::new())
         };
         Ok(format!(
-            "let (smelt_command, smelt_returned) = match smelt_command {{ SmeltGeneratorCommand::Next(smelt_value) => (SmeltGeneratorCommand::Next(smelt_value.map(|smelt_value: {outer_next}| {sent})), None), SmeltGeneratorCommand::Return(smelt_value) => {{ {own}(SmeltGeneratorCommand::Return({command}), Some({held})) }}, SmeltGeneratorCommand::Throw(smelt_error) => (SmeltGeneratorCommand::Throw(smelt_error), None) }}; match ({receiver}.{method}(smelt_command){settled}, smelt_returned) {{ (Ok(SmeltGeneratorResult::Complete(smelt_value)), Some(smelt_returned)) => {{ {answered}let smelt_value = {completed}; {returned} }}, (Ok(smelt_step), _) => smelt_step, (Err(smelt_error), _) => {thrown} }}",
+            "let (smelt_command, smelt_returned) = match smelt_command {{ SmeltGeneratorCommand::Next(smelt_value) => (SmeltGeneratorCommand::Next(smelt_value.map(|smelt_value: {outer_next}| {sent})), None), SmeltGeneratorCommand::Return(smelt_value) => {{ {own}let smelt_sent = {command}; let smelt_returned = {held}; (SmeltGeneratorCommand::Return(smelt_sent), smelt_returned) }}, SmeltGeneratorCommand::Throw(smelt_error) => (SmeltGeneratorCommand::Throw(smelt_error), None) }}; match ({receiver}.{method}(smelt_command){settled}, smelt_returned) {{ (Ok(SmeltGeneratorResult::Complete(smelt_value)), Some(smelt_returned)) => {{ {answered}let smelt_value: {outer_return} = {completed}; {returned} }}, (Ok(smelt_step), _) => smelt_step, (Err(smelt_error), _) => {thrown} }}",
             sent = sent.delimited(),
             outer_next = self.rendered_type(outer_next_ty)?,
-            completed = completed.delimited(),
         ))
     }
 
@@ -400,28 +420,53 @@ impl FunctionEmitter<'_> {
             || self.rendered_type(source)?.as_str() == self.rendered_type(target)?.as_str())
     }
 
-    /// The optional value `smelt_value` of a `return(v)` sent to a generator that
-    /// returns `outer`, as the one its delegate, which returns `inner`, is sent.
-    /// `None` where a value of `outer` may be none of `inner`.
-    fn forwarded_return(&self, outer: TypeId, inner: TypeId) -> Result<Option<String>, EmitError> {
+    /// Whether every value of `outer` is one of `inner`, for the return types of
+    /// a generator and of the one it delegates to.
+    fn holds_every_return(&self, outer: TypeId, inner: TypeId) -> bool {
         let alternatives = |ty: TypeId| match self.mir.types.get(ty) {
             Some(Type::Union(arms)) => arms.clone(),
             Some(&Type::Optional(held, _)) => vec![held, ty],
             _ => vec![ty],
         };
         let taken = alternatives(inner);
-        let fits = crate::record_identity::is_erased(self.mir, inner)
-            || alternatives(outer).iter().all(|arm| taken.contains(arm));
-        if !fits {
-            return Ok(None);
-        }
+        crate::record_identity::is_erased(self.mir, inner)
+            || alternatives(outer).iter().all(|arm| taken.contains(arm))
+    }
+
+    /// `smelt_value`, the value of type `outer` of a `return(v)`, as the optional
+    /// one that a delegate returning `inner` is sent: `None` for a `v` that is no
+    /// value of `inner`. `None` itself where no value of `outer` is one.
+    fn forwarded_return(&self, outer: TypeId, inner: TypeId) -> Result<Option<String>, EmitError> {
         let value = RustExpr::bound("smelt_value");
-        let rendered = self.rendered_at_type(&value, outer, inner, &self.render_scope())?;
-        Ok(Some(format!(
-            "smelt_value.map(|smelt_value: {}| {})",
-            self.rendered_type(outer)?,
-            rendered.delimited()
-        )))
+        if self.holds_every_return(outer, inner) {
+            let sent = self.rendered_at_type(&value, outer, inner, &self.render_scope())?;
+            return Ok(Some(format!("Some({})", sent.delimited())));
+        }
+        match self.mir.types.get(outer) {
+            Some(&Type::Optional(held, _)) => Ok(self
+                .forwarded_return(held, inner)?
+                .map(|sent| format!("smelt_value.and_then(|smelt_value| {sent})"))),
+            Some(Type::Union(arms)) => {
+                let name = self.union_name(outer);
+                let stored = self.context.arms_as_stored(self.mir, outer, arms);
+                let mut sent = String::new();
+                for (index, arm) in stored.iter().enumerate() {
+                    if let Some(given) = self.forwarded_return(*arm, inner)? {
+                        sent.push_str(&format!("{name}::M{index}(smelt_value) => {given}, "));
+                    }
+                }
+                Ok((!sent.is_empty()).then(|| format!("match smelt_value {{ {sent}_ => None }}")))
+            }
+            _ => Ok(None),
+        }
+    }
+
+    /// Whether a read of a step's value at type `slot` may find what was yielded, and
+    /// what was returned. Python has no such read: each one is written here for a loop or
+    /// a `next(g)` that asked `done` first, so one at the type of either finds only that.
+    fn step_reads(&self, (yielded, returned): (TypeId, TypeId), slot: TypeId) -> (bool, bool) {
+        let knows = self.function.language == smelt_hir::Language::Python && yielded != returned;
+        (!(knows && slot == returned), !(knows && slot == yielded))
     }
 
     /// The value a generator step result carries, at the destination type.
@@ -430,6 +475,10 @@ impl FunctionEmitter<'_> {
         result: &Operand,
         dest_ty: TypeId,
     ) -> Result<RustExpr, EmitError> {
+        // Nothing of the step is in a place that holds `undefined`.
+        if matches!(self.mir.types.get(dest_ty), Some(Type::None(_))) {
+            return Ok(RustExpr::atom("()"));
+        }
         let result_ty = self.operand_ty(result)?;
         let Some(Type::GeneratorResult {
             yield_ty,
@@ -440,37 +489,31 @@ impl FunctionEmitter<'_> {
                 "generator value read has non-result operand",
             ));
         };
-        let yielded = self.rendered_at_type(
-            &RustExpr::bound("smelt_value"),
-            *yield_ty,
-            dest_ty,
-            &self.render_scope(),
-        )?;
-        // A return value with no rendering at the read's type (a `None`
-        // return read at a tuple holding a generator, which has no default to
-        // stand in for it) is the unreachable arm below.
-        let returned_render = self.rendered_at_type(
-            &RustExpr::bound("smelt_value"),
-            *return_ty,
-            dest_ty,
-            &self.render_scope(),
-        );
         // A step read at the type of one arm, when the other arm's value has
         // no conversion to it, is a read the frontend guarded by a `done`
         // test (Python's `next(g)` raises `StopIteration` on completion, a
         // TypeScript read after narrowing `!step.done`): the other arm is
         // unreachable, and spelling its value would not type-check.
-        let unreachable =
-            RustExpr::atom("unreachable!(\"a generator step read at the type of its other arm\")");
-        let yielded_arm = if self.converts_between(&yielded, *yield_ty, dest_ty)? {
-            yielded
-        } else {
-            unreachable.clone()
+        let render = |given: TypeId| {
+            let value = RustExpr::bound("smelt_value");
+            self.rendered_at_type(&value, given, dest_ty, &self.render_scope())
         };
-        let returned_arm = match returned_render {
-            Ok(returned) if self.converts_between(&returned, *return_ty, dest_ty)? => returned,
-            Ok(_) | Err(_) => unreachable,
+        let arm = |held: Option<RustExpr>, given: TypeId| -> Result<RustExpr, EmitError> {
+            Ok(match held {
+                Some(value) if self.converts_between(&value, given, dest_ty)? => value,
+                _ => RustExpr::atom(
+                    "unreachable!(\"a generator step read at the type of its other arm\")",
+                ),
+            })
         };
+        let (reads_yielded, reads_returned) = self.step_reads((*yield_ty, *return_ty), dest_ty);
+        let yielded = reads_yielded.then(|| render(*yield_ty)).transpose()?;
+        // A return value with no rendering at the read's type (a `None`
+        // return read at a tuple holding a generator, which has no default to
+        // stand in for it) is the unreachable arm.
+        let returned = reads_returned.then(|| render(*return_ty).ok()).flatten();
+        let yielded_arm = arm(yielded, *yield_ty)?;
+        let returned_arm = arm(returned, *return_ty)?;
         Ok(RustExpr::atom(format!(
             "match {} {{ SmeltGeneratorResult::Yielded(smelt_value) => {yielded}, SmeltGeneratorResult::Complete(smelt_value) => {returned} }}",
             self.operand_expr(result)?.delimited(),
@@ -736,7 +779,13 @@ impl FunctionEmitter<'_> {
                 Some(&Type::GeneratorResult {
                     yield_ty,
                     return_ty,
-                }) => Some(vec![(yield_ty, slot), (return_ty, slot)]),
+                }) => {
+                    let (reads_yielded, reads_returned) =
+                        self.step_reads((yield_ty, return_ty), slot);
+                    let read = [(yield_ty, reads_yielded), (return_ty, reads_returned)];
+                    let moved = read.into_iter().filter(|(_, is_read)| *is_read);
+                    Some(moved.map(|(given, _)| (given, slot)).collect())
+                }
                 _ => None,
             },
             Rvalue::GeneratorYield {
@@ -753,14 +802,10 @@ impl FunctionEmitter<'_> {
                 ..
             } => {
                 let ends = ends_of(ty(delegate)?).zip(ends_of(self.function.return_ty));
-                let Some(((_, next_ty, return_ty), (yielded, sent, returned))) = ends else {
-                    return Ok(None);
-                };
-                let mut moves = vec![(ty(given)?, yielded), (sent, next_ty)];
-                if self.forwarded_return(returned, return_ty)?.is_some() {
-                    moves.extend([(returned, return_ty), (return_ty, returned)]);
-                }
-                Some(moves)
+                ends.map(|((_, next_ty, _), (yielded, sent, _))| {
+                    Ok::<_, EmitError>(vec![(ty(given)?, yielded), (sent, next_ty)])
+                })
+                .transpose()?
             }
             _ => None,
         })

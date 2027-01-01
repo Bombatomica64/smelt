@@ -1,0 +1,39 @@
+return
+inner done
+{ value: undefined, done: true }
+inner done
+{ value: 7, done: true }
+inner done
+done 5
+[ 1 ]
+inner done
+{ value: 's', done: true }
+inner done
+{ value: 3, done: true }
+throw
+caught in
+[] true
+held x
+last
+9 []
+[ 2, 3 ]
+collections
+done undefined
+last
+done end
+last
+[ 1, 2 ] [ 7 ]
+held x
+last
+caught
+last
+r true
+last
+q
+[ 'a', '😀', 1, 'b', 's' ]
+iterators
+a returns 3
+either last
+3
+b returns 4
+4
