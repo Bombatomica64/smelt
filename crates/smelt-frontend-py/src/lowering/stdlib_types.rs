@@ -957,6 +957,11 @@ impl ModuleBuilder<'_> {
             return self.item_call_at_run_time((list, "index", item), Some(Type::PyInt), self.span(call.range()), body).map(Some);
         }
         let span = self.span(call.range());
+        // A tuple names itself in the error where it has no such item.
+        if list != receiver {
+            let (tuple, int) = (self.tuple_of_items(list, body), self.intern_type(Type::PyInt));
+            return Ok(Some(Self::py_collection_op(smelt_hir::PyCollectionMethod::Index, tuple, vec![item], int, span, body)));
+        }
         Ok(Some(self.machine_int_as_py_int(ExprKind::ListIndex { list, item }, span, body)))
     }
 

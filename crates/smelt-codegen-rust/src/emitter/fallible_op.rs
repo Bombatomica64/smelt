@@ -212,13 +212,7 @@ impl FunctionEmitter<'_> {
                 reference = reference.delimited()
             ));
         }
-        if !matches!(self.mir.types.get(key_ty), Some(Type::Function(_))) {
-            return Ok(reference.delimited().to_owned());
-        }
-        Ok(format!(
-            "&{{ let smelt_repr = format!(\"<function at {{:#x}}>\", {key}); SmeltPyExceptionArg {{ text: smelt_repr.clone(), repr: smelt_repr }} }}",
-            key = self.function_reference_key(reference, key_ty)?
-        ))
+        Ok(reference.delimited().to_owned())
     }
 
     /// The annotation of a key that is held before the dict is asked for it,
@@ -936,9 +930,6 @@ impl FunctionEmitter<'_> {
             Rvalue::GeneratorTake {
                 generator, count, ..
             } => self.generator_take_call(generator, *count)?,
-            Rvalue::GeneratorDelegate { generator } => {
-                self.generator_delegate_call(generator, dest_ty)?
-            }
             Rvalue::GeneratorNext {
                 generator,
                 value,

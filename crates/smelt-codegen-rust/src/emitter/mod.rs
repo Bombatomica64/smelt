@@ -208,6 +208,7 @@ mod instance_of;
 mod instance_view;
 mod js_order;
 mod json_decode;
+mod keyed_functions;
 mod keyed_record;
 mod list;
 mod list_link;
@@ -220,7 +221,7 @@ mod local_analysis;
 mod local_declaration;
 mod local_use;
 mod map;
-mod map_key_bounds;
+pub(crate) mod map_key_bounds;
 mod mut_list_call;
 mod numeric;
 pub(crate) mod object_equality;
@@ -308,6 +309,7 @@ pub(crate) use console_format::{
 };
 pub(crate) use console_inspect::emit_console_inspect_support;
 pub(crate) use json_decode::emit_json_decoders;
+pub(crate) use keyed_functions::emit_key_texts;
 pub(crate) use list_link::emit_linked_function_impls;
 use list_link::{absent_erasure, is_container_of_functions};
 pub(crate) use literals::method_mutates_this;
@@ -833,7 +835,7 @@ impl EmitContext {
             lifting_facts: crate::generic_lifting::LiftingFacts::of(mir),
             generics: RefCell::default(),
             generic_candidates: std::rc::Rc::default(),
-            map_key_bounds: map_key_bounds::plan(mir),
+            map_key_bounds: map_key_bounds::plan(mir).params,
             body_analyses: std::rc::Rc::default(),
             references: std::rc::Rc::default(),
             call_decisions: None,

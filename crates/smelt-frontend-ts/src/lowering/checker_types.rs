@@ -940,6 +940,24 @@ impl ModuleBuilder<'_> {
         })
     }
 
+    /// Whether the value spelled at `span` can be a generator or an instance of
+    /// a class the program declares. `false` without facts.
+    pub(in crate::lowering) fn checker_gives_generator_or_instance(
+        &mut self,
+        span: oxc::span::Span,
+    ) -> bool {
+        let lowered = self
+            .ts_facts
+            .and_then(|facts| facts.type_id_at(&self.path, span.start, span.end))
+            .and_then(|id| self.checker_type_spelled(id));
+        lowered.is_some_and(|ty| {
+            self.flatten_union_member_types(ty).into_iter().any(|arm| {
+                matches!(self.ctx.krate.types.get(arm), Some(Type::Generator { .. }))
+                    || self.declared_class_type(arm)
+            })
+        })
+    }
+
     /// The type TypeScript evolved for an unannotated `= []` variable whose
     /// declaration name spans `start..end`, lowered as if the source had
     /// written it as the annotation.

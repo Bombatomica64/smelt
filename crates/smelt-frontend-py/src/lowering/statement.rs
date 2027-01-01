@@ -106,7 +106,7 @@ impl ModuleBuilder<'_> {
                 {
                     let puts = self.scope.puts.get(target_name.id.as_str()).cloned();
                     let placed = self.placed_container_type(&s.value, puts.as_ref(), body);
-                    let filled = placed.or_else(|| self.empty_container_type(&s.value, puts.as_ref())).or_else(|| self.refilled_display_type(&s.value, puts.as_ref()));
+                    let filled = placed.or_else(|| self.empty_container_type(&s.value, puts.as_ref())).or_else(|| self.refilled_display_type(&s.value, puts.as_deref()));
                     let given = self.expression_with_hint(&s.value, body, filled)?;
                     let value = self.whole_tuple(given, body);
                     let kept = self.kept_binding(target_name.range, Self::expr_ty(body, value))?;
@@ -149,6 +149,9 @@ impl ModuleBuilder<'_> {
                 let slot = self.place_value_type(element, body);
                 let written = self.expression_with_hint(&s.value, body, Some(slot))?;
                 let given = self.at_dynamic_slot(written, slot, body)?;
+                if target_expr.is_subscript_expr() {
+                    self.require_none(Self::expr_ty(body, given), slot, self.span(s.value.range()))?;
+                }
                 let value = self.stored_in(given, target, body);
                 body.push_stmt_to_block(block, HirStmt::Assign { target, value });
                 Ok(())

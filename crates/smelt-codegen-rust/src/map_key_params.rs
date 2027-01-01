@@ -1,4 +1,4 @@
-//! The type parameters that key a map.
+//! The type parameters that key a map, or a Python set.
 //!
 //! A `SmeltJsMap<K, V>` compares its keys by JavaScript key equality, so what
 //! reads or writes one at a type parameter `K` needs `K: SmeltKey`. A
@@ -61,14 +61,18 @@ struct KeySearch<'a> {
     mir: &'a Mir,
     /// The declarations and parameters already visited.
     visited: Vec<(Symbol, Symbol)>,
+    /// Whether a set of a type parameter asks its members for their key: a
+    /// Python one does. In JavaScript they meet erased.
+    sets_find_by_key: bool,
 }
 
 impl<'a> KeySearch<'a> {
     /// A search of `mir` that has visited nothing.
-    const fn new(mir: &'a Mir) -> Self {
+    fn new(mir: &'a Mir) -> Self {
         Self {
             mir,
             visited: Vec::new(),
+            sets_find_by_key: crate::stdlib::is_python(mir),
         }
     }
 
@@ -114,6 +118,9 @@ impl<'a> KeySearch<'a> {
                 } else {
                     Step::Each(vec![*value])
                 }
+            }
+            Type::Set(member) if self.sets_find_by_key => {
+                Step::found(type_param_occurs(mir, *member, name))
             }
             Type::Class { name: owner, args } => Step::found_or_into(
                 python_key(mir, *owner, args).is_some_and(|key| type_param_occurs(mir, key, name))

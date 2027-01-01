@@ -264,7 +264,7 @@ impl FunctionEmitter<'_> {
                 if self.context.record_keys().contains(param) {
                     record_absence::bounded_param(
                         listed,
-                        &format!("{bounds} + {}", crate::record_keys::KEY_BOUNDS),
+                        &format!("{bounds} + {}", self.context.record_keys().bounds()),
                     )
                 } else {
                     record_absence::bounded_param(listed, bounds)
@@ -3652,13 +3652,6 @@ pub(crate) fn emit_union_definitions(
         if let Some(compared) = crate::int_enums::union_order_text(mir, context, members) {
             output.push_str(&format!(
                 "impl PartialOrd for {target} {{\n    fn partial_cmp(&self, other: &Self) -> Option<::std::cmp::Ordering> {{\n        match (self, other) {{\n{compared}        }}\n    }}\n}}\n"
-            ));
-        }
-        if context.demand().has(Need::PyCollections)
-            && let Some(hashed) = crate::int_enums::union_hash_text(mir, context, members)
-        {
-            output.push_str(&format!(
-                "impl Eq for {target} {{}}\nimpl ::std::hash::Hash for {target} {{\n    fn hash<SmeltHasher: ::std::hash::Hasher>(&self, state: &mut SmeltHasher) {{\n        match self {{\n{hashed}        }}\n    }}\n}}\n"
             ));
         }
         // A Python union of members with Python text writes its live member's

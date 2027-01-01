@@ -695,7 +695,7 @@ impl ModuleBuilder<'_> {
         if matches!(self.ctx.krate.types.get(ty), Some(Type::Function(_))) {
             let hint = self
                 .iterable_thunk_iterator(ty)
-                .and_then(|_| self.operand_hint(&logical.right, ty));
+                .and_then(|_| self.hint_beside(&logical.right, ty));
             let fallback = self.expression_with_hint(&logical.right, body, hint)?;
             let iterable = if Self::expr_ty(body, fallback) == ty && hint.is_some() {
                 Some(fallback)
@@ -724,7 +724,7 @@ impl ModuleBuilder<'_> {
                 MatchArrayFallback::Selected(expr) => return Ok(Some(expr)),
                 MatchArrayFallback::NotArray(fallback) => fallback,
                 MatchArrayFallback::NotMatch => {
-                    let hint = self.operand_hint(&logical.right, ty);
+                    let hint = self.hint_beside(&logical.right, ty);
                     self.expression_with_hint(&logical.right, body, hint)?
                 }
             };
@@ -930,7 +930,7 @@ impl ModuleBuilder<'_> {
         if !self.is_structural_object_surface(value_ty) {
             return Ok(None);
         }
-        let hint = self.operand_hint(&logical.right, value_ty);
+        let hint = self.hint_beside(&logical.right, value_ty);
         let fallback = self.expression_with_hint(&logical.right, body, hint)?;
         let fallback_ty = Self::expr_ty(body, fallback);
         if !self.is_structural_object_surface(fallback_ty) {
@@ -1460,7 +1460,7 @@ impl ModuleBuilder<'_> {
                 type_hint
             }
             _ if number_view.is_some() => number_view,
-            right => self.operand_hint(right, ty),
+            right => self.hint_beside(right, ty),
         };
         let mut fallback =
             match self.match_or_array_fallback_expression(logical, body, optional, ty)? {

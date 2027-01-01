@@ -247,21 +247,6 @@ impl ModuleBuilder<'_> {
                 | ExprKind::GeneratorYieldDelegated { value, .. } => {
                     Some(Self::expr_ty(body, *value))
                 }
-                ExprKind::GeneratorDelegate { generator } => {
-                    match self.ctx.krate.types.get(Self::expr_ty(body, *generator)) {
-                        Some(
-                            Type::Generator { yield_ty, .. }
-                            | Type::List(yield_ty)
-                            | Type::Set(yield_ty),
-                        ) => Some(*yield_ty),
-                        Some(Type::String) => Some(self.ctx.krate.types.intern(Type::String)),
-                        Some(Type::Tuple(items)) => {
-                            let items = items.clone();
-                            Some(self.joined_inferred_type(items))
-                        }
-                        _ => None,
-                    }
-                }
                 _ => None,
             };
             if let Some(item_ty) = item_ty

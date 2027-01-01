@@ -540,7 +540,6 @@ impl FunctionEmitter<'_> {
             | Rvalue::GeneratorNext { builtin: false, .. }
             | Rvalue::GeneratorCollect { builtin: false, .. }
             | Rvalue::GeneratorTake { builtin: false, .. }
-            | Rvalue::GeneratorDelegate { .. }
             | Rvalue::ListRemove { .. }
             | Rvalue::PythonListRead { .. }
             | Rvalue::PythonUnpack { .. }

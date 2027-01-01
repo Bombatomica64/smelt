@@ -32,12 +32,8 @@ use smelt_mir::{
 };
 
 use crate::{
-    EmitError,
-    bound_traits::BoundTraitPlan,
-    generic_bindings,
-    generic_elision::TypeParamElision,
-    id_index,
-    record_keys::{KEY_BOUNDS, RecordKeys},
+    EmitError, bound_traits::BoundTraitPlan, generic_bindings, generic_elision::TypeParamElision,
+    id_index, record_keys::RecordKeys,
 };
 
 /// What the lifting asks of the whole program.
@@ -1611,7 +1607,7 @@ pub(crate) fn function_impl_generics_list(
                     .map_or_default(|planned| format!("{} + ", planned.trait_name))
             };
             let key_bound = if facts.record_keys.contains(param.name) {
-                format!("{KEY_BOUNDS} + ")
+                format!("{} + ", facts.record_keys.bounds())
             } else if key_bounds.contains(&(function.id, param.name)) {
                 "SmeltKey + ".to_owned()
             } else {

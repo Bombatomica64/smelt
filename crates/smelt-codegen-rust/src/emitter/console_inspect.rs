@@ -906,6 +906,9 @@ impl FunctionEmitter<'_> {
             {
                 Step::Past
             }
+            Type::Function(_) => {
+                Step::found(!keyed_functions::has_key_text(self.mir, self.context, part))
+            }
             _ => Step::found(
                 !self.is_py_exception_type(part) && !self.is_py_exception_args_type(part),
             ),

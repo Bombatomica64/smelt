@@ -66,6 +66,8 @@ pub struct ProgramClasses {
     typed_dicts: std::rc::Rc<TypedDicts>,
     /// Whether the program calls function values with unpacked arguments.
     held_calls: HeldCallNames,
+    /// What the program puts in the containers that are attributes.
+    attribute_puts: AttributePuts,
     /// Whether the program names an `__eq__` (`super().__eq__(other)`) rather
     /// than only writing `==`.
     names_equality: bool,
@@ -137,6 +139,11 @@ impl ProgramClasses {
             let module = aliased.as_ref().unwrap_or(classes);
             program.add(ClassAttributeStores::of(module));
             program.held_calls.read(module);
+        }
+        for (place, written) in parsed.iter().enumerate() {
+            if let (Some(module), Some((.., types))) = (written, program.types.get(place)) {
+                program.attribute_puts.read(place, module, types);
+            }
         }
         program.add_copied_stores();
         program.mark_declining_methods();

@@ -894,7 +894,9 @@ impl ModuleBuilder<'_> {
                 let whole = self.tuple_at_slot(value, slot, body)?;
                 let held = self.at_class_bound(whole, slot, body);
                 let read = self.tested_read_for(held, slot, body);
-                self.number_parts_at_slot(read, slot, body)
+                let fitted = self.number_parts_at_slot(read, slot, body)?;
+                self.require_none(Self::expr_ty(body, fitted), slot, self.span(item.range()))?;
+                Ok(fitted)
             }
             _ => Ok(self.whole_tuple(value, body)),
         }

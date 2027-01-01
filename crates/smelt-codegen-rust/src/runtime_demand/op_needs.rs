@@ -789,8 +789,7 @@ impl RuntimeDemand {
             Rvalue::GeneratorNext { builtin: false, .. }
             | Rvalue::GeneratorCollect { builtin: false, .. }
             | Rvalue::GeneratorTake { builtin: false, .. }
-            | Rvalue::GeneratorFromProtocol { .. }
-            | Rvalue::GeneratorDelegate { .. } => {
+            | Rvalue::GeneratorFromProtocol { .. } => {
                 self.add(Need::Generator);
             }
             Rvalue::GeneratorNext { builtin: true, .. }

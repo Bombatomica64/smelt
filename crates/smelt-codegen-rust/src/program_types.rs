@@ -73,6 +73,10 @@ pub(crate) fn emit_program_types(mir: &Mir, context: &EmitContext) -> Result<Str
         writer.line(line);
     }
 
+    for line in emitter::emit_key_texts(mir, context)?.lines() {
+        writer.line(line);
+    }
+
     for line in crate::python_callables::typed_callable_impls_text(mir, context)?.lines() {
         writer.line(line);
     }

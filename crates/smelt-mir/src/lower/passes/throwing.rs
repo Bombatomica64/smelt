@@ -280,15 +280,9 @@ fn statement_can_throw(
     {
         return true;
     }
-    // One step of `yield*` forwards the resume to its delegate, whose throw
-    // (a `throw(e)` it rethrows, a throwing `next()`) ends this generator.
-    if matches!(
-        value,
-        Rvalue::GeneratorYield {
-            delegate: Some(_),
-            ..
-        }
-    ) {
+    // What is thrown into a suspended generator (`g.throw(e)`, Python's
+    // `g.close()`, a delegate's throw in one step of `yield*`) ends it there.
+    if matches!(value, Rvalue::GeneratorYield { .. }) {
         return true;
     }
     // A call through a type parameter's bound reaches whichever implementation

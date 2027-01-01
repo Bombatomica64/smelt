@@ -78,7 +78,6 @@ impl<'mir> Held<'mir> {
             | Rvalue::GeneratorFromProtocol { .. }
             | Rvalue::GeneratorYielded { .. }
             | Rvalue::GeneratorCompleted { .. }
-            | Rvalue::GeneratorDelegate { .. }
             | Rvalue::AccessorFunction { .. }
             | Rvalue::BindThis { .. }
             | Rvalue::BindOwnThis { .. }
