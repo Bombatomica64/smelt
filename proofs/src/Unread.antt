@@ -1,0 +1,79 @@
+-- When a program may drop what its functions answer through a type that says `void`. JavaScript gives the caller
+-- of a `() => void` whatever the function returned; without a reader the function needs to return nothing.
+--
+-- A function is a number here, and `body` lists what each of its returns gives. A program is the list of its calls,
+-- and `out` what it shows: the answers that some code reads. A function handed to code that reads its answer is a
+-- call that is read. Which calls are read, and which function a name is, is what the tests check, not this model.
+from Prim.Native.Nat use ℕ
+from native.Int use ℤ
+from smelt.Default use In
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], ◌∷◌
+from std.Logic use inl, inr
+from std.Path use refl, subst, sym, ◌∙◌, ◌≡◌
+
+pub data Answer : Type 0 where
+  nothing : Answer
+  value : ℤ → Answer
+
+pub data Return : Type 0 where
+  empty : Return       -- `return;`, `return undefined;`, the end of the body
+  gives : ℤ → Return   -- `return n;`
+  asks : ℕ → Return    -- `return f();`
+
+pub data Answers (body : ℕ → List Return) : ℕ → Answer → Type 0 where
+  ended : {f : ℕ} → In empty (body f) → Answers body f nothing
+  given : {f : ℕ} (n : ℤ) → In (gives n) (body f) → Answers body f (value n)
+  asked : {f g : ℕ} {a : Answer} → In (asks g) (body f) → Answers body g a → Answers body f a
+
+-- `quiet` holds the functions that were looked at when no return gave a value (`function_answers`)
+unfoldable pub is_quiet : (ℕ → Bool) → Return → Bool
+is_quiet quiet empty = true
+is_quiet quiet (gives n) = false
+is_quiet quiet (asks g) = quiet g
+
+-- each of them answers nothing, however they call each other
+pub quiet_sound : (body : ℕ → List Return) (quiet : ℕ → Bool)
+    → ((f : ℕ) (r : Return) → quiet f ≡ true → In r (body f) → is_quiet quiet r ≡ true)
+    → (f : ℕ) (a : Answer) → quiet f ≡ true → Answers body f a → a ≡ nothing
+unfolding is_quiet
+quiet_sound body quiet c f a q (ended i) = refl
+quiet_sound body quiet c f a q (given n i) = absurd (grind_qf (c f (gives n) q i))
+quiet_sound body quiet c f a q (asked {g = g} i r) = quiet_sound body quiet c g a (c f (asks g) q i) r
+
+pub data Call : Type 0 where
+  dropped : Answer → Call        -- `f();`
+  read : Bool → Answer → Call    -- `show(f())`; is the type of the call `void`?
+
+unfoldable pub out : List Call → List Answer
+out [] = []
+out (dropped a ∷ rest) = out rest
+out (read v a ∷ rest) = a ∷ out rest
+
+-- the same program where a function answers nothing through a type that says `void`
+unfoldable pub without : List Call → List Answer
+without [] = []
+without (dropped a ∷ rest) = without rest
+without (read v a ∷ rest) = cond v nothing a ∷ without rest
+
+-- where every call of type `void` that is read is one of a function that answers nothing, both show the same
+pub unread_sound : (calls : List Call) → ((a : Answer) → In (read true a) calls → a ≡ nothing) → without calls ≡ out calls
+unfolding out without
+unread_sound [] h = refl
+unread_sound (dropped a ∷ rest) h = unread_sound rest (λ b i. h b (inr i))
+unread_sound (read true a ∷ rest) h =
+    subst (λ z. (nothing ∷ without rest) ≡ (z ∷ out rest)) (sym (h a (inl refl)))
+      (subst (λ z. (nothing ∷ without rest) ≡ (nothing ∷ z)) (unread_sound rest (λ b i. h b (inr i))) refl)
+unread_sound (read false a ∷ rest) h =
+    subst (λ z. (a ∷ without rest) ≡ (a ∷ z)) (unread_sound rest (λ b i. h b (inr i))) refl
+
+-- one read of such a call that answers a value is enough for the two to differ
+unfoldable pub shows_a_value : List Answer → Bool
+shows_a_value [] = false
+shows_a_value (nothing ∷ rest) = shows_a_value rest
+shows_a_value (value n ∷ rest) = true
+
+pub reading_differs : (n : ℤ) → (shows_a_value (out (read true (value n) ∷ [])) ≡ true)
+    × (shows_a_value (without (read true (value n) ∷ [])) ≡ false)
+unfolding shows_a_value out without
+reading_differs n = (refl, refl)

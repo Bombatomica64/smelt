@@ -128,7 +128,7 @@ fn smelt_py_call_method(value: &SmeltPyValue, method: &str, values: &[SmeltPyVal
     let answer = match value {
         SmeltPyValue::Str(text) => smelt_py_text_method(text, &call)?,
         SmeltPyValue::Object(object) => match object.object_method(&call)? {
-            None if value.type_name() == "tuple" => smelt_py_tuple_method(value, &call)?,
+            None if value.is_builtin(SmeltPyBuiltin::Tuple) => smelt_py_tuple_method(value, &call)?,
             None if value.is_builtin(SmeltPyBuiltin::Dict) => smelt_py_dict_view(value, &call)?,
             answer => answer,
         },

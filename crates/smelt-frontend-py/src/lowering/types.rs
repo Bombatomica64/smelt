@@ -75,6 +75,7 @@ impl ModuleBuilder<'_> {
                             && owner == ReturnOwner::Function
                             && !self.contains_mutable_container(declared)
                             && !self.contains_mutable_container(inferred_ty)
+                            && self.keeps_tuples(inferred_ty, declared)
                             && !self.type_assignable_to(declared, inferred_ty) =>
                     {
                         inferred_ty
@@ -86,6 +87,16 @@ impl ModuleBuilder<'_> {
                 })
             }
         }
+    }
+
+    /// Whether each tuple that `inferred` may be is one that `declared` names. The body
+    /// makes its tuples at the types it declares, and `tuple[int, None]` is stored as
+    /// another type than `tuple[int, str | None]`.
+    fn keeps_tuples(&self, inferred: TypeId, declared: TypeId) -> bool {
+        let types = &self.ctx.krate.types;
+        let members = |ty| types.get(ty).and_then(|kind| self.union_like_members(kind)).unwrap_or_else(|| vec![ty]);
+        let named = members(declared);
+        members(inferred).iter().all(|member| !matches!(types.get(*member), Some(Type::Tuple(_))) || named.contains(member))
     }
 
     /// Whether `ty` is or holds a mutable, hence invariant, container: a

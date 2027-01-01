@@ -1,0 +1,11 @@
+n true true
+tuple p true
+optional m true 2
+nested r true
+record k true
+null undefined true
+map n true true
+set s true
+pairs p true
+dicts d true
+plain w true true 1

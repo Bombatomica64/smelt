@@ -471,7 +471,7 @@ impl ModuleBuilder<'_> {
         arrow: &oxc::ast::ast::ArrowFunctionExpression<'_>,
         annotation: &oxc::ast::ast::TSType<'_>,
     ) -> Result<smelt_hir::TypeId, SmeltError> {
-        let declared = self.ts_type_to_hir(annotation)?;
+        let declared = self.body_answer_type(annotation, || arrow_returned_spans(arrow))?;
         if arrow.r#async {
             return Ok(declared);
         }

@@ -1870,3 +1870,53 @@ fn a_computed_key_given_to_a_prototype_has_no_name() -> Result<(), String> {
     assert_eq!(facts.prototype_owner(FILE, start), Some("Array"));
     Ok(())
 }
+
+/// Only a program that reads what a `() => void` answers keeps the answer, so one that
+/// does not is emitted as before.
+#[test]
+fn a_void_answer_counts_where_it_is_read() -> Result<(), String> {
+    let declared = "const f: () => void = () => 2;\nfunction nothing(): void {}\nfunction pass(): void { return f(); }\n";
+    for (used, is_read) in [
+        ("f();", false),
+        ("void f();", false),
+        ("[1].forEach((item) => f());", false),
+        ("const later: () => void = () => f();", false),
+        ("for (f(); ; f()) { break; }", false),
+        ("console.log(nothing());", false),
+        ("console.log(console.log(1));", false),
+        ("console.log(f());", true),
+        ("console.log(pass());", true),
+        ("const kept = f();", true),
+        ("[1].map(() => f());", false),
+        ("console.log([1].map(() => f()));", true),
+        ("const other: () => unknown = () => { return f(); };", true),
+        ("f() ?? 1;", true),
+        // Handed on as itself.
+        ("[1].map(f);", false),
+        ("console.log([1].map(f));", true),
+        ("Promise.resolve(1).then(f);", false),
+        ("const kept = Promise.resolve(1).then(f);", true),
+        ("const other: () => unknown = f;", true),
+        ("const other: () => void = f;", false),
+        ("const held: { run: () => unknown } = { run: f };", true),
+        ("const any: any = f;", true),
+        ("console.log([1].map(nothing));", false),
+        // A body that returns nothing, itself or through another.
+        (
+            "const log = (): void => nothing(); console.log(log());",
+            false,
+        ),
+        (
+            "const log = (): void => { return undefined; }; console.log(log());",
+            false,
+        ),
+        (
+            "const again = (): void => again(); console.log(again());",
+            false,
+        ),
+    ] {
+        let source = format!("{declared}{used}\n");
+        assert_eq!(facts(&source)?.reads_void_results(), is_read, "{used}");
+    }
+    Ok(())
+}

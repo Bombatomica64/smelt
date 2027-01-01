@@ -601,6 +601,9 @@ def render_objects(case):
         said = says.get(name)
         if said in VALUE_KINDS:
             return f"some (Objects.value {VALUE_KINDS[said]})"
+        if said == "relatives" and any(kind in case["classes"][name] for kind in VALUE_KINDS):
+            # What it declines is left to the builtin type, which may say that the two are equal.
+            return "some Objects.written"
         return f"some Objects.{said}" if said else "none"
 
     own = ", ".join(map(declared, made))

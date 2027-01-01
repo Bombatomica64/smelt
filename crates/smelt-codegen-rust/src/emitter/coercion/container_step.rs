@@ -750,7 +750,8 @@ impl FunctionEmitter<'_> {
     /// The `Map` or `Set` `value` as the same one at other types, each of `parts`
     /// a type it holds and the one it is seen at (`runtime/seen_container.rs`).
     /// `None` where one of them does not cross the erased carrier as it is: the
-    /// entries are then converted to a container of their own. So they are in a Python
+    /// entries are then converted to a container of their own. So they are where one is a
+    /// record seen in place, which the erased carrier would copy, and in a Python
     /// body, where a type argument is invariant: no handle there is one at other types.
     fn write_seen(
         &self,
@@ -763,6 +764,9 @@ impl FunctionEmitter<'_> {
             || !parts
                 .iter()
                 .all(|(held, wanted)| self.crosses_whole(*held, *wanted))
+            || parts
+                .iter()
+                .any(|(held, wanted)| self.holds_seen_record(*held, *wanted))
         {
             return Ok(None);
         }
@@ -831,13 +835,20 @@ impl FunctionEmitter<'_> {
         is_held: bool,
         scope: &RenderScope,
     ) -> Result<String, EmitError> {
-        let erase = self.element_erasure_closure(ty, "smelt_value")?;
+        // The conversion that the type has itself copies a list, so one that stays the
+        // array it is read from is written out.
+        let holds_link = self
+            .find_component(ty, |part| {
+                matches!(part, Type::List(item) if self.has_erased_array_link(*item)).then_some(())
+            })
+            .is_some();
+        let erase = self
+            .element_erasure_closure(ty, "smelt_value")?
+            .or_else(|| holds_link.then(|| SHARED_ERASURE.to_owned()));
         if is_held {
             return Ok(match erase {
                 Some(own) => format!("({own}, {})", self.element_restores(&[ty], scope)?),
-                None => "(SmeltSharedErasure::smelt_shared_erasure, \
-                         SmeltFromUnknown::smelt_from_unknown)"
-                    .to_owned(),
+                None => format!("({SHARED_ERASURE}, SmeltFromUnknown::smelt_from_unknown)"),
             });
         }
         let seen = self.rust_type(ty, false, &scope.substitution())?;
@@ -850,6 +861,9 @@ impl FunctionEmitter<'_> {
         })
     }
 }
+
+/// The erasure that a type has itself: a view of what the value shares.
+const SHARED_ERASURE: &str = "SmeltSharedErasure::smelt_shared_erasure";
 
 /// `parts` as a tuple.
 pub(in crate::emitter) fn tuple_of(parts: &[RustExpr]) -> RustExpr {

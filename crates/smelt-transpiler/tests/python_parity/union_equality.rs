@@ -90,3 +90,17 @@ fn the_objects_inside_two_arms_are_compared() -> TestResult {
 fn typed_dicts_are_found_in_a_list() -> TestResult {
     verified_program("typed_dicts_found_in_a_list").map(drop)
 }
+
+/// Behaviour, against `CPython`: two unions, or lists of them, whose members are classes
+/// with one above the other, or dictionaries, sets and tuples of two types.
+#[test]
+fn members_of_two_unions_are_compared_as_their_objects_say() -> TestResult {
+    verified_program("members_of_two_unions_compared").map(drop)
+}
+
+/// An object of a wider type is found in a list of the classes below it by identity, in a
+/// program where nothing else compares objects.
+#[test]
+fn object_looked_for_among_classes_below() -> TestResult {
+    verified_program("object_looked_for_among_classes_below").map(drop)
+}

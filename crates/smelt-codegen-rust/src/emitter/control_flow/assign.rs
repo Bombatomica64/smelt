@@ -900,6 +900,27 @@ impl FunctionEmitter<'_> {
                 out.push_str(statement.as_str());
                 out.push('\n');
             }
+            // An erased value that may be missing: the handle it holds is the
+            // object written to, and a missing one throws as `undefined` does.
+            Some(Type::Optional(..))
+                if self
+                    .mir
+                    .types
+                    .get(smelt_hir::type_normalize::peel_optional(&self.mir.types, base_ty).0)
+                    == Some(&Type::Unknown) =>
+            {
+                let rendered_value =
+                    self.rvalue_expr_for_dest(value, self.type_id(Type::Unknown)?)?;
+                let key_text = self.property_key_to_string_expr(
+                    &self.operand_expr(index)?,
+                    self.operand_ty(index)?,
+                )?;
+                let held = self.erase_rendered(&self.local_value(base)?.cloned_value(), base_ty)?;
+                out.push_str(&format!(
+                    "    {{ let smelt_key = {}; let smelt_value = {}; smelt_index_assign(&mut {}, smelt_key, smelt_value); }}\n",
+                    key_text.delimited(), rendered_value.delimited(), held.tight()
+                ));
+            }
             _ => {
                 let rendered_value = self.rvalue_expr(value)?;
                 out.push_str(&format!(

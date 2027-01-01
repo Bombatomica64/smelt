@@ -158,6 +158,34 @@ fn a_record_is_the_same_object_at_other_type_arguments() -> TestResult {
     Ok(())
 }
 
+/// Rule: a generic record that can hold itself, directly or through another record, is
+/// seen at other type arguments by one function of the module, which its own properties
+/// call again.
+///
+/// Behaviour, against Node: a write through the wider name reaches each object behind it,
+/// one that holds itself included, and every object keeps its identity.
+#[test]
+fn a_record_that_holds_itself_is_the_same_at_other_type_arguments() -> TestResult {
+    let program = verified_program("recursive_records_at_wider_types", &[])?;
+    ensure(
+        program.contains("fn __smelt_view_record_"),
+        "the view is one function",
+    )
+}
+
+/// Rule: the records in a list of a generic record are, at other type arguments of that
+/// record, the same objects, and the list is the same list.
+#[test]
+fn the_records_of_a_list_are_the_same_at_other_type_arguments() -> TestResult {
+    verify_node_parity("recursive_lists_at_wider_types")
+}
+
+/// The same where the record holds one of the list's objects directly as well.
+#[test]
+fn a_record_in_a_list_and_a_property_is_one_object() -> TestResult {
+    verify_node_parity("records_in_lists_and_properties")
+}
+
 /// Rule: an optional function whose key the program looks for is converted
 /// inside the option that key is kept in.
 ///
