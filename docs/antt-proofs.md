@@ -131,6 +131,7 @@ There is no axiom and no hole. Notes on the edges:
 | `Objects` | `object_equality.rs`: what Python's `==` says of two values of different types where one is an instance of a class, so that no erased copy of the two is compared | `pair_sound`: what the classes of two objects say of them is so, whatever their `__eq__` returns, whichever is asked first. `decide_sound`: so is the verdict on two slots, for any objects of the classes below theirs. `never` means unequal, `object` equal exactly when they are one object, and `asks` says nothing. `inside_sound`: the same in a container, where one object equals itself. `itself_sound`: an object held by handle equals itself by its own `==`, unless `may_differ_from_itself` says it may not, so a search of a list needs no other test |
 | `Unread` | `void_results.rs` in `smelt-ts-types`: may a program drop what its functions answer through a type that says `void`? | `quiet_sound`: functions whose returns give nothing, or what another of them answers, answer nothing, however they call each other. `unread_sound`: where every call of type `void` that is read runs such a function, the program shows the same without the answers. `reading_differs`: one other read is enough for the two to differ. Which calls are read, and that a name holds the function it was declared with, are tested, not proved |
 | `Crossed` | what `for_each_erased_crossing` in `classify.rs` hands from one type to another, asked by `elements_crossing_from` in `list_links.rs`: which lists are taken out of erased values | `crosses_sound`: a value whose type is made of nothing erased gives up no erased array, and every list that is taken out of another value is recorded. `plan_sound`: the same for all that a program hands on |
+| `KeyOrder` | `Keys` in `key_order.rs` of `smelt-ts-types`: in which order does an object made by a literal with spreads list its keys, or does only the run know? | `order_sound`: an order it answers is that of every object the literal can make, whichever of the keys that may be absent are there, and such an object lacks no other key. `two_orders`, `two_sources`, `number_first`: a key that may be absent and is written again, a source of unknown keys and a number each make two orders, so "varies" is right there |
 
 ## What stays trusted
 
@@ -306,6 +307,9 @@ The proofs do not show that the Rust is correct. Trusted are:
   (`is_an_instance_of`): what a body does with those is asked of each body (`elements_of_type_parameters`). A function is
   not proved: its parameters cross the other way (`Crossing::turned`), and the array of a rest parameter is new at each
   call, so only its items cross, both of which `tests/list_crossing_tests.rs` pins;
+- for `KeyOrder`: that a source of a declared type has the keys of its type and no others, in the order of the declaration,
+  as a value of a written type is taken to everywhere. An object with a key its type does not say, which the literal writes
+  again later, lists that key at its first place, and the struct at its last: a **wrong order of keys**;
 - **AnTT**: its kernel, its elaborator, and its native big-number arithmetic (the extension `nat`).
   It is a young tool, and its own documents list known ways to a false statement;
 - that the statements say what we mean. Review them as you would a specification.
@@ -800,6 +804,20 @@ range of the counter, or `null` where it may pass 2^53. `integer_range/counters/
 
 `tests/list_crossing_tests.rs` writes the types as a TypeScript program and adds to its MIR the casts, then the assignments.
 
+### `key_orders.json`
+
+```json
+{"name": "absent_then_written", "parts": [["b?", "a"], "b"], "order": null}
+```
+
+- `parts`: what the literal writes, in turn: a key, the keys of a spread source (`"b?"` for one that may be absent), or
+  `"..."`, a source whose type does not say its keys.
+- `order`: the keys of the object, or `null` where only the run knows their order. An order where the file says `null` is a
+  **wrong order of keys**, `null` for an order a struct that is not used.
+
+The Rust test is `the_keys_of_a_literal_are_in_the_order_of_the_proof` in `tests/type_facts.rs` of `smelt-ts-types`, which writes each
+case as a TypeScript literal.
+
 ## How to write one
 
 1. Run `scripts/check_proofs.py --prepare`. It puts AnTT's library in `proofs/.antt`, writes
@@ -1258,3 +1276,17 @@ Planted defects in `Receiver` (2026-12-30, each restored after). The last two ar
 | a frame that calls a known reader need not clear | `after_calls` |
 | no frame clears | `receiver_left_over` |
 | the untyped `next()` of a generator does not clear | `receiver_left_over` |
+
+Planted defects in `KeyOrder` (2027-01-01, each restored after). `follows` refuses every one:
+
+| Planted | Cases that fail |
+| --- | --- |
+| a key that may be absent and is written again keeps its place | 2 |
+| such a key goes to the end | 2 |
+| a number is a key as any other | 3 |
+| only a number that may be absent makes the order vary | 2 |
+| an unknown source writes nothing | 2 |
+| a key written again goes to the end | 2 |
+| a key that may be absent is listed as one that is there | 3 |
+| a new key is left out | 7 |
+| the order always varies, which is sound | 5 |
