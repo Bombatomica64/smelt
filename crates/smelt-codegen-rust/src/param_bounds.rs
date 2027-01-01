@@ -176,35 +176,27 @@ fn is_param(mir: &Mir, ty: TypeId) -> bool {
 /// compares those of a type parameter as `equality` says.
 ///
 /// A container takes an item for equal to itself before it asks `==`, and Rust's does
-/// not. The two differ for `nan` and for an instance with an `__eq__` of the program.
+/// not, which tells for `nan`. The `==` of a class with an `__eq__` of the program does
+/// so everywhere ([`crate::dataclass_equality::method_equality`]), where Python's own
+/// `left == right` asks the `__eq__` also of one object twice.
 #[expect(
     clippy::wildcard_enum_match_arm,
     reason = "a type with no `==` here keeps the wider bound"
 )]
 fn compares_natively(mir: &Mir, equality: ParamEquality, ty: &Type) -> bool {
-    let class_of = |found: &Type| match found {
-        Type::Class { name, .. } => mir.class_named(*name),
-        _ => None,
-    };
-    let differs_from_itself = |found: &Type| {
-        matches!(found, Type::Float)
-            || class_of(found).is_some_and(|class| runs_written_equality(mir, class))
-    };
+    let is_float = |found: &Type| matches!(found, Type::Float);
     let is_function = |held| matches!(mir.types.get(held), Some(Type::Function(_)));
-    let holds_such = || {
-        ty.children()
-            .any(|held| mir.types.holds(held, differs_from_itself))
-    };
+    let holds_float = || ty.children().any(|held| mir.types.holds(held, is_float));
     match ty {
         Type::Function(_) | Type::FixedInt(_) | Type::TypeParam { .. } | Type::PyInt => true,
-        _ if equality == ParamEquality::Items && differs_from_itself(ty) => false,
+        Type::Float => equality != ParamEquality::Items,
         Type::Optional(..) => true,
         Type::Union(members) => !members.iter().any(|member| is_function(*member)),
         Type::List(_) | Type::Set(_) | Type::Dict(..) | Type::Tuple(_) => {
-            !ty.children().any(is_function) && !holds_such()
+            !ty.children().any(is_function) && !holds_float()
         }
         Type::Class { name, .. } => {
-            !holds_such()
+            !holds_float()
                 && mir.class_named(*name).map_or_else(
                     || {
                         crate::stdlib::stdlib_class_of_class_symbol(mir, *name)
@@ -212,10 +204,11 @@ fn compares_natively(mir: &Mir, equality: ParamEquality, ty: &Type) -> bool {
                     },
                     |class| {
                         let mut fields = class.fields.iter();
-                        !fields.any(|field| {
-                            mir.types
-                                .holds(field.ty, |held| matches!(held, Type::Function(_)))
-                        })
+                        !runs_written_equality(mir, class)
+                            && !fields.any(|field| {
+                                mir.types
+                                    .holds(field.ty, |held| matches!(held, Type::Function(_)))
+                            })
                     },
                 )
         }

@@ -180,11 +180,24 @@ fn type_parameters_compared() -> TestResult {
     )
 }
 
-/// Behaviour, against `CPython`: a container finds the same object without asking `==`,
-/// for `nan` and for a class whose `__eq__` denies it, and `==` asks the left value.
+/// Behaviour, against `CPython`: a container finds the same object without asking an
+/// `__eq__` that denies it, and `==` asks the left value.
 #[test]
 fn type_parameters_compared_by_identity_first() -> TestResult {
     verified_program("type_parameters_compared_by_identity_first").map(drop)
+}
+
+/// Behaviour, against `CPython`: a container finds the same `nan`.
+#[test]
+fn type_parameters_that_are_nan() -> TestResult {
+    verified_program("type_parameters_that_are_nan").map(drop)
+}
+
+/// Behaviour, against `CPython`: a list and a tuple with the same `nan` are equal, where
+/// the generic body compares only values.
+#[test]
+fn type_parameters_that_hold_nan() -> TestResult {
+    verified_program("type_parameters_that_hold_nan").map(drop)
 }
 
 /// Behaviour, against `CPython`: tuples of seven to twelve items that hold a type
