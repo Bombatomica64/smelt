@@ -349,8 +349,15 @@ impl ModuleBuilder<'_> {
                 continue;
             }
             // A binding whose name already resolves to some other module item
-            // (a function, a class declaration, a const item) is not ours.
-            if self.items.contains_key(name) {
+            // (a function, a class declaration, a const item) is not ours. A type of
+            // that name is no value.
+            let is_value = |item: &smelt_hir::ItemId| {
+                !matches!(
+                    self.item_ref(*item),
+                    Item::TypeAlias(_) | Item::Interface(_)
+                )
+            };
+            if self.items.get(name).is_some_and(is_value) {
                 continue;
             }
             let Some(init) = &declarator.init else {

@@ -39,13 +39,21 @@ build = false
     )?;
     fs::write(
         project_path.join("src/main.ts"),
-        r#"function identity(value: any, _context: any): any {
+        // The variable is assigned after it is declared, so what it holds at the class is
+        // for the host to say. A decorator that is always one function runs in the program.
+        r#"function unused(_value: any, _context: any): any {
+  throw new Error("replaced below");
+}
+function identity(value: any, _context: any): any {
   return value;
 }
 
-@identity
+let mark = unused;
+mark = identity;
+
+@mark
 export class Example {
-  @identity
+  @mark
   static label: string = "ready";
 }
 

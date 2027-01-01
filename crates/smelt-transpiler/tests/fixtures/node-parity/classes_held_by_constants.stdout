@@ -1,0 +1,6 @@
+2
+2 2 false false
+7
+[class Box extends Base] { size: 1 } [ [class Box extends Base] { size: 2 } ] { Sized: [class Box extends Base] { size: 1 } }
+[class (anonymous)] { q: 1 } Box { b: 1, v: 1 }
+[class Box extends Base] { size: 5 }

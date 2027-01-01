@@ -117,8 +117,8 @@ module examples/typescript/end-to-end/87_number_to_string/input.ts (ModuleId(0))
 
 interned types
   t0 = Float
-  t1 = List<Float>
-  t2 = String
+  t1 = String
+  t2 = List<Float>
   t3 = Dict<String, Float>
   t4 = None
   t5 = Optional<Float>

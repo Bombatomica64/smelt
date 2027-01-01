@@ -45,7 +45,12 @@ runs:
         {
           echo "RUSTC_WRAPPER=$wrapper"
           echo "SCCACHE_DIR=$HOME/.cache/sccache"
-          echo "SCCACHE_CACHE_SIZE=3G"
+          # All caches of the repository share 10 GB, and the least recently used
+          # go first. Lanes of 3 GB, saved anew by every run of main, pushed out
+          # the build job's compiled dependencies, and most runs then built those
+          # again (5 minutes). A lane keeps its hits at this size: the rest is what
+          # programs of older commits left.
+          echo "SCCACHE_CACHE_SIZE=600M"
           # sccache cannot cache incremental compilations.
           echo "CARGO_INCREMENTAL=0"
           echo "SCCACHE_LANE=${{ inputs.lane }}"

@@ -26,6 +26,11 @@ interface Wide {
   count: number | string;
   size: unknown;
 }
+interface Valued {
+  value: unknown;
+  count: number | string;
+  open: unknown;
+}
 function seen(value: unknown): string {
   return `${typeof value} ${String(value)}`;
 }
@@ -52,6 +57,26 @@ union.count += 2;
 union.open = !union.open;
 show("own type", narrow);
 console.log(narrow.value + narrow.count, wide.count);
+
+const held = new Holder<number>(2);
+const valued: Valued = held;
+valued.count = 5;
+valued.value = 6;
+valued.open = false;
+console.log(held.count + held.value, held.open);
+held.count = 8;
+held.value++;
+held.open = true;
+console.log(seen(valued.count), seen(valued.value), seen(valued.open));
+valued.count = "lots";
+valued.value = null;
+valued.open = "ajar";
+show("generic as interface", held);
+held.count = 1;
+held.value = 2;
+held.open = false;
+show("own type", held);
+console.log(seen(valued.count), seen(valued.value), seen(valued.open));
 
 const single = new Single();
 const loose: Loose = single;

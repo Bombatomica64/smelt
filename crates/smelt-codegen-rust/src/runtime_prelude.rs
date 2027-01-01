@@ -287,6 +287,12 @@ pub(crate) fn flag(context: &EmitContext, name: &str) -> Option<bool> {
     flag_for(context.demand(), ProgramFacts::of(context), name)
 }
 
+/// Whether an erased `Map` or `Set` is a view of the typed one, and a typed one
+/// may be seen at other element types (`runtime/seen_container.rs`).
+pub(crate) const fn has_live_containers(demand: &RuntimeDemand) -> bool {
+    demand.has(Need::LiveContainers) && demand.has(Need::Unknown)
+}
+
 /// Whether the program has a `RegExp` that may be erased: the erased object is
 /// then a view of the regex it was made from.
 fn has_regexp_origins(demand: &RuntimeDemand) -> bool {
@@ -314,6 +320,7 @@ pub(crate) fn flag_for(demand: &RuntimeDemand, facts: ProgramFacts, name: &str) 
         // The error of a typed read that its value does not fit.
         "refuses_held_values" => Some(
             demand.has(Need::Strays)
+                || has_live_containers(demand)
                 || demand.has(Need::ClaimedRead)
                 || demand.has(Need::MixedEntries)
                 || (demand.has(Need::Int32Values) && demand.has(Need::Unknown)),
@@ -346,7 +353,16 @@ pub(crate) fn flag_for(demand: &RuntimeDemand, facts: ProgramFacts, name: &str) 
         // A typed `Map`/`Set` needs a live erased view only where something
         // erases: the views live in the carrier's block, and a wholly typed
         // program must not pull the carrier in for them.
-        "live_containers" => Some(demand.has(Need::LiveContainers) && demand.has(Need::Unknown)),
+        "live_containers" => Some(has_live_containers(demand)),
+        // A container's handle may answer from another store than its own.
+        "wide_stores" => Some(demand.has(Need::PyWide) || has_live_containers(demand)),
+        // What a view shows of a value it holds, and whether the typed form of an
+        // untyped value says all it does.
+        "shared_erasure" => Some(
+            demand.has(Need::Unknown)
+                && (demand.has(Need::ArgumentAliases) || has_live_containers(demand)),
+        ),
+        "fits_entries" => Some(demand.has(Need::MixedEntries) || has_live_containers(demand)),
         "json_quote" => Some(
             demand.has(Need::ConsoleFormat)
                 || demand.has(Need::InspectStyles)
@@ -374,6 +390,7 @@ pub(crate) fn flag_for(demand: &RuntimeDemand, facts: ProgramFacts, name: &str) 
         // A conversion whose failure is an answer.
         "caught_conversions" => Some(
             flag_for(demand, facts, "live_arrays") == Some(true)
+                || has_live_containers(demand)
                 || demand.has(Need::MethodReceivers),
         ),
         // A typed list linked to its `unknown[]` view (`crate::list_links`).
@@ -451,6 +468,7 @@ fn need_of_flag(name: &str) -> Option<Need> {
         "function_list_links" => Need::FunctionListLinks,
         "viewed_lists" => Need::ViewedLists,
         "function_identity" => Need::FunctionIdentity,
+        "method_slots" => Need::MethodSlots,
         "js_keyed" => Need::JsKeyed,
         "object_ids" => Need::ObjectIds,
         "prim_set" => Need::PrimSet,

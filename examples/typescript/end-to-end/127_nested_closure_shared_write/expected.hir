@@ -21,4 +21,5 @@ interned types
   t6 = fn() -> Float
   t7 = List<fn() -> None>
   t8 = fn(fn(fn(fn() -> None) -> None) -> None) -> None
-  t9 = fn() -> Float
+  t9 = String
+  t10 = fn() -> Float

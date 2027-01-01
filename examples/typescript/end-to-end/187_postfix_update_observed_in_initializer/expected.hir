@@ -83,6 +83,7 @@ interned types
   t1 = fn(Float) -> Float
   t2 = Echo
   t3 = None
-  t4 = fn() -> Float
-  t5 = List<Float>
-  t6 = fn(Float) -> Float
+  t4 = String
+  t5 = fn() -> Float
+  t6 = List<Float>
+  t7 = fn(Float) -> Float

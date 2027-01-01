@@ -27,7 +27,7 @@ type Ran = (bool, String, String);
 
 /// Run the report in `dir`.
 fn run(dir: &Path, args: &[&str]) -> TestResult<Ran> {
-    let output = Command::new(env!("CARGO_BIN_EXE_smelt"))
+    let output = Command::new(common::smelt_bin::smelt_bin()?)
         .current_dir(dir)
         .args(["typedness-report", "--erasure-origins"])
         .args(args)
@@ -193,7 +193,7 @@ fn a_run_adds_up_with_the_metric_the_manifest_and_the_emitted_rust() -> TestResu
     let project = library()?;
     let report = json(project.path(), &["Smelt.toml"])?;
     let input = &report["inputs"]["Smelt.toml"];
-    let measured = Command::new(env!("CARGO_BIN_EXE_smelt"))
+    let measured = Command::new(common::smelt_bin::smelt_bin()?)
         .current_dir(project.path())
         .args(["typedness-report", "Smelt.toml", "--format", "json"])
         .output()?;
@@ -370,7 +370,7 @@ fn a_comparison_tells_a_gain_from_a_use_that_has_another_cause_now() -> TestResu
 fn a_sidecar_is_compared_by_its_totals_only() -> TestResult {
     let project = library()?;
     let dir = project.path();
-    let measured = Command::new(env!("CARGO_BIN_EXE_smelt"))
+    let measured = Command::new(common::smelt_bin::smelt_bin()?)
         .current_dir(dir)
         .args(["typedness-report", "Smelt.toml", "--format", "json"])
         .output()?;
