@@ -2,7 +2,7 @@
 
 use std::fs;
 
-use crate::common::{TempProject, TestResult, ensure, generated_fn, smelt_in};
+use crate::common::{BUILD, TempProject, TestResult, ensure, generated_fn, smelt_in};
 use crate::verified_program;
 
 /// How each function of the fixture must be emitted: its declaration's start,
@@ -169,7 +169,7 @@ numbers: list[int] = [1]
             root.join("Smelt.toml"),
             "[project]\nname = \"refused\"\nversion = \"0.1.0\"\n\n[sources]\nentries = [\"src/main.py\"]\n\n[output]\ntarget = \"./dist\"\ncrate-name = \"refused\"\nbuild = false\n",
         )?;
-        let Err(refusal) = smelt_in(root, &["build"]) else {
+        let Err(refusal) = smelt_in(root, BUILD) else {
             return Err(format!("`{call}` must be refused").into());
         };
         let reported = refusal.to_string();

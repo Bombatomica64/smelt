@@ -913,37 +913,50 @@ pub struct HirCtx {
     pub predeclared_unique_symbols: HashMap<QualifiedExport, String>,
 }
 
+/// `path` as seen from the project's directory, with `/` between its parts: the
+/// same wherever the project lies. A file outside the project starts with `..`.
+///
+/// Everything a build writes names a source so.
+#[must_use]
+pub fn project_relative(project_dir: &std::path::Path, path: &std::path::Path) -> String {
+    let from = located(project_dir);
+    let to = located(path);
+    let (from, to) = (from.components(), to.components());
+    let shared = from
+        .clone()
+        .zip(to.clone())
+        .take_while(|(left, right)| left == right)
+        .count();
+    let up = from.skip(shared).map(|_| "..".into());
+    let down = to
+        .skip(shared)
+        .map(|part| part.as_os_str().to_string_lossy());
+    up.chain(down)
+        .collect::<Vec<std::borrow::Cow<'_, str>>>()
+        .join("/")
+}
+
+/// The real place of `path`. What is not on disk is found from the folder that
+/// is: a typed version of a package has a path and no file.
+fn located(path: &std::path::Path) -> std::path::PathBuf {
+    let whole = std::path::absolute(if path.as_os_str().is_empty() {
+        std::path::Path::new(".")
+    } else {
+        path
+    })
+    .unwrap_or_else(|_| path.to_path_buf());
+    whole
+        .ancestors()
+        .find_map(|there| Some((there.canonicalize().ok()?, whole.strip_prefix(there).ok()?)))
+        .map_or_else(|| whole.clone(), |(there, rest)| there.join(rest))
+}
+
 impl HirCtx {
-    /// `path` as seen from the project's directory, with `/` between its parts:
-    /// the same wherever the project lies. A file outside the project starts
-    /// with `..`.
+    /// [`project_relative`] of this project.
     pub(crate) fn project_relative(&self, path: &str) -> String {
-        let located = |place: &std::path::Path| {
-            let named = if place.as_os_str().is_empty() {
-                std::path::Path::new(".")
-            } else {
-                place
-            };
-            std::fs::canonicalize(named)
-                .or_else(|_| std::path::absolute(named))
-                .unwrap_or_else(|_| named.to_path_buf())
-        };
-        let (from, to) = (
-            located(&self.project_dir),
-            located(std::path::Path::new(path)),
-        );
-        let shared = from
-            .components()
-            .zip(to.components())
-            .take_while(|(left, right)| left == right)
-            .count();
-        let up = from.components().skip(shared).map(|_| "..".to_owned());
-        let down = to
-            .components()
-            .skip(shared)
-            .map(|part| part.as_os_str().to_string_lossy().into_owned());
-        up.chain(down).collect::<Vec<_>>().join("/")
+        project_relative(&self.project_dir, std::path::Path::new(path))
     }
+
     /// Find which declarations a module lowered earlier imports, given the
     /// `paths` of the crate's modules in the order they lower.
     ///

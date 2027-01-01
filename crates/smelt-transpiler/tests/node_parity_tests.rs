@@ -17,6 +17,9 @@ use common::{
     ensure_build_prints, ensure_eq, ensure_node_agrees, ensure_node_agrees_in_zone, ensure_stores,
     ensure_stores_among, generated_fn, smelt_in, some_record_stores, stored_fields,
     verify_generated_crate_stdout, with_generated_binary, workspace_root,
+    BUILD, CachedCrateCheck, TempProject, TestResult, cargo_run_manifest_with_env, ensure,
+    ensure_build_prints, ensure_eq, ensure_node_agrees, ensure_node_agrees_in_zone, generated_fn,
+    smelt_in, verify_generated_crate_stdout, with_generated_binary, workspace_root,
 };
 
 /// Build fixture `name` and check its stdout against the golden and Node.
@@ -153,7 +156,7 @@ build = false
 "#
         ),
     )?;
-    smelt_in(root, &["build"])?;
+    smelt_in(root, BUILD)?;
     Ok((files, project))
 }
 
@@ -747,7 +750,7 @@ crate-name = "node_parity"
 build = false
 "#,
         )?;
-        smelt_in(root, &["build"])?;
+        smelt_in(root, BUILD)?;
         with_generated_binary(root, |binary| {
             let output = std::process::Command::new(binary).output()?;
             ensure_eq(
@@ -1386,7 +1389,7 @@ fn generic_record_result_alias() -> TestResult {
         root.join("Smelt.toml"),
         "[project]\nname = \"generic-record\"\nversion = \"0.1.0\"\n\n[sources]\nentries = [\"src/main.ts\"]\n\n[output]\ntarget = \"./dist\"\nbuild = false\n",
     )?;
-    smelt_in(root, &["build"])?;
+    smelt_in(root, BUILD)?;
     let mut source = String::new();
     for entry in fs::read_dir(root.join("dist/src"))? {
         source.push_str(&fs::read_to_string(entry?.path())?);
@@ -1464,7 +1467,7 @@ fn ts_pattern_test_shapes() -> TestResult {
         root.join("Smelt.toml"),
         "[project]\nname = \"ts-pattern-shapes\"\nversion = \"0.1.0\"\n\n[sources]\nentries = [\"src/main.ts\"]\n\n[output]\ntarget = \"./dist\"\nbuild = false\n",
     )?;
-    smelt_in(root, &["build"])?;
+    smelt_in(root, BUILD)?;
     let mut source = String::new();
     for entry in fs::read_dir(root.join("dist/src"))? {
         source.push_str(&fs::read_to_string(entry?.path())?);
@@ -1970,7 +1973,7 @@ fn awaiting_module_of_several_entries_is_a_build_error() -> TestResult {
         root.join("Smelt.toml"),
         "[project]\nname = \"entries\"\nversion = \"0.1.0\"\n\n[sources]\nentries = [\"src/app.ts\", \"src/other.ts\"]\n\n[output]\ntarget = \"./dist\"\nbuild = false\n",
     )?;
-    let Err(error) = smelt_in(root, &["build"]) else {
+    let Err(error) = smelt_in(root, BUILD) else {
         return Err("a build whose imported module awaits at top level succeeded".into());
     };
     ensure(
@@ -2553,7 +2556,7 @@ fn inferred_method_returns() -> TestResult {
         root.join("Smelt.toml"),
         "[project]\nname = \"inferred-returns\"\nversion = \"0.1.0\"\n\n[sources]\nentries = [\"src/main.ts\"]\n\n[output]\ntarget = \"./dist\"\nbuild = false\n",
     )?;
-    smelt_in(root, &["build"])?;
+    smelt_in(root, BUILD)?;
     let mut source = String::new();
     for entry in fs::read_dir(root.join("dist/src"))? {
         source.push_str(&fs::read_to_string(entry?.path())?);
@@ -2603,7 +2606,7 @@ fn discriminated_union_narrowing() -> TestResult {
         root.join("Smelt.toml"),
         "[project]\nname = \"du-narrowing\"\nversion = \"0.1.0\"\n\n[sources]\nentries = [\"src/main.ts\"]\n\n[output]\ntarget = \"./dist\"\nbuild = false\n",
     )?;
-    smelt_in(root, &["build"])?;
+    smelt_in(root, BUILD)?;
     let program = fs::read_to_string(root.join("dist/src/source_main.rs"))?;
     for line in program.lines() {
         ensure(
@@ -2681,7 +2684,7 @@ fn iterator_protocol_inferred() -> TestResult {
         root.join("Smelt.toml"),
         "[project]\nname = \"inferred-iterators\"\nversion = \"0.1.0\"\n\n[sources]\nentries = [\"src/main.ts\"]\n\n[output]\ntarget = \"./dist\"\nbuild = false\n",
     )?;
-    smelt_in(root, &["build"])?;
+    smelt_in(root, BUILD)?;
     let dist = root.join("dist/src");
     let program = fs::read_dir(&dist)?
         .map(|entry| fs::read_to_string(entry?.path()))
@@ -2725,7 +2728,7 @@ fn async_generic_callbacks() -> TestResult {
         root.join("Smelt.toml"),
         "[project]\nname = \"async-generic-callbacks\"\nversion = \"0.1.0\"\n\n[sources]\nentries = [\"src/main.ts\"]\n\n[output]\ntarget = \"./dist\"\nbuild = false\n",
     )?;
-    smelt_in(root, &["build"])?;
+    smelt_in(root, BUILD)?;
     let mut source = String::new();
     for entry in fs::read_dir(root.join("dist/src"))? {
         source.push_str(&fs::read_to_string(entry?.path())?);
@@ -2781,7 +2784,7 @@ fn ensure_fixture_program_typed(name: &str) -> TestResult {
         root.join("Smelt.toml"),
         "[project]\nname = \"typed-fixture\"\nversion = \"0.1.0\"\n\n[sources]\nentries = [\"src/main.ts\"]\n\n[output]\ntarget = \"./dist\"\nbuild = false\n",
     )?;
-    smelt_in(root, &["build"])?;
+    smelt_in(root, BUILD)?;
     let program = fs::read_to_string(root.join("dist/src/source_main.rs"))?;
     for line in program.lines() {
         ensure(
@@ -2856,7 +2859,7 @@ fn optional_discriminant_presence() -> TestResult {
         root.join("Smelt.toml"),
         "[project]\nname = \"presence\"\nversion = \"0.1.0\"\n\n[sources]\nentries = [\"src/main.ts\"]\n\n[output]\ntarget = \"./dist\"\nbuild = false\n",
     )?;
-    smelt_in(root, &["build"])?;
+    smelt_in(root, BUILD)?;
     let program = fs::read_to_string(root.join("dist/src/source_main.rs"))?;
     let types = fs::read_to_string(root.join("dist/src/main.rs"))?;
     let all = format!("{types}\n{program}");
@@ -2911,7 +2914,7 @@ fn callback_return_from_the_checker() -> TestResult {
         root.join("Smelt.toml"),
         "[project]\nname = \"callback-return-from-the-checker\"\nversion = \"0.1.0\"\n\n[sources]\nentries = [\"src/main.ts\"]\n\n[output]\ntarget = \"./dist\"\nbuild = false\n",
     )?;
-    smelt_in(root, &["build"])?;
+    smelt_in(root, BUILD)?;
     let mut source = String::new();
     for entry in fs::read_dir(root.join("dist/src"))? {
         source.push_str(&fs::read_to_string(entry?.path())?);
