@@ -108,6 +108,9 @@ enum ExprFact {
     UniqueReference,
     /// What a binding that holds a guard refers to, see [`RustExpr::viewed`].
     Viewed,
+    /// A binding that holds an element of a list stored as columns, see
+    /// [`RustExpr::row`].
+    Row,
     /// A binding that holds a frame-owned list as a plain `Vec<T>`, see
     /// [`RustExpr::plain_vec`].
     PlainVec,
@@ -276,6 +279,17 @@ impl RustExpr {
         Self::viewed_place(format!("(*{})", name.as_ref()))
     }
 
+    /// An element of a list stored as one array per field: a value of references, one
+    /// to each field. Only a field of it is ever read ([`Self::part`]), which is the
+    /// place its reference leads to.
+    #[must_use]
+    pub fn row(name: impl Into<String>) -> Self {
+        Self {
+            fact: ExprFact::Row,
+            ..Self::path(name)
+        }
+    }
+
     /// [`Self::viewed`] from the text of the place.
     fn viewed_place(text: String) -> Self {
         Self {
@@ -340,6 +354,9 @@ impl RustExpr {
     /// field of a place is a place: a read that only looks at it takes no copy.
     #[must_use]
     pub fn part(&self, name: impl std::fmt::Display) -> Self {
+        if self.fact == ExprFact::Row {
+            return Self::viewed_place(format!("(*{}.{name})", self.text));
+        }
         let mut part = if self.precedence == Precedence::Path {
             Self::field_on(self, format!("{}.{name}", self.text))
         } else {
@@ -585,6 +602,7 @@ impl RustExpr {
             | ExprFact::Undefined
             | ExprFact::IndexedPlace
             | ExprFact::Viewed
+            | ExprFact::Row
             | ExprFact::BorrowedCallback
             | ExprFact::Reference
             | ExprFact::UniqueReference
@@ -732,6 +750,7 @@ impl RustExpr {
             | ExprFact::Undefined
             | ExprFact::IndexedPlace
             | ExprFact::Viewed
+            | ExprFact::Row
             | ExprFact::BorrowedCallback
             | ExprFact::PlainVec
             | ExprFact::SmeltList => self.clone(),
@@ -754,6 +773,7 @@ impl RustExpr {
             | ExprFact::Undefined
             | ExprFact::IndexedPlace
             | ExprFact::Viewed
+            | ExprFact::Row
             | ExprFact::BorrowedCallback
             | ExprFact::PlainVec
             | ExprFact::SmeltList => Self::loose(format!("&{}", place.tight())),

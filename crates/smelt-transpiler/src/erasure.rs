@@ -272,6 +272,31 @@ impl<'run> SourceIndex<'run> {
             .collect();
         Self { files }
     }
+
+    /// The file, line and column where `span` begins.
+    fn place(&self, span: smelt_hir::Span) -> (PathBuf, u32, u32) {
+        let unknown = || (PathBuf::from("<unknown>"), None);
+        let (file, text) = self
+            .files
+            .get(&span.file)
+            .map_or_else(unknown, |(path, text)| (path.clone(), *text));
+        let (line, column) = text
+            .and_then(|text| smelt_hir::line_col(text, span.start))
+            .unwrap_or((1, 1));
+        (file, line, column)
+    }
+}
+
+/// `file:line:column` of `span`.
+pub(crate) fn place_text(
+    krate: &smelt_hir::Crate,
+    sources: &LoweredSources,
+    manifest_dir: &Path,
+    span: smelt_hir::Span,
+) -> String {
+    let index = SourceIndex::new(krate, sources, manifest_dir);
+    let (file, line, column) = index.place(span);
+    format!("{}:{line}:{column}", display_relative(&file))
 }
 
 /// Resolve, classify and sort every record of a run.
@@ -296,15 +321,7 @@ pub(crate) fn resolve(
                 .map(|record| (record, ErasureOrigin::Backend)),
         )
         .map(|(record, origin)| {
-            let (relative, text) = index
-                .files
-                .get(&record.span.file)
-                .map_or((PathBuf::from("<unknown>"), None), |(path, text)| {
-                    (path.clone(), *text)
-                });
-            let (line, column) = text
-                .and_then(|text| smelt_hir::line_col(text, record.span.start))
-                .unwrap_or((1, 1));
+            let (relative, line, column) = index.place(record.span);
             ResolvedErasure {
                 file: display_relative(&relative),
                 line,
