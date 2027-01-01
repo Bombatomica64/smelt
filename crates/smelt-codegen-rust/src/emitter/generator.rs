@@ -109,31 +109,18 @@ impl FunctionEmitter<'_> {
             self.emit_block(self.block(handler.catch_block)?, &mut catch_text)?;
             declared.close();
             format!("{{ {catch_text} }}")
-        } else if cleanup.is_some() {
-            format!("{{ {cleanup_text} smelt_panic_throw(smelt_error) }}")
         } else {
-            "smelt_panic_throw(smelt_error)".to_owned()
+            // Nothing here catches it: the generator ends with it, returned as
+            // its `Err` after the `finally` blocks. Unwinding through the
+            // producer instead would leave it unresumable.
+            format!("{{ {cleanup_text} return Err(smelt_error) }}")
         };
         // The value takes the type the generator yields. One whose declared
         // return type is erased (`unknown`) pins every protocol channel to
         // `SmeltUnknown` (see the erased-slot construction in `closures.rs`).
         let yield_text = self.value_at_type(value, self.body_yield_ty()?)?;
         if let Some(delegate_operand) = delegate {
-            // Without a catch around the step, the delegate's throw ends this
-            // generator with it: returned as its `Err` (the step makes the
-            // generator fallible, `passes::throwing`), after the `finally`
-            // blocks, rather than unwinding through the producer, which would
-            // leave it unresumable.
-            let delegate_thrown =
-                if unwind.is_some() || !(self.function.is_async || self.function.can_throw) {
-                    thrown
-                } else if cleanup.is_some() {
-                    format!("{{ {cleanup_text} return Err(smelt_error) }}")
-                } else {
-                    "return Err(smelt_error)".to_owned()
-                };
-            let resume =
-                self.delegated_resume_text(delegate_operand, &returned, &delegate_thrown)?;
+            let resume = self.delegated_resume_text(delegate_operand, &returned, &thrown)?;
             return Ok(RustExpr::atom(format!(
                 "{{ smelt_co.yield_({yield_text}).await; let smelt_command = smelt_generator_input.borrow_mut().take().unwrap_or(SmeltGeneratorCommand::Next(None)); {resume} }}",
                 yield_text = yield_text.delimited()
@@ -152,11 +139,12 @@ impl FunctionEmitter<'_> {
     /// * `next(v)` and `throw(e)` go to the delegate (`v` converted to its
     ///   resume type); its step is the result, and its throw leaves through
     ///   `thrown` (the catch or `finally` around the suspension).
-    /// * `return(v)` goes to the delegate's `return(v)` when `v` converts to
-    ///   its return type; a delegate that then completes ends the outer
-    ///   generator with its value through `returned` (the `finally` blocks
-    ///   run, as for a `return`), and one that yields instead continues.
-    ///   Otherwise the delegate is closed and the outer generator returns `v`.
+    /// * `return(v)` goes to the delegate's `return(v)`; a delegate that then
+    ///   completes ends the outer generator with its value through `returned`
+    ///   (the `finally` blocks run, as for a `return`), and one that yields
+    ///   instead continues. Where `v` may be none of the delegate's return type
+    ///   (`forwarded_return`), the delegate is sent `return()`, and its
+    ///   completion ends the outer generator with `v` itself.
     fn delegated_resume_text(
         &self,
         delegate: &Operand,
@@ -189,43 +177,60 @@ impl FunctionEmitter<'_> {
         let value = RustExpr::bound("smelt_value");
         let scope = self.render_scope();
         let sent = self.rendered_at_type(&value, outer_next_ty, next_ty, &scope)?;
-        let returned_command = self.rendered_at_type(&value, outer_return_ty, return_ty, &scope)?;
-        let completed = self.delegate_return_value(return_ty, outer_return_ty)?;
         let delegate_text = self.operand_expr(delegate)?;
+        let receiver = delegate_text.parenthesized_if_needed();
+        // Python has no `return(v)`: there only `close` and `throw` end a
+        // generator from outside.
+        let forwarded = if self.function.language == smelt_hir::Language::Python {
+            None
+        } else {
+            self.forwarded_return(outer_return_ty, return_ty)?
+        };
+        let outer_return = self.rendered_type(outer_return_ty)?;
+        // What the delegate completes with, and `v` itself where it was sent none.
+        let (command, held, completed) = match forwarded {
+            None => (
+                "None".to_owned(),
+                "Some(smelt_value.unwrap_or_default())",
+                "smelt_returned".to_owned(),
+            ),
+            Some(inner_return) => {
+                let passed =
+                    format!("smelt_value.and_then(|smelt_value: {outer_return}| {inner_return})");
+                let completed = self.delegate_return_value(return_ty, outer_return_ty)?;
+                if self.holds_every_return(outer_return_ty, return_ty) {
+                    (passed, "Some(())", completed.delimited().to_owned())
+                } else {
+                    (
+                        passed.replacen("smelt_value", "smelt_value.clone()", 1),
+                        "Some(smelt_sent.is_none().then(|| smelt_value.unwrap_or_default()))",
+                        format!(
+                            "match smelt_returned {{ Some(smelt_value) => smelt_value, None => {} }}",
+                            completed.delimited()
+                        ),
+                    )
+                }
+            }
+        };
+        let forwards = held == "Some(())";
         // Until the delegate completes, nothing the caller handed over does.
         let (own, answered) = if self.records_completion() {
+            let completion = if forwards {
+                format!("{receiver}.answered()")
+            } else {
+                "SmeltCompletion::Returned".to_owned()
+            };
             (
                 "smelt_generator_completion.set(SmeltCompletion::Own); ",
-                format!(
-                    "smelt_generator_completion.set({}.answered()); ",
-                    delegate_text.parenthesized_if_needed()
-                ),
+                format!("smelt_generator_completion.set({completion}); "),
             )
         } else {
             ("", String::new())
         };
-        let forward_return = if self.converts_between(
-            &returned_command,
-            outer_return_ty,
-            return_ty,
-        )? {
-            format!(
-                "{{ {own}SmeltGeneratorCommand::Return(smelt_value.map(|smelt_value: {}| {})) }}",
-                self.rendered_type(outer_return_ty)?,
-                returned_command.delimited()
-            )
-        } else {
-            format!(
-                "{{ let _ = {}.{method}(SmeltGeneratorCommand::Return(None)){settled}; let smelt_value = smelt_value.unwrap_or_default(); {returned} }}",
-                delegate_text.parenthesized_if_needed()
-            )
-        };
         Ok(format!(
-            "let smelt_returning = matches!(smelt_command, SmeltGeneratorCommand::Return(_)); let smelt_command = match smelt_command {{ SmeltGeneratorCommand::Next(smelt_value) => SmeltGeneratorCommand::Next(smelt_value.map(|smelt_value: {outer_next}| {sent})), SmeltGeneratorCommand::Return(smelt_value) => {forward_return}, SmeltGeneratorCommand::Throw(smelt_error) => SmeltGeneratorCommand::Throw(smelt_error) }}; match {receiver}.{method}(smelt_command){settled} {{ Ok(SmeltGeneratorResult::Complete(smelt_value)) if smelt_returning => {{ {answered}let smelt_value = {completed}; {returned} }}, Ok(smelt_step) => smelt_step, Err(smelt_error) => {thrown} }}",
+            "let (smelt_command, smelt_returned) = match smelt_command {{ SmeltGeneratorCommand::Next(smelt_value) => (SmeltGeneratorCommand::Next(smelt_value.map(|smelt_value: {outer_next}| {sent})), None), SmeltGeneratorCommand::Return(smelt_value) => {{ {own}let smelt_sent = {command}; let smelt_returned = {held}; (SmeltGeneratorCommand::Return(smelt_sent), smelt_returned) }}, SmeltGeneratorCommand::Throw(smelt_error) => (SmeltGeneratorCommand::Throw(smelt_error), None) }}; match ({receiver}.{method}(smelt_command){settled}, smelt_returned) {{ (Ok(SmeltGeneratorResult::Complete(smelt_value)), Some(smelt_returned)) => {{ {answered}let smelt_value: {outer_return} = {completed}; {returned} }}, (Ok(smelt_step), _) => smelt_step, (Err(smelt_error), _) => {thrown} }}",
             sent = sent.delimited(),
             outer_next = self.rendered_type(outer_next_ty)?,
-            receiver = delegate_text.parenthesized_if_needed(),
-            completed = completed.delimited(),
         ))
     }
 
@@ -415,12 +420,65 @@ impl FunctionEmitter<'_> {
             || self.rendered_type(source)?.as_str() == self.rendered_type(target)?.as_str())
     }
 
+    /// Whether every value of `outer` is one of `inner`, for the return types of
+    /// a generator and of the one it delegates to.
+    fn holds_every_return(&self, outer: TypeId, inner: TypeId) -> bool {
+        let alternatives = |ty: TypeId| match self.mir.types.get(ty) {
+            Some(Type::Union(arms)) => arms.clone(),
+            Some(&Type::Optional(held, _)) => vec![held, ty],
+            _ => vec![ty],
+        };
+        let taken = alternatives(inner);
+        crate::record_identity::is_erased(self.mir, inner)
+            || alternatives(outer).iter().all(|arm| taken.contains(arm))
+    }
+
+    /// `smelt_value`, the value of type `outer` of a `return(v)`, as the optional
+    /// one that a delegate returning `inner` is sent: `None` for a `v` that is no
+    /// value of `inner`. `None` itself where no value of `outer` is one.
+    fn forwarded_return(&self, outer: TypeId, inner: TypeId) -> Result<Option<String>, EmitError> {
+        let value = RustExpr::bound("smelt_value");
+        if self.holds_every_return(outer, inner) {
+            let sent = self.rendered_at_type(&value, outer, inner, &self.render_scope())?;
+            return Ok(Some(format!("Some({})", sent.delimited())));
+        }
+        match self.mir.types.get(outer) {
+            Some(&Type::Optional(held, _)) => Ok(self
+                .forwarded_return(held, inner)?
+                .map(|sent| format!("smelt_value.and_then(|smelt_value| {sent})"))),
+            Some(Type::Union(arms)) => {
+                let name = self.union_name(outer);
+                let stored = self.context.arms_as_stored(self.mir, outer, arms);
+                let mut sent = String::new();
+                for (index, arm) in stored.iter().enumerate() {
+                    if let Some(given) = self.forwarded_return(*arm, inner)? {
+                        sent.push_str(&format!("{name}::M{index}(smelt_value) => {given}, "));
+                    }
+                }
+                Ok((!sent.is_empty()).then(|| format!("match smelt_value {{ {sent}_ => None }}")))
+            }
+            _ => Ok(None),
+        }
+    }
+
+    /// Whether a read of a step's value at type `slot` may find what was yielded, and
+    /// what was returned. Python has no such read: each one is written here for a loop or
+    /// a `next(g)` that asked `done` first, so one at the type of either finds only that.
+    fn step_reads(&self, (yielded, returned): (TypeId, TypeId), slot: TypeId) -> (bool, bool) {
+        let knows = self.function.language == smelt_hir::Language::Python && yielded != returned;
+        (!(knows && slot == returned), !(knows && slot == yielded))
+    }
+
     /// The value a generator step result carries, at the destination type.
     pub(super) fn generator_value_expr(
         &self,
         result: &Operand,
         dest_ty: TypeId,
     ) -> Result<RustExpr, EmitError> {
+        // Nothing of the step is in a place that holds `undefined`.
+        if matches!(self.mir.types.get(dest_ty), Some(Type::None(_))) {
+            return Ok(RustExpr::atom("()"));
+        }
         let result_ty = self.operand_ty(result)?;
         let Some(Type::GeneratorResult {
             yield_ty,
@@ -431,37 +489,31 @@ impl FunctionEmitter<'_> {
                 "generator value read has non-result operand",
             ));
         };
-        let yielded = self.rendered_at_type(
-            &RustExpr::bound("smelt_value"),
-            *yield_ty,
-            dest_ty,
-            &self.render_scope(),
-        )?;
-        // A return value with no rendering at the read's type (a `None`
-        // return read at a tuple holding a generator, which has no default to
-        // stand in for it) is the unreachable arm below.
-        let returned_render = self.rendered_at_type(
-            &RustExpr::bound("smelt_value"),
-            *return_ty,
-            dest_ty,
-            &self.render_scope(),
-        );
         // A step read at the type of one arm, when the other arm's value has
         // no conversion to it, is a read the frontend guarded by a `done`
         // test (Python's `next(g)` raises `StopIteration` on completion, a
         // TypeScript read after narrowing `!step.done`): the other arm is
         // unreachable, and spelling its value would not type-check.
-        let unreachable =
-            RustExpr::atom("unreachable!(\"a generator step read at the type of its other arm\")");
-        let yielded_arm = if self.converts_between(&yielded, *yield_ty, dest_ty)? {
-            yielded
-        } else {
-            unreachable.clone()
+        let render = |given: TypeId| {
+            let value = RustExpr::bound("smelt_value");
+            self.rendered_at_type(&value, given, dest_ty, &self.render_scope())
         };
-        let returned_arm = match returned_render {
-            Ok(returned) if self.converts_between(&returned, *return_ty, dest_ty)? => returned,
-            Ok(_) | Err(_) => unreachable,
+        let arm = |held: Option<RustExpr>, given: TypeId| -> Result<RustExpr, EmitError> {
+            Ok(match held {
+                Some(value) if self.converts_between(&value, given, dest_ty)? => value,
+                _ => RustExpr::atom(
+                    "unreachable!(\"a generator step read at the type of its other arm\")",
+                ),
+            })
         };
+        let (reads_yielded, reads_returned) = self.step_reads((*yield_ty, *return_ty), dest_ty);
+        let yielded = reads_yielded.then(|| render(*yield_ty)).transpose()?;
+        // A return value with no rendering at the read's type (a `None`
+        // return read at a tuple holding a generator, which has no default to
+        // stand in for it) is the unreachable arm.
+        let returned = reads_returned.then(|| render(*return_ty).ok()).flatten();
+        let yielded_arm = arm(yielded, *yield_ty)?;
+        let returned_arm = arm(returned, *return_ty)?;
         Ok(RustExpr::atom(format!(
             "match {} {{ SmeltGeneratorResult::Yielded(smelt_value) => {yielded}, SmeltGeneratorResult::Complete(smelt_value) => {returned} }}",
             self.operand_expr(result)?.delimited(),
@@ -727,7 +779,13 @@ impl FunctionEmitter<'_> {
                 Some(&Type::GeneratorResult {
                     yield_ty,
                     return_ty,
-                }) => Some(vec![(yield_ty, slot), (return_ty, slot)]),
+                }) => {
+                    let (reads_yielded, reads_returned) =
+                        self.step_reads((yield_ty, return_ty), slot);
+                    let read = [(yield_ty, reads_yielded), (return_ty, reads_returned)];
+                    let moved = read.into_iter().filter(|(_, is_read)| *is_read);
+                    Some(moved.map(|(given, _)| (given, slot)).collect())
+                }
                 _ => None,
             },
             Rvalue::GeneratorYield {
@@ -738,351 +796,19 @@ impl FunctionEmitter<'_> {
             Rvalue::GeneratorCollect { generator, .. } => ends_of(ty(generator)?)
                 .zip(self.element_of(slot))
                 .map(|((yielded, ..), item)| vec![(yielded, item)]),
-            Rvalue::GeneratorDelegate { generator } => {
-                let iterable = ty(generator)?;
-                let Some((yielded, sent, returned)) = ends_of(self.function.return_ty) else {
-                    return Ok(None);
-                };
-                match types.get(iterable) {
-                    Some(&Type::Generator {
-                        yield_ty,
-                        next_ty,
-                        return_ty,
-                        ..
-                    }) => Some(vec![
-                        (yield_ty, yielded),
-                        (sent, next_ty),
-                        (returned, return_ty),
-                        (return_ty, slot),
-                    ]),
-                    Some(Type::List(item) | Type::Set(item)) => Some(vec![(*item, yielded)]),
-                    Some(Type::PyStr) => Some(vec![(iterable, yielded)]),
-                    Some(Type::Tuple(items)) => {
-                        Some(items.iter().map(|item| (*item, yielded)).collect())
-                    }
-                    _ => None,
-                }
+            Rvalue::GeneratorYield {
+                value: given,
+                delegate: Some(delegate),
+                ..
+            } => {
+                let ends = ends_of(ty(delegate)?).zip(ends_of(self.function.return_ty));
+                ends.map(|((_, next_ty, _), (yielded, sent, _))| {
+                    Ok::<_, EmitError>(vec![(ty(given)?, yielded), (sent, next_ty)])
+                })
+                .transpose()?
             }
             _ => None,
         })
-    }
-
-    /// `yield*`: forward every step of the delegate, then evaluate to its return.
-    pub(super) fn generator_delegate_expr(
-        &self,
-        generator: &Operand,
-        dest_ty: TypeId,
-        result_valued: bool,
-    ) -> Result<RustExpr, EmitError> {
-        // In `result_valued` form the whole delegation is a `Result`: a throw
-        // from a delegate generator ends the loop as `Err` instead of
-        // unwinding, so a `try` around the `yield*` catches it (see
-        // `generator_delegate_call`). Every other arm is `Ok` of its value.
-        let ok = |text: String| {
-            if result_valued {
-                format!("Ok::<_, Box<dyn std::error::Error>>({text})")
-            } else {
-                text
-            }
-        };
-        let delegate_loop = |receiver: &str,
-                             is_async: bool,
-                             forwarded: &RustExpr,
-                             delegate_command: &str,
-                             completed: &RustExpr| {
-            if result_valued {
-                let resume = if is_async {
-                    format!("{receiver}.resume(smelt_delegate_command).await")
-                } else {
-                    format!("{receiver}.try_resume(smelt_delegate_command)")
-                };
-                format!(
-                    "loop {{ match {resume} {{ Ok(SmeltGeneratorResult::Yielded(smelt_value)) => {{ smelt_co.yield_({forwarded}).await; smelt_delegate_command = {delegate_command}; }}, Ok(SmeltGeneratorResult::Complete(smelt_value)) => break Ok({completed}), Err(smelt_error) => break Err(smelt_error) }} }}",
-                    forwarded = forwarded.delimited(),
-                    completed = completed.delimited()
-                )
-            } else {
-                let resume = if is_async {
-                    format!("{receiver}.resume(smelt_delegate_command).await?")
-                } else {
-                    format!("{receiver}.resume(smelt_delegate_command)")
-                };
-                format!(
-                    "loop {{ match {resume} {{ SmeltGeneratorResult::Yielded(smelt_value) => {{ smelt_co.yield_({forwarded}).await; smelt_delegate_command = {delegate_command}; }}, SmeltGeneratorResult::Complete(smelt_value) => break {completed} }} }}",
-                    forwarded = forwarded.delimited(),
-                    completed = completed.delimited()
-                )
-            }
-        };
-        let generator_ty = self.operand_ty(generator)?;
-        let Some(Type::Generator {
-            yield_ty: outer_yield_ty,
-            next_ty: outer_next_ty,
-            return_ty: outer_return_ty,
-            ..
-        }) = self.mir.types.get(self.function.return_ty)
-        else {
-            return Err(EmitError::new("yield* emitted outside generator body"));
-        };
-        let operand = self.operand_expr(generator)?;
-        self.binding_uses.record_early_return();
-        let return_command = if self.function.is_async || self.function.can_throw {
-            "return Ok(smelt_value)"
-        } else {
-            "return smelt_value"
-        };
-        // `SmeltGeneratorCommand::Throw` carries the error-channel box, which
-        // enters the panic route as it is.
-        let consume_outer_sent = format!(
-            "{{ let smelt_command = smelt_generator_input.borrow_mut().take().unwrap_or(SmeltGeneratorCommand::Next(None)); match smelt_command {{ SmeltGeneratorCommand::Next(_) => {{}}, SmeltGeneratorCommand::Return(smelt_value) => {{ let smelt_value = smelt_value.unwrap_or_default(); {return_command} }}, SmeltGeneratorCommand::Throw(smelt_error) => smelt_panic_throw(smelt_error) }} }}"
-        );
-        match self.mir.types.get(generator_ty) {
-            Some(Type::Generator {
-                is_async,
-                yield_ty,
-                return_ty,
-                next_ty,
-            }) => {
-                let forwarded = self.rendered_at_type(
-                    &RustExpr::path("smelt_value"),
-                    *yield_ty,
-                    *outer_yield_ty,
-                    &self.render_scope(),
-                )?;
-                let completed = self.rendered_at_type(
-                    &RustExpr::path("smelt_value"),
-                    *return_ty,
-                    dest_ty,
-                    &self.render_scope(),
-                )?;
-                let sent = self.rendered_at_type(
-                    &RustExpr::path("smelt_value"),
-                    *outer_next_ty,
-                    *next_ty,
-                    &self.render_scope(),
-                )?;
-                let returned_command = self.rendered_at_type(
-                    &RustExpr::path("smelt_value"),
-                    *outer_return_ty,
-                    *return_ty,
-                    &self.render_scope(),
-                )?;
-                // A `return(v)` the outer generator receives is forwarded to
-                // the delegate when `v` is a value of the delegate's return
-                // type. Otherwise (`yield from` of a generator returning
-                // another type) the delegate is closed with its default return
-                // value, so its pending `finally` blocks run, and the outer
-                // generator completes with `v`: the completion JavaScript's
-                // `yield*` reaches once the delegate's `return()` is done.
-                let forward_return = if self.converts_between(
-                    &returned_command,
-                    *outer_return_ty,
-                    *return_ty,
-                )? {
-                    format!(
-                        "SmeltGeneratorCommand::Return(smelt_value.map(|smelt_value| {returned_command}))",
-                        returned_command = returned_command.delimited()
-                    )
-                } else {
-                    let close = if *is_async {
-                        "smelt_delegate.resume(SmeltGeneratorCommand::Return(None)).await"
-                    } else {
-                        "smelt_delegate.try_resume(SmeltGeneratorCommand::Return(None))"
-                    };
-                    format!(
-                        "{{ let _ = {close}; let smelt_value = smelt_value.unwrap_or_default(); {return_command} }}"
-                    )
-                };
-                let delegate_command = format!(
-                    "{{ let smelt_command = smelt_generator_input.borrow_mut().take().unwrap_or(SmeltGeneratorCommand::Next(None)); match smelt_command {{ SmeltGeneratorCommand::Next(smelt_value) => SmeltGeneratorCommand::Next(smelt_value.map(|smelt_value| {sent})), SmeltGeneratorCommand::Return(smelt_value) => {forward_return}, SmeltGeneratorCommand::Throw(smelt_error) => SmeltGeneratorCommand::Throw(smelt_error) }} }}",
-                    sent = sent.delimited(),
-                );
-                let delegation = delegate_loop(
-                    "smelt_delegate",
-                    *is_async,
-                    &forwarded,
-                    &delegate_command,
-                    &completed,
-                );
-                Ok(RustExpr::atom(format!(
-                    "{{ let smelt_delegate = {operand}; let mut smelt_delegate_command = SmeltGeneratorCommand::Next(None); {delegation} }}",
-                    operand = operand.delimited()
-                )))
-            }
-            Some(Type::List(item_ty) | Type::Set(item_ty)) => {
-                let forwarded = self.rendered_at_type(
-                    &RustExpr::path("smelt_value"),
-                    *item_ty,
-                    *outer_yield_ty,
-                    &self.render_scope(),
-                )?;
-                Ok(RustExpr::atom(ok(format!(
-                    "{{ let smelt_iterable = {operand}; for smelt_value in smelt_iterable.clone().into_iter() {{ smelt_co.yield_({forwarded}).await; {consume_outer_sent}; }} }}",
-                    operand = operand.delimited(),
-                    forwarded = forwarded.delimited()
-                ))))
-            }
-            // A JavaScript string yields its code points, each as a string.
-            Some(Type::String) => {
-                let forwarded = self.rendered_at_type(
-                    &RustExpr::path("smelt_value"),
-                    generator_ty,
-                    *outer_yield_ty,
-                    &self.render_scope(),
-                )?;
-                Ok(RustExpr::atom(ok(format!(
-                    "{{ let smelt_iterable = {operand}; for smelt_value in smelt_iterable.code_point_strings() {{ smelt_co.yield_({forwarded}).await; {consume_outer_sent}; }} }}",
-                    operand = operand.delimited(),
-                    forwarded = forwarded.delimited()
-                ))))
-            }
-            Some(Type::PyStr) => {
-                let forwarded = self.rendered_at_type(
-                    &RustExpr::path("smelt_value"),
-                    generator_ty,
-                    *outer_yield_ty,
-                    &self.render_scope(),
-                )?;
-                Ok(RustExpr::atom(ok(format!(
-                    "{{ let smelt_iterable = {operand}; for smelt_char in smelt_iterable.chars() {{ let smelt_value = smelt_char.to_string(); smelt_co.yield_({forwarded}).await; {consume_outer_sent}; }} }}",
-                    operand = operand.delimited(),
-                    forwarded = forwarded.delimited()
-                ))))
-            }
-            Some(Type::Tuple(items)) => {
-                let mut yields = String::new();
-                for (index, item_ty) in items.iter().copied().enumerate() {
-                    let tuple_value =
-                        RustExpr::path(format!("smelt_iterable.{index}")).cloned_value();
-                    let forwarded = self.rendered_at_type(
-                        &tuple_value,
-                        item_ty,
-                        *outer_yield_ty,
-                        &self.render_scope(),
-                    )?;
-                    yields.push_str(&format!(
-                        "smelt_co.yield_({forwarded}).await; {consume_outer_sent}; ",
-                        forwarded = forwarded.delimited()
-                    ));
-                }
-                Ok(RustExpr::atom(ok(format!(
-                    "{{ let smelt_iterable = {operand}; {yields}}}",
-                    operand = operand.delimited()
-                ))))
-            }
-            Some(Type::Union(members)) => {
-                let mut arms = Vec::with_capacity(members.len());
-                let stored = self.context.arms_as_stored(self.mir, generator_ty, members);
-                for (index, member_ty) in stored.iter().copied().enumerate() {
-                    let body = match self.mir.types.get(member_ty) {
-                        Some(Type::Generator {
-                            is_async,
-                            yield_ty,
-                            return_ty,
-                            next_ty,
-                        }) => {
-                            let forwarded = self.rendered_at_type(
-                                &RustExpr::path("smelt_value"),
-                                *yield_ty,
-                                *outer_yield_ty,
-                                &self.render_scope(),
-                            )?;
-                            let completed = self.rendered_at_type(
-                                &RustExpr::path("smelt_value"),
-                                *return_ty,
-                                dest_ty,
-                                &self.render_scope(),
-                            )?;
-                            let sent = self.rendered_at_type(
-                                &RustExpr::path("smelt_value"),
-                                *outer_next_ty,
-                                *next_ty,
-                                &self.render_scope(),
-                            )?;
-                            let returned_command = self.rendered_at_type(
-                                &RustExpr::path("smelt_value"),
-                                *outer_return_ty,
-                                *return_ty,
-                                &self.render_scope(),
-                            )?;
-                            let delegate_command = format!(
-                                "{{ let smelt_command = smelt_generator_input.borrow_mut().take().unwrap_or(SmeltGeneratorCommand::Next(None)); match smelt_command {{ SmeltGeneratorCommand::Next(smelt_value) => SmeltGeneratorCommand::Next(smelt_value.map(|smelt_value| {sent})), SmeltGeneratorCommand::Return(smelt_value) => SmeltGeneratorCommand::Return(smelt_value.map(|smelt_value| {returned_command})), SmeltGeneratorCommand::Throw(smelt_error) => SmeltGeneratorCommand::Throw(smelt_error) }} }}",
-                                sent = sent.delimited(),
-                                returned_command = returned_command.delimited()
-                            );
-                            let delegation = delegate_loop(
-                                "smelt_arm",
-                                *is_async,
-                                &forwarded,
-                                &delegate_command,
-                                &completed,
-                            );
-                            format!(
-                                "{{ let mut smelt_delegate_command = SmeltGeneratorCommand::Next(None); {delegation} }}"
-                            )
-                        }
-                        Some(Type::List(item_ty) | Type::Set(item_ty)) => {
-                            let forwarded = self.rendered_at_type(
-                                &RustExpr::path("smelt_value"),
-                                *item_ty,
-                                *outer_yield_ty,
-                                &self.render_scope(),
-                            )?;
-                            format!(
-                                "{{ for smelt_value in smelt_arm.clone().into_iter() {{ smelt_co.yield_({forwarded}).await; {consume_outer_sent}; }} {default} }}",
-                                forwarded = forwarded.delimited(),
-                                default = ok("Default::default()".to_owned())
-                            )
-                        }
-                        Some(Type::String | Type::PyStr) => {
-                            let forwarded = self.rendered_at_type(
-                                &RustExpr::path("smelt_value"),
-                                member_ty,
-                                *outer_yield_ty,
-                                &self.render_scope(),
-                            )?;
-                            format!(
-                                "{{ for smelt_char in smelt_arm.chars() {{ let smelt_value = smelt_char.to_string(); smelt_co.yield_({forwarded}).await; {consume_outer_sent}; }} {default} }}",
-                                forwarded = forwarded.delimited(),
-                                default = ok("Default::default()".to_owned())
-                            )
-                        }
-                        _ => {
-                            return Err(EmitError::new(
-                                "yield* union contains a non-iterable member",
-                            ));
-                        }
-                    };
-                    arms.push(format!(
-                        "{}::M{index}(smelt_arm) => {{ {body} }}",
-                        self.union_name(generator_ty)
-                    ));
-                }
-                Ok(RustExpr::atom(format!(
-                    "match {operand} {{ {} }}",
-                    arms.join(", "),
-                    operand = operand.delimited()
-                )))
-            }
-            _ => Err(EmitError::new("yield* has non-iterable operand")),
-        }
-    }
-
-    /// `yield* operand` as the fallible call its terminator makes: the
-    /// delegation loop as a `Result` (a delegate's throw is its `Err`),
-    /// completing at `dest_ty`. Its text awaits, so a `try` matches it in place.
-    pub(super) fn generator_delegate_call(
-        &self,
-        generator: &Operand,
-        dest_ty: Option<TypeId>,
-    ) -> Result<(call::RenderedCall, TypeId), EmitError> {
-        let completion_ty = dest_ty
-            .ok_or_else(|| EmitError::new("yield* needs the type its completion is bound at"))?;
-        let delegation = self.generator_delegate_expr(generator, completion_ty, true)?;
-        Ok((
-            call::RenderedCall::propagating_suspending(delegation),
-            completion_ty,
-        ))
     }
 
     /// `[...gen]` / `Array.from(gen)` over a synchronous generator as the

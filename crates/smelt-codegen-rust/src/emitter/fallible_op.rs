@@ -930,9 +930,6 @@ impl FunctionEmitter<'_> {
             Rvalue::GeneratorTake {
                 generator, count, ..
             } => self.generator_take_call(generator, *count)?,
-            Rvalue::GeneratorDelegate { generator } => {
-                self.generator_delegate_call(generator, dest_ty)?
-            }
             Rvalue::GeneratorNext {
                 generator,
                 value,
