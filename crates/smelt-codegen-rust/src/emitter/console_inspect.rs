@@ -605,31 +605,19 @@ pub(crate) fn emit_console_inspect_support(
     mir: &Mir,
     context: &EmitContext,
 ) -> Result<String, EmitError> {
-    if !context.console_inspect_used() && !context.demand().has(Need::InspectStyles) {
-        let mut quoting = crate::rust::CodeWriter::new();
-        if context.demand().has(Need::ConsoleFormat) {
-            crate::runtime_prelude::emit_entries(
-                &mut quoting,
-                smelt_runtime::order::CONSOLE_QUOTE,
-                mir,
-                context,
-                &context.settled_demand(),
-            )?;
-        }
-        return Ok(quoting.finish());
-    }
-    let Some(function) = mir.functions.first() else {
-        return Ok(String::new());
-    };
-    let emitter = FunctionEmitter::new(mir, context, function)?;
+    let prints = context.console_inspect_used() || context.demand().has(Need::InspectStyles);
     let mut writer = crate::rust::CodeWriter::new();
     crate::runtime_prelude::emit_entries(
         &mut writer,
-        smelt_runtime::order::CONSOLE_INSPECT,
+        crate::runtime_prelude::inspect_entries(context.demand(), prints),
         mir,
         context,
         &context.settled_demand(),
     )?;
+    let Some(function) = mir.functions.first().filter(|_| prints) else {
+        return Ok(writer.finish());
+    };
+    let emitter = FunctionEmitter::new(mir, context, function)?;
     for union in 0..mir.variants.len() {
         let names = context
             .names()

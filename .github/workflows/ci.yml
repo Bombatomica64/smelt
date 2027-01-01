@@ -159,11 +159,11 @@ jobs:
             --messages clippy.json --cargo-status "$status"
 
       # The feature set README.md recommends besides the default, a
-      # TypeScript-only CLI. Deny-level lints (dead code behind a feature) fail
+      # TypeScript-only CLI, linted as `scripts/check.sh --ts` does. Deny-level lints fail
       # it; nothing else builds it.
       - name: Feature sets compile (no Python)
         if: ${{ !cancelled() }}
-        run: cargo check -p smelt-transpiler --lib --no-default-features
+        run: cargo clippy -p smelt-transpiler --lib --no-default-features
 
       # `scripts/parity.sh` builds the parity suites from smelt-parity-tests,
       # which depends on no compiler crate. Nothing else here builds them so.

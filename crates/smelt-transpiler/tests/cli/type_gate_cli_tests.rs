@@ -30,7 +30,7 @@ type RunOutcome = (bool, String);
 
 /// Runs `smelt` in `dir` with the checker on.
 fn run(dir: &Path, args: &[&str]) -> TestResult<RunOutcome> {
-    let output = Command::new(env!("CARGO_BIN_EXE_smelt"))
+    let output = Command::new(common::smelt_bin::smelt_bin()?)
         .current_dir(dir)
         .args(args)
         .output()?;
@@ -399,7 +399,7 @@ fn a_hook_context_is_typed() -> TestResult {
     let temp = TempProject::new()?;
     let spec = "import { beforeEach, it } from \"vitest\";\n\nbeforeEach(({ task, skip }) => { void task; void skip; });\nit(\"runs\", () => {});\n";
     project(temp.path(), "hook.spec.ts", spec, "")?;
-    let output = Command::new(env!("CARGO_BIN_EXE_smelt"))
+    let output = Command::new(common::smelt_bin::smelt_bin()?)
         .current_dir(temp.path())
         .args(["check", "--message-format", "json"])
         .output()?;
@@ -448,7 +448,7 @@ fn a_node_timer_handle_is_a_number() -> TestResult {
     let temp = TempProject::new()?;
     let source = "let timer: ReturnType<typeof setTimeout> | null = null;\ntimer = setTimeout(() => {}, 1);\nclearTimeout(timer);\nconsole.log(timer != null);\n";
     project(temp.path(), "main.ts", source, "")?;
-    let output = Command::new(env!("CARGO_BIN_EXE_smelt"))
+    let output = Command::new(common::smelt_bin::smelt_bin()?)
         .current_dir(temp.path())
         .args(["build", "--hir"])
         .output()?;
