@@ -495,6 +495,7 @@ pub const CONSOLE_INSPECT: &[Entry] = &[
     Entry::Item("impl_SmeltInspect_for_functions"),
     Entry::Item("impl_SmeltInspect_for_erased_containers"),
     Entry::Item("smelt_inspect_held"),
+    Entry::Item("smelt_inspect_promise"),
     Entry::Item("smelt_inspect_host"),
     Entry::Item("smelt_inspect_url"),
     Entry::Item("smelt_inspect_error"),

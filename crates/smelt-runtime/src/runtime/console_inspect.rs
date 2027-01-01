@@ -1119,9 +1119,6 @@ impl SmeltInspect for SmeltUnknown {
 // @smelt:if request
             Self::Object(object) if object.contains_key("__smelt_request") => SmeltRequest::smelt_from_unknown(self.clone()).smelt_inspect(ctx, depth),
 // @smelt:end
-// @smelt:if url
-            Self::Object(object) if object.contains_key("__smelt_url") => smelt_inspect_url(&SmeltUrl::smelt_from_unknown(self.clone()), ctx, depth),
-// @smelt:end
             Self::Object(object) => {
                 if let Some(text) = smelt_inspect_host(self, object, ctx, depth) { return text; }
                 if object.contains_key("__smelt_error")/*@if inspect_styles*/ && !ctx.style.converts()/*@end*/ { return smelt_inspect_error(object, ctx, depth); }
@@ -1170,11 +1167,7 @@ impl SmeltInspect for SmeltUnknown {
                 /*@if class_tags*/let constructor = smelt_inspect_prefix(&constructor, "", &tag);/*@end*/
                 smelt_inspect_object(ctx, depth, Some(object.id), &constructor, &entries)
             }
-            Self::Promise(promise) => match promise.smelt_settled() {
-                None => smelt_inspect_held(ctx, depth, None, "Promise", "<pending>", None),
-                Some(Ok(value)) => smelt_inspect_held(ctx, depth, Some(promise.id), "Promise", "", Some(&value)),
-                Some(Err(reason)) => smelt_inspect_held(ctx, depth, Some(promise.id), "Promise", "<rejected> ", Some(&reason)),
-            },
+            Self::Promise(promise) => smelt_inspect_promise(promise, ctx, depth),
             Self::Symbol(_) | Self::Function(_) => self.to_string(),
         }
     }
@@ -1203,6 +1196,17 @@ fn smelt_inspect_held(ctx: &mut SmeltInspectContext, depth: usize, identity: Opt
 }
 // @smelt:item-end
 
+// @smelt:item smelt_inspect_promise when unknown
+/// A promise, with what it settled with.
+fn smelt_inspect_promise(promise: &SmeltPromise, ctx: &mut SmeltInspectContext, depth: usize) -> String {
+    match promise.smelt_settled() {
+        None => smelt_inspect_held(ctx, depth, None, "Promise", "<pending>", None),
+        Some(Ok(value)) => smelt_inspect_held(ctx, depth, Some(promise.id), "Promise", "", Some(&value)),
+        Some(Err(reason)) => smelt_inspect_held(ctx, depth, Some(promise.id), "Promise", "<rejected> ", Some(&reason)),
+    }
+}
+// @smelt:item-end
+
 // @smelt:item smelt_inspect_host when unknown
 /// A text drawn as it stands, and whether it is that of a number.
 struct SmeltInspectText { text: String, number: bool }
@@ -1214,16 +1218,16 @@ impl SmeltInspect for SmeltInspectText {
 
 /// The first `most` of `bytes` as Node lists them (`00 ff ... 2 more bytes`).
 fn smelt_inspect_bytes(bytes: &[SmeltUnknown], most: usize) -> String {
-    let mut shown = (0..bytes.len().min(most)).map(|index| format!("{:02x}", smelt_host_buffer_raw_byte(bytes, index))).collect::<Vec<_>>().join(" ");
+    let shown = (0..bytes.len().min(most)).map(|index| format!("{:02x}", smelt_host_buffer_raw_byte(bytes, index))).collect::<Vec<_>>().join(" ");
     let hidden = bytes.len().saturating_sub(most);
-    if hidden > 0 { shown.push_str(&format!(" ... {hidden} more byte{}", if hidden > 1 { "s" } else { "" })); }
-    shown
+    match hidden { 0 => shown, 1 => format!("{shown} ... 1 more byte"), _ => format!("{shown} ... {hidden} more bytes") }
 }
 
 /// An object of a library that shows other than its own properties: a regular
-/// expression, a generator, bytes, a weak container. `None` for any other.
+/// expression, a generator, bytes, a weak container, a URL. `None` for any other.
 fn smelt_inspect_host(value: &SmeltUnknown, object: &SmeltObject, ctx: &mut SmeltInspectContext, depth: usize) -> Option<String> {
     let text = |name: &str| match object.get(name) { Some(SmeltUnknown::String(text)) => text.to_string_lossy(), _ => String::new() };
+    /*@if url*/if object.contains_key("__smelt_url") { return Some(smelt_inspect_url(&SmeltUrl::smelt_from_unknown(value.clone()), ctx, depth)); }/*@end*/
     if object.contains_key("__smelt_regexp") { return Some(format!("/{}/{}", text("source"), text("flags"))); }
     if matches!(object.get("__smelt_method:__smelt_generator"), Some(SmeltUnknown::Bool(true))) {
         return Some(format!("Object [{}Generator] {{}}", if object.contains_key("__smelt_symbol_async_iterator") { "Async" } else { "" }));
@@ -1237,7 +1241,7 @@ fn smelt_inspect_host(value: &SmeltUnknown, object: &SmeltObject, ctx: &mut Smel
     let number = |value: f64| SmeltInspectText { text: smelt_console_number(value), number: true };
     let Some((kind, _)) = smelt_host_buffer_marker(object).and_then(smelt_host_buffer_element_kind) else {
         if depth > ctx.deepest() { return Some(format!("[{class}]")); }
-        let (length, offset) = (number(bytes.len() as f64), object.get("byteOffset").unwrap_or(SmeltUnknown::Undefined));
+        let (length, offset) = (object.get("byteLength").unwrap_or(SmeltUnknown::Undefined), object.get("byteOffset").unwrap_or(SmeltUnknown::Undefined));
         let (contents, storage) = (SmeltInspectText { text: format!("<{}>", smelt_inspect_bytes(&bytes, 100)), number: false }, object.get("buffer").unwrap_or(SmeltUnknown::Undefined));
         let entries: Vec<(String, &dyn SmeltInspect)> = if class == "DataView" { vec![("[byteLength]".to_owned(), &length), ("[byteOffset]".to_owned(), &offset), ("[buffer]".to_owned(), &storage)] } else { vec![("[Uint8Contents]".to_owned(), &contents), ("[byteLength]".to_owned(), &length)] };
         return Some(smelt_inspect_entries(ctx, depth, Some(object.id), &format!("{class} {{"), &entries));
