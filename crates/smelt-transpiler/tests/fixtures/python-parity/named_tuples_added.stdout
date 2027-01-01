@@ -1,0 +1,6 @@
+(1, 'a', 1) (2, 3, 1, 'a') (1, 'a', 1, 'a') (1, 'a', 1, 'a') (1, 'a', 1, 'a') ()
+own right
+(1, 4, 5) (5, 'd', 9) (5, 'd', 6, 'e')
+(1, 'x', 2, 'y') ['x', 'y']
+True 3 tuple
+TypeError can only concatenate tuple (not "int") to tuple

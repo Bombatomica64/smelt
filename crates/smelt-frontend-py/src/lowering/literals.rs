@@ -1785,10 +1785,11 @@ impl ModuleBuilder<'_> {
         if let Some(answer) = self.operator_by_method(AskedOperator { op, in_place: false }, (one, other), span, body)? {
             return Ok(answer);
         }
-        if let Some(tuple) = self.tuple_arithmetic(op, one, other, span, body)? {
+        let whole = self.named_tuples_joined(op, (one, other), body)?;
+        if let Some(tuple) = self.tuple_arithmetic(op, whole.0, whole.1, span, body)? {
             return Ok(tuple);
         }
-        let [given, added] = [one, other].map(|operand| self.at_value_bound(operand, body));
+        let [given, added] = <[_; 2]>::from(whole).map(|operand| self.at_value_bound(operand, body));
         if let Some(answer) = self.arithmetic_by_argument(op, false, given, added, span, body) {
             return Ok(answer);
         }

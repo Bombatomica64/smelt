@@ -152,7 +152,7 @@ export function orDefault<TDefault = unknown>(value: any, defaultValue?: TDefaul
 let _smelt_tmp_3: TDefault;
 let _smelt_tmp_2: bool = matches!(value, SmeltUnknown::Null);
 if _smelt_tmp_2 {
-_smelt_tmp_3 = default_value.unwrap_or_else(|| <TDefault as SmeltFromUnknown>::smelt_from_unknown(SmeltUnknown::Undefined));
+_smelt_tmp_3 = default_value.unwrap_or_else(|| <TDefault as SmeltFromUnknown>::smelt_undefined());
 return _smelt_tmp_3;
 } else {
 return <TDefault as SmeltFromUnknown>::smelt_from_unknown((value).into_smelt_unknown());
@@ -164,7 +164,7 @@ return <TDefault as SmeltFromUnknown>::smelt_from_unknown((value).into_smelt_unk
         r"fn or_held<TDefault: SmeltRecordacfcf51f0cb339dbLike + Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(value: SmeltUnknown, default_value: Option<TDefault>) -> TDefault {
 let _smelt_tmp_2: bool = matches!(value, SmeltUnknown::Null);
 if _smelt_tmp_2 {
-return default_value.unwrap_or_else(|| <TDefault as SmeltFromUnknown>::smelt_from_unknown(SmeltUnknown::Undefined));
+return default_value.unwrap_or_else(|| <TDefault as SmeltFromUnknown>::smelt_undefined());
 } else {
 return <TDefault as SmeltFromUnknown>::smelt_from_unknown((value).into_smelt_unknown());
 }

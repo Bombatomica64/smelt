@@ -123,3 +123,11 @@ fn objects_told_apart_by_is() -> TestResult {
 fn items_of_mixed_tuples() -> TestResult {
     verified_program("items_of_mixed_tuples").map(drop)
 }
+
+/// Behaviour, against `CPython`: a class that answers for a named tuple or a member of an
+/// `IntEnum` is asked by `!=` too, and two values whose `__eq__` both answer
+/// `NotImplemented` are equal where they are one object.
+#[test]
+fn equality_declined_by_both_sides() -> TestResult {
+    verified_program("equality_declined_by_both_sides").map(drop)
+}

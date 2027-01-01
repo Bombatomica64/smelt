@@ -51,3 +51,16 @@ fn a_class_named_as_a_builtin_error() -> TestResult {
 fn the_class_of_a_union() -> TestResult {
     crate::verified_program("the_class_of_a_union").map(drop)
 }
+
+/// Behaviour, against `CPython`: `Key = Point` is the class in annotations, calls, tests,
+/// bases and `except`, and a name of its own where a scope binds it again.
+#[test]
+fn second_names_of_classes() -> TestResult {
+    crate::verified_program("second_names_of_classes").map(drop)
+}
+
+/// The same of a name that another module gives a class.
+#[test]
+fn second_names_of_imported_classes() -> TestResult {
+    verified_modules("second_names_of_imported_classes")
+}

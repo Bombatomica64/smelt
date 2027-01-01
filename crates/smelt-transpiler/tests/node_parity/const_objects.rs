@@ -265,3 +265,10 @@ fn identity_across_types() -> TestResult {
         format!("a side is rebuilt to be compared:\n{compared}"),
     )
 }
+
+/// An exported constant reads a `let` the module body changed, itself or through
+/// another constant, with the value it had there. The program was refused.
+#[test]
+fn exported_constants_of_changed_bindings() -> TestResult {
+    verified_program("exported_constants_of_changed_bindings", &[]).map(drop)
+}

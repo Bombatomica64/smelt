@@ -335,8 +335,8 @@ fn statement_can_throw(
 
 /// Returns whether the method an optional chain calls is itself throwing.
 ///
-/// Resolves the receiver's static class and looks `method` up in that class's
-/// own method list — the same question, answered the same way, as when the
+/// Resolves the receiver's static class and looks `method` up in that class and
+/// then in its bases — the same question, answered the same way, as when the
 /// emitter decides whether to render the call with a `?`.
 fn optional_method_can_throw(
     receiver: &crate::Operand,
@@ -360,15 +360,19 @@ fn optional_method_can_throw(
     let Some(Type::Class { name, .. }) = types.get(receiver_ty) else {
         return false;
     };
-    let Some(class) = facts.classes.iter().find(|class| class.name == *name) else {
-        return false;
-    };
-    class.methods.iter().any(|func| {
-        usize_from_u32(func.0, "MIR function index does not fit in usize").is_ok_and(|index| {
-            facts.function_names.get(index).copied() == Some(method)
-                && facts.throwing.get(index).copied().unwrap_or(false)
+    let class_named = |symbol: Symbol| facts.classes.iter().find(|class| class.name == symbol);
+    std::iter::successors(class_named(*name), |class| class.base.and_then(class_named))
+        .take(facts.classes.len())
+        .find_map(|class| {
+            class
+                .methods
+                .iter()
+                .filter_map(|func| {
+                    usize_from_u32(func.0, "MIR function index does not fit in usize").ok()
+                })
+                .find(|index| facts.function_names.get(*index) == Some(&method))
         })
-    })
+        .is_some_and(|index| facts.throwing.get(index).copied().unwrap_or(false))
 }
 
 /// Returns whether a method called through the class or interface `bound`

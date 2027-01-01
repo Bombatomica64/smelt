@@ -506,6 +506,15 @@ impl ModuleBuilder<'_> {
             if let Some(union) = &mut texts.own {
                 union.name.get_or_insert_with(|| name.clone());
             }
+            // A second name for a class constructs it too, here and for an importer.
+            let named = expr_simple_name(value).and_then(|class| self.items.get(class).copied());
+            if let Some(item) = named.filter(|item| matches!(self.item_ref(*item), Item::Class(_))) {
+                self.items.insert(name.clone(), item);
+                self.exports.insert(name.clone(), item);
+            }
+            if let Some(chain) = expr_simple_name(value).and_then(|class| self.exception_class_chain(class)) {
+                self.exception_classes.insert(name.clone(), chain);
+            }
             self.type_aliases.insert(name, TypeAliasDef { ty, params, texts });
         }
         true

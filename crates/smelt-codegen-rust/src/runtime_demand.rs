@@ -268,6 +268,8 @@ declare_needs! {
     FormData,
     /// `Blob` and `File`.
     Blob,
+    /// A host object the console lists by its properties.
+    ListedHost,
     /// `URLSearchParams`.
     UrlSearchParams,
     /// `URL`.
@@ -1180,8 +1182,11 @@ const REQUIRES: &[(Need, &[Need])] = &[
         Need::Request,
         &[Need::Headers, Need::Body, Need::ObjectIds, Need::DepUrl],
     ),
-    (Need::Headers, &[Need::ObjectIds, Need::HostOrigins]),
-    (Need::Body, &[Need::ObjectIds]),
+    (
+        Need::Headers,
+        &[Need::ObjectIds, Need::HostOrigins, Need::ListedHost],
+    ),
+    (Need::Body, &[Need::ObjectIds, Need::ListedHost]),
     (Need::BodyHostMethod, &[Need::JsonParse]),
     (Need::JsonParse, &[Need::DepSerdeJson]),
     (Need::ErasedAnswer, &[Need::Unknown]),
@@ -1215,7 +1220,10 @@ const REQUIRES: &[(Need, &[Need])] = &[
         Need::FormData,
         &[Need::Blob, Need::ObjectIds, Need::HostOrigins, Need::DepUrl],
     ),
-    (Need::Blob, &[Need::ByteArray, Need::ObjectIds]),
+    (
+        Need::Blob,
+        &[Need::ByteArray, Need::ObjectIds, Need::ListedHost],
+    ),
     (
         Need::TextEncoder,
         &[Need::ByteArray, Need::ObjectIds, Need::HostOrigins],

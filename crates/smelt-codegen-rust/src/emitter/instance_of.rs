@@ -848,7 +848,8 @@ impl FunctionEmitter<'_> {
     }
 
     /// The callable field that holds `method` in the representation of a
-    /// `receiver_ty`, and its type; `None` where the method is an inherent one.
+    /// `receiver_ty`, and its type; `None` where the method is an inherent one, or
+    /// answers a value that the field of a base's `void` method loses.
     pub(super) fn method_field(
         &self,
         receiver_ty: TypeId,
@@ -858,10 +859,22 @@ impl FunctionEmitter<'_> {
             .structural_record_fields(receiver_ty)?
             .into_iter()
             .find(|field| field.name == method)?;
-        match self.mir.types.get(field.ty) {
-            Some(Type::Function(function)) => Some((field, function)),
-            _ => None,
+        let Some(Type::Function(function)) = self.mir.types.get(field.ty) else {
+            return None;
+        };
+        let is_nothing = |ty| self.mir.types.get(ty) == Some(&Type::UNDEFINED);
+        if let Some(Type::Class { name, .. }) = self.mir.types.get(receiver_ty)
+            && let level = self.nested_slot_level(*name, method).unwrap_or(*name)
+            && let Some(class) = crate::classes::find_class(self.mir, level)
+            && let Some(stored) = self.class_layout(class).field(method)
+            && let Some(Type::Function(slot)) = self.mir.types.get(stored.ty)
+            && is_nothing(slot.return_ty)
+            && let Some(own) = self.declared_method(*name, method)
+            && (own.is_async || !is_nothing(own.return_ty))
+        {
+            return None;
         }
+        Some((field, function))
     }
 
     /// Render a method call through a stored callable field when the receiver's

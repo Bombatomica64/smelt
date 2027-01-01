@@ -197,3 +197,33 @@ fn functions_there_and_back() -> TestResult {
 fn answers_of_void_functions() -> TestResult {
     verify_node_parity("answers_of_void_functions")
 }
+
+/// A `void` method overridden by one that answers a value runs the override; the crate
+/// did not compile. The answer is dropped, so it is not erased.
+#[test]
+fn void_methods_overridden_unread() -> TestResult {
+    let program = verified_program("void_methods_overridden_unread", &[])?;
+    ensure(
+        !program.contains("SmeltUnknown"),
+        "an answer nobody reads is dropped at its own type",
+    )
+}
+
+/// `words?.look(1)` of a method the class inherits answers and throws as `words.look(1)`.
+#[test]
+fn inherited_methods_called_through_an_optional_chain() -> TestResult {
+    verified_program("inherited_methods_called_through_an_optional_chain", &[]).map(drop)
+}
+
+/// A call at the subclass's own type runs its method, whose answer the slot of the
+/// base's `void` method has no room for.
+#[test]
+fn void_methods_overridden_by_every_kind() -> TestResult {
+    verified_program("void_methods_overridden_by_every_kind", &[]).map(drop)
+}
+
+/// Where the program reads what a `void` method answers, it is the override's value.
+#[test]
+fn void_methods_overridden_with_an_answer() -> TestResult {
+    verified_program("void_methods_overridden_with_an_answer", &[]).map(drop)
+}

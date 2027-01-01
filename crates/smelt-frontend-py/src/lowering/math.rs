@@ -651,6 +651,10 @@ impl ModuleBuilder<'_> {
         if !call.arguments.keywords.is_empty() {
             return Err(SmeltError::unsupported(span, format!("{name}() keyword arguments are not supported")));
         }
+        if let ("hash", [value]) = (name, call.arguments.args.as_ref()) {
+            let hashed = self.expression(value, body)?;
+            return self.python_hash(hashed, span, body).map(Some);
+        }
         let args = call
             .arguments
             .args
@@ -661,8 +665,6 @@ impl ModuleBuilder<'_> {
         let wrong = || SmeltError::unsupported(span, format!("{name}() is not supported for these argument types"));
         match (name, args.as_slice()) {
             ("round", [Some(value)] | [Some(value), None]) => self.round_to_int(*value, span, body).map(Some),
-            ("hash", [None]) => Ok(Some(self.none_hash(span, body))),
-            ("hash", [Some(value)]) => self.python_hash(*value, span, body).map(Some),
             ("round", [Some(value), Some(ndigits)]) => {
                 if kind(self, *ndigits, body) != Some(Type::PyInt) {
                     return Err(wrong());
