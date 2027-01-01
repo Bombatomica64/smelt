@@ -77,6 +77,15 @@ fn only_javascript_texts_are_kept() {
         numbers.contains("SMELT_ENTRIES.iter().copied() })"),
         "{numbers}"
     );
+    let signed = source_for(&format!(
+        "export function numbers(): number[] {{ return [{}, -0]; }}",
+        listed(20, |index| format!("-{}", index + 1))
+    ));
+    let signed = rust_fn(&signed, "numbers");
+    assert!(
+        signed.contains("[f64; 21] = [-1.0, -2.0,") && signed.contains("-20.0, -0.0];"),
+        "a negative number is a constant: {signed}"
+    );
     let python = source_for_py(&format!(
         "def table() -> dict[str, int]:\n    return {{{}}}\n",
         listed(20, |index| format!("\"t{index}\": {index}"))

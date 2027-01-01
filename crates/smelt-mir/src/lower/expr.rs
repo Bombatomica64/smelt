@@ -11,7 +11,7 @@
 //! collection receivers.
 
 use smelt_hir::{
-    BinOp, Expr, ExprId, ExprKind, Span, Symbol, Type, TypeId,
+    BinOp, Expr, ExprId, ExprKind, Span, Symbol, Type, TypeId, UnaryOp,
     type_normalize::{is_checked_at_once, peel_optional},
 };
 
@@ -33,6 +33,17 @@ use crate::getter_names::ReadKey;
 
 /// A lookup in a record: the record read and the key.
 type RecordLookup = (ExprId, ExprId);
+
+/// The constant that `op` makes of `operand`, when it is the minus sign of a number: `-4`
+/// is the operator on `4` in the source, and a number like any other after this. `-0`
+/// stays `-0`.
+const fn negated_constant(op: UnaryOp, operand: &Operand) -> Option<Operand> {
+    if let (UnaryOp::Neg, Operand::Const(Constant::Float(number))) = (op, operand) {
+        Some(Operand::Const(Constant::Float(-*number)))
+    } else {
+        None
+    }
+}
 
 /// Whether every value of the type `shape` is there: it has no absence, and is
 /// neither erased nor a type parameter or a union, which may have one.
@@ -162,14 +173,18 @@ impl LoweringCtx<'_> {
             }
             ExprKind::UnaryOp { op, operand } => {
                 let lowered_operand = self.lower_expr(*operand)?;
-                self.assign_temp(
-                    expr.ty,
-                    expr.span,
-                    Rvalue::Unary {
-                        op: *op,
-                        operand: lowered_operand,
-                    },
-                )?
+                if let Some(negated) = negated_constant(*op, &lowered_operand) {
+                    negated
+                } else {
+                    self.assign_temp(
+                        expr.ty,
+                        expr.span,
+                        Rvalue::Unary {
+                            op: *op,
+                            operand: lowered_operand,
+                        },
+                    )?
+                }
             }
             ExprKind::Conditional {
                 cond,

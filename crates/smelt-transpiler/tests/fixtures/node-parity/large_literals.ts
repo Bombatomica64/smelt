@@ -33,11 +33,10 @@ function weights(): number[] {
   ];
 }
 
-// A negative number is computed from the positive one.
 function signed(): number[] {
   return [
     3, -1, 4, -1, 5, -9, 2, -6, 5, -3,
-    5, -8, 9, -7, 0.5, -2, 1e21, -0.25, 0,
+    5, -8, 9, -7, 0.5, -2, 1e21, -0.25, -0,
   ];
 }
 
@@ -149,7 +148,9 @@ for (let round = 0; round < 2; round++) {
   numbers[1] = 99;
   numbers.pop();
 
-  console.log(signed().join(" "));
+  const negatives = signed();
+  console.log(negatives.join(" "), Object.is(negatives[18], -0));
+  negatives[18] = 7;
 
   const booleans = flags();
   console.log(booleans.join(" "));

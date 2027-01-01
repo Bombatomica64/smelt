@@ -29,7 +29,7 @@ use crate::{
     Constant, LocalId, Mir, MirBody, MirFunction, MirGlobal, MirGlobalInit, Operand, Place, Rvalue,
     Statement, Terminator,
 };
-use smelt_hir::{Language, Type, TypeId, UnaryOp};
+use smelt_hir::{Language, Type, TypeId};
 
 // The limits below are where a `match` stops being faster than the container. Nanoseconds
 // for one lookup that finds its key, `rustc -C opt-level=3`, the least of 25 runs:
@@ -220,19 +220,13 @@ fn returned_literal(function: &MirFunction) -> Option<Literal<'_>> {
     .then_some(Literal { value, named })
 }
 
-/// The local that `statement` gives a constant, or the opposite of a constant number.
+/// The local that `statement` gives a constant.
 fn named_constant(statement: &Statement) -> Option<(LocalId, Constant)> {
     let Statement::Assign { dest, value } = statement else {
         return None;
     };
     if let Rvalue::Use(Operand::Const(constant)) = value {
         Some((*dest, constant.clone()))
-    } else if let Rvalue::Unary {
-        op: UnaryOp::Neg,
-        operand: Operand::Const(Constant::Float(number)),
-    } = value
-    {
-        Some((*dest, Constant::Float(-number)))
     } else {
         None
     }
