@@ -96,3 +96,35 @@ fn keyof_enum_keys() -> TestResult {
 fn keyof_keys_from_json() -> TestResult {
     verified_program("keyof_keys_from_json", &[]).map(|_| ())
 }
+
+/// Behaviour, against Node: a write at a key from JSON that names no field is kept by an
+/// object that can hold it, as a statement, as a value, through a field and a list item,
+/// and inside a `try`. It used to be dropped.
+#[test]
+fn keyof_kept_keys() -> TestResult {
+    verified_program("keyof_kept_keys", &[]).map(|_| ())
+}
+
+/// Behaviour: a write at a key that names no field is kept, as Node does, or throws a
+/// `TypeError` that the program can catch. The fixture prints only whether it was lost.
+#[test]
+fn keyof_wrong_keys() -> TestResult {
+    verified_program("keyof_wrong_keys", &[]).map(|_| ())
+}
+
+/// Behaviour, against Node: generic readers and writers of `T[K]`, each at two record
+/// types and at fields of several types, and a key that names fields of two types.
+///
+/// Type preservation, on the same source: no body reads an erased record.
+#[test]
+fn keyof_typed_columns() -> TestResult {
+    let program = verified_program("keyof_typed_columns", &[])?;
+    for name in ["column", "pluck", "swap"] {
+        let text = generated_fn(&program, name)?;
+        ensure(
+            !text.contains("SmeltUnknown"),
+            format!("`{name}` reads an erased record:\n{text}"),
+        )?;
+    }
+    Ok(())
+}

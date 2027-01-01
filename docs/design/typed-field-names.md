@@ -54,8 +54,13 @@ fields there, it is lowered again with that call erased, as for records that may
 undeclared properties. One key from JSON is checked at the call: the name of a field goes to
 the typed body, any other text to the erased one.
 
-Until step 2 is built, a text that names no field reads `undefined` only where the type of the
-read has room for it. Where it has none the read throws a `TypeError`, and a write is dropped.
+In a body that is reached all the same:
+
+- A read gives `undefined` where its type has room for it. Where it has none it throws a
+  `TypeError`; Node reads `undefined` there.
+- A write is never dropped. An object that can hold undeclared properties keeps the value. A
+  plain struct has no place for it, so the write throws a `TypeError`; Node adds the property.
+- A write of a value that the named field cannot hold throws a `TypeError`; Node stores it.
 
 ## What does not change
 
