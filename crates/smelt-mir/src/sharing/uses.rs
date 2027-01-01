@@ -124,7 +124,7 @@ impl<'mir> Held<'mir> {
             | Rvalue::BlobFromParts { .. }
             | Rvalue::HostModuleCall { .. }
             | Rvalue::TypedArrayNew { .. }
-            | Rvalue::AbortSignalOp { .. }
+            | Rvalue::AbortOp { .. }
             | Rvalue::FastCheckRun { .. } => Self::All,
 
             // It looks at what it works on and holds on to what it is given.

@@ -2036,8 +2036,8 @@ impl FunctionEmitter<'_> {
                 &property,
             ));
         }
-        if self.is_error_type(base_ty) {
-            return self.error_field_expr(&self.local_value(base)?, field);
+        if self.is_object_handle_type(base_ty) {
+            return self.handle_field_expr(&self.local_value(base)?, field);
         }
         if matches!(
             self.mir.types.get(base_ty),

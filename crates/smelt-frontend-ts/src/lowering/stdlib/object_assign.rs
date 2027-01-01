@@ -686,7 +686,7 @@ impl ModuleBuilder<'_> {
         let mut target = self.expression(target_expression, body)?;
         let target_ty = Self::expr_ty(body, target);
         // An error keeps any property, and is the same object where its type is not known.
-        let is_error = self.is_error_object(target_ty);
+        let is_error = self.is_object_handle(target_ty);
         // An `unknown`/`any` target is erased storage too: es-toolkit's
         // `clone` merges into `Object.create(Object.getPrototypeOf(obj))`,
         // whose class prototype has to survive the merge

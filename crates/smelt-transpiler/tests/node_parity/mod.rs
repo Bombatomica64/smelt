@@ -4,6 +4,7 @@
 //! Tests appended to the end of `node_parity_tests.rs` on two branches merge
 //! into each other without a conflict; two modules do not.
 
+mod abort_signals;
 mod absent_callees;
 mod absent_class_parameters;
 mod absent_instances;

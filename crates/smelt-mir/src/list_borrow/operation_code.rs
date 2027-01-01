@@ -255,7 +255,7 @@ impl<'v> Runs<'v> {
             | Rvalue::TypedArrayNew { .. }
             | Rvalue::ByteArrayOp { .. }
             | Rvalue::UrlSearchParamsOp { .. }
-            | Rvalue::AbortSignalOp { .. }
+            | Rvalue::AbortOp { .. }
             | Rvalue::CryptoOp { .. }
             | Rvalue::FormDataNew
             | Rvalue::ErrorNew { .. }

@@ -186,8 +186,9 @@ impl RuntimeDemand {
                 self.add(Need::UrlSearchParams);
                 self.add(Need::DepUrl);
             }
-            Rvalue::AbortSignalOp { op, .. } => {
-                if matches!(op, smelt_hir::AbortSignalOp::Timeout) {
+            Rvalue::AbortOp { op, .. } => {
+                self.add(Need::Abort);
+                if matches!(op, smelt_hir::AbortOp::Timeout) {
                     self.add(Need::Timers);
                 }
             }

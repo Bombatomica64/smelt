@@ -221,6 +221,8 @@ impl FunctionEmitter<'_> {
             {
                 self.context.demand().has(Need::Blob)
             }
+            // Drawn as the object it is.
+            Some(Type::Class { .. }) if self.is_object_handle_type(ty) => true,
             Some(Type::Class { .. })
                 if crate::bound_traits::constraint_is_date(self.mir, Some(ty)) =>
             {

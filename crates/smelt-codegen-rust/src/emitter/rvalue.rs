@@ -332,7 +332,7 @@ impl FunctionEmitter<'_> {
             Rvalue::BoundValue { value: held, bound } => {
                 self.bound_value_expr(held, *bound, dest_ty)
             }
-            Rvalue::AbortSignalOp { op, args } => self.abort_signal_op_expr(*op, args, dest_ty),
+            Rvalue::AbortOp { op, args } => self.abort_op_expr(*op, args, dest_ty),
             Rvalue::CryptoOp { op, args } => self.crypto_op_expr(*op, args, dest_ty),
             Rvalue::HostModuleCall { op, args } => self.host_module_rvalue_expr(*op, args),
             // The ONE global object: every reference is a handle on the same
@@ -348,7 +348,7 @@ impl FunctionEmitter<'_> {
                 values,
             } => {
                 let made = self.error_new_expr(class_name, message, names, values)?;
-                Ok(if self.is_error_type(dest_ty) {
+                Ok(if self.is_object_handle_type(dest_ty) {
                     made
                 } else {
                     made.postfix(".into_smelt_unknown()")

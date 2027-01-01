@@ -271,6 +271,8 @@ declare_needs! {
     Url,
     /// A value typed `Error`.
     Error,
+    /// A value typed `AbortController` or `AbortSignal`.
+    Abort,
     /// A throwing `new URL(..)` or `href` write.
     UrlThrowing,
     /// A keyed write in a `try` that may run a setter (`Rvalue::KeyedAccessorSet`).
@@ -1195,6 +1197,7 @@ const REQUIRES: &[(Need, &[Need])] = &[
         &[Need::Unknown, Need::ObjectIds, Need::HostOrigins],
     ),
     (Need::Url, &[Need::UrlSearchParams, Need::HostOrigins]),
+    (Need::Abort, &[Need::Unknown, Need::ObjectIds]),
     (Need::Error, &[Need::Unknown, Need::ObjectIds, Need::Typeof]),
     (
         Need::UrlSearchParams,
@@ -2588,6 +2591,7 @@ impl RuntimeDemand {
             ClassRuntime::Date => self.add(Need::Date),
             ClassRuntime::Url => self.add(Need::Url),
             ClassRuntime::Error => self.add(Need::Error),
+            ClassRuntime::Abort => self.add(Need::Abort),
             ClassRuntime::CryptoKey => self.add(Need::CryptoKey),
             ClassRuntime::HostConstructor => self.add(Need::HostConstructor),
             ClassRuntime::FormData => self.add(Need::FormData),

@@ -1207,7 +1207,7 @@ impl FunctionEmitter<'_> {
             }
             Some(Type::Class { name, .. }) => match self.stdlib_class_of_symbol(*name)? {
                 Some(smelt_stdlib::StdlibClass::Url) => "smelt_union_arm.href()".to_owned(),
-                Some(smelt_stdlib::StdlibClass::Error) => "smelt_union_arm.to_string()".to_owned(),
+                Some(class) if class.is_object_handle() => "smelt_union_arm.to_string()".to_owned(),
                 Some(smelt_stdlib::StdlibClass::UrlSearchParams) => {
                     "smelt_union_arm.to_text()".to_owned()
                 }
@@ -1344,7 +1344,7 @@ impl FunctionEmitter<'_> {
                     value.tight()
                 ))
             }
-            Some(Type::Class { .. }) if self.is_error_type(ty) => {
+            Some(Type::Class { .. }) if self.is_object_handle_type(ty) => {
                 value.read_in_place().postfix(".to_string()")
             }
             // `URL` and `URLSearchParams` define their own `toString`: the

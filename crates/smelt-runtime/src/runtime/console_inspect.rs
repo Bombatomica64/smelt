@@ -966,6 +966,8 @@ impl SmeltInspect for SmeltUnknown {
             Self::Object(object) if object.contains_key("__smelt_blob") => SmeltBlob::smelt_from_unknown(self.clone()).smelt_inspect(ctx, depth),
 // @smelt:end
             Self::Object(object) => {
+                if object.contains_key("__smelt_abortsignal") { return smelt_inspect_object(ctx, depth, Some(object.id), "AbortSignal", &[("aborted", &object.get("aborted").unwrap_or(Self::Undefined) as &dyn SmeltInspect)]); }
+                if object.contains_key("__smelt_abortcontroller") { return smelt_inspect_object(ctx, depth, Some(object.id), "AbortController", &[("signal", &object.get("signal").unwrap_or(Self::Undefined) as &dyn SmeltInspect)]); }
 // @smelt:if class_value
                 if let Some(text) = smelt_inspect_class(object, ctx, depth) { return text; }
 // @smelt:end

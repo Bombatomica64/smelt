@@ -115,10 +115,10 @@ pub use erasure::{
     ErasureSeverity, line_col, normalize_erasures,
 };
 pub use expr::{
-    AbortSignalOp, AccessorHalf, AsyncOp, Base64Op, BigIntOp, BinOp, BlobOp, BoolFoldOp,
-    ByteArrayOp, CaptureMode, ClosureCapture, ClosureExpr, ClosureThis, ConsoleDirective, CryptoOp,
-    DatePart, DateStringStyle, DateZone, DictProjectionOp, ErasedPatternMethod, EventEmitterOp,
-    Expr, ExprKind, FormDataOp, FunctionLength, GeneratorResumeKind, GlobalPatternMethod, HashOp,
+    AbortOp, AccessorHalf, AsyncOp, Base64Op, BigIntOp, BinOp, BlobOp, BoolFoldOp, ByteArrayOp,
+    CaptureMode, ClosureCapture, ClosureExpr, ClosureThis, ConsoleDirective, CryptoOp, DatePart,
+    DateStringStyle, DateZone, DictProjectionOp, ErasedPatternMethod, EventEmitterOp, Expr,
+    ExprKind, FormDataOp, FunctionLength, GeneratorResumeKind, GlobalPatternMethod, HashOp,
     HeadersOp, HostModuleOp, HttpServerOp, IncomingMessageOp, IntegrityOp, ListCallbackOp,
     ListProjectionOp, ListSearchOp, ListSpliceItem, ListWalk, Literal, NumericExtremaOp,
     NumericFormatMethod, NumericPredicateOp, NumericRoundOp, NumericUnaryFuncOp, Param, PathOp,

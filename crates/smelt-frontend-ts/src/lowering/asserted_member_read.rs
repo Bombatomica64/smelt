@@ -223,7 +223,7 @@ impl ModuleBuilder<'_> {
             let field_ty = if has_length && name == "length" {
                 this.ctx.krate.types.intern(Type::Float)
             } else if let Ok(declared) = this.class_field_type(target, field)
-                && (this.is_structural_object_type(target) || this.is_error_object(target))
+                && (this.is_structural_object_type(target) || this.is_object_handle(target))
             {
                 declared
             } else {
@@ -574,7 +574,9 @@ impl ModuleBuilder<'_> {
         };
         let read = match kind_of(*value) {
             Some(ExprKind::PresentValue { value: read, .. }) => *read,
-            _ if self.is_structural_object_type(*target) || self.is_error_object(*target) => *value,
+            _ if self.is_structural_object_type(*target) || self.is_object_handle(*target) => {
+                *value
+            }
             _ => return expr,
         };
         let erased = self.ctx.krate.types.get(Self::expr_ty(body, read)) == Some(&Type::Unknown);

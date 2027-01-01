@@ -536,6 +536,7 @@ fn need_of_flag(name: &str) -> Option<Need> {
         "request" => Need::Request,
         "body" => Need::Body,
         "body_host_method" => Need::BodyHostMethod,
+        "abort" => Need::Abort,
         "form_data" => Need::FormData,
         "blob" => Need::Blob,
         "url_search_params" => Need::UrlSearchParams,

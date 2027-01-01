@@ -440,6 +440,8 @@ fn host_class_recovers(mir: &Mir, name: smelt_hir::Symbol) -> bool {
                 | StdlibClass::ArrayBuffer
                 | StdlibClass::DataView
                 | StdlibClass::Error
+                | StdlibClass::AbortController
+                | StdlibClass::AbortSignal
         )
     )
 }

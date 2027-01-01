@@ -22,6 +22,7 @@ pub enum Entry {
 pub const ORDER: &[Entry] = &[
     // Before every type it makes a key.
     Entry::Item("smelt_key_by_erasure"),
+    Entry::Item("smelt_object_handle"),
     Entry::Item("smelt_number_to_string"),
     Entry::Item("smelt_shortest_digits"),
     Entry::Item("smelt_number_format_checked"),
@@ -371,6 +372,7 @@ pub const ORDER: &[Entry] = &[
     Entry::Item("SmeltUrl"),
     Entry::Item("impl_IntoSmeltUnknown_for_SmeltUrl"),
     Entry::Item("SmeltError"),
+    Entry::Item("SmeltAbortSignal"),
     Entry::Item("SmeltDate"),
     Entry::Item("impl_DateLike_for_SmeltUnknown"),
     Entry::Item("impl_IntoSmeltUnknown_for_SmeltDate"),
@@ -466,6 +468,7 @@ pub const CONSOLE_INSPECT: &[Entry] = &[
     Entry::Item("impl_SmeltInspect_for_SmeltList"),
     Entry::Item("impl_SmeltInspect_for_SmeltPrimSet"),
     Entry::Item("impl_SmeltInspect_for_SmeltError"),
+    Entry::Item("impl_SmeltInspect_for_SmeltAbortSignal"),
     Entry::Item("smelt_inspect_map_instance"),
     Entry::Item("impl_SmeltInspect_for_SmeltAccessor"),
     Entry::Item("impl_SmeltInspect_for_BigInt"),

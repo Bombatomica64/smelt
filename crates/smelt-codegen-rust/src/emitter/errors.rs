@@ -10,13 +10,14 @@ use crate::EmitError;
 use crate::rust::RustExpr;
 
 impl FunctionEmitter<'_> {
-    /// Whether `ty` is `Error` or another error class of the language.
-    pub(super) fn is_error_type(&self, ty: TypeId) -> bool {
+    /// Whether `ty` is a host class whose values are handles on the one object they
+    /// are (`StdlibClass::is_object_handle`): an error, an abort signal.
+    pub(super) fn is_object_handle_type(&self, ty: TypeId) -> bool {
         matches!(
             self.mir.types.get(ty),
             Some(Type::Class { name, .. })
                 if crate::stdlib::stdlib_class_of_class_symbol(self.mir, *name)
-                    == Some(smelt_stdlib::StdlibClass::Error)
+                    .is_some_and(smelt_stdlib::StdlibClass::is_object_handle)
         )
     }
 
@@ -43,8 +44,8 @@ impl FunctionEmitter<'_> {
             .map(RustExpr::owned)
     }
 
-    /// The type of the property `field` of an error that is no text.
-    pub(super) fn error_field_type(&self, field: Symbol) -> Result<TypeId, EmitError> {
+    /// The type of a property `field` of such a class that no table types.
+    pub(super) fn handle_field_type(&self, field: Symbol) -> Result<TypeId, EmitError> {
         if self.symbol_source_name(field)? == "stack" {
             let text = self.type_id(Type::String)?;
             return self.type_id(Type::Optional(text, smelt_hir::Absence::Undefined));
@@ -52,8 +53,8 @@ impl FunctionEmitter<'_> {
         self.type_id(Type::Unknown)
     }
 
-    /// The property `field` of the error `receiver`, at [`Self::error_field_type`].
-    pub(super) fn error_field_expr(
+    /// The property `field` of `receiver`, at [`Self::handle_field_type`].
+    pub(super) fn handle_field_expr(
         &self,
         receiver: &RustExpr,
         field: Symbol,

@@ -785,7 +785,7 @@ impl ModuleBuilder<'_> {
         let receiver = self.present_in_receiver(receiver, span, body);
         let mut receiver = self.keyed_receiver(receiver, None, body)?;
         // What an error owns belongs to the error, not to its class.
-        if self.is_error_object(Self::expr_ty(body, receiver)) {
+        if self.is_object_handle(Self::expr_ty(body, receiver)) {
             // not a new erasure: it is the object the error is
             let ty = self.unknown_type(NotNewErasure::ErasedUpstream);
             receiver = body.push_expr(Expr {

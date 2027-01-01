@@ -476,7 +476,10 @@ impl FunctionEmitter<'_> {
     /// program among them, so it is asked of that object. `None` when neither type
     /// is an error, or the other one is no object with properties.
     pub(super) fn error_step(&self, source: TypeId, target: TypeId) -> Option<Conversion> {
-        let (from, into) = (self.is_error_type(source), self.is_error_type(target));
+        let (from, into) = (
+            self.is_object_handle_type(source),
+            self.is_object_handle_type(target),
+        );
         if from && into {
             return Some(Conversion::Same);
         }

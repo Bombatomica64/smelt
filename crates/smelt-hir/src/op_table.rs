@@ -1366,17 +1366,16 @@ macro_rules! op_group_transcribed {
                 args: many,
             }
                 => (format!("url_search_params_{op} {}{}", params, tail(", ", ", ", &args)));
-            // An `AbortSignal` static call (`AbortSignal.abort(reason?)`,
-            // `AbortSignal.timeout(ms)`).
-            //
-            // No receiver operand: see [`AbortSignalOpKind`].
-            AbortSignalOp {
-                // Which static this call performs.
-                op: [$crate::AbortSignalOp],
-                // Operation arguments, in source order.
+            // An operation of `AbortController` or `AbortSignal`; see [`AbortOp`].
+            AbortOp {
+                // Which operation it is.
+                op: [$crate::AbortOp],
+                // The instance a method is called on, then its arguments.
                 args: many,
             }
-                => (format!("abort_signal_{op}{}", tail(" ", ", ", &args)));
+                fallible(matches!(op, $crate::AbortOp::Check))
+                call(format!("@abort_{op}"))
+                => (format!("abort_{op}{}", tail(" ", ", ", &args)));
             // Apply a `WebCrypto` operation.
             //
             // No receiver operand: the `crypto` namespace holds no state a program can

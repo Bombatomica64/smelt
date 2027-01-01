@@ -9,8 +9,9 @@ use oxc::span::GetSpan;
 use smelt_hir::{Body, ErasureReason, Expr, ExprKind, Literal, Span, Type};
 
 impl ModuleBuilder<'_> {
-    /// Whether `ty` is `Error` or another error class of the language.
-    pub(in crate::lowering) fn is_error_object(&self, ty: smelt_hir::TypeId) -> bool {
+    /// Whether `ty` is a class of the language or its host whose values are handles on
+    /// the one object they are: an error, an abort signal.
+    pub(in crate::lowering) fn is_object_handle(&self, ty: smelt_hir::TypeId) -> bool {
         matches!(self.ctx.krate.types.get(ty), Some(Type::Class { name, .. })
             if self.class_by_symbol(*name).is_none()
                 && self
@@ -18,7 +19,8 @@ impl ModuleBuilder<'_> {
                     .krate
                     .symbols
                     .get(*name)
-                    .is_some_and(smelt_stdlib::is_error_class_name))
+                    .and_then(smelt_stdlib::typescript_stdlib_class)
+                    .is_some_and(smelt_stdlib::StdlibClass::is_object_handle))
     }
 
     /// An error of the class `class_name` with `message`, empty when there is none.

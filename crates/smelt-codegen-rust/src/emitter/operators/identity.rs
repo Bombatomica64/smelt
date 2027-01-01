@@ -178,7 +178,7 @@ impl FunctionEmitter<'_> {
         };
         let is_dictionary = matches!(self.mir.types.get(other), Some(Type::Dict(key, _)) if self.dict_uses_smelt_record(*key));
         if let Some(name) = record
-            && (is_dictionary || self.is_error_type(other))
+            && (is_dictionary || self.is_object_handle_type(other))
             && self.context.demand().has(Need::Unknown)
         {
             return Some(Identity::ErasedRecord(name));

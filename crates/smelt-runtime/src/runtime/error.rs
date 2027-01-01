@@ -28,23 +28,12 @@ impl SmeltError {
     /// The same error with a further property of its own.
     #[must_use]
     pub fn with(self, name: &str, value: SmeltUnknown) -> Self { self.set_property(name, value); self }
-    /// The object it is wherever its type is not known.
-    pub fn value(&self) -> &SmeltUnknown { &self.value }
-    /// The value `?.` reads on: none where the program asserted an absent value to be an error.
-    pub fn present(&self) -> Option<&Self> { (!matches!(self.value, SmeltUnknown::Undefined | SmeltUnknown::Null)).then_some(self) }
     /// `error.name`.
     pub fn name(&self) -> JsString { self.text("name") }
     /// `error.message`.
     pub fn message(&self) -> JsString { self.text("message") }
     /// `error.stack`.
     pub fn stack(&self) -> Option<JsString> { match self.property("stack") { SmeltUnknown::Undefined => None, held => Some(Self::as_text("stack", held)) } }
-    /// A property as it is, whatever was written there.
-    pub fn property(&self, name: &str) -> SmeltUnknown { smelt_get_unknown_field(&self.value, name) }
-    /// `error[name] = value`.
-    pub fn set_property(&self, name: &str, value: impl IntoSmeltUnknown) { smelt_index_assign(&mut self.value.clone(), name, value.into_smelt_unknown()); }
-    //~ What `===` compares: which object it is, and for a value that is none, which
-    //~ value.
-    pub fn id(&self) -> usize { match &self.value { SmeltUnknown::Object(object) => object.id, other => other.key_hash().map_or(0, |hash| hash as usize) } }
     fn text(&self, name: &str) -> JsString { Self::as_text(name, self.property(name)) }
     //~ Untyped code can write anything into a property. The use that needs a text
     //~ throws; one that takes any value asks `property`.
@@ -56,18 +45,7 @@ impl SmeltError {
     }
 }
 
-//~ What a place of this type holds before its first value is stored. No program
-//~ reads it.
-impl Default for SmeltError { fn default() -> Self { Self { value: SmeltUnknown::Undefined } } }
-//~ What `expect(a).toEqual(b)` asks; `===` compares the objects.
-impl PartialEq for SmeltError { fn eq(&self, other: &Self) -> bool { self.value == other.value } }
-impl ::std::fmt::Debug for SmeltError { fn fmt(&self, formatter: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result { ::std::fmt::Debug::fmt(&self.value, formatter) } }
-/// `String(error)`.
-impl ::std::fmt::Display for SmeltError { fn fmt(&self, formatter: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result { formatter.write_str(&smelt_erased_to_js_string(&self.value).to_string()) } }
-
-smelt_key_by_erasure!(SmeltError);
-impl IntoSmeltUnknown for SmeltError { fn into_smelt_unknown(self) -> SmeltUnknown { self.value } }
-impl SmeltFromUnknown for SmeltError { fn smelt_from_unknown(value: SmeltUnknown) -> Self { Self { value } } }
+smelt_object_handle!(SmeltError);
 // @smelt:item-end
 
 // @smelt:item impl_SmeltInspect_for_SmeltError when error
