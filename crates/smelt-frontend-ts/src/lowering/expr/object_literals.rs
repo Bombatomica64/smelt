@@ -1,6 +1,7 @@
 //! Object literals: keys, accessors, spreads and the record type a literal takes from
 //! its context.
 
+use crate::context::ObjectUse;
 use crate::lowering::body_arena::BodyArena;
 use crate::lowering::erasure::NotNewErasure;
 use crate::lowering::js_text::{js_str_literal, js_str_text, number_text};
@@ -378,7 +379,39 @@ impl ModuleBuilder<'_> {
         let key = self.object_property_key_expr(object_property, body)?;
         let value_hint = self.object_property_value_hint(object_property, type_hint);
         let value = self.object_property_value_expr(object_property, body, value_hint)?;
+        let value = self.present_in_record(value, value_hint, type_hint, body);
         Ok(Some((key, value)))
+    }
+
+    /// `value`, of a property that the record `record` declares of type `slot`, which has
+    /// no room for an absent value.
+    ///
+    /// What the program says is there can still be missing: `JSON.stringify(undefined)`
+    /// is no text, and another call may have emptied a field since it was tested. As an
+    /// argument does, handing that over throws, and the record is built as itself: its
+    /// other fields need no untyped object to travel in.
+    fn present_in_record(
+        &self,
+        value: smelt_hir::ExprId,
+        slot: Option<smelt_hir::TypeId>,
+        record: Option<smelt_hir::TypeId>,
+        body: &mut Body,
+    ) -> smelt_hir::ExprId {
+        let Some(slot) = slot.filter(|slot| !self.admits_absent(*slot)) else {
+            return value;
+        };
+        let types = &self.ctx.krate.types;
+        let (held, undefined, null) =
+            smelt_hir::type_normalize::peel_optional(types, Self::expr_ty(body, value));
+        let is_map = record.is_some_and(|hint| {
+            let object = smelt_hir::type_normalize::peel_optional(types, hint).0;
+            matches!(types.get(object), Some(Type::Dict(..)))
+        });
+        if is_map || !(undefined || null) || !self.contextual_record_field_assignable(held, slot) {
+            return value;
+        }
+        let source = self.source_at(Self::body_expr_span(body, value));
+        self.checked_present(value, &ObjectUse::HandOver(source), body)
     }
 
     /// Store each getter of an object literal built as record `ty` as the

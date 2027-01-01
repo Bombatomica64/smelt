@@ -791,6 +791,9 @@ fn predeclare_due_types(
     // after them for a default that names an alias.
     builder.collect_class_type_parameter_defaults(&program);
     builder.predeclare_type_items(&program, is_due);
+    // The aliases and interfaces above read the members of a class, and those
+    // name aliases: `push(all: Parts)` takes the list `Parts` stands for.
+    builder.predeclare_class_method_fields(&program);
     // After the aliases: a call signature routinely names one of its own
     // module's aliases (`headers?: HeaderRecord`), and it must lower to the
     // same type the interface's full lowering will give it.

@@ -6935,3 +6935,25 @@ fn types_of_a_block() -> TestResult {
     ];
     verified_program("types_of_a_block", &modules).map(drop)
 }
+
+/// An object or list literal passed to a method, a static, private or `super` one, a
+/// function in a field or a local one, also as an item of a rest list, inside another
+/// literal and as the branch of a choice.
+#[test]
+fn literal_arguments() -> TestResult {
+    verified_program("literal_arguments", &[]).map(drop)
+}
+
+/// A literal passed to a method of a generic class, to an overloaded one, and through an
+/// interface, a base class or a union of classes.
+#[test]
+fn literal_callees() -> TestResult {
+    verified_program("literal_callees", &[]).map(drop)
+}
+
+/// A literal passed to a method with methods, getters and shared objects in it, kept and
+/// written later, and one that spreads an object with more keys than the parameter declares.
+#[test]
+fn literal_objects() -> TestResult {
+    verified_program("literal_objects", &[]).map(drop)
+}

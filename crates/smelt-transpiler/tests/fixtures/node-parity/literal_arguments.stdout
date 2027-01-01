@@ -1,0 +1,18 @@
+heap base 2:b:3:undefined
+1 true undefined
+heap base 6:b:3:undefined at,part,note
+heap base 6:b:3:undefined part first,then at
+heap base 3:inner:9:undefined
+private 3:b:3:undefined static 4:b:3:undefined field 5:b:3:undefined local 6:b:3:undefined
+undefined heap base 8:b:3:undefined heap base 9:b:3:undefined
+1:b:3:undefined 1:b:3:undefined|2:b:3:x|3:b:3:undefined
+ 1:b:3:undefined|2:c:0:undefined
+none none 1:b:3:undefined
+9:b:3:undefined heap base 3:b:3:undefined
+heap base 11:b:3:undefined heap base 12:b:3:undefined
+dot 3 line b-z
+one=3,two=4 1:b:3:undefined/2
+4 1 b
+1 1 {"z":1,"a":[{"name":"b","size":3}]} []
+1 2 2,5
+renamed,renamed,renamed,inner,renamed,renamed,renamed,renamed,renamed,renamed

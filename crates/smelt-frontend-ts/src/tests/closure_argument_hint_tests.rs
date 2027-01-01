@@ -217,3 +217,61 @@ export function take(log: Log<number>): number { const all = log.all; return all
     ensure!(all.rest == Some(2), "{all:?}");
     Ok(())
 }
+
+/// Every object literal of `source` is built as the struct `Due`.
+fn every_literal_is_a_due(source: &str) -> Result<(), String> {
+    let mut ctx = HirCtx::new();
+    let source = format!("interface Due {{ at: number; name: string }}\n{source}");
+    lower_ok(&source, &mut ctx)?;
+    let literals = ctx
+        .krate
+        .bodies
+        .iter()
+        .flat_map(|body| body.exprs.iter())
+        .filter(|expr| matches!(expr.kind, ExprKind::DictLit(_)))
+        .map(|expr| ctx.krate.types.get(expr.ty))
+        .collect::<Vec<_>>();
+    ensure!(!literals.is_empty(), "no literal was lowered");
+    for literal in literals {
+        ensure!(
+            matches!(literal, Some(Type::Class { name, .. }) if ctx.krate.symbols.get(*name) == Some("Due")),
+            "a literal is {literal:?} and not a `Due`"
+        );
+    }
+    ensure!(smelt_hir::validate(&ctx.krate).is_empty());
+    Ok(())
+}
+
+#[test]
+fn an_object_literal_passed_to_a_method_takes_the_parameter_struct() -> Result<(), String> {
+    for call in [
+        "heap.push({ at: 1, name: 'x' });",
+        "heap.push(({ name: 'x', at: 1 }));",
+        "heap.many([{ at: 1, name: 'x' }]);",
+        "heap.rest(1, { at: 1, name: 'x' }, { at: 2, name: 'y' });",
+        "heap.field({ at: 1, name: 'x' });",
+        "Heap.of({ at: 1, name: 'x' });",
+        "heap.hidden();",
+        "free({ at: 1, name: 'x' }, { at: 1, name: 'x' });",
+    ] {
+        every_literal_is_a_due(&format!(
+            r"
+class Heap {{
+  items: Due[] = [];
+  field: (due: Due) => number = (due) => due.at;
+  push(due: Due): void {{ this.items.push(due); }}
+  many(dues: Due[]): number {{ return dues.length; }}
+  rest(first: number, ...dues: Due[]): number {{ return first + dues.length; }}
+  static of(due: Due): number {{ return due.at; }}
+  #own(due: Due): number {{ return due.at; }}
+  hidden(): number {{ return this.#own({{ at: 1, name: 'x' }}); }}
+}}
+function free(...dues: Due[]): number {{ return dues.length; }}
+const heap = new Heap();
+{call}
+"
+        ))
+        .map_err(|error| format!("{call}: {error}"))?;
+    }
+    Ok(())
+}

@@ -1,0 +1,12 @@
+pop true parts.pop() is undefined where a value is required
+  before 0
+local true part is undefined where a value is required
+  before 0
+get true byName.get("x") is undefined where a value is required
+  before 0
+json true JSON.stringify(nothing) is undefined where a value is required
+  before 0
+json function true JSON.stringify(nothing) is undefined where a value is required
+  before 0
+emptied true draft.body is undefined where a value is required
+  cleared 0

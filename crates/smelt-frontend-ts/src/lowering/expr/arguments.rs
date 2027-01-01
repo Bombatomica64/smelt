@@ -3,6 +3,7 @@
 use crate::SmeltError;
 use crate::lowering::ModuleBuilder;
 use crate::lowering::js_text::js_str_literal;
+use crate::lowering::spread_arguments::is_built_in_place;
 use oxc::ast::ast::{Argument, Expression};
 use oxc::span::GetSpan;
 use smelt_hir::{Body, ErasureReason, Expr, ExprKind, Literal, Type};
@@ -462,7 +463,14 @@ impl ModuleBuilder<'_> {
                 }
                 self.argument(argument, body)
             }
-            _ => self.argument(argument, body),
+            // `take(c ? { at: 1 } : { at: 2 })`, `take(given ?? { at: 1 })`: the
+            // literal goes where the whole expression does.
+            _ => match argument.as_expression() {
+                Some(expression) if is_built_in_place(expression) => {
+                    self.expression_with_hint(expression, body, type_hint)
+                }
+                _ => self.argument(argument, body),
+            },
         }
     }
 }

@@ -1,0 +1,18 @@
+2 6 8
+a! b! c! 3
+[{"n":2,"tags":["x","t","t","t"]},{"n":6,"tags":["x","t","t","t"]},{"n":2,"tags":["x","t","t","t"]}] 2 x,t,t,t
+6 20
+13
+{ a: 1, z: 2 }
+{ a: 5, z: 2 }
+{ a: 1, z: 2, b: 'b' }
+{"a":1,"z":2} a,z true {"a":5,"z":2} a,z true {"a":1,"z":2,"b":"b"} a,z,b true
+{ a: 1, z: 2 }
+{ a: 9, z: 2 }
+{"a":1,"z":2} a,z true {"a":9,"z":2} a,z true
+{"a":1,"z":2} a,z true {"a":2} a false|{"a":1,"z":2} a,z true
+{ a: 1, z: 2 }
+{ a: 3 }
+{"a":1,"z":2} a,z true {"a":3} a false
+{ a: 1, z: 3 }
+{"a":1,"z":3} a,z true 8

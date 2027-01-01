@@ -314,7 +314,8 @@ fn pattern_is_reached(pattern: P<Node>) -> bool {
 }
 
 /// The name of a declaration whose calls carry their resolved signature: an
-/// overload signature (a function declaration without a body), or a generic
+/// overload signature (a function declaration without a body, or one of a
+/// class's method), or a generic
 /// function with one, which the frontend may instantiate per call where its
 /// Rust definition cannot carry a type parameter (one no argument binds). A
 /// generic arrow or function expression is named by the `const` it
@@ -324,6 +325,11 @@ fn instantiable_name(declaration: P<Node>) -> Option<P<Node>> {
     let kind = declaration.kind();
     if kind == Kind::FunctionDeclaration {
         return (generic || declaration.body().is_none())
+            .then(|| declaration.name())
+            .flatten();
+    }
+    if kind == Kind::MethodDeclaration {
+        return is_overload(declaration)
             .then(|| declaration.name())
             .flatten();
     }
