@@ -198,7 +198,7 @@ impl<T> SmeltSlots<T> {
     fn to_vec(&self) -> Vec<T> where T: Clone { if self.holed().is_none() { self.values.clone() } else { self.iter().cloned().collect() } }
     fn into_vec(self) -> Vec<T> { match self.places { SmeltSlotPlaces::Far(moved) if !moved.holed.is_empty() => moved.holed.into_iter().flatten().collect(), _ => self.values } }
 
-    // @smelt:if py_wide
+    // @smelt:if wide_stores
     //~ What `read` answers for every value, each in the slot and at the position
     //~ of its own, so a running loop goes on where it was.
     #[allow(dead_code)]

@@ -577,9 +577,14 @@ impl RuntimeDemand {
             Rvalue::PyValueMeasured { .. } => {
                 self.add(Need::PyValueOps);
             }
-            Rvalue::PyValueMethod { .. } | Rvalue::PyValueContains { .. } => {
+            Rvalue::PyValueMethod { method, names, .. } => {
                 self.add(Need::PyValueMethods);
+                // A function knows its parameters by its description.
+                if method == "__call__" && !names.is_empty() {
+                    self.add(Need::PyHeldCall);
+                }
             }
+            Rvalue::PyValueContains { .. } => self.add(Need::PyValueMethods),
             Rvalue::PyValueIterate { .. } => {
                 self.add(Need::PyValueMethods);
                 self.add(Need::IteratorResult);
@@ -630,12 +635,15 @@ impl RuntimeDemand {
                 self.add(Need::PyException);
             }
             Rvalue::PyCallBinding { step, .. } => {
+                if matches!(step, smelt_hir::PyCallStep::Method { .. }) {
+                    self.add(Need::PyValueMethods);
+                }
                 self.add(match step {
                     smelt_hir::PyCallStep::Keywords { .. }
                     | smelt_hir::PyCallStep::Arguments(_) => Need::PyCallBinding,
-                    smelt_hir::PyCallStep::Describe { .. } | smelt_hir::PyCallStep::Held => {
-                        Need::PyHeldCall
-                    }
+                    smelt_hir::PyCallStep::Describe { .. }
+                    | smelt_hir::PyCallStep::Held
+                    | smelt_hir::PyCallStep::Method { .. } => Need::PyHeldCall,
                 });
             }
             // The container's own type pulls its block in (`add_stdlib_class`);

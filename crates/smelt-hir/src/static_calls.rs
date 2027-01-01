@@ -263,9 +263,8 @@ fn assert_once(krate: &Crate, body: &mut Body) {
         }
         _ => None,
     };
-    for node in &mut body.exprs {
-        let (ExprKind::TypeAssert { value } | ExprKind::UnknownCast { value, .. }) = node.kind
-        else {
+    for (index, (kind, _)) in (0..).zip(&operands) {
+        let (ExprKind::TypeAssert { value } | ExprKind::UnknownCast { value, .. }) = *kind else {
             continue;
         };
         let mut asserted = value;
@@ -273,7 +272,7 @@ fn assert_once(krate: &Crate, body: &mut Body) {
             asserted = operand;
         }
         if asserted != value {
-            node.kind = ExprKind::TypeAssert { value: asserted };
+            body.assert_about(ExprId(index), asserted);
         }
     }
 }

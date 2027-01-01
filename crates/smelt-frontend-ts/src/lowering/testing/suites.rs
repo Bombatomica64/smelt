@@ -131,6 +131,8 @@ impl ModuleBuilder<'_> {
         table_bindings: &[(&'a str, TableBindingValue<'a>)],
     ) -> Result<Vec<smelt_hir::ItemId>, SmeltError> {
         let class_scope = self.enter_test_suite_class_scope(statements);
+        // A type of the suite may name one declared below it, as in any body.
+        self.declare_body_types_ahead(statements);
         let mut items = Vec::new();
         let mut setup = inherited_setup;
         let mut before_each = inherited_before_each;

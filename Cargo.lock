@@ -3106,6 +3106,7 @@ dependencies = [
  "indexmap",
  "oxc",
  "pico-args",
+ "ryu-js",
  "serde_json",
  "smelt-hir",
  "smelt-specialize",

@@ -207,6 +207,7 @@ impl ModuleBuilder<'_> {
         if let Some(lowered) = queue.generics.take(function.span) {
             return lowered;
         }
+        self.declare_given_classes(function, queue.generics.program);
         let lowered = self.settled_function(function, queue.generics.program);
         self.settle_module_instances(queue.generics.program);
         lowered

@@ -39,7 +39,13 @@ impl ModuleBuilder<'_> {
         if let Some(expr) = self.dynamic_method_call(call, body)? {
             return Ok(expr);
         }
+        if let Some(expr) = self.attribute_by_name(call, body)? {
+            return Ok(expr);
+        }
         if let Some(expr) = self.member_value_method(call, body, type_hint)? {
+            return Ok(expr);
+        }
+        if let Some(expr) = self.union_container_call(call, body, type_hint)? {
             return Ok(expr);
         }
         if let Some(expr) = self.value_of_call(call, body)? {
@@ -2003,7 +2009,7 @@ impl ModuleBuilder<'_> {
                         continue;
                     };
                     let expected = self.instantiate(param, instantiation);
-                    let received = ready.and_then(|_| self.callable_type(expected)).map(|function| function.params.clone());
+                    let received = ready.and_then(|_| self.received_at(item, expected));
                     let closure = self.function_item_closure(item, arg, received.as_deref(), body)?;
                     args[index] = Some(closure);
                     if ready.is_none() {

@@ -1,0 +1,14 @@
+call (1,) {}
+call (1,) {'b': 4}
+2 5
+7 11 ['1 []', "0 ['a', 'b']"]
+failed 9 2
+failed 9 1
+fine None fine
+call (Service(2), 3) {}
+call (Service(2), 3) {'by': 1}
+12 6
+call () {}
+add() missing 1 required positional argument: 'a'
+call (Service(1),) {}
+Service.scale() missing 1 required positional argument: 'n'

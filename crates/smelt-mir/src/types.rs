@@ -439,6 +439,9 @@ pub struct MirClosure {
     /// identity (`===`). The `ItemId` index is crate-unique, so it is a safe
     /// accessor key across all references.
     pub function_item_key: Option<usize>,
+    /// The class this closure is the value of, where its item is a class.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub class_item: Option<Symbol>,
     /// JavaScript `Function.prototype.name` of this closure value: the HIR
     /// closure's name, or its function item's name for an item wrapper. `None`
     /// is the empty name.

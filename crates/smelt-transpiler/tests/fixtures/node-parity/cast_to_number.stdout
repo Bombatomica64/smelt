@@ -1,0 +1,140 @@
+handed on:
+  number -> number 5
+  text -> string "text"
+  digits -> string "12"
+  truth -> boolean true
+  null -> object null
+  list -> object [1,2]
+  texts -> object ["a","b"]
+  object -> object {"q":1}
+  absent -> undefined undefined
+in a list:
+  number -> object [5]
+  text -> object ["text"]
+  digits -> object ["12"]
+  truth -> object [true]
+  null -> object [null]
+  list -> object [[1,2]]
+  texts -> object [["a","b"]]
+  object -> object [{"q":1}]
+  absent -> object [null]
+typeof:
+  number -> string "number"
+  text -> string "string"
+  digits -> string "string"
+  truth -> string "boolean"
+  null -> string "object"
+  list -> string "object"
+  texts -> string "object"
+  object -> string "object"
+  absent -> string "undefined"
+equal:
+  number -> boolean true
+  text -> boolean false
+  digits -> boolean false
+  truth -> boolean false
+  null -> boolean false
+  list -> boolean false
+  texts -> boolean false
+  object -> boolean false
+  absent -> boolean false
+tested:
+  number -> string "yes"
+  text -> string "yes"
+  digits -> string "yes"
+  truth -> string "yes"
+  null -> string "no"
+  list -> string "yes"
+  texts -> string "yes"
+  object -> string "yes"
+  absent -> string "no"
+template:
+  number -> string "<5>"
+  text -> string "<text>"
+  digits -> string "<12>"
+  truth -> string "<true>"
+  null -> string "<null>"
+  list -> string "<1,2>"
+  texts -> string "<a,b>"
+  object -> string "<[object Object]>"
+  absent -> string "<undefined>"
+times:
+  number -> number 10
+  text -> number null
+  digits -> number 24
+  truth -> number 2
+  null -> number 0
+  list -> number null
+  texts -> number null
+  object -> number null
+  absent -> number null
+negated:
+  number -> number -5
+  text -> number null
+  digits -> number -12
+  truth -> number -1
+  null -> number 0
+  list -> number null
+  texts -> number null
+  object -> number null
+  absent -> number null
+less:
+  number -> boolean true
+  text -> boolean false
+  digits -> boolean false
+  truth -> boolean true
+  null -> boolean true
+  list -> boolean false
+  texts -> boolean false
+  object -> boolean false
+  absent -> boolean false
+plus:
+  number -> number 6
+  text -> TypeError
+  digits -> TypeError
+  truth -> number 2
+  null -> number 1
+  list -> TypeError
+  texts -> TypeError
+  object -> TypeError
+  absent -> number null
+method:
+  number -> string "5.0"
+  text -> TypeError
+  digits -> TypeError
+  truth -> TypeError
+  null -> TypeError
+  list -> TypeError
+  texts -> TypeError
+  object -> TypeError
+  absent -> TypeError
+parameter:
+  number -> number 2.5
+  text -> number null
+  digits -> number 6
+  truth -> number 0.5
+  null -> TypeError
+  list -> number null
+  texts -> number null
+  object -> number null
+  absent -> number null
+held and used twice:
+  number -> number 50
+  text -> number null
+  digits -> number 120
+  truth -> number 0
+  null -> number -1
+  list -> number null
+  texts -> number null
+  object -> number null
+  absent -> number null
+in a loop:
+  number -> number 15
+  text -> number null
+  digits -> number 36
+  truth -> number 3
+  null -> number 0
+  list -> number null
+  texts -> number null
+  object -> number null
+  absent -> number null

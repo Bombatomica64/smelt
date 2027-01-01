@@ -456,7 +456,7 @@ const status = made.status;
     );
 
     assert!(
-        source.contains("struct globalThis_ResponseInit"),
+        source.contains("struct GlobalThis_ResponseInit"),
         "the ambient init must be emitted as a struct:\n{source}"
     );
     assert!(

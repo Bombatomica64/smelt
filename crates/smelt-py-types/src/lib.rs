@@ -53,22 +53,24 @@
     reason = "Ruff AST statement matches group all non-block variants in one fallback arm"
 )]
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 mod check;
 pub(crate) mod db;
+mod slots;
+mod untyped;
 
 pub use check::{
     CheckDiagnostic, CheckSeverity, CheckSource, check_sources, resolve_program_types,
 };
 
 use anyhow::{Context, Result};
-use ruff_db::files::system_path_to_file;
+use ruff_db::files::{File, system_path_to_file};
 use ruff_db::parsed::parsed_module;
 use ruff_db::system::SystemPathBuf;
 use ruff_python_ast::visitor::{Visitor, walk_expr, walk_stmt};
 use ruff_python_ast::{Expr, ExprContext, Stmt, StmtFunctionDef};
-use ruff_text_size::Ranged;
+use ruff_text_size::{Ranged, TextRange};
 use ty_python_core::semantic_index;
 use ty_python_semantic::types::{Type, TypeDefinition, TypeDetail};
 use ty_python_semantic::{HasType, ProgramEnvironment, SemanticModel};
@@ -109,9 +111,31 @@ pub struct ResolvedModuleTypes {
     /// Start offset of a dict display → the resolved spelling of its type, that of
     /// the slot it is written in where it fits there.
     dict_displays: HashMap<u32, String>,
+    /// Start offset of an annotation that is an abstract collection → the types of
+    /// all that reaches what it annotates ([`slots`]).
+    slots: slots::SlotTypes,
+    /// The names of the attributes that the module reads or stores by name on a value
+    /// it has no type for, as `getattr` does.
+    untyped_attributes: BTreeSet<String>,
+    /// What each call of a `Callable[..., R]` answers, by where the call stands.
+    open_answers: HashMap<TextRange, String>,
 }
 
 impl ResolvedModuleTypes {
+    /// The type that the call at `range` answers, one of a function whose type says that
+    /// and not what it takes.
+    #[must_use]
+    pub fn open_answer_at(&self, range: TextRange) -> Option<&str> {
+        self.open_answers.get(&range).map(String::as_str)
+    }
+
+    /// The names of the attributes that the module asks of a value with no type of its
+    /// own, an `Any` or an `object`.
+    #[must_use]
+    pub const fn untyped_attributes(&self) -> &BTreeSet<String> {
+        &self.untyped_attributes
+    }
+
     /// Return the resolved return-type spelling for the function whose
     /// definition starts at byte `offset`, if `ty` resolved one.
     ///
@@ -183,6 +207,17 @@ impl ResolvedModuleTypes {
     pub fn dict_display_type_at(&self, offset: u32) -> Option<&str> {
         self.dict_displays.get(&offset).map(String::as_str)
     }
+
+    /// Return the spellings of the types that reach what the annotation at byte
+    /// `offset` annotates, an abstract collection (`list[int]` and `set[int]` for an
+    /// `Iterable[int]`), in the order the program writes them. Empty where one is
+    /// not known.
+    ///
+    /// `offset` is a plain `u32` byte offset; see [`Self::return_type_at`].
+    #[must_use]
+    pub fn slot_types_at(&self, offset: u32) -> &[String] {
+        self.slots.get(&offset).map_or(&[], Vec::as_slice)
+    }
 }
 
 /// Resolve, via `ty`, the return and parameter types of every function/method
@@ -210,12 +245,38 @@ pub fn resolve_module_types(source: &str, module_stem: &str) -> Result<ResolvedM
     let root = SystemPathBuf::from(check::PROGRAM_ROOT);
     let path = root.join(format!("{stem}.py"));
     let files = std::iter::once((path.clone(), source.to_owned())).collect();
-    db::ask(files, vec![root], |db| file_types(db, &path))
+    db::ask(files, vec![root], |db| {
+        let found = all_types(db, std::slice::from_ref(&path))?;
+        found.into_iter().next().context("the types of the module")
+    })
 }
 
-/// The types ty finds in the file at `path` of `db`.
-fn file_types(db: &SmeltTyDb, path: &SystemPathBuf) -> Result<ResolvedModuleTypes> {
-    let file = system_path_to_file(db, path).context("resolve file in ty db")?;
+/// The types ty finds in each of the files at `paths` of `db`, one program.
+fn all_types(db: &SmeltTyDb, paths: &[SystemPathBuf]) -> Result<Vec<ResolvedModuleTypes>> {
+    let mut files = Vec::with_capacity(paths.len());
+    for path in paths {
+        files.push(system_path_to_file(db, path).context("resolve file in ty db")?);
+    }
+    let flow = slots::flow_of(db, &files);
+    let modules = flow.solved(files.len()).into_iter().enumerate();
+    Ok(modules
+        .map(|(index, reaching)| {
+            let mut found = file_types(db, &flow, (&files, index));
+            found.slots = reaching;
+            found
+        })
+        .collect())
+}
+
+/// The types ty finds in the file at `index` of the program made of `files`.
+fn file_types(
+    db: &SmeltTyDb,
+    flow: &slots::Flow,
+    (files, index): (&[File], usize),
+) -> ResolvedModuleTypes {
+    let Some(&file) = files.get(index) else {
+        return ResolvedModuleTypes::default();
+    };
 
     // Since ty 0.0.10 the semantic model and the parser are keyed on the
     // program-scoped views of a file rather than the bare `File`: a
@@ -232,12 +293,21 @@ fn file_types(db: &SmeltTyDb, path: &SystemPathBuf) -> Result<ResolvedModuleType
         db,
         environment: &environment,
         model: &model,
+        reader: slots::Reader {
+            db,
+            environment: &environment,
+            model: &model,
+            files,
+            file: index,
+        },
+        flow,
+        called: HashSet::new(),
         resolved: ResolvedModuleTypes::default(),
     };
     collector.collect_stmts(&parsed.syntax().body);
     collector.collect_module_bindings(&parsed.syntax().body);
     collector.visit_body(&parsed.syntax().body);
-    Ok(collector.resolved)
+    collector.resolved
 }
 
 /// Walks a module's statements, recording `ty`-resolved return/parameter types.
@@ -253,6 +323,12 @@ struct TypeCollector<'a, 'db> {
     environment: &'a ProgramEnvironment<'db>,
     /// `ty` semantic model used to query inferred node types.
     model: &'a SemanticModel<'db>,
+    /// The file, as what says the types of its expressions.
+    reader: slots::Reader<'a, 'db>,
+    /// What reaches the abstract collections of the program.
+    flow: &'a slots::Flow,
+    /// Where the attributes stand that the module calls.
+    called: HashSet<TextRange>,
     /// Accumulated resolved return/parameter type spellings.
     resolved: ResolvedModuleTypes,
 }
@@ -290,9 +366,7 @@ impl TypeCollector<'_, '_> {
                     continue;
                 }
             };
-            if let Some(ty) = value.inferred_type(self.model)
-                && let Some(spelling) = displayable_type(self.db, self.environment, ty)
-            {
+            if let Some(spelling) = self.reader.known_spelling(self.flow, value) {
                 self.resolved
                     .module_bindings
                     .insert(stmt.start().to_u32(), spelling);
@@ -330,8 +404,7 @@ impl TypeCollector<'_, '_> {
             );
         if !says_its_type
             && !item.is_starred_expr()
-            && let Some(ty) = item.inferred_type(self.model)
-            && let Some(spelling) = displayable_type(self.db, self.environment, ty)
+            && let Some(spelling) = self.reader.known_spelling(self.flow, item)
         {
             self.resolved
                 .display_items
@@ -451,9 +524,8 @@ impl TypeCollector<'_, '_> {
         // Return type: union of the inferred types of this body's own
         // value-returning `return` statements. No such statement => `None`.
         let mut returns = FunctionReturnVisitor {
-            db: self.db,
-            environment: self.environment,
-            model: self.model,
+            reader: self.reader,
+            flow: self.flow,
             spellings: Vec::new(),
         };
         for statement in &func.body {
@@ -497,12 +569,18 @@ impl<'ast> Visitor<'ast> for TypeCollector<'_, '_> {
     fn visit_expr(&mut self, expr: &'ast Expr) {
         if let Expr::Attribute(attribute) = expr
             && attribute.ctx == ExprContext::Store
-            && let Some(ty) = expr.inferred_type(self.model)
-            && let Some(spelling) = displayable_type(self.db, self.environment, ty)
+            && let Some(spelling) = self.reader.known_spelling(self.flow, expr)
         {
             self.resolved
                 .attribute_stores
                 .insert(expr.start().to_u32(), spelling);
+        }
+        self.record_untyped_attribute(expr);
+        self.record_open_answer(expr);
+        if let Expr::Call(call) = expr
+            && let Expr::Attribute(called) = call.func.as_ref()
+        {
+            self.called.insert(called.range());
         }
         if let Expr::Call(call) = expr
             && !call.arguments.keywords.is_empty()
@@ -536,12 +614,10 @@ impl<'ast> Visitor<'ast> for TypeCollector<'_, '_> {
 /// those returns belong to the inner callable, which is recorded separately by
 /// the enclosing [`TypeCollector`].
 struct FunctionReturnVisitor<'a, 'db> {
-    /// `ty` database used to display resolved types.
-    db: &'db SmeltTyDb,
-    /// Program context a resolved `Type` is rendered against (ty 0.0.10+).
-    environment: &'a ProgramEnvironment<'db>,
-    /// `ty` semantic model used to query inferred expression types.
-    model: &'a SemanticModel<'db>,
+    /// The file, as what says the types of its expressions.
+    reader: slots::Reader<'a, 'db>,
+    /// What reaches the abstract collections of the program.
+    flow: &'a slots::Flow,
     /// Canonical spelling gathered from each `return` site, in order; `None`
     /// for a return whose value type could not be represented.
     spellings: Vec<Option<String>>,
@@ -559,10 +635,8 @@ impl<'db> FunctionReturnVisitor<'_, 'db> {
                     // A return whose value type we cannot represent (`None`)
                     // makes the whole return type unresolved; it is recorded
                     // so a partial union is never trusted.
-                    let spelling = value
-                        .inferred_type(self.model)
-                        .and_then(|ty| displayable_type(self.db, self.environment, ty));
-                    self.spellings.push(spelling);
+                    self.spellings
+                        .push(self.reader.known_spelling(self.flow, value));
                 } else {
                     self.spellings.push(Some("None".to_owned()));
                 }
@@ -669,16 +743,33 @@ fn displayable_type<'db>(
     if matches!(ty, Type::Dynamic(_) | Type::Never | Type::Divergent(_)) {
         return None;
     }
-    let spelling = spelling_with_class_paths(db, environment, ty);
-    normalize_spelling(&without_truthiness(&spelling))
+    normalize_spelling(&whole_spelling(db, environment, ty))
 }
 
-/// `spelling` without what a test of truth proved (`list[str] & ~AlwaysFalsy` after
-/// `if names:`), which says which values are left and not of what type they are.
-fn without_truthiness(spelling: &str) -> String {
-    spelling
-        .replace(" & ~AlwaysFalsy", "")
-        .replace(" & ~AlwaysTruthy", "")
+/// How `ty` displays a type, one that is no annotation included, without what a test
+/// proved the value is not.
+fn whole_spelling<'db>(
+    db: &'db SmeltTyDb,
+    environment: &ProgramEnvironment<'db>,
+    ty: Type<'db>,
+) -> String {
+    without_exclusions(&spelling_with_class_paths(db, environment, ty))
+}
+
+/// `spelling` without what a test proved a value is not (`list[str] & ~AlwaysFalsy`
+/// after `if names:`, `str & ~Literal["a"]` where it is no `"a"`), which says which
+/// values are left and not of what type they are.
+fn without_exclusions(spelling: &str) -> String {
+    let mut kept = String::with_capacity(spelling.len());
+    let mut rest = spelling;
+    while let Some((before, excluded)) = rest.split_once(" & ~") {
+        kept.push_str(before);
+        rest = excluded
+            .get(slots::end_of_part(excluded)..)
+            .unwrap_or_default();
+    }
+    kept.push_str(rest);
+    kept
 }
 
 /// `ty`'s display of a type, with each class defined in the body of another

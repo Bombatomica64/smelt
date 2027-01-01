@@ -158,6 +158,70 @@ fn a_record_is_the_same_object_at_other_type_arguments() -> TestResult {
     Ok(())
 }
 
+/// Rule: a generic record that can hold itself, directly or through another record, is
+/// seen at other type arguments by one function of the module, which its own properties
+/// call again.
+///
+/// Behaviour, against Node: a write through the wider name reaches each object behind it,
+/// one that holds itself included, and every object keeps its identity.
+#[test]
+fn a_record_that_holds_itself_is_the_same_at_other_type_arguments() -> TestResult {
+    let program = verified_program("recursive_records_at_wider_types", &[])?;
+    ensure(
+        program.contains("fn __smelt_view_record_"),
+        "the view is one function",
+    )
+}
+
+/// Rule: the records in a list of a generic record are, at other type arguments of that
+/// record, the same objects, and the list is the same list.
+#[test]
+fn the_records_of_a_list_are_the_same_at_other_type_arguments() -> TestResult {
+    verify_node_parity("recursive_lists_at_wider_types")
+}
+
+/// The same where the record holds one of the list's objects directly as well.
+#[test]
+fn a_record_in_a_list_and_a_property_is_one_object() -> TestResult {
+    verify_node_parity("records_in_lists_and_properties")
+}
+
+/// Rule: a record with a property that is no view at other type arguments is converted as
+/// a whole, and a type parameter its function does not have is erased in the types of its
+/// properties too.
+///
+/// Behaviour, against Node: what such a record holds is one object, and a record that
+/// holds its own kind is made, seen and answered by a generic function.
+#[test]
+fn a_record_with_a_union_or_a_tuple_keeps_what_it_holds() -> TestResult {
+    verify_node_parity("records_converted_whole_at_wider_types")
+}
+
+/// Rule: the functions of a record that a generic class holds are converted between the
+/// class's type arguments, where the class is seen at others, and a record or a list one
+/// gives is the same object there; a record with a list of records is converted as a
+/// whole.
+///
+/// Behaviour, against Node: the write through the wider class reaches the record and what
+/// its functions give, those get and give what the class's own type says, and every read
+/// is right.
+#[test]
+fn a_record_that_a_generic_class_holds_is_seen_through_the_class() -> TestResult {
+    verify_node_parity("records_held_by_generic_classes")
+}
+
+/// Rule: a record with a function over `I | V` has no type for it at other type
+/// arguments. A record that holds or gives one is converted as a whole where the one
+/// inside cannot be written there and nobody could tell; a class, which spells the
+/// function by how the union is stored, sees the record in place.
+///
+/// Behaviour, against Node: what is read through the wider type is right, and a write
+/// through a class reaches the record.
+#[test]
+fn a_record_with_a_function_over_an_open_union_is_reached_at_other_arguments() -> TestResult {
+    verify_node_parity("records_with_open_unions")
+}
+
 /// Rule: an optional function whose key the program looks for is converted
 /// inside the option that key is kept in.
 ///

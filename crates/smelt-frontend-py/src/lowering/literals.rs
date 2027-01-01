@@ -561,6 +561,9 @@ impl ModuleBuilder<'_> {
                     return Ok(slice);
                 }
                 let written = self.expression(&sub.value, body)?;
+                if let Some(read) = self.union_container_item(written, sub, body)? {
+                    return Ok(read);
+                }
                 if let Some(read) = self.library_item(written, sub, body)? {
                     return Ok(read);
                 }
@@ -883,7 +886,8 @@ impl ModuleBuilder<'_> {
         let empty_tuple = matches!(item, Expr::Call(call)
             if call.arguments.args.is_empty() && call.arguments.keywords.is_empty()
                 && expr_simple_name(&call.func) == Some("tuple") && !self.program_binds_name("tuple"));
-        let calls = slot.is_some_and(|wanted| self.takes_functions(wanted));
+        let is_function = matches!(item, Expr::Name(name) if !self.scope.locals.contains_key(name.id.as_str()) && self.items.get(name.id.as_str()).is_some_and(|named| matches!(self.item_ref(*named), Item::Function(_))));
+        let calls = slot.is_some_and(|wanted| self.takes_functions(wanted) || is_function && self.dynamic_slot(wanted).is_some());
         self.note_item_use(item, slot);
         let value = if displays {
             self.callable_operand(item, body, slot)?
@@ -1020,7 +1024,11 @@ impl ModuleBuilder<'_> {
             let beside_ty = Self::expr_ty(body, beside);
             let (present, ..) = smelt_hir::type_normalize::peel_optional(&self.ctx.krate.types, beside_ty);
             if self.holds_empty_placeholder(body, empty) && !self.holds_empty_placeholder(body, beside) {
-                self.settle_empty_placeholder(body, empty, present);
+                let types = match self.ctx.krate.types.get(present) {
+                    Some(Type::Union(members)) => members.as_slice(),
+                    _ => std::slice::from_ref(&present),
+                };
+                let _is_settled = types.iter().any(|&ty| self.settle_empty_placeholder(body, empty, ty));
             }
         }
     }
@@ -1663,6 +1671,9 @@ impl ModuleBuilder<'_> {
         span: Span,
         body: &mut Body,
     ) -> Result<Option<smelt_hir::ExprId>, SmeltError> {
+        if let Some(combined) = self.union_combined(op, (lhs, rhs), span, body)? {
+            return Ok(Some(combined));
+        }
         let left_ty = Self::expr_ty(body, lhs);
         let right_ty = Self::expr_ty(body, rhs);
         if !matches!(self.ctx.krate.types.get(left_ty), Some(Type::Set(_)))
@@ -1788,6 +1799,9 @@ impl ModuleBuilder<'_> {
         let (lhs, rhs) = (self.member_value(given, body), self.member_value(added, body));
         if let Some(counted) = self.py_counter_arithmetic(op, lhs, rhs, span, body) {
             return Ok(counted);
+        }
+        if let Some(made) = self.collection_operation(op, (lhs, rhs), span, body)? {
+            return Ok(made);
         }
         if let Some(dynamic) = self.dynamic_arithmetic(op, false, lhs, rhs, span, body) {
             return Ok(dynamic);
@@ -2058,6 +2072,9 @@ impl ModuleBuilder<'_> {
             && matches!(self.ctx.krate.types.get(receiver_ty), Some(Type::Union(_)))
         {
             return self.union_member_dispatch(receiver, span, body, |this, member, inner| this.attribute_expression(member, attr, inner));
+        }
+        if self.is_python_value(receiver_ty) {
+            return self.untyped_attribute(receiver, attr, body);
         }
         if let Some(read) = self.range_attribute(receiver, attr.attr.as_str(), span, body) {
             return Ok(read);
@@ -2779,13 +2796,15 @@ impl ModuleBuilder<'_> {
         None
     }
 
-    /// Whether a value of type `ty` is a list, dict or set: a mutable object
-    /// whose `is` comparison reads its identity rather than its contents.
+    /// Whether a value of type `ty` is a list, dict, set or container of
+    /// `collections`, or `None`: a mutable object whose `is` comparison reads its
+    /// identity rather than its contents.
     fn is_identity_container(&self, ty: TypeId) -> bool {
-        matches!(
-            self.ctx.krate.types.get(ty),
-            Some(Type::List(_) | Type::Dict(_, _) | Type::Set(_))
-        )
+        match self.ctx.krate.types.get(ty) {
+            Some(Type::List(_) | Type::Dict(_, _) | Type::Set(_)) => true,
+            Some(Type::Optional(present, _)) => self.is_identity_container(*present),
+            _ => self.py_collection_item_type(ty).is_some(),
+        }
     }
 
     /// Lower a comparison expression.  Only single-op, non-chained comparisons.
@@ -2808,19 +2827,28 @@ impl ModuleBuilder<'_> {
         let mut chained: Option<smelt_hir::ExprId> = None;
         for (op, comparator) in c.ops.iter().zip(c.comparators()) {
             let rhs = self.expression(comparator, body)?;
-            let comparison = if let Some(told) = self.fresh_view_compared(*op, (lhs, rhs), body)? {
-                told
-            } else {
-                let views = self.compared_views(*op, (lhs, rhs), body)?;
-                let (one, other) = self.ranges_compared(*op, views, body)?;
-                self.compare_pair(*op, one, other, span, body)?
-            };
+            let comparison = self.compare_values(*op, (lhs, rhs), span, body)?;
             chained = Some(chained.map_or(comparison, |previous| {
                 self.short_circuit(BinOp::And, previous, comparison, span, body)
             }));
             lhs = rhs;
         }
         chained.ok_or_else(|| SmeltError::unsupported(span, "a comparison needs an operator"))
+    }
+
+    /// One comparison `lhs op rhs` of two lowered operands, either of which may be
+    /// a view, a range or one of several containers.
+    fn compare_values(&mut self, op: CmpOp, (lhs, rhs): AskedPair, span: Span, body: &mut Body) -> Result<smelt_hir::ExprId, SmeltError> {
+        if let Some(told) = self.union_compared(op, (lhs, rhs), span, body)? {
+            return Ok(told);
+        }
+        if let Some(told) = self.fresh_view_compared(op, (lhs, rhs), body)? {
+            return Ok(told);
+        }
+        let views = self.compared_views(op, (lhs, rhs), body)?;
+        let ranges = self.ranges_compared(op, views, body)?;
+        let (one, other) = self.mappings_compared(op, ranges, body);
+        self.compare_pair(op, one, other, span, body)
     }
 
     /// One comparison `lhs op rhs` of two lowered operands.
@@ -3037,7 +3065,8 @@ impl ModuleBuilder<'_> {
             let held_ty = Self::local_ty(body, held);
             let found = self.union_member_dispatch(searched, span, body, |this, member, inner| {
                 let item = inner.push_expr(HirExpr { kind: ExprKind::Local(held), ty: held_ty, span });
-                this.contains_compare(item, member, span, inner, op)
+                let items = this.items_view(member, None, inner);
+                this.contains_compare(item, items, span, inner, op)
             })?;
             return Self::block_result(Some(block), found, body);
         }

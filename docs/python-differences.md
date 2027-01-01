@@ -88,6 +88,27 @@ read at the type is the same object, as in CPython, but what does not fit raises
   key and `clear()` raise `TypeError` through any other name. The dictionary is left as it was;
 - a dictionary that one name holds as a `Row` cannot be read as a second `TypedDict`: that raises `TypeError`, which names both.
 
+### An attribute stored on a value of type `Any`
+
+Listed on 2026-12-31. Fixture: `untyped_attributes_of_another_type`.
+
+The class says which attributes an instance has and of which type, and its fields have
+those types. A store by a value of type `Any` that does not fit raises, where `CPython`
+keeps what it is given:
+
+```python
+class P:
+    def __init__(self, n: int) -> None:
+        self.n = n
+
+a: Any = P(1)
+a.other = 3   # AttributeError: 'P' object has no attribute 'other' and no __dict__ for setting new attributes
+a.n = "text"  # TypeError: expected int, got str
+```
+
+The first is what `CPython` does for a class with `__slots__`. A program that declares the
+attribute, or its type as a union, stores it.
+
 ### A file in an object that no name holds
 
 Listed on 2026-12-28.

@@ -137,6 +137,7 @@ mod runtime {
     include!("runtime/http_server.rs");
     include!("runtime/identity.rs");
     include!("runtime/js_map.rs");
+    include!("runtime/seen_container.rs");
     include!("runtime/live_container.rs");
     include!("runtime/list_link.rs");
     include!("runtime/js_set.rs");

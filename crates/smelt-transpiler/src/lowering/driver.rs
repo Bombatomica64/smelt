@@ -261,6 +261,8 @@ impl SeededLowering {
             ts_facts,
             &mut self.ts,
         );
+        smelt_frontend_ts::record_replaced_classes(&typescript_sources, ts_facts, &mut self.ts);
+        smelt_frontend_ts::record_class_copies(&typescript_sources, &mut self.ts);
         let mut early = HashMap::<_, Vec<_>>::new();
         for (importer, module) in self
             .ts

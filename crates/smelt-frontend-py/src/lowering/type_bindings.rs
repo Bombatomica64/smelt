@@ -295,13 +295,30 @@ impl ModuleBuilder<'_> {
                 }
                 self.collect_type_evidence(declared_fn.return_ty, supplied_fn.return_ty, position, instantiation);
             }
+            // The items of a tuple of a written length for one of any length.
+            (Type::Class { .. }, Type::Tuple(items)) if let Some(item) = self.any_length_item(declared) => {
+                for supplied_item in items {
+                    self.collect_type_evidence(item, *supplied_item, position, instantiation);
+                }
+            }
             // A value that no arm without parameters takes is of the one arm
             // of its kind: a function given for `str | Callable[[T], bool]`.
             (Type::Union(arms), _) if !matches!(supplied_ty, Type::Union(_)) && !arms.contains(&supplied) => {
-                let is_of_kind = |arm: &&TypeId| self.ctx.krate.types.get(**arm).is_some_and(|ty| std::mem::discriminant(ty) == std::mem::discriminant(&supplied_ty));
+                let is_of_kind = |arm: &&TypeId| match (self.ctx.krate.types.get(**arm), &supplied_ty) {
+                    (Some(Type::Class { name, .. }), Type::Class { name: given, .. }) => name == given,
+                    (Some(Type::Class { .. }), Type::Tuple(_)) => self.any_length_item(**arm).is_some(),
+                    (Some(ty), _) => std::mem::discriminant(ty) == std::mem::discriminant(&supplied_ty),
+                    (None, _) => false,
+                };
                 let mut alike = arms.iter().filter(is_of_kind).copied();
-                if let (Some(arm), None) = (alike.next(), alike.next()) {
-                    self.collect_type_evidence(arm, supplied, position, instantiation);
+                if let (Some(arm), other) = (alike.next(), alike.next()) {
+                    if other.is_none() {
+                        self.collect_type_evidence(arm, supplied, position, instantiation);
+                    }
+                } else if self.is_range(supplied) {
+                    // It is given as the list of its numbers.
+                    let numbers = self.viewed_type(supplied);
+                    self.collect_type_evidence(declared, numbers, position, instantiation);
                 }
             }
             // An instance can store what a parameter of its class types, as a

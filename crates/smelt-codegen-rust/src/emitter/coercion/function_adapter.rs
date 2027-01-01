@@ -1349,6 +1349,24 @@ impl FunctionEmitter<'_> {
         let Some(Type::Function(_)) = self.mir.types.get(source_ty) else {
             return Ok(None);
         };
+        if let Some(class_value) = self.class_item_value(value, source_ty)? {
+            return Ok(Some((key, class_value)));
+        }
+        let length = self.operand_function_length(operand)?;
+        Ok(Some((
+            key,
+            self.erased_item_text(value, source_ty, length)?,
+        )))
+    }
+
+    /// The function item the closure `value` wraps, a `source_ty`, as an erased
+    /// function of JavaScript length `length`.
+    pub(in crate::emitter) fn erased_item_text(
+        &self,
+        value: smelt_mir::ClosureId,
+        source_ty: TypeId,
+        length: usize,
+    ) -> Result<String, EmitError> {
         // Everything below is rendered into a MODULE-LEVEL accessor, so it is
         // rendered with no type parameters in scope: the enclosing function may
         // be generic, but `fn __smelt_fn_value_<key>()` is not, and spelling its
@@ -1357,7 +1375,7 @@ impl FunctionEmitter<'_> {
         let hoisted = HoistedModuleItemScope::enter(self);
         // Self-contained typed wrapper that forwards to the function item by name
         // (no captures, no local reference): `::std::rc::Rc::new(move |..| func1(..))`.
-        let wrapper_text = self.closure_expr_for_type(value, source_ty)?;
+        let wrapper_text = self.item_wrapper_text(value, source_ty)?;
         // Erased forwarding closure using `smelt_callback` as the bound source.
         let inner = self.erased_rest_forwarding_closure(source_ty)?;
         // Register the source arity on the cached callable: an `Rc<dyn Fn>` cannot
@@ -1366,10 +1384,10 @@ impl FunctionEmitter<'_> {
         let body = self.carrier_format(self.carrier()?, format_args!(
             "SmeltUnknown::Function({{ let smelt_callback = {wrapper_text}; let smelt_erased_fn: ::std::rc::Rc<dyn Fn(Vec<SmeltUnknown>) -> Result<SmeltUnknown, {ERROR_BOX}>> = {inner}; {register}(&smelt_erased_fn, {length}.0); smelt_erased_fn }})",
             register = smelt_stdlib::runtime_symbols::function_length::REGISTER,
-            length = self.operand_function_length(operand)?, wrapper_text = wrapper_text.delimited(), inner = inner.delimited(),
+             wrapper_text = wrapper_text.delimited(), inner = inner.delimited(),
         ));
         drop(hoisted);
-        Ok(Some((key, body)))
+        Ok(body)
     }
 
     /// Route a typed function-item-as-value wrapper through a cached accessor.
@@ -1414,6 +1432,7 @@ impl FunctionEmitter<'_> {
         }
         let wrapper = self.closure_expr_for_type(id, dest_ty)?;
         drop(hoisted);
+        self.keep_class_item(key, id, dest_ty)?;
         let mut accessors = self
             .context
             .minted
@@ -1440,6 +1459,7 @@ impl FunctionEmitter<'_> {
         type_text: &crate::rust::RustType,
     ) -> Result<Option<String>, EmitError> {
         let wrapper = self.closure_expr_for_type(id, dest_ty)?;
+        self.keep_class_item(key, id, dest_ty)?;
         self.context
             .minted
             .function_item_generic_accessors
@@ -1521,8 +1541,10 @@ impl FunctionEmitter<'_> {
         ))
     }
 
-    /// Adapts a concrete callback to the erased JavaScript callback surface.
-    pub(super) fn rest_vector_unknown_adapter(
+    /// The typed function `operand` as the erased value it is: the callable object
+    /// it was read from, or a function that forwards to it. `None` where `operand`
+    /// has no function type.
+    pub(super) fn erased_typed_function(
         &self,
         operand: &Operand,
     ) -> Result<Option<RustExpr>, EmitError> {
@@ -1531,47 +1553,41 @@ impl FunctionEmitter<'_> {
             return Ok(None);
         };
         let function_text = self.callable_at_substituted_abi(operand)?;
-        let needs_owned_callback = matches!(
+        let is_owned = matches!(
             operand,
             Operand::Copy(place) | Operand::Move(place) if !self.is_function_parameter_place(place)?
         );
-        if needs_owned_callback {
-            // Bind the callback as `smelt_callback` and reuse the shared erased
-            // forwarding closure builder. The bound name and call shapes match
-            // the original owned-callback code, so the emitted text is identical.
-            let inner = self.erased_rest_forwarding_closure(source_ty)?;
+        if !is_owned {
+            let adapter = self.erased_callable(source, Held::Borrowed, &function_text)?;
             return Ok(Some(RustExpr::atom(format!(
-                // Bind the source ONCE, then record which callable the adapter
-                // forwards to so JavaScript `===` can see through the wrapper
-                // (`smelt_same_erased_function`). Two erasures of one closure
-                // build two adapters; without this they compare unequal.
-                // Register the source arity alongside the identity link: an
-                // `Rc<dyn Fn>` cannot carry `Function.prototype.length`, so this is
-                // the last point that knows both the arity and the allocation it
-                // belongs to. es-toolkit `rest(func)` reads `func.length` off
-                // exactly this adapter.
-                // A callback built by an arity-NARROWING adapter
-                // (`function_shape_adapter`) already recorded the
-                // full-arity erased function it forwards to; that function, not
-                // a fresh wrapper limited to the narrowed parameters, is the
-                // value's erased form.
-                "{{ let smelt_source_fn = {function_text}; let smelt_callback = smelt_source_fn.clone(); let smelt_erased_fn: ::std::rc::Rc<dyn Fn(Vec<SmeltUnknown>) -> Result<SmeltUnknown, Box<dyn std::error::Error>>> = if let Some(SmeltUnknown::Function(smelt_narrowed_fn)) = smelt_lookup_callable_object(&smelt_source_fn) {{ smelt_narrowed_fn }} else {{ {inner} }}; smelt_link_function_identity(&smelt_erased_fn, &smelt_source_fn); {register}(&smelt_erased_fn, {length}.0); {class_registration}smelt_erased_fn }}",
-                // A length recorded when the function was created is its
-                // own; the one its type implies stands in for none.
-                register = if self.context.demand().has(Need::FunctionLengths) {
-                    smelt_stdlib::runtime_symbols::function_length::REGISTER_ONCE
-                } else {
-                    smelt_stdlib::runtime_symbols::function_length::REGISTER
-                },
-                length = self.operand_function_length(operand)?,
-                class_registration = self
-                    .constructed_class_registration_expr(source.return_ty)
-                    .delimited(),
-                function_text = function_text.cloned_value().delimited(),
-                inner = inner.delimited(),
+                "SmeltUnknown::Function({})",
+                adapter.delimited()
             ))));
         }
-        self.erased_callable(source, Held::Borrowed, &function_text)
-            .map(Some)
+        let inner = self.erased_rest_forwarding_closure(source_ty)?;
+        let registration = self.constructed_class_registration_expr(source.return_ty);
+        let forward = if registration.delimited().is_empty() {
+            inner.delimited().to_owned()
+        } else {
+            format!(
+                "{{ let smelt_erased_fn: SmeltDynCallable = {inner}; {registration}smelt_erased_fn }}",
+                inner = inner.delimited(),
+                registration = registration.delimited(),
+            )
+        };
+        // An `Rc<dyn Fn>` cannot carry `Function.prototype.length`, and this is the
+        // last point that knows it. A length recorded when the function was
+        // created is its own; the one its type implies stands in for none.
+        let register = if self.context.demand().has(Need::FunctionLengths) {
+            smelt_stdlib::runtime_symbols::function_length::REGISTER_ONCE
+        } else {
+            smelt_stdlib::runtime_symbols::function_length::REGISTER
+        };
+        Ok(Some(RustExpr::atom(format!(
+            "{{ let smelt_source_fn = {function_text}; let smelt_callback = smelt_source_fn.clone(); {erase}&smelt_source_fn, |smelt_erased_fn| {register}(smelt_erased_fn, {length}.0), || {forward}) }}",
+            erase = smelt_stdlib::runtime_symbols::boundary::ERASE_FUNCTION_CALL,
+            function_text = function_text.cloned_value().delimited(),
+            length = self.operand_function_length(operand)?,
+        ))))
     }
 }
