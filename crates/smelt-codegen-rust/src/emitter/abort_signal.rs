@@ -31,7 +31,7 @@ impl FunctionEmitter<'_> {
                 .ok_or_else(|| EmitError::new(format!("abort operation `{op}` lacks an operand")))
         };
         let erased = |at: usize| match args.get(at) {
-            Some(value) => Ok(self.erase(value)?.delimited().to_string()),
+            Some(value) => Ok(self.erase(value)?.delimited().to_owned()),
             None => Ok("SmeltUnknown::Undefined".to_owned()),
         };
         let built = |name: &str, argument: String| {
@@ -53,7 +53,7 @@ impl FunctionEmitter<'_> {
             AbortOp::Aborted => built("aborted_with", erased(0)?),
             AbortOp::Timeout => {
                 let ms = self.value_at_type(given(0)?, self.type_id(Type::Float)?)?;
-                built("timeout", ms.delimited().to_string())
+                built("timeout", ms.delimited().to_owned())
             }
             AbortOp::Any => {
                 let signals = self.operand_expr(given(0)?)?.cloned_value();
