@@ -159,9 +159,15 @@ impl ModuleBuilder<'_> {
 
     /// The name of the method that the accessor half `prefix` of `key` is.
     fn accessor_method_name(&mut self, prefix: &str, key: smelt_hir::Symbol) -> smelt_hir::Symbol {
-        let key = self.ctx.krate.symbols.get(key).unwrap_or("accessor");
-        let name = smelt_hir::SynthesizedName::new(format!("{prefix}{key}"));
-        self.ctx.krate.symbols.intern_synthesized(&name)
+        let rendered = self.ctx.krate.symbols.get(key).unwrap_or("accessor");
+        let name = smelt_hir::SynthesizedName::new(format!("{prefix}{rendered}"));
+        // An untyped read finds the property by the name the source gives it.
+        let written = (self.ctx.krate.names.get(key)).map(|key| format!("{prefix}{key}"));
+        let symbol = self.ctx.krate.symbols.intern_synthesized(&name);
+        if let Some(written) = written {
+            self.ctx.krate.names.record(symbol, &written);
+        }
+        symbol
     }
 
     /// The instance methods among `elements` that declare their own type

@@ -214,7 +214,7 @@ impl IntoSmeltUnknown for SmeltHeaders {
 //~ registry), so a mutating member is observed by the holder of the concrete
 //~ value. Only the synchronous members are here; the async body readers are
 //~ not, and they keep the erased read's `undefined`.
-fn smelt_headers_host_method(object: &SmeltObject, name: &str) -> Option<SmeltUnknown> { if !object.contains_key("__smelt_headers") { return None; } if !matches!(name, "get" | "has" | "set" | "append" | "delete" | "keys" | "values" | "entries" | "getSetCookie") { return None; } let headers = <SmeltHeaders as SmeltFromUnknown>::smelt_from_unknown(SmeltUnknown::Object(object.clone())); let method = name.to_owned(); Some(SmeltUnknown::Function(::std::rc::Rc::new(move |args: Vec<SmeltUnknown>| { let arg = |index: usize| args.get(index).map_or_else(String::new, smelt_property_key); Ok(match method.as_str() { "get" => headers.get(&arg(0)).map_or(SmeltUnknown::Null, |value| SmeltUnknown::String(value.into())), "has" => SmeltUnknown::Bool(headers.has(&arg(0))), "set" => { headers.set(&arg(0), &arg(1)); SmeltUnknown::Undefined }, "append" => { headers.append(&arg(0), &arg(1)); SmeltUnknown::Undefined }, "delete" => { headers.delete(&arg(0)); SmeltUnknown::Undefined }, "keys" => SmeltUnknown::Array(headers.keys().into_iter().map(|value| SmeltUnknown::String(value.into())).collect::<Vec<_>>().into()), "values" => SmeltUnknown::Array(headers.values().into_iter().map(|value| SmeltUnknown::String(value.into())).collect::<Vec<_>>().into()), "entries" => SmeltUnknown::Array(headers.entries_sorted().into_iter().map(|(entry_name, value)| SmeltUnknown::Array(Vec::from([SmeltUnknown::String(entry_name.into()), SmeltUnknown::String(value.into())]).into())).collect::<Vec<_>>().into()), _ => SmeltUnknown::Array(headers.get_set_cookie().into_iter().map(|value| SmeltUnknown::String(value.into())).collect::<Vec<_>>().into()), }) }))) }
+fn smelt_headers_host_method(object: &SmeltObject, name: &str) -> Option<SmeltUnknown> { if !object.contains_key("__smelt_headers") { return None; } if !matches!(name, "get" | "has" | "set" | "append" | "delete" | "entries" | "getSetCookie") { return None; } let headers = <SmeltHeaders as SmeltFromUnknown>::smelt_from_unknown(SmeltUnknown::Object(object.clone())); let method = name.to_owned(); Some(SmeltUnknown::Function(::std::rc::Rc::new(move |args: Vec<SmeltUnknown>| { let arg = |index: usize| args.get(index).map_or_else(String::new, smelt_property_key); Ok(match method.as_str() { "get" => headers.get(&arg(0)).map_or(SmeltUnknown::Null, |value| SmeltUnknown::String(value.into())), "has" => SmeltUnknown::Bool(headers.has(&arg(0))), "set" => { headers.set(&arg(0), &arg(1)); SmeltUnknown::Undefined }, "append" => { headers.append(&arg(0), &arg(1)); SmeltUnknown::Undefined }, "delete" => { headers.delete(&arg(0)); SmeltUnknown::Undefined }, "entries" => SmeltUnknown::Array(headers.entries_sorted().into_iter().map(|(entry_name, value)| SmeltUnknown::Array(Vec::from([SmeltUnknown::String(entry_name.into()), SmeltUnknown::String(value.into())]).into())).collect::<Vec<_>>().into()), _ => SmeltUnknown::Array(headers.get_set_cookie().into_iter().map(|value| SmeltUnknown::String(value.into())).collect::<Vec<_>>().into()), }) }))) }
 
 /// Rebuild a header list from an erased value.
 impl SmeltFromUnknown for SmeltHeaders {
@@ -379,7 +379,7 @@ impl IntoSmeltUnknown for SmeltUrlSearchParams {
 //~ registry), so a mutating member is observed by the holder of the concrete
 //~ value. Only the synchronous members are here; the async body readers are
 //~ not, and they keep the erased read's `undefined`.
-fn smelt_url_search_params_host_method(object: &SmeltObject, name: &str) -> Option<SmeltUnknown> { if !object.contains_key("__smelt_urlsearchparams") { return None; } if !matches!(name, "get" | "getAll" | "has" | "set" | "append" | "delete" | "toString" | "keys" | "values" | "entries" | "sort") { return None; } let params = <SmeltUrlSearchParams as SmeltFromUnknown>::smelt_from_unknown(SmeltUnknown::Object(object.clone())); let method = name.to_owned(); Some(SmeltUnknown::Function(::std::rc::Rc::new(move |args: Vec<SmeltUnknown>| { let arg = |index: usize| args.get(index).map_or_else(String::new, smelt_property_key); Ok(match method.as_str() { "get" => params.get(&arg(0)).map_or(SmeltUnknown::Null, |value| SmeltUnknown::String(value.into())), "getAll" => SmeltUnknown::Array(params.get_all(&arg(0)).into_iter().map(|value| SmeltUnknown::String(value.into())).collect::<Vec<_>>().into()), "has" => SmeltUnknown::Bool(params.has(&arg(0))), "set" => { params.set(&arg(0), &arg(1)); SmeltUnknown::Undefined }, "append" => { params.append(&arg(0), &arg(1)); SmeltUnknown::Undefined }, "delete" => { params.delete(&arg(0)); SmeltUnknown::Undefined }, "toString" => SmeltUnknown::String(params.to_text().into()), "keys" => SmeltUnknown::Array(params.keys().into_iter().map(|value| SmeltUnknown::String(value.into())).collect::<Vec<_>>().into()), "values" => SmeltUnknown::Array(params.values().into_iter().map(|value| SmeltUnknown::String(value.into())).collect::<Vec<_>>().into()), "entries" => SmeltUnknown::Array(params.entries_in_order().into_iter().map(|(entry_name, value)| SmeltUnknown::Array(Vec::from([SmeltUnknown::String(entry_name.into()), SmeltUnknown::String(value.into())]).into())).collect::<Vec<_>>().into()), _ => { params.sort(); SmeltUnknown::Undefined }, }) }))) }
+fn smelt_url_search_params_host_method(object: &SmeltObject, name: &str) -> Option<SmeltUnknown> { if !object.contains_key("__smelt_urlsearchparams") { return None; } if !matches!(name, "get" | "getAll" | "has" | "set" | "append" | "delete" | "toString" | "entries" | "sort") { return None; } let params = <SmeltUrlSearchParams as SmeltFromUnknown>::smelt_from_unknown(SmeltUnknown::Object(object.clone())); let method = name.to_owned(); Some(SmeltUnknown::Function(::std::rc::Rc::new(move |args: Vec<SmeltUnknown>| { let arg = |index: usize| args.get(index).map_or_else(String::new, smelt_property_key); Ok(match method.as_str() { "get" => params.get(&arg(0)).map_or(SmeltUnknown::Null, |value| SmeltUnknown::String(value.into())), "getAll" => SmeltUnknown::Array(params.get_all(&arg(0)).into_iter().map(|value| SmeltUnknown::String(value.into())).collect::<Vec<_>>().into()), "has" => SmeltUnknown::Bool(params.has(&arg(0))), "set" => { params.set(&arg(0), &arg(1)); SmeltUnknown::Undefined }, "append" => { params.append(&arg(0), &arg(1)); SmeltUnknown::Undefined }, "delete" => { params.delete(&arg(0)); SmeltUnknown::Undefined }, "toString" => SmeltUnknown::String(params.to_text().into()), "entries" => SmeltUnknown::Array(params.entries_in_order().into_iter().map(|(entry_name, value)| SmeltUnknown::Array(Vec::from([SmeltUnknown::String(entry_name.into()), SmeltUnknown::String(value.into())]).into())).collect::<Vec<_>>().into()), _ => { params.sort(); SmeltUnknown::Undefined }, }) }))) }
 
 /// Rebuild a parameter list from an erased value.
 impl SmeltFromUnknown for SmeltUrlSearchParams {
@@ -486,6 +486,10 @@ impl SmeltBody {
         if !source.is_empty() { source.used.set(true); }
         Self { id: smelt_next_object_id(), payload: ::std::rc::Rc::clone(&source.payload), used: ::std::rc::Rc::new(::std::cell::Cell::new(false)), content_type: source.content_type.clone() }
     }
+    //~ The body a constructor makes of a stream: the same one, which implies
+    //~ no content type, whatever the holder it was read off had.
+    /// This body as the stream it is handed on as.
+    pub fn handed_on(&self) -> Self { Self { content_type: None, ..self.clone() } }
     //~ Wrap a payload, unused, with a fresh identity.
     fn from_payload(payload: SmeltBodyPayload) -> Self { Self { id: smelt_next_object_id(), payload: ::std::rc::Rc::new(::std::cell::RefCell::new(payload)), used: ::std::rc::Rc::new(::std::cell::Cell::new(false)), content_type: None } }
     //~ JS reference identity of this body.
@@ -694,7 +698,7 @@ impl IntoSmeltUnknown for SmeltResponse {
         //~ recovered from the origin and never reads it.
         let smelt_host_origin = self.clone();
         let smelt_id = self.id;
-        smelt_with_host_origin(SmeltUnknown::Object(SmeltObject::lazy_with_id(smelt_id, move || { let body_text = String::from_utf8_lossy(&self.body.peek_bytes()).into_owned(); Vec::from([("__smelt_response".to_owned(), SmeltUnknown::Bool(true)), ("status".to_owned(), SmeltUnknown::Number(self.status)), ("statusText".to_owned(), SmeltUnknown::String(self.status_text.into())), ("ok".to_owned(), SmeltUnknown::Bool(self.status >= 200.0 && self.status <= 299.0)), ("headers".to_owned(), self.headers.into_smelt_unknown()), ("body".to_owned(), SmeltUnknown::String(body_text.into()))]) })), smelt_host_origin)
+        smelt_with_host_origin(SmeltUnknown::Object(SmeltObject::lazy_with_id(smelt_id, move || { let body = if self.body.is_empty() { SmeltUnknown::Null } else { self.body.into_smelt_unknown() }; Vec::from([("__smelt_response".to_owned(), SmeltUnknown::Bool(true)), ("status".to_owned(), SmeltUnknown::Number(self.status)), ("statusText".to_owned(), SmeltUnknown::String(self.status_text.into())), ("ok".to_owned(), SmeltUnknown::Bool(self.status >= 200.0 && self.status <= 299.0)), ("headers".to_owned(), self.headers.into_smelt_unknown()), ("body".to_owned(), body)]) })), smelt_host_origin)
     }
 }
 
@@ -710,7 +714,7 @@ impl SmeltFromUnknown for SmeltResponse {
         let status = match map.get("status") { Some(SmeltUnknown::Number(status)) => status, _ => 200.0 };
         let status_text = match map.get("statusText") { Some(SmeltUnknown::String(text)) => text.to_string(), _ => String::new() };
         let headers = map.get("headers").map_or_else(SmeltHeaders::new, SmeltHeaders::smelt_from_unknown);
-        let body = match map.get("body") { Some(SmeltUnknown::String(text)) if !text.is_empty() => SmeltBody::from_text(&text.to_string()), _ => SmeltBody::empty() };
+        let body = match map.get("body") { Some(SmeltUnknown::String(text)) if !text.is_empty() => SmeltBody::from_text(&text.to_string()), Some(body) => SmeltBody::smelt_from_unknown(body), None => SmeltBody::empty() };
         Self::from_parts(status, status_text, headers, body)
     }
 }
@@ -942,7 +946,7 @@ impl IntoSmeltUnknown for SmeltRequest {
         //~ Built on first use, as the response's record is.
         let smelt_host_origin = self.clone();
         let smelt_id = self.id;
-        smelt_with_host_origin(SmeltUnknown::Object(SmeltObject::lazy_with_id(smelt_id, move || { let body_text = String::from_utf8_lossy(&self.body.peek_bytes()).into_owned(); Vec::from([("__smelt_request".to_owned(), SmeltUnknown::Bool(true)), ("url".to_owned(), SmeltUnknown::String(self.url.into())), ("method".to_owned(), SmeltUnknown::String(self.method.into())), ("headers".to_owned(), self.headers.into_smelt_unknown()), ("body".to_owned(), SmeltUnknown::String(body_text.into()))]) })), smelt_host_origin)
+        smelt_with_host_origin(SmeltUnknown::Object(SmeltObject::lazy_with_id(smelt_id, move || { let body = if self.body.is_empty() { SmeltUnknown::Null } else { self.body.into_smelt_unknown() }; Vec::from([("__smelt_request".to_owned(), SmeltUnknown::Bool(true)), ("url".to_owned(), SmeltUnknown::String(self.url.into())), ("method".to_owned(), SmeltUnknown::String(self.method.into())), ("headers".to_owned(), self.headers.into_smelt_unknown()), ("body".to_owned(), body)]) })), smelt_host_origin)
     }
 }
 
@@ -959,7 +963,7 @@ impl SmeltFromUnknown for SmeltRequest {
         let url = match map.get("url") { Some(SmeltUnknown::String(url)) => url.to_string(), _ => "about:blank".to_owned() };
         let method = match map.get("method") { Some(SmeltUnknown::String(method)) => method.to_string(), _ => "GET".to_owned() };
         let headers = map.get("headers").map_or_else(SmeltHeaders::new, SmeltHeaders::smelt_from_unknown);
-        let body = match map.get("body") { Some(SmeltUnknown::String(text)) if !text.is_empty() => SmeltBody::from_text(&text.to_string()), _ => SmeltBody::empty() };
+        let body = match map.get("body") { Some(SmeltUnknown::String(text)) if !text.is_empty() => SmeltBody::from_text(&text.to_string()), Some(body) => SmeltBody::smelt_from_unknown(body), None => SmeltBody::empty() };
         Self::from_parts(&url, method, headers, body)
     }
 }

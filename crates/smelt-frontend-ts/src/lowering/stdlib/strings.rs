@@ -440,15 +440,7 @@ impl ModuleBuilder<'_> {
                     span: this.span(member.object.span().start, member.object.span().end),
                 });
             }
-            let needle_ty = Self::expr_ty(body, needle);
-            if this.is_string_compatible_type(needle_ty) || this.type_contains_unknown(needle_ty)
-            {
-                needle = body.push_expr(Expr {
-                    kind: ExprKind::TypeAssert { value: needle },
-                    ty: string_ty,
-                    span: this.span(needle_argument.span().start, needle_argument.span().end),
-                });
-            }
+            needle = this.text_argument(needle, needle_argument.span(), body);
             if this.ctx.krate.types.get(Self::expr_ty(body, haystack)) != Some(&Type::String)
                 || this.ctx.krate.types.get(Self::expr_ty(body, needle)) != Some(&Type::String)
             {
@@ -548,6 +540,7 @@ impl ModuleBuilder<'_> {
             ));
         };
         let needle = self.argument(needle_argument, body)?;
+        let needle = self.text_argument(needle, needle_argument.span(), body);
         let from_index = if let Some(from_index_argument) = call.arguments.get(1) {
             let from_index = self.argument(from_index_argument, body)?;
             if !self.slice_index_type_is_number(Self::expr_ty(body, from_index)) {
@@ -775,6 +768,32 @@ impl ModuleBuilder<'_> {
             ty,
             span: self.span(call.span.start, call.span.end),
         })))
+    }
+
+    /// `value`, the argument at `at` of a method that reads it as text (`needle` of
+    /// `text.includes(needle)`), as the string the method sees: what `String(value)`
+    /// gives. A value the checker knows to be a string needs no conversion.
+    fn text_argument(
+        &mut self,
+        value: smelt_hir::ExprId,
+        at: oxc::span::Span,
+        body: &mut Body,
+    ) -> smelt_hir::ExprId {
+        let ty = Self::expr_ty(body, value);
+        let span = self.span(at.start, at.end);
+        let string_ty = self.ctx.krate.types.intern(Type::String);
+        if ty != string_ty && self.checker_types_as_string(at.start, at.end) {
+            return body.push_expr(Expr {
+                kind: ExprKind::TypeAssert { value },
+                ty: string_ty,
+                span,
+            });
+        }
+        if ty == string_ty || !self.primitive_cast_accepts_operand(PrimitiveCastOp::ToString, ty) {
+            return value;
+        }
+        let converted = self.string_conversion_operand(value, at.start, at.end, body);
+        self.text_of(converted, span, body)
     }
 
     /// Coerce a padding operand (receiver or pad string) to `Type::String`.
@@ -1425,20 +1444,7 @@ impl ModuleBuilder<'_> {
                 span: self.span(member.object.span().start, member.object.span().end),
             });
         }
-        let needle_ty = Self::expr_ty(body, needle);
-        // A needle typed by a parameter bounded by `string` (`substr extends
-        // string`) is a string, as the haystack's rule above already says.
-        if self.ctx.krate.types.get(needle_ty) != Some(&Type::String)
-            && (self.type_contains_unknown(needle_ty)
-                || self.erased_or_union_surface(needle_ty)
-                || self.is_string_compatible_type(needle_ty))
-        {
-            needle = body.push_expr(Expr {
-                kind: ExprKind::TypeAssert { value: needle },
-                ty: string_ty,
-                span: self.span(needle_argument.span().start, needle_argument.span().end),
-            });
-        }
+        needle = self.text_argument(needle, needle_argument.span(), body);
         let coerced_haystack_ty = Self::expr_ty(body, haystack);
         let coerced_needle_ty = Self::expr_ty(body, needle);
         if self.ctx.krate.types.get(coerced_haystack_ty) != Some(&Type::String)

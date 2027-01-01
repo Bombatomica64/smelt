@@ -1,0 +1,27 @@
+a 1 true
+s s true
+0 5 true
+8 7 false
+n 1 true
+a 1 true
+b 2 true
+x 1 true
+y 2 true
+x 3 true
+live x 1
+live x 3
+true
+a 1
+b 2
+a 1
+b 2
+[ [ 'n', '1' ] ] [ 'x', 'x' ] [ '1', '2' ]
+function function [ 'x', '1' ]
+a=1&b=2
+x=1, 2
+a=1&b=2
+
+n=5
+[1,2,"x"] 1
+fulfilled,rejected
+bad

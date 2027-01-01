@@ -967,7 +967,7 @@ impl FunctionEmitter<'_> {
                 let list = self.collected_arguments(argument, wanted, (from, element), scope)?;
                 self.list_at_param(argument, list, element, scope)?
             }
-            ArgumentSource::Missing => self.default_value(param)?,
+            ArgumentSource::Missing => self.missing_argument_value(param)?,
         };
         // A borrowed temporary lives to the end of the call it is an argument of.
         Ok(match argument.passing {

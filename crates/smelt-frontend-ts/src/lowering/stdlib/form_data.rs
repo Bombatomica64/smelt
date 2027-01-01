@@ -227,7 +227,10 @@ impl ModuleBuilder<'_> {
     }
 
     /// Return the exact source result type of a form operation.
-    fn form_data_op_result_type(&mut self, op: smelt_hir::FormDataOp) -> smelt_hir::TypeId {
+    pub(in crate::lowering) fn form_data_op_result_type(
+        &mut self,
+        op: smelt_hir::FormDataOp,
+    ) -> smelt_hir::TypeId {
         use smelt_hir::FormDataOp as Op;
         let value_ty = self.form_data_value_type();
         let string_ty = self.ctx.krate.types.intern(Type::String);

@@ -1041,17 +1041,44 @@ impl FunctionEmitter<'_> {
         if self.context.demand().has(Need::BoxedPrimitives) {
             list_text = RustExpr::chain(format!("smelt_out_of_box({})", list_text.delimited()));
         }
-        let start_text = start.map_or_else(
-            || Ok(RustExpr::chain("0.0")),
-            |operand| self.value_at_type(operand, float_ty),
-        )?;
-        let end_text = end.map_or_else(
-            || Ok("None::<f64>".to_owned()),
-            |operand| {
-                self.value_at_type(operand, float_ty)
-                    .map(|text| format!("Some({text})", text = text.delimited()))
+        // JavaScript takes any value as a bound, by the number it is.
+        let bound = |operand: &Operand| -> Result<Option<RustExpr>, EmitError> {
+            let bound_ty = self.operand_ty(operand)?;
+            if matches!(self.mir.types.get(bound_ty), Some(Type::Int | Type::Float)) {
+                return Ok(None);
+            }
+            self.erase(operand).map(Some)
+        };
+        let start_text = match start {
+            None => RustExpr::chain("0.0"),
+            Some(operand) => match bound(operand)? {
+                None => self.value_at_type(operand, float_ty)?,
+                Some(erased) => RustExpr::chain(self.carrier_format(
+                    self.carrier()?,
+                    format_args!(
+                        "smelt_unknown_to_number({})",
+                        erased.looked_at().delimited()
+                    ),
+                )),
             },
-        )?;
+        };
+        let end_text = match end {
+            None => "None::<f64>".to_owned(),
+            Some(operand) => match bound(operand)? {
+                None => format!(
+                    "Some({})",
+                    self.value_at_type(operand, float_ty)?.delimited()
+                ),
+                // `slice(1, undefined)` is `slice(1)`, and only the value says so.
+                Some(erased) => self.carrier_format(
+                    self.carrier()?,
+                    format_args!(
+                        "Some({}).filter(|smelt_end| !matches!(smelt_end, SmeltUnknown::Undefined)).map(|smelt_end| smelt_unknown_to_number(&smelt_end))",
+                        erased.delimited(),
+                    ),
+                ),
+            },
+        };
         if self.has_dynamic_shape(dest_ty) {
             // Tag-preserving erased slice: an array receiver yields a fresh
             // `SmeltUnknown::Array` (JS `Array.prototype.slice` returns a new

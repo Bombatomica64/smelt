@@ -1590,7 +1590,11 @@ impl FunctionEmitter<'_> {
             // rest of `const { strict, ...rest } = options` was empty once
             // `type Options = { .. }` became a struct.
             let source_is_unknown_like = self.renders_erased(dict_ty)?;
-            let source_is_record = matches!(self.mir.types.get(dict_ty), Some(Type::Class { .. }));
+            // So does a union of such types, each arm by its own.
+            let source_is_record = matches!(
+                self.mir.types.get(dict_ty),
+                Some(Type::Class { .. } | Type::Union(_))
+            );
             if (source_is_unknown_like || source_is_record)
                 && matches!(
                     self.mir.types.get(dest_ty),
@@ -1624,7 +1628,10 @@ impl FunctionEmitter<'_> {
                     erased = erased.tight()
                 )));
             }
-            return Err(EmitError::new("dict copy receiver must be a dict"));
+            return Err(EmitError::new(format!(
+                "dict copy receiver must be a dict, not {}",
+                self.rendered_type(dict_ty)?
+            )));
         }
         if dest_ty != dict_ty {
             return Err(EmitError::new(

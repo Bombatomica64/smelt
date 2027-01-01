@@ -267,11 +267,16 @@ impl ModuleBuilder<'_> {
     ) -> Result<(Vec<smelt_hir::ExprId>, smelt_hir::TypeId), SmeltError> {
         let list = self.argument(argument, body)?;
         let list_ty = self.type_param_constraint_or_self(Self::expr_ty(body, list));
-        let Some(Type::List(item_ty)) = self.ctx.krate.types.get(list_ty).cloned() else {
-            return Err(SmeltError::unsupported(
-                self.span(argument.span().start, argument.span().end),
-                "Promise combinators require an array of Promise<T> values",
-            ));
+        let item_ty = match self.ctx.krate.types.get(list_ty) {
+            Some(Type::List(item_ty)) => *item_ty,
+            // An untyped list has untyped entries.
+            Some(Type::Unknown) => list_ty,
+            _ => {
+                return Err(SmeltError::unsupported(
+                    self.span(argument.span().start, argument.span().end),
+                    "Promise combinators require an array of Promise<T> values",
+                ));
+            }
         };
         let (list, output_item_ty) = if let Some(output_item_ty) = self.future_inner_type(item_ty) {
             (list, output_item_ty)

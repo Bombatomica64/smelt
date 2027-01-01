@@ -2387,7 +2387,7 @@ impl ModuleBuilder<'_> {
             });
         let hints = match &constructor_params {
             Some(params) => params.iter().copied().map(Some).collect::<Vec<_>>(),
-            None => self.pending_constructor_hints(owner, new_expr)?.0,
+            None => self.pending_constructor_hints(owner, new_expr, None)?.0,
         };
         let params = self.constructor_params(owner, 1);
         let mut source_args =

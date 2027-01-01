@@ -1148,6 +1148,15 @@ impl ModuleBuilder<'_> {
         body: &mut Body,
     ) -> Result<smelt_hir::ExprId, SmeltError> {
         let index = self.argument(argument, body)?;
+        if self.ctx.krate.types.get(Self::expr_ty(body, index)) == Some(&Type::UNDEFINED) {
+            // `slice(1, undefined)` is `slice(1)`.
+            let number = self.ctx.krate.types.intern(Type::Float);
+            return Ok(body.push_expr(Expr {
+                kind: ExprKind::TypeAssert { value: index },
+                ty: self.optional_chain_result_type(number),
+                span: self.span(argument.span().start, argument.span().end),
+            }));
+        }
         if !self.slice_index_type_is_number(Self::expr_ty(body, index)) {
             return Err(SmeltError::unsupported(
                 self.span(argument.span().start, argument.span().end),

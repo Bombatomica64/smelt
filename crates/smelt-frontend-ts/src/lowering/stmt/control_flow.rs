@@ -1196,23 +1196,10 @@ impl ModuleBuilder<'_> {
         if let Some(view) = self.match_array_view(iter, span, body) {
             return view;
         }
-        // A `Headers` iterates its `[name, value]` entries (its default
-        // iterator IS `entries()`), typed as the method is. Asked before the
-        // `Type::Class` arm below, which asserted the modeled value into an
-        // erased list: Hono's `for (const [k, v] of new Headers(init))` in
-        // `Context#newResponse` then panicked "unknown is not iterable" on the
-        // erased record.
-        if self.is_modeled_class(iter_ty, smelt_stdlib::StdlibClass::Headers) {
-            let ty = self.headers_op_result_type(smelt_hir::HeadersOp::Entries);
-            return body.push_expr(Expr {
-                kind: ExprKind::HeadersOp {
-                    op: smelt_hir::HeadersOp::Entries,
-                    headers: iter,
-                    args: Vec::new(),
-                },
-                ty,
-                span,
-            });
+        // Asked before the `Type::Class` arm below, which asserts a modeled value into
+        // an erased list.
+        if let Some(entries) = self.host_collection_entries(iter, span, body) {
+            return entries;
         }
         match self.ctx.krate.types.get(iter_ty).cloned() {
             Some(Type::Set(item_ty)) => {

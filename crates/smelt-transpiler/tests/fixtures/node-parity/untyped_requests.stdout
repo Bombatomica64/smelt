@@ -1,0 +1,18 @@
+POST 1
+PUT 2
+404 3 no
+200 GET
+201 3
+200 202
+null text/plain;charset=UTF-8 null application/x-www-form-urlencoded;charset=UTF-8 null
+true true
+null 204 true
+text/plain;charset=UTF-8 b x
+null y
+5 text/plain;charset=UTF-8
+true text/plain;charset=UTF-8
+[object Object] text/plain;charset=UTF-8
+1,2 text/plain;charset=UTF-8
+hi true
+false 1 true 203
+plain

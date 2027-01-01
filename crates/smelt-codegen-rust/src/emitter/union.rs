@@ -776,6 +776,11 @@ impl FunctionEmitter<'_> {
                 // `Response | Promise<Response>` result). The future-to-future
                 // coercion re-types the awaited output once the arm is chosen.
                 | (Some(Type::Future(_)), Some(Type::Future(_)))
+        ) || matches!(
+            // Two tuples of one length: a place of the value may say less than that
+            // of the arm, as `[any, P][]` does of `[T, P][]`.
+            (self.mir.types.get(source), self.mir.types.get(member)),
+            (Some(Type::Tuple(from)), Some(Type::Tuple(into))) if from.len() == into.len()
         )
     }
 
