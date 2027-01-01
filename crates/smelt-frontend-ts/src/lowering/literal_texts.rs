@@ -369,11 +369,11 @@ impl<'facts> Stated<'facts> {
     /// The texts of the type `id`, if it is a string literal or the names of the
     /// properties of a type parameter.
     fn texts_of(&mut self, id: TsTypeId) -> Option<Vec<String>> {
-        let named = match &self.facts.types.get(id)?.kind {
+        let object = match &self.facts.types.get(id)?.kind {
             TsTypeKind::Deferred(TsDeferredKind::Index(of)) => &self.facts.types.get(*of)?.kind,
             _ => return text_of(self.facts, id).map(|text| vec![text]),
         };
-        let TsTypeKind::TypeParameter { name, .. } = named else {
+        let TsTypeKind::TypeParameter { name, .. } = object else {
             return None;
         };
         let names = (self.keys)(name, self.bounded)?;

@@ -77,6 +77,12 @@ enum Given {
     Unknown,
 }
 
+/// The position of an argument to test, and the names it is tested for.
+type Tested = (usize, Vec<String>);
+
+/// A block whose contents moved, and the one that has them now.
+type Moved = (BlockId, BlockId);
+
 /// A call to change.
 struct Call {
     /// The body it is in.
@@ -87,7 +93,7 @@ struct Call {
     declared: Declared,
     /// The arguments to test, by their positions. None where the call is of the
     /// declaration, whatever they are.
-    tested: Option<Vec<(usize, Vec<String>)>>,
+    tested: Option<Vec<Tested>>,
     /// Whether what the declaration answers is read as the type the call was lowered for.
     is_claimed: bool,
 }
@@ -114,7 +120,7 @@ pub(in crate::lower) fn test_keys(
         flag: mir.types.intern(Type::Bool),
     };
     // Where the end of a block is now that changing a call moved it: the next call, perhaps.
-    let mut moved: HashMap<(BodyOwner, BlockId), BlockId> = HashMap::new();
+    let mut moved = HashMap::new();
     for mut call in calls {
         let Some((locals, blocks)) = body_mut(mir, call.owner) else {
             continue;
@@ -292,7 +298,7 @@ fn change_call(
     blocks: &mut Vec<BasicBlock>,
     call: &Call,
     kinds: Kinds,
-) -> Result<Option<(BlockId, BlockId)>, String> {
+) -> Result<Option<Moved>, String> {
     let (function, type_args) = &call.declared;
     let declaration = Callee::Static(*function, type_args.clone());
     let block = blocks

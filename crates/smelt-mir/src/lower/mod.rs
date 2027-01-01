@@ -607,10 +607,10 @@ fn declared_answers(
             let smelt_hir::Item::Function(function) = item else {
                 return None;
             };
-            let texts = match function.body {
-                Some(body) => noted.at(body, function.span),
-                None => noted.declared(function.span),
-            }?;
+            let texts = function.body.map_or_else(
+                || noted.declared(function.span),
+                |body| noted.at(body, function.span),
+            )?;
             let answer = if function.is_async {
                 let (_, settled) = texts.inside.iter().find(|(part, _)| *part == 0)?;
                 settled
