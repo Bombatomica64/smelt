@@ -809,10 +809,16 @@ impl Plan {
         if candidates.locals.is_empty() {
             return nothing;
         }
-        let analysis = prepared.analysis(blocks, &solution.entry);
-        let (mut hulls, mut forms) = analysis.definition_hulls(&solution.states, definitions, None);
-        let counted = counters::settle(body, types, prepared, &analysis, &solution.states, &hulls);
-        let analysis = analysis.under(counted.as_ref().map(|found| &found.caps));
+        let uncapped = prepared.analysis(blocks, &solution.entry);
+        let (mut hulls, mut forms) = uncapped.definition_hulls(&solution.states, definitions, None);
+        let counted = {
+            let unbounded = counters::Unbounded {
+                states: &solution.states,
+                hulls: &hulls,
+            };
+            counters::settle(body, types, prepared, &uncapped, &unbounded)
+        };
+        let analysis = uncapped.under(counted.as_ref().map(|found| &found.caps));
         let states = counted
             .as_ref()
             .map_or(&solution.states, |found| &found.states);
@@ -1321,7 +1327,7 @@ struct Analysis<'body> {
 
 impl Analysis<'_> {
     /// The same analysis, where `caps` bound the counters.
-    fn under<'caps>(&'caps self, caps: Option<&'caps Caps>) -> Analysis<'caps> {
+    const fn under<'caps>(&'caps self, caps: Option<&'caps Caps>) -> Analysis<'caps> {
         Analysis { caps, ..*self }
     }
 
@@ -1378,12 +1384,11 @@ impl Analysis<'_> {
             let mut changed = false;
             for &block in &order {
                 let incoming = self.incoming_state(block, &entry_states, predecessors_of(block));
-                let next = if round >= WIDEN_AFTER {
+                let next = self.confined(if round >= WIDEN_AFTER {
                     widen_state(&entry_states[block], &incoming, self.thresholds)
                 } else {
                     join_state(&entry_states[block], &incoming)
-                };
-                let next = self.confined(next);
+                });
                 if next != entry_states[block] {
                     entry_states[block] = next;
                     changed = true;
@@ -1808,11 +1813,12 @@ impl Analysis<'_> {
                     self.advance(earlier, &mut known, related);
                 }
                 swept = statement;
-                let mut state = self.values_at(&known, related);
-                self.before(&statements[statement], &mut state);
-                values[position][ordinal] = Some(match &statements[statement] {
+                let stop = &statements[statement];
+                let mut operands = self.values_at(&known, related);
+                self.before(stop, &mut operands);
+                values[position][ordinal] = Some(match stop {
                     Statement::Assign { value, .. } | Statement::AssignPlace { value, .. } => {
-                        self.evaluate(value, &state).map(|(result, form)| {
+                        self.evaluate(value, &operands).map(|(result, form)| {
                             forms.insert(Definition { block, statement }, form);
                             result
                         })

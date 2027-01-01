@@ -27,9 +27,12 @@ fn items<'case>(value: &'case Value, key: &str) -> &'case [Value] {
         .map_or(&[], Vec::as_slice)
 }
 
+/// What a step adds, and how often it runs.
+type Stretch = (Range, i128);
+
 /// What the rule answers for `case`.
 fn answer(case: &Value) -> Option<Range> {
-    let steps: Option<Vec<(Range, i128)>> = items(case, "steps")
+    let steps: Option<Vec<Stretch>> = items(case, "steps")
         .iter()
         .map(|step| {
             let clocks = items(step, "clocks").iter();
@@ -68,6 +71,16 @@ fn counter(statements: &str) -> Result<String, String> {
         .find_map(|line| line.split_once(" user c: "))
         .map(|(_, ty)| ty.trim().to_owned())
         .ok_or_else(|| format!("no counter in:\n{body}"))
+}
+
+/// Fails unless [`counter`] finds `ty` for `statements`.
+fn expect_counter(statements: &str, ty: &str) -> Result<(), String> {
+    let found = counter(statements)?;
+    if found == ty {
+        Ok(())
+    } else {
+        Err(format!("`{statements}`: {found}, not {ty}"))
+    }
 }
 
 #[test]
@@ -133,7 +146,7 @@ fn counters_that_their_loops_bound_are_integers() -> Result<(), String> {
             "usize",
         ),
     ] {
-        assert_eq!(counter(statements)?, ty, "{statements}");
+        expect_counter(statements, ty)?;
     }
     Ok(())
 }
@@ -162,7 +175,7 @@ fn counters_that_no_loop_bounds_stay_numbers() -> Result<(), String> {
         // The handler skips the step of the clock.
         "let c = 0; let i = 0; while (i < 9) { c++; try { risky(c); i++; } catch { } } return c;",
     ] {
-        assert_eq!(counter(statements)?, "Float", "{statements}");
+        expect_counter(statements, "Float")?;
     }
     Ok(())
 }

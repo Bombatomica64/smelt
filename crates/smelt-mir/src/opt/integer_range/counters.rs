@@ -43,6 +43,10 @@ use crate::{BasicBlock, Constant, LocalId, Operand, Place, Rvalue, Statement, Te
 /// Sets of caps tried. Each can bound the clock of another counter.
 const MAX_ROUNDS: usize = 3;
 
+/// What each local that a counter steps by adds: the local, and whether it is taken
+/// away.
+type Amounts = HashMap<(LocalId, bool), Range>;
+
 /// The counters of a body that are bounded by their steps.
 #[derive(Debug, Default)]
 pub(super) struct Caps {
@@ -56,7 +60,7 @@ struct Cap {
     /// The range of all its values.
     range: Range,
     /// What each local it steps by adds, as [`Step::by`] has it.
-    steps: HashMap<(LocalId, bool), Range>,
+    steps: Amounts,
 }
 
 /// `counter = counter + amount`, or `- amount`.
@@ -75,10 +79,12 @@ impl<'body> Step<'body> {
             return None;
         };
         let is_dest = |operand: &Operand| operand.local() == Some(dest);
-        let amount = match op {
-            BinOp::Add | BinOp::Sub if is_dest(lhs) => rhs,
-            BinOp::Add if is_dest(rhs) => lhs,
-            _ => return None,
+        let amount = if matches!(op, BinOp::Add | BinOp::Sub) && is_dest(lhs) {
+            rhs
+        } else if *op == BinOp::Add && is_dest(rhs) {
+            lhs
+        } else {
+            return None;
         };
         (!is_dest(amount)).then_some(Self {
             amount,
@@ -176,6 +182,14 @@ fn restrict(analysis: &Analysis<'_>, values: &mut [Option<Value>], local: LocalI
     }
 }
 
+/// What the analysis finds before any counter is bounded.
+pub(super) struct Unbounded<'found> {
+    /// The state on entry to each block.
+    pub(super) states: &'found [State],
+    /// Per local, the range of all its definitions.
+    pub(super) hulls: &'found Hulls,
+}
+
 /// What [`settle`] concludes.
 pub(super) struct Settled {
     /// The counters it bounds.
@@ -184,22 +198,26 @@ pub(super) struct Settled {
     pub(super) states: Vec<State>,
 }
 
-/// Bounds the counters of a body that `hulls` has no end for. `None` when there is
+/// Bounds the counters of a body that `unbounded` has no end for. `None` when there is
 /// none.
 pub(super) fn settle(
     body: &BodyMut<'_>,
     types: &TypeInterner,
     prepared: &Prepared,
     analysis: &Analysis<'_>,
-    states: &[State],
-    hulls: &Hulls,
+    unbounded: &Unbounded<'_>,
 ) -> Option<Settled> {
     let mut waiting: Vec<LocalId> = prepared
         .candidates
         .locals
         .iter()
         .copied()
-        .filter(|local| !hulls.get(local).is_some_and(|hull| hull.is_bounded()))
+        .filter(|local| {
+            !unbounded
+                .hulls
+                .get(local)
+                .is_some_and(|hull| hull.is_bounded())
+        })
         .filter(|local| {
             let sites = prepared.definitions.get(local).into_iter().flatten();
             sites
@@ -222,7 +240,9 @@ pub(super) fn settle(
                 types,
                 prepared,
                 analysis: &analysis.under(caps),
-                states: settled.as_ref().map_or(states, |earlier| &earlier.states),
+                states: settled
+                    .as_ref()
+                    .map_or(unbounded.states, |earlier| &earlier.states),
                 shape: &shape,
                 escaping: &escaping,
             };
@@ -503,8 +523,7 @@ impl Counted<'_> {
         else {
             return None;
         };
-        let cond = cond.local()?;
-        let (at, value) = last_assigned(&data.statements, cond)?;
+        let (at, value) = last_assigned(&data.statements, cond.local()?)?;
         let Rvalue::Binary {
             op: BinOp::Lt,
             lhs,
@@ -545,7 +564,7 @@ impl Counted<'_> {
         }
         let mut set: Vec<Definition> = Vec::new();
         let mut steps: Vec<(Definition, Step<'_>)> = Vec::new();
-        let mut amounts: HashMap<(LocalId, bool), Range> = HashMap::new();
+        let mut amounts = Amounts::new();
         for site in self.prepared.definitions.get(&counter)? {
             if !self.shape.dominators.reached(site.block) {
                 return None;
@@ -654,9 +673,10 @@ fn constant_range(operand: &Operand) -> Option<Range> {
     let Operand::Const(constant) = operand else {
         return None;
     };
-    let value = match constant {
-        Constant::Int(value) => i128::from(*value),
-        other => integral_constant(other)?,
+    let value = if let Constant::Int(value) = constant {
+        i128::from(*value)
+    } else {
+        integral_constant(constant)?
     };
     Range::new(value, value)
 }
