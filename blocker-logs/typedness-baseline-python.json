@@ -2,19 +2,19 @@
   "version": 1,
   "total": {
     "values": {
-      "concrete": 133442,
-      "generic": 3187,
-      "erased": 9354
+      "concrete": 133710,
+      "generic": 3191,
+      "erased": 9511
     },
     "reads": {
-      "concrete": 11358,
+      "concrete": 11365,
       "generic": 533,
       "erased": 583
     },
     "calls": {
-      "concrete": 29813,
-      "generic": 475,
-      "erased": 2202
+      "concrete": 29870,
+      "generic": 477,
+      "erased": 2243
     }
   },
   "test_files": [],
@@ -429,9 +429,9 @@
     },
     "crates/smelt-transpiler/tests/fixtures/python-parity/any_values_called.py": {
       "values": {
-        "concrete": 167,
+        "concrete": 364,
         "generic": 0,
-        "erased": 79
+        "erased": 212
       },
       "reads": {
         "concrete": 6,
@@ -439,9 +439,9 @@
         "erased": 1
       },
       "calls": {
-        "concrete": 49,
+        "concrete": 94,
         "generic": 0,
-        "erased": 20
+        "erased": 57
       }
     },
     "crates/smelt-transpiler/tests/fixtures/python-parity/argument_order.py": {
@@ -1144,8 +1144,8 @@
     "crates/smelt-transpiler/tests/fixtures/python-parity/calls_bound_by_typed_value.py": {
       "values": {
         "concrete": 562,
-        "generic": 4,
-        "erased": 208
+        "generic": 8,
+        "erased": 204
       },
       "reads": {
         "concrete": 8,
@@ -1154,8 +1154,8 @@
       },
       "calls": {
         "concrete": 147,
-        "generic": 1,
-        "erased": 58
+        "generic": 3,
+        "erased": 56
       }
     },
     "crates/smelt-transpiler/tests/fixtures/python-parity/calls_bound_by_value.py": {
@@ -3574,12 +3574,12 @@
     },
     "crates/smelt-transpiler/tests/fixtures/python-parity/equality_by_exact_class.py": {
       "values": {
-        "concrete": 111,
+        "concrete": 114,
         "generic": 6,
         "erased": 4
       },
       "reads": {
-        "concrete": 10,
+        "concrete": 11,
         "generic": 2,
         "erased": 0
       },
@@ -4511,7 +4511,7 @@
       "values": {
         "concrete": 34,
         "generic": 0,
-        "erased": 15
+        "erased": 17
       },
       "reads": {
         "concrete": 0,
@@ -5546,12 +5546,12 @@
     },
     "crates/smelt-transpiler/tests/fixtures/python-parity/isinstance_of_exceptions.py": {
       "values": {
-        "concrete": 189,
+        "concrete": 192,
         "generic": 0,
         "erased": 2
       },
       "reads": {
-        "concrete": 10,
+        "concrete": 11,
         "generic": 0,
         "erased": 0
       },
@@ -5784,9 +5784,9 @@
     },
     "crates/smelt-transpiler/tests/fixtures/python-parity/json_of_any_shape.py": {
       "values": {
-        "concrete": 90,
+        "concrete": 135,
         "generic": 0,
-        "erased": 37
+        "erased": 61
       },
       "reads": {
         "concrete": 1,
@@ -5794,9 +5794,9 @@
         "erased": 2
       },
       "calls": {
-        "concrete": 30,
+        "concrete": 42,
         "generic": 0,
-        "erased": 11
+        "erased": 17
       }
     },
     "crates/smelt-transpiler/tests/fixtures/python-parity/keys_of_another_type.py": {
@@ -5937,7 +5937,7 @@
     },
     "crates/smelt-transpiler/tests/fixtures/python-parity/library_argparse.py": {
       "values": {
-        "concrete": 851,
+        "concrete": 855,
         "generic": 0,
         "erased": 1
       },
@@ -6294,7 +6294,7 @@
     },
     "crates/smelt-transpiler/tests/fixtures/python-parity/library_shutil.py": {
       "values": {
-        "concrete": 338,
+        "concrete": 339,
         "generic": 0,
         "erased": 7
       },
@@ -7739,12 +7739,12 @@
     },
     "crates/smelt-transpiler/tests/fixtures/python-parity/operators_that_decline.py": {
       "values": {
-        "concrete": 507,
+        "concrete": 522,
         "generic": 0,
         "erased": 73
       },
       "reads": {
-        "concrete": 67,
+        "concrete": 72,
         "generic": 0,
         "erased": 1
       },
@@ -11277,7 +11277,7 @@
       "values": {
         "concrete": 185,
         "generic": 24,
-        "erased": 53
+        "erased": 55
       },
       "reads": {
         "concrete": 3,
