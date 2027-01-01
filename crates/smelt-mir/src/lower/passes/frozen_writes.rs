@@ -398,7 +398,7 @@ fn operation_change(operation: &Rvalue) -> Option<Change> {
     };
     let (object, change, args) = match operation {
         Rvalue::DictSet { dict, key, .. } => (dict, PropertyChange::Write, vec![read_again(key)]),
-        Rvalue::DictRemoveKey { dict, key } => {
+        Rvalue::DictRemoveKey { dict, key, .. } => {
             (dict, PropertyChange::Delete, vec![read_again(key)])
         }
         Rvalue::ListVacate { list, index } => {

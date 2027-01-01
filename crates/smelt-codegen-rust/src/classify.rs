@@ -670,6 +670,7 @@ fn collect_body_field_write_triggers(
             if let Rvalue::DictRemoveKey {
                 dict: Operand::Copy(Place::Local(base)) | Operand::Move(Place::Local(base)),
                 key,
+                ..
             } = value
             {
                 written.push((*base, WrittenProperty::of_key(key)));

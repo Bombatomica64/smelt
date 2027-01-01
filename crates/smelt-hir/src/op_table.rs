@@ -2082,10 +2082,15 @@ macro_rules! op_group_transcribed {
                 dict: one,
                 // Key to remove.
                 key: one,
+                // Whether a property that stays is an error, as it is under the
+                // `delete` of strict code; else the answer is `false`.
+                throws: [bool],
             }
                 moves(Some(Moves::new(&[MAP, T], READ)))
                 mutates(Some(dict))
-                => (format!("dict_remove_key {dict}, {key}"));
+                fallible(*throws)
+                call("@dict_remove_key".to_owned())
+                => (format!("dict_remove_key {dict}, {key}{}", if *throws { " or throw" } else { "" }));
             // Look up a dictionary key and return an optional value or default.
             DictGet {
                 // Dictionary value to read.

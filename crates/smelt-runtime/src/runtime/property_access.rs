@@ -126,6 +126,19 @@ fn smelt_delete_item(value: &SmeltUnknown, key: &JsString) -> bool {
 
 // @smelt:item-end
 
+// @smelt:item smelt_deleted when unknown
+/// What `delete value[key]` answers: `true`, or the `TypeError` strict code throws
+/// when the property stays.
+fn smelt_deleted(is_deleted: bool, value: &SmeltUnknown, key: &JsString) -> bool {
+    if is_deleted { return true; }
+    let key = key.to_string_lossy();
+    /*@if construct*/if smelt_proxy_parts(value).is_some() { smelt_throw_builtin_error("TypeError", format!("'deleteProperty' on proxy: trap returned falsish for property '{key}'")); }/*@end*/
+    let holder = if matches!(value, SmeltUnknown::Array(_)) { "Array" } else { "String" };
+    smelt_throw_builtin_error("TypeError", format!("Cannot delete property '{key}' of [object {holder}]"))
+}
+
+// @smelt:item-end
+
 // @smelt:item smelt_set_non_object_property when unknown
 /// The `TypeError` message for writing `key` on `target` in strict code, when
 /// `target` is a value that holds no property: an absent one, or a primitive.

@@ -837,11 +837,12 @@ impl FunctionEmitter<'_> {
         Ok(None)
     }
 
-    /// Converts a dictionary key removal operation to Rust text.
+    /// Converts a dictionary key removal operation to Rust text. With `throws`, a
+    /// property that stays is a `TypeError`.
     pub(super) fn dict_remove_key_expr(
         &self,
-        dict: &Operand,
-        key: &Operand,
+        (dict, key): (&Operand, &Operand),
+        throws: bool,
         dest_ty: TypeId,
     ) -> Result<RustExpr, EmitError> {
         let dict_ty = self.operand_ty(dict)?;
@@ -883,18 +884,27 @@ impl FunctionEmitter<'_> {
                 };
                 // A proxy can be behind any erased receiver: its
                 // `deleteProperty` trap decides.
-                if self.context.demand().has(Need::Construct) {
-                    return Ok(RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
-                        "{{ let smelt_delete_from = {receiver}; let smelt_delete_key = {key_text}; match smelt_proxy_delete(smelt_delete_from, &smelt_delete_key) {{ Some(smelt_answer) => smelt_answer, None => match smelt_delete_from {{ {kept_characters}SmeltUnknown::Object(smelt_map) => {{ {through_named}smelt_map.remove(&smelt_delete_key); true }}, SmeltUnknown::Undefined | SmeltUnknown::Null => smelt_throw_absent_object(), smelt_other => smelt_delete_item(smelt_other, &smelt_delete_key) }} }} }}",
-                        receiver = receiver.delimited(),
-                        key_text = key_text.tight()
-                    ))));
-                }
-                return Ok(RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
-                    "{{ let smelt_delete_from = {receiver}; let smelt_delete_key = {key_text}; match smelt_delete_from {{ {kept_characters}SmeltUnknown::Object(smelt_map) => {{ {through_named}smelt_map.remove(&smelt_delete_key); true }}, SmeltUnknown::Undefined | SmeltUnknown::Null => smelt_throw_absent_object(), smelt_other => smelt_delete_item(smelt_other, &smelt_delete_key) }} }}",
+                let (proxied, end) = if self.context.demand().has(Need::Construct) {
+                    (
+                        "match smelt_proxy_delete(smelt_delete_from, &smelt_delete_key) { Some(smelt_answer) => smelt_answer, None => ",
+                        " }",
+                    )
+                } else {
+                    ("", "")
+                };
+                let deleted = self.carrier_format(self.carrier()?, format_args!(
+                    "{proxied}match smelt_delete_from {{ {kept_characters}SmeltUnknown::Object(smelt_map) => {{ {through_named}smelt_map.remove(&smelt_delete_key); true }}, SmeltUnknown::Undefined | SmeltUnknown::Null => smelt_throw_absent_object(), smelt_other => smelt_delete_item(smelt_other, &smelt_delete_key) }}{end}"
+                ));
+                let answer = if throws {
+                    format!("smelt_deleted({deleted}, smelt_delete_from, &smelt_delete_key)")
+                } else {
+                    deleted
+                };
+                return Ok(RustExpr::atom(format!(
+                    "{{ let smelt_delete_from = {receiver}; let smelt_delete_key = {key_text}; {answer} }}",
                     receiver = receiver.delimited(),
-                        key_text = key_text.tight()
-                ))));
+                    key_text = key_text.tight()
+                )));
             }
             // `delete tuple[i]` keeps the element: only a tuple held as a list
             // (`Rvalue::ListVacate`) has a value for an emptied slot.

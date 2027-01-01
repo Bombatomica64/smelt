@@ -155,6 +155,7 @@ impl ModuleBuilder<'_> {
                 kind: ExprKind::DictRemoveKey {
                     dict: receiver,
                     key: field_key,
+                    throws: false,
                 },
                 ty: bool_ty,
                 span,
@@ -171,7 +172,11 @@ impl ModuleBuilder<'_> {
         });
         let bool_ty = self.ctx.krate.types.intern(Type::Bool);
         let removal = body.push_expr(Expr {
-            kind: ExprKind::DictRemoveKey { dict, key },
+            kind: ExprKind::DictRemoveKey {
+                dict,
+                key,
+                throws: true,
+            },
             ty: bool_ty,
             span,
         });

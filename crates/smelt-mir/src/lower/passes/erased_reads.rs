@@ -603,7 +603,7 @@ impl GuardedBody<'_> {
     /// property that a class seen as an object has as a static, and, in a program
     /// that freezes one, a function of `Object` that changes it.
     fn refuses_value(&self, statement: &Statement) -> bool {
-        if let Some(Rvalue::DictRemoveKey { dict, key }) = statement.value()
+        if let Some(Rvalue::DictRemoveKey { dict, key, .. }) = statement.value()
             && let Some(local) = dict.local()
             && self.may_refuse_write(local, PropertyKey::of_index(key))
         {

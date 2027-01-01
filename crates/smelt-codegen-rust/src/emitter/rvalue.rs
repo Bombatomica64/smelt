@@ -1196,8 +1196,8 @@ impl FunctionEmitter<'_> {
                 key,
                 value: dict_value,
             } => self.dict_set_expr(dict, key, dict_value, dest_ty),
-            Rvalue::DictRemoveKey { dict, key } => {
-                let removed = self.dict_remove_key_expr(dict, key, dest_ty)?;
+            Rvalue::DictRemoveKey { dict, key, throws } => {
+                let removed = self.dict_remove_key_expr((dict, key), *throws, dest_ty)?;
                 // `delete` answers `true` for a key the object never had.
                 let is_map = matches!(
                     self.mir.types.get(self.operand_ty(dict)?),

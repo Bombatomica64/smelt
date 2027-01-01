@@ -1162,28 +1162,29 @@ impl ModuleBuilder<'_> {
             }
         };
         let span = self.span(source_span.start, source_span.end);
-        Ok(self.delete_key_of(dict, key, span, body))
+        Ok(self.delete_key_of((dict, key), true, span, body))
     }
 
-    /// Remove `key` from `dict`, both evaluated.
+    /// Remove `key` from `dict`, both evaluated. With `throws`, a property that stays
+    /// is the `TypeError` it is under `delete`.
     pub(in crate::lowering) fn delete_key_of(
         &mut self,
-        dict: smelt_hir::ExprId,
-        key: smelt_hir::ExprId,
+        (dict, key): (smelt_hir::ExprId, smelt_hir::ExprId),
+        throws: bool,
         span: Span,
         body: &mut Body,
     ) -> smelt_hir::ExprId {
         let ty = self.ctx.krate.types.intern(Type::Bool);
-        let kind = if matches!(
-            self.ctx.krate.types.get(Self::expr_ty(body, dict)),
-            Some(Type::List(_))
-        ) {
+        let held = self.ctx.krate.types.get(Self::expr_ty(body, dict));
+        // Every property of a dictionary or of a record of a known type can go.
+        let throws = throws && !matches!(held, Some(Type::Dict(..) | Type::Class { .. }));
+        let kind = if matches!(held, Some(Type::List(_))) {
             ExprKind::ListVacate {
                 list: dict,
                 index: self.list_slot_number(key, span, body),
             }
         } else {
-            ExprKind::DictRemoveKey { dict, key }
+            ExprKind::DictRemoveKey { dict, key, throws }
         };
         body.push_expr(Expr { kind, ty, span })
     }

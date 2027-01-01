@@ -236,7 +236,7 @@ impl<'mir> ItemUse<'mir> {
             | Rvalue::DictProjection { dict, .. } => moves(dict),
             Rvalue::EnumeratedKeyKept { object: dict, key, .. }
             | Rvalue::DictContainsKey { dict, key, .. }
-            | Rvalue::DictRemoveKey { dict, key }
+            | Rvalue::DictRemoveKey { dict, key, .. }
             | Rvalue::DictGet { dict, key, .. }
             | Rvalue::DictPop { dict, key, .. }
             | Rvalue::PythonDictRead { dict, key } => keyed(dict, Some(key)),
