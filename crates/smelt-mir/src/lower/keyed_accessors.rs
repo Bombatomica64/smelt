@@ -14,23 +14,38 @@ use std::collections::HashMap;
 
 use smelt_hir::type_normalize::peel_optional;
 use smelt_hir::{
-    AbsentMessage, BinOp, Crate, FileId, Item, Language, Span, Symbol, Type, TypeArguments, TypeId,
+    AbsentMessage, BinOp, Crate, ExprKind, FileId, Item, Language, Span, Symbol, Type,
+    TypeArguments, TypeId,
 };
 
 use super::context::language_of;
 use super::{LowerError, LoweringCtx};
 use crate::{BlockId, Callee, Constant, Operand, Place, Rvalue, Statement, Terminator};
 
-/// Whether a class of `krate`, in JavaScript, has a property with only a getter.
+/// Whether `krate` may write a property with only a getter at a computed key: a class
+/// has one, in JavaScript, and an object of a class is indexed.
 pub(super) fn has_getter_alone(krate: &Crate, languages: &HashMap<FileId, Language>) -> bool {
-    krate.items.iter().any(|item| match item {
-        Item::Class(class) => {
-            let mut own = class.descriptors.iter();
-            language_of(languages, class.span) != Language::Python
-                && own.any(|found| !found.is_static && found.setter.is_none())
-        }
-        _ => false,
-    })
+    let is_indexed = krate.bodies.iter().any(|body| {
+        body.exprs.iter().any(|expr| {
+            let ExprKind::Index { receiver, .. } = expr.kind else {
+                return false;
+            };
+            let object = usize::try_from(receiver.0)
+                .ok()
+                .and_then(|at| body.exprs.get(at));
+            let held = object.and_then(|own| krate.types.get(own.ty));
+            matches!(held, Some(Type::Class { .. }))
+        })
+    });
+    is_indexed
+        && krate.items.iter().any(|item| match item {
+            Item::Class(class) => {
+                let mut own = class.descriptors.iter();
+                language_of(languages, class.span) != Language::Python
+                    && own.any(|found| !found.is_static && found.setter.is_none())
+            }
+            _ => false,
+        })
 }
 
 impl LoweringCtx<'_> {
