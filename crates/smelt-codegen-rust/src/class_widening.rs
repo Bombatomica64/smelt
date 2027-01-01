@@ -627,9 +627,12 @@ impl ClassTypes<'_> {
         let mut unnamed = Vec::new();
         for (property, declared) in crate::view_retarget::handed_properties(self.mir, record) {
             // The property's type names the class's parameters, which only the class
-            // spells. A union that does has no name of its own there.
-            let Some(seen) = crate::generic_bindings::substituted_type_id_interning(
-                self.mir, declared, bindings,
+            // spells. A union that does and has an enum has no name of its own there.
+            let Some(seen) = crate::generic_bindings::substituted_storage_type(
+                self.mir,
+                declared,
+                bindings,
+                &|union| self.context.is_stored_union(self.mir, union),
             ) else {
                 unnamed.push((property, answer_type(self.mir, declared)));
                 continue;
@@ -641,7 +644,7 @@ impl ClassTypes<'_> {
             else {
                 return Ok(None);
             };
-            slots.push((property, seen, callable));
+            slots.push((property, (declared, seen), callable));
         }
         if !unnamed.is_empty() {
             // Each is a function, or the record is converted as a whole as well.
@@ -658,11 +661,16 @@ impl ClassTypes<'_> {
             });
         }
         let mut callables = Vec::new();
-        for (property, seen, mut callable) in slots {
-            if let Some(answer) = answer_type(self.mir, seen) {
-                callable.answer.1 = self
-                    .answer(answer, open)?
-                    .ok_or_else(|| self.lost_writes(record, property, answer))?;
+        for (property, (declared, seen), mut callable) in slots {
+            let answers = (answer_type(self.mir, declared), answer_type(self.mir, seen));
+            if let (Some(given), Some(answer)) = answers {
+                let crossing = if self.gives_copied_union(given) {
+                    None
+                } else {
+                    self.answer(answer, open)?
+                };
+                callable.answer.1 =
+                    crossing.ok_or_else(|| self.lost_writes(record, property, given))?;
             }
             callables.push(callable);
         }
@@ -682,6 +690,17 @@ impl ClassTypes<'_> {
             Some(Type::Class { name, .. }) => find_class(self.mir, *name).is_some(),
             held => matches!(held, Some(Type::TypeParam { .. })),
         }
+    }
+
+    /// Whether `ty` has a union in it with an arm that is another value once it went
+    /// through the erased one the union is stored as.
+    fn gives_copied_union(&self, ty: TypeId) -> bool {
+        self.mir.types.get(ty).is_some_and(|kind| {
+            if matches!(kind, Type::Union(_)) {
+                return !self.is_same_erased(ty);
+            }
+            kind.children().any(|child| self.gives_copied_union(child))
+        })
     }
 
     /// The refusal of a class whose view would hand on a copy of the `answer` that the
@@ -816,7 +835,8 @@ impl RecordSlot {
         open: &mut OpenRecords,
     ) -> Result<Option<Self>, crate::EmitError> {
         let &ClassTypes { mir, context, .. } = types;
-        let Some((record, args)) = generic_record(mir, ty) else {
+        let found = generic_record(mir, ty).filter(|_| (types.mentions)(ty));
+        let Some((record, args)) = found else {
             return Ok(None);
         };
         if !context.structural_views().retargets(record) {
@@ -954,7 +974,8 @@ fn answer_type(mir: &Mir, ty: TypeId) -> Option<TypeId> {
 }
 
 /// The records in `found`, with those the functions of each give, by themselves or in a
-/// list.
+/// list. One that cannot be written at other type arguments is a copy there, and is left
+/// out.
 pub(crate) fn given_records(mir: &Mir, found: impl IntoIterator<Item = Symbol>) -> HashSet<Symbol> {
     let mut pending: Vec<Symbol> = found.into_iter().collect();
     let mut records = HashSet::new();
@@ -965,7 +986,8 @@ pub(crate) fn given_records(mir: &Mir, found: impl IntoIterator<Item = Symbol>) 
                     .into_iter()
                     .filter_map(|(_, ty)| answer_type(mir, ty))
                     .filter_map(|answer| generic_record(mir, given_type(mir, answer)))
-                    .map(|(given, _)| given),
+                    .map(|(given, _)| given)
+                    .filter(|given| crate::view_retarget::is_typed_at_any_arguments(mir, *given)),
             );
         }
     }
