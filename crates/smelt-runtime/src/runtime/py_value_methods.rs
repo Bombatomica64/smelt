@@ -55,6 +55,17 @@ impl<'a> SmeltPyArguments<'a> {
     //~ The same of a parameter with another default, which the method puts in the
     //~ place of one not given.
     fn defaulted<T: SmeltPyTyped>(&self, index: usize, name: &str) -> Result<Option<T>, Box<dyn ::std::error::Error>> { self.at(index, name).map_or(Ok(None), |value| smelt_py_value_read(value).map(Some)) }
+    //~ The arguments from the one at `first` that are given by position, for a `*args`.
+    fn rest<T: SmeltPyTyped>(&self, first: usize) -> Result<T, Box<dyn ::std::error::Error>> { smelt_py_value_read(&smelt_py_tuple_value(self.values[..self.positional()].get(first..).unwrap_or_default().to_vec())) }
+    // @smelt:if record
+    //~ The arguments whose names `shape` does not have, for a `**kwargs`.
+    fn others<T: SmeltPyTyped>(&self, shape: &SmeltPyCallShape) -> Result<T, Box<dyn ::std::error::Error>> {
+        let others: SmeltRecord<String, SmeltPyValue> = SmeltRecord::new();
+        let has = |name: &str| shape.parameters.iter().skip(shape.positional_only).any(|(parameter, _)| *parameter == name);
+        for (name, value) in self.names.iter().zip(&self.values[self.positional()..]).filter(|(name, _)| !has(name)) { others.insert((*name).to_owned(), value.clone()); }
+        smelt_py_value_read(&others.into_py_value())
+    }
+    // @smelt:end
     //~ Raises unless between `least` and `most` arguments are given, all by
     //~ position: a method of a builtin type names no parameter, but for those
     //~ that [`Self::takes_named`] checks.
@@ -132,7 +143,11 @@ fn smelt_py_call_method(value: &SmeltPyValue, method: &str, values: &[SmeltPyVal
             None if value.is_builtin(SmeltPyBuiltin::Dict) => smelt_py_dict_view(value, &call)?,
             answer => answer,
         },
-        SmeltPyValue::Callable(function) if method == "__call__" => Some((function.call)(values.to_vec())?),
+        // @smelt:if py_held_call
+        SmeltPyValue::Callable(function) if method == "__call__" => Some(function.called(values, names)?),
+        // @smelt:else
+//=         SmeltPyValue::Callable(function) if method == "__call__" => Some((function.call)(values.to_vec())?),
+        // @smelt:end
         _ => None,
     };
     if answer.is_none() && method == "__reversed__" && !matches!(value.parts(), Some(SmeltPyParts::Set(_))) && let Ok(items) = smelt_py_iterated(value) {
@@ -144,6 +159,10 @@ fn smelt_py_call_method(value: &SmeltPyValue, method: &str, values: &[SmeltPyVal
 /// The error of a value without `method`.
 fn smelt_py_no_method(value: &SmeltPyValue, method: &str) -> Box<dyn ::std::error::Error> {
     let name = smelt_py_operand_name(value);
+    let no_attribute = |attribute: &str, why: &str| SmeltPyException::new(&["AttributeError", "Exception", "BaseException"], vec![SmeltPyException::arg(&format!("'{name}' object has no attribute '{attribute}'{why}"))]).into_error();
+    if let Some(attribute) = method.strip_prefix("__smelt_store_") {
+        return no_attribute(attribute, " and no __dict__ for setting new attributes");
+    }
     match method {
         "__getitem__" => smelt_py_type_error(&format!("'{name}' object is not subscriptable")),
         "__setitem__" => smelt_py_type_error(&format!("'{name}' object does not support item assignment")),
@@ -151,7 +170,7 @@ fn smelt_py_no_method(value: &SmeltPyValue, method: &str) -> Box<dyn ::std::erro
         "__reversed__" => smelt_py_type_error(&format!("'{name}' object is not reversible")),
         "__call__" => smelt_py_type_error(&format!("'{name}' object is not callable")),
         "__contains__" => smelt_py_type_error(&format!("argument of type '{name}' is not a container or iterable")),
-        _ => SmeltPyException::new(&["AttributeError", "Exception", "BaseException"], vec![SmeltPyException::arg(&format!("'{name}' object has no attribute '{method}'"))]).into_error(),
+        _ => no_attribute(method.strip_prefix("__smelt_read_").unwrap_or(method), ""),
     }
 }
 

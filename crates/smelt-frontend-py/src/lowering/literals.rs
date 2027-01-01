@@ -881,7 +881,8 @@ impl ModuleBuilder<'_> {
         let empty_tuple = matches!(item, Expr::Call(call)
             if call.arguments.args.is_empty() && call.arguments.keywords.is_empty()
                 && expr_simple_name(&call.func) == Some("tuple") && !self.program_binds_name("tuple"));
-        let calls = slot.is_some_and(|wanted| self.takes_functions(wanted));
+        let is_function = matches!(item, Expr::Name(name) if !self.scope.locals.contains_key(name.id.as_str()) && self.items.get(name.id.as_str()).is_some_and(|named| matches!(self.item_ref(*named), Item::Function(_))));
+        let calls = slot.is_some_and(|wanted| self.takes_functions(wanted) || is_function && self.dynamic_slot(wanted).is_some());
         self.note_item_use(item, slot);
         let value = if displays {
             self.callable_operand(item, body, slot)?
@@ -2070,6 +2071,9 @@ impl ModuleBuilder<'_> {
             && matches!(self.ctx.krate.types.get(receiver_ty), Some(Type::Union(_)))
         {
             return self.union_member_dispatch(receiver, span, body, |this, member, inner| this.attribute_expression(member, attr, inner));
+        }
+        if self.is_python_value(receiver_ty) {
+            return self.untyped_attribute(receiver, attr, body);
         }
         if let Some(read) = self.range_attribute(receiver, attr.attr.as_str(), span, body) {
             return Ok(read);

@@ -580,15 +580,43 @@ pub(crate) fn substituted_type_id_interning(
     declared: TypeId,
     bindings: &CalleeTypeParamBindings,
 ) -> Option<TypeId> {
-    rewritten(
-        &mut OutsideUnions(Unpacked(&mir.types)),
-        declared,
-        |_, _, kind| match kind.param().map(|name| bindings.get(name)) {
+    // A union whose members moved names a generated enum no phase planned.
+    substituted_with_unions(mir, declared, bindings, &|_| None)
+}
+
+/// [`substituted_type_id_interning`] for the Rust type of a value: a union whose members
+/// moved is `unknown`, which is how it is stored, unless `is_stored` says it has an enum.
+pub(crate) fn substituted_storage_type(
+    mir: &Mir,
+    declared: TypeId,
+    bindings: &CalleeTypeParamBindings,
+    is_stored: &dyn Fn(TypeId) -> bool,
+) -> Option<TypeId> {
+    substituted_with_unions(mir, declared, bindings, &|union| {
+        (!is_stored(union)).then(|| mir.types.intern_late(Type::Unknown))
+    })
+}
+
+/// `declared` at `bindings`, where `moved_union` answers for a union whose members they
+/// change.
+fn substituted_with_unions(
+    mir: &Mir,
+    declared: TypeId,
+    bindings: &CalleeTypeParamBindings,
+    moved_union: &dyn Fn(TypeId) -> Option<TypeId>,
+) -> Option<TypeId> {
+    let mut table = OutsideUnions {
+        table: Unpacked(&mir.types),
+        moved_union,
+    };
+    rewritten(&mut table, declared, |_, _, kind| {
+        match kind.param().map(|name| bindings.get(name)) {
             Some(Some(TypeParamBinding::Concrete(bound))) => Rewrite::To(bound),
             Some(Some(_)) => Rewrite::Fail,
+            // A parameter this call does not bind is not the callee's.
             Some(None) | None => Rewrite::Parts,
-        },
-    )
+        }
+    })
 }
 
 /// The table, a parameter list packed in one of tuple type written out
@@ -605,19 +633,28 @@ impl Table for Unpacked<'_> {
     }
 }
 
-/// [`Unpacked`] without the unions of substituted arms: no enum is generated for one the
-/// program does not name.
-struct OutsideUnions<'a>(Unpacked<'a>);
+/// [`Unpacked`], where `moved_union` answers for a union of substituted arms: no enum is
+/// generated for one the program does not name.
+struct OutsideUnions<'a> {
+    table: Unpacked<'a>,
+    moved_union: &'a dyn Fn(TypeId) -> Option<TypeId>,
+}
 
 impl Table for OutsideUnions<'_> {
     fn types(&self) -> &TypeInterner {
-        self.0.types()
+        self.table.types()
     }
 
     fn put(&mut self, ty: Type) -> Option<TypeId> {
-        (!matches!(ty, Type::Union(_)))
-            .then(|| self.0.put(ty))
-            .flatten()
+        self.table.put(ty)
+    }
+
+    fn put_for(&mut self, of: TypeId, ty: Type) -> Option<TypeId> {
+        if matches!(ty, Type::Union(_)) {
+            (self.moved_union)(of)
+        } else {
+            self.put(ty)
+        }
     }
 }
 

@@ -538,10 +538,12 @@ impl ModuleBuilder<'_> {
             for statement in &function_body.statements {
                 this.collect_statement_capture_names(statement, &param_names, &mut capture_names);
             }
+            this.collect_parameter_capture_names(&bound_params, &param_names, &mut capture_names);
             capture_names.sort();
             capture_names.dedup();
 
-            let mut captures = Vec::new();
+            let frames = this.scope.aliases_of(&capture_names);
+            let mut captures = this.capture_frames(frames, outer_body, &mut closure_body);
             for name in capture_names {
                 let Some(source_local) = this.scope.lookup(name.as_str()) else {
                     continue;

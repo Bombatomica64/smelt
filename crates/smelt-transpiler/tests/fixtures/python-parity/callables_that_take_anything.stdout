@@ -1,0 +1,9 @@
+11
+aaA
+log 3 hello
+show ('hello',) 3
+log 0 again
+show ('again',) 9
+5
+True
+5 10

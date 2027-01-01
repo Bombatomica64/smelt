@@ -56,7 +56,9 @@ console.log(bWide.set("text"), show(bWide), b.set(4));
 const sub = new Loud<number>(1);
 const subWide: Holder<unknown> = sub;
 console.log(subWide.set("free"), show(subWide));
-sub.set = new Holder<number>(0).set;
+const subBase = new Holder<number>(0);
+const subTaken = subBase.set;
+sub.set = subTaken;
 console.log(subWide.set(5), show(subWide));
 
 // The method of another instance of the class, and of one that inherits it.
@@ -68,5 +70,7 @@ console.log(cWide.set("text"), show(cWide), show(d));
 const q = new Quiet<number>(1);
 const qWide: Holder<unknown> = q;
 console.log(qWide.set("free"), show(qWide));
-q.set = new Holder<number>(0).set;
+const qBase = new Holder<number>(0);
+const qTaken = qBase.set;
+q.set = qTaken;
 console.log(qWide.set("text"), show(qWide));

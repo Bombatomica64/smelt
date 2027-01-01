@@ -31,7 +31,8 @@
 //! write: its parts are converted by their types. The place that makes the wrapper
 //! knows both, and hands it the two conversions of the property's type
 //! ([`handed_properties`]), each the one an assignment between the two types makes:
-//! a list seen at the other element type is still that list.
+//! a list seen at the other element type is still that list. A type whose conversion is
+//! a copy has no wrapper to be read through ([`wrapped_records`]).
 #![expect(
     clippy::redundant_pub_crate,
     reason = "the wrapper is planned with the views and emitted with the record storage"
@@ -39,7 +40,7 @@
 
 use std::collections::HashSet;
 
-use smelt_hir::{Absence, Symbol, Type, TypeId};
+use smelt_hir::{Absence, Step, Symbol, Type, TypeId};
 use smelt_mir::{Mir, MirField};
 
 use crate::{
@@ -50,6 +51,9 @@ use crate::{
     presence_storage, stray_storage,
     structural_views::{self, AccessorNames, StructuralViews},
 };
+
+#[cfg(test)]
+mod tests;
 
 /// How a wrapper reaches one property of its source.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -77,15 +81,112 @@ fn access(mir: &Mir, ty: TypeId) -> Access {
     }
 }
 
-/// Whether `target` can be wrapped: it is generic, and a property of it names a
-/// type parameter. One whose properties name none of those it declares is one
-/// Rust type, whatever it is given for them.
-pub(crate) fn wrappable(mir: &Mir, target: Symbol) -> bool {
-    structural_views::is_viewable_shape(mir, target).is_some_and(|shape| {
-        structural_views::viewed_properties(mir, shape)
+/// The records that can be wrapped: each is generic, a property of it names a type
+/// parameter, and every such property is seen in place ([`is_seen_in_place`]). One whose
+/// properties name none of those it declares is one Rust type, whatever it is given for
+/// them.
+///
+/// A record with any other property is converted as a whole where it is seen at other type
+/// arguments. A wrapper would convert that property at each read, and each reader would
+/// have a copy of its own.
+pub(crate) fn wrapped_records(mir: &Mir) -> HashSet<Symbol> {
+    let mut records: HashSet<Symbol> = mir
+        .interfaces
+        .iter()
+        .map(|interface| interface.name)
+        .filter(|record| !converted_properties(mir, *record).is_empty())
+        .collect();
+    retain_settled(&mut records, |wrapped, record| {
+        is_wrapped_whole(mir, record, &|held| wrapped.contains(&held))
+    });
+    records
+}
+
+/// Whether each property a wrapper of `record` is handed the conversions of has a type at
+/// other type arguments. A union over one of its parameters does not: with that arm
+/// replaced it would be another enum, which no phase planned
+/// ([`substituted_type_id_interning`](crate::generic_bindings::substituted_type_id_interning)).
+pub(crate) fn is_typed_at_any_arguments(mir: &Mir, record: Symbol) -> bool {
+    fn has_open_union(mir: &Mir, ty: TypeId, params: &[Symbol]) -> bool {
+        mir.types.get(ty).is_some_and(|kind| {
+            matches!(kind, Type::Union(_))
+                && visit_type_params(mir, ty, &mut |param| params.contains(&param))
+                || kind
+                    .children()
+                    .any(|child| has_open_union(mir, child, params))
+        })
+    }
+    let params = structural_views::record_type_params(mir, record);
+    handed_properties(mir, record)
+        .iter()
+        .all(|(_, ty)| !has_open_union(mir, *ty, &params))
+}
+
+/// Leave out of `records` each for which `stays` is false, asked again once others are out.
+fn retain_settled(records: &mut HashSet<Symbol>, stays: impl Fn(&HashSet<Symbol>, Symbol) -> bool) {
+    loop {
+        let left: Vec<Symbol> = records
             .iter()
-            .any(|field| access(mir, field.ty) != Access::Kept)
-    })
+            .copied()
+            .filter(|record| !stays(records, *record))
+            .collect();
+        if left.is_empty() {
+            return;
+        }
+        for record in left {
+            records.remove(&record);
+        }
+    }
+}
+
+/// Whether each property of `record` is seen in place, `is_wrapped` saying so of the
+/// records it holds.
+fn is_wrapped_whole(mir: &Mir, record: Symbol, is_wrapped: &dyn Fn(Symbol) -> bool) -> bool {
+    handed_properties(mir, record)
+        .iter()
+        .all(|(_, ty)| is_seen_in_place(mir, *ty, is_wrapped))
+}
+
+/// Whether the property type `ty` over a type parameter is, at other type arguments, seen
+/// as the value it is, `is_wrapped` saying so of the records.
+///
+/// This is the one place that decides it. A type it does not know is no such type.
+fn is_seen_in_place(mir: &Mir, ty: TypeId, is_wrapped: &dyn Fn(Symbol) -> bool) -> bool {
+    if !visit_type_params(mir, ty, &mut |_| true) {
+        return true;
+    }
+    match mir.types.get(ty) {
+        // A callable is adapted and stays the same function.
+        Some(Type::TypeParam { .. } | Type::Function(_)) => true,
+        Some(Type::Class { name, .. }) => is_wrapped(*name),
+        Some(Type::Optional(held, _)) => is_seen_in_place(mir, *held, is_wrapped),
+        Some(Type::List(item)) => is_linked_item(mir, *item, is_wrapped),
+        // Their entries cross the erased value, where a record would be a copy.
+        Some(Type::Set(item)) => is_plain_entry(mir, *item),
+        Some(Type::JsMap(key, item)) => is_plain_entry(mir, *key) && is_plain_entry(mir, *item),
+        _ => false,
+    }
+}
+
+/// Whether a list of items of type `ty` is linked to itself at other type arguments
+/// (`SmeltList::linked_view`, `SmeltList::into_seen_list`).
+fn is_linked_item(mir: &Mir, ty: TypeId, is_wrapped: &dyn Fn(Symbol) -> bool) -> bool {
+    match mir.types.get(ty) {
+        Some(Type::Class { name, .. }) => is_wrapped(*name),
+        Some(Type::Optional(held, _)) => is_linked_item(mir, *held, is_wrapped),
+        Some(Type::List(item)) => is_linked_item(mir, *item, is_wrapped),
+        _ => is_plain_entry(mir, ty),
+    }
+}
+
+/// Whether a value of type `ty` is its erased value at any type arguments: a type
+/// parameter, or a type that names none.
+pub(crate) fn is_plain_entry(mir: &Mir, ty: TypeId) -> bool {
+    match mir.types.get(ty) {
+        Some(Type::TypeParam { .. }) => true,
+        Some(Type::Optional(held, _)) => is_plain_entry(mir, *held),
+        _ => !visit_type_params(mir, ty, &mut |_| true),
+    }
 }
 
 /// The properties of `target` a wrapper converts.
@@ -113,27 +214,41 @@ pub(crate) fn handed_properties(mir: &Mir, target: Symbol) -> Vec<(Symbol, TypeI
         .collect()
 }
 
+/// Whether an object of `target` may hold another one, through the properties that a
+/// wrapper is handed the conversions of: those then have themselves inside.
+pub(crate) fn holds_itself(mir: &Mir, target: Symbol) -> bool {
+    let handed = |record| handed_properties(mir, record).into_iter().map(|(_, ty)| ty);
+    let mut opened = HashSet::new();
+    handed(target).any(|ty| {
+        mir.types.search(ty, |_, kind| {
+            let Type::Class { name, .. } = kind else {
+                return Step::Into;
+            };
+            if *name == target {
+                Step::Found
+            } else if opened.insert(*name) {
+                Step::Each(handed(*name).chain(kind.children()).collect())
+            } else {
+                Step::Into
+            }
+        })
+    })
+}
+
 /// Leave in `targets` only those whose further views can be given from a
 /// wrapper: each is `targets`' own, with no handed property (whose
 /// conversions a wrapper does not have for another record), or names no type
-/// parameter.
+/// parameter. The records it holds are in `targets` too, or are copied where nobody can
+/// tell.
 pub(crate) fn settle(mir: &Mir, views: &StructuralViews, targets: &mut HashSet<Symbol>) {
-    loop {
-        let kept: HashSet<Symbol> = targets
-            .iter()
-            .copied()
-            .filter(|target| {
-                views.targets(*target).iter().all(|further| {
-                    targets.contains(further) && handed_properties(mir, *further).is_empty()
-                        || structural_views::record_type_params(mir, *further).is_empty()
-                })
-            })
-            .collect();
-        if kept.len() == targets.len() {
-            return;
-        }
-        *targets = kept;
-    }
+    retain_settled(targets, |wrapped, target| {
+        views.targets(target).iter().all(|further| {
+            wrapped.contains(further) && handed_properties(mir, *further).is_empty()
+                || structural_views::record_type_params(mir, *further).is_empty()
+        }) && is_wrapped_whole(mir, target, &|held| {
+            wrapped.contains(&held) || views.copies(held, held)
+        })
+    });
 }
 
 /// The trait methods a wrapped view target declares besides the others.

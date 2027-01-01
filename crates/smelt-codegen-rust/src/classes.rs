@@ -33,7 +33,7 @@ use crate::{EmitError, emitter::EmitContext, generic_bindings};
 /// appended by the caller, not added here: `SmeltKey` for a parameter used
 /// as a map key (see [`map_key_bounds`]) and the generated
 /// `F{n}: Fn(..) + ?Sized` callback bounds are both of that kind.
-const GENERATED_TYPE_PARAM_BOUNDS: &str =
+pub(crate) const GENERATED_TYPE_PARAM_BOUNDS: &str =
     "Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static";
 
 /// The same set in a program without the erased carrier: the erasure traits
@@ -197,6 +197,22 @@ pub(crate) fn interface_impl_generics_text(
         })
         .collect::<Result<Vec<_>, EmitError>>()?;
     Ok(carried_generics_text(context, interface.name, params))
+}
+
+/// The bounds of a type parameter that is a type argument of the record `owner`, in a
+/// function that shows one at other arguments.
+pub(crate) fn view_param_bounds(mir: &Mir, context: &EmitContext, owner: Symbol) -> String {
+    let mut bounds = vec![generated_type_param_bounds(context.demand())];
+    if let Some(interface) = mir.interface_named(owner) {
+        for param in &interface.type_params {
+            let keys_a_map = interface_type_param_used_as_map_key(mir, interface, param.name);
+            bounds.extend(
+                map_key_bounds(context, keys_a_map, param.name)
+                    .filter(|bound| !bounds.contains(bound)),
+            );
+        }
+    }
+    bounds.join(" + ")
 }
 
 /// Render the generic argument suffix for a class, such as `<T>`.

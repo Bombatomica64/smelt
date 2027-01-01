@@ -470,7 +470,7 @@ impl FunctionEmitter<'_> {
 
     /// The number of the function of the module that `helpers` has for `key`, its
     /// body written on first use.
-    fn hoisted_helper<K: Clone + Ord>(
+    pub(in crate::emitter) fn hoisted_helper<K: Clone + Ord>(
         &self,
         helpers: &helper_reservation::HelperTable<K>,
         key: K,

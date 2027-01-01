@@ -111,8 +111,9 @@ pub(super) fn answering(
     let method = crate::class_polymorphism::implementing_method(mir, source, wanted.name)
         .filter(|_| is_callable(mir, wanted.ty))
         .and_then(|id| mir.functions.get(usize::try_from(id.0).ok()?))?;
+    // The first parameter is the instance.
     let names_none = !names_param(method.return_ty)
-        && method.params.iter().all(|param| {
+        && method.params.iter().skip(1).all(|param| {
             usize::try_from(param.0)
                 .ok()
                 .and_then(|index| method.locals.get(index))

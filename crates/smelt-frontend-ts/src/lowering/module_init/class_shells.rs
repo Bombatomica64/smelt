@@ -60,11 +60,12 @@ impl ModuleBuilder<'_> {
             if !wanted.contains(name) || self.classes.contains(name) {
                 continue;
             }
-            if self.waits_for_its_base(class, &waiting) {
+            let waits = self.waits_for_its_base(class, &waiting);
+            if waits {
                 waiting.insert(name);
-                continue;
             }
-            if self.has_computed_base(class) {
+            // A module lowered before such a class refuses to read it.
+            if waits || self.has_computed_base(class) {
                 let binding = self.own_binding(name);
                 self.ctx.computed_base_classes.insert(binding);
                 continue;

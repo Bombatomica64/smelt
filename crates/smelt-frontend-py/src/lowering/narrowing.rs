@@ -1354,7 +1354,10 @@ impl ModuleBuilder<'_> {
             let found = match targets.as_slice() {
                 [target] => self.tested_type(*target),
                 // A builtin that has the members is held at no protocol.
-                several if several.iter().all(|target| matches!(target, PyInstanceTarget::Class(_))) => self.tested_protocol(target_ast).and_then(|protocol| self.protocol_type(&protocol)),
+                several if several.iter().all(|target| matches!(target, PyInstanceTarget::Class(_))) => self.tested_protocol(target_ast).and_then(|protocol| self.protocol_type(&protocol)).or_else(|| {
+                    let types = several.iter().map(|target| self.tested_type(*target)).collect::<Option<Vec<_>>>()?;
+                    self.union_from_types(types, span).ok()
+                }),
                 _ => None,
             };
             then_facts.extend(found.map(|ty| (NarrowKey::Tested(local), Fact::sure(ty))));

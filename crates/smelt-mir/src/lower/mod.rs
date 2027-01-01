@@ -55,6 +55,8 @@ mod stmt;
 mod transcribe;
 /// The records of bodies that were lowered and not kept.
 mod tried_records;
+/// Whether a program reads the descriptions of its Python functions.
+mod unread_descriptions;
 /// Locals that can change while one expression is evaluated.
 mod volatile_locals;
 
@@ -458,6 +460,7 @@ pub fn lower_hir(source: &smelt_hir::Crate) -> Result<Mir, Vec<LowerError>> {
     let tables = LoweringTables {
         element_absences: &element_absences,
         objects_convert_themselves: mir.objects_convert_themselves,
+        descriptions_are_read: unread_descriptions::descriptions_are_read(krate),
         item_functions: &item_functions,
         volatile_locals: &volatile,
         global_ids: &global_ids,
@@ -625,6 +628,8 @@ struct LoweringTables<'hir> {
     languages: &'hir HashMap<smelt_hir::FileId, smelt_hir::Language>,
     /// See [`Mir::objects_convert_themselves`].
     objects_convert_themselves: bool,
+    /// See [`unread_descriptions`].
+    descriptions_are_read: bool,
     /// See [`element_absences`].
     element_absences: &'hir HashMap<TypeId, TypeId>,
     /// Host classes the crate reassigns; see `LoweringCtx::rebound_host_classes`.
@@ -1063,6 +1068,7 @@ fn lower_item_functions(
             languages: tables.languages,
             rebound_host_classes: tables.rebound_host_classes,
             objects_convert_themselves: tables.objects_convert_themselves,
+            descriptions_are_read: tables.descriptions_are_read,
             element_absences: tables.element_absences,
             loop_index_ty: helpers.loop_index_ty,
             loop_usize_ty: helpers.loop_usize_ty,
@@ -1166,6 +1172,7 @@ fn lower_module_bodies(
             languages: tables.languages,
             rebound_host_classes: tables.rebound_host_classes,
             objects_convert_themselves: tables.objects_convert_themselves,
+            descriptions_are_read: tables.descriptions_are_read,
             element_absences: tables.element_absences,
             loop_index_ty: helpers.loop_index_ty,
             loop_usize_ty: helpers.loop_usize_ty,

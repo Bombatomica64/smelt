@@ -186,6 +186,7 @@ impl LoweringCtx<'_> {
             languages: self.languages,
             rebound_host_classes: self.rebound_host_classes,
             objects_convert_themselves: self.objects_convert_themselves,
+            descriptions_are_read: self.descriptions_are_read,
             element_absences: self.element_absences,
             loop_index_ty: self.loop_index_ty,
             loop_usize_ty: self.loop_usize_ty,
@@ -795,8 +796,8 @@ fn synchronize_closure_capture_types_from_locals(
 // throwing ABI and the source return type.
 // ---------------------------------------------------------------------------
 
-/// Return local alias assignments from a block list. A function on a receiver
-/// throws what the function throws, so a bind is one.
+/// Return local alias assignments from a block list. A function on a receiver, or
+/// under another name, throws what the function throws, so a bind is one.
 fn local_alias_assignments(blocks: &[BasicBlock]) -> Vec<(LocalId, LocalId)> {
     blocks
         .iter()
@@ -807,7 +808,10 @@ fn local_alias_assignments(blocks: &[BasicBlock]) -> Vec<(LocalId, LocalId)> {
                 value:
                     Rvalue::Use(source)
                     | Rvalue::BindThis { callee: source, .. }
-                    | Rvalue::BindOwnThis { callee: source },
+                    | Rvalue::BindOwnThis { callee: source }
+                    | Rvalue::FunctionNamedAs {
+                        function: source, ..
+                    },
             } = statement
             else {
                 return None;

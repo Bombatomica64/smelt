@@ -44,8 +44,8 @@ use ty_python_semantic::{ProgramEnvironment, SemanticModel};
 
 use self::collector::{FlowCollector, Step};
 pub(crate) use self::reader::Reader;
-pub(crate) use self::spelling::end_of_part;
-use self::spelling::{Collection, container_arguments, holds_abstract, item_types, union_members};
+use self::spelling::{Collection, container_arguments, holds_abstract, item_types};
+pub(crate) use self::spelling::{end_of_part, union_members};
 use crate::db::SmeltTyDb;
 
 /// Where something stands in the program: its file and the offset in it.

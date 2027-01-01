@@ -750,7 +750,8 @@ impl FunctionEmitter<'_> {
     /// The `Map` or `Set` `value` as the same one at other types, each of `parts`
     /// a type it holds and the one it is seen at (`runtime/seen_container.rs`).
     /// `None` where one of them does not cross the erased carrier as it is: the
-    /// entries are then converted to a container of their own. So they are in a Python
+    /// entries are then converted to a container of their own. So they are where one is a
+    /// record seen in place, which the erased carrier would copy, and in a Python
     /// body, where a type argument is invariant: no handle there is one at other types.
     fn write_seen(
         &self,
@@ -763,6 +764,9 @@ impl FunctionEmitter<'_> {
             || !parts
                 .iter()
                 .all(|(held, wanted)| self.crosses_whole(*held, *wanted))
+            || parts
+                .iter()
+                .any(|(held, wanted)| self.holds_seen_record(*held, *wanted))
         {
             return Ok(None);
         }

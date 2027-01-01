@@ -51,3 +51,11 @@ fn an_iteration_has_its_own_variables() -> TestResult {
 fn a_spread_copies_what_a_getter_answers() -> TestResult {
     verified_program("copied_accessors", &[]).map(drop)
 }
+
+/// Behaviour: a function declared beside a class that is made at each evaluation
+/// reads and writes the variables both use, whether it is declared in a function, an
+/// async one or a generator.
+#[test]
+fn a_function_shares_variables_with_a_repeated_class() -> TestResult {
+    verified_program("functions_beside_repeated_classes", &[]).map(drop)
+}

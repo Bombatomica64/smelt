@@ -695,6 +695,11 @@ impl ModuleBuilder<'_> {
         }
     }
 
+    /// The function that `name`, one of its copies, is made from.
+    fn written_function_of(&self, name: &str) -> Option<String> {
+        self.program_classes.made_copies.borrow().values().find(|copy| copy.name.as_deref() == Ok(name)).map(|copy| copy.function.clone())
+    }
+
     /// What asks for `function` at `solution`, wherever the call is.
     fn instance_key_of(&mut self, function: &StmtFunctionDef, solution: &CallSolution) -> InstanceKey {
         let written = |this: &mut Self, name: &str| Definition::Written { module: this.file_id, name: this.intern_name(name) };

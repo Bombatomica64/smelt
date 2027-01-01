@@ -106,6 +106,12 @@ impl Reader<'_, '_> {
         crate::displayable_type(self.db, self.environment, expr.inferred_type(self.model)?)
     }
 
+    /// How `ty` displays the type of `expr`, one with an `Any` in it included.
+    pub(crate) fn whole_spelling(&self, expr: &Expr) -> Option<String> {
+        let ty = expr.inferred_type(self.model)?;
+        Some(crate::whole_spelling(self.db, self.environment, ty))
+    }
+
     /// Where a value of the abstract type that `expr` has comes from.
     pub(super) fn origin(&self, flow: &Flow, expr: &Expr) -> Option<Node> {
         let whole = |at: Position| (at, Vec::new());

@@ -90,6 +90,10 @@ pub trait Table {
     fn types(&self) -> &TypeInterner;
     /// The id of `ty`.
     fn put(&mut self, ty: Type) -> Option<TypeId>;
+    /// The id of `ty`, which is what became of `of`.
+    fn put_for(&mut self, _of: TypeId, ty: Type) -> Option<TypeId> {
+        self.put(ty)
+    }
 }
 
 /// The table as it is.
@@ -215,7 +219,7 @@ impl<T: Table + ?Sized, S: BuildHasher> Inside<'_, T, S> {
         let made = if mapped == kind {
             ty
         } else {
-            table.put(mapped)?
+            table.put_for(ty, mapped)?
         };
         Some(self.keep(ty, made))
     }
