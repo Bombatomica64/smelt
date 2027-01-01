@@ -622,6 +622,12 @@ impl FunctionEmitter<'_> {
                 ))))
             }
             Some(Type::List(item)) => {
+                if let Some(method) = self.callback_list_erasure(*item)? {
+                    return Ok(RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
+                        "SmeltList::clone({}){method}",
+                        value_text.looked_at().delimited()
+                    ))));
+                }
                 let value_wrap = self.erase_rendered(&RustExpr::bound("smelt_value"), *item)?;
                 // The list's adapter carries its own JS reference id across
                 // erasure (so an erase/extract round-trip stays identity-stable,

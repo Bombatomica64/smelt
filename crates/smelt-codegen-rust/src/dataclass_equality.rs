@@ -325,6 +325,31 @@ pub(crate) fn object_equality(
     ))
 }
 
+/// The named tuple that `class` is, or is below.
+pub(crate) fn named_tuple_of(mir: &Mir, class: Symbol) -> Option<&MirClass> {
+    let order = mir.class_mro(class);
+    let mut classes = order.iter().filter_map(|name| mir.class_named(*name));
+    classes.find(|above| {
+        let mut protocols = above.protocols.iter();
+        protocols.any(|protocol| matches!(protocol, smelt_mir::MirClassProtocol::PyNamedTuple))
+    })
+}
+
+/// Whether some class of the program is a named tuple.
+pub(crate) fn has_named_tuple(mir: &Mir) -> bool {
+    let mut classes = mir.classes.iter();
+    classes.any(|class| named_tuple_of(mir, class.name).is_some())
+}
+
+/// Whether some named tuple, or enum whose members are `int`s or `str`s, writes an
+/// `__eq__`.
+pub(crate) fn writes_a_builtin_equality(mir: &Mir) -> bool {
+    mir.classes.iter().any(|class| {
+        (crate::int_enums::enum_data(class).is_some() || named_tuple_of(mir, class.name).is_some())
+            && equality_method(mir, class.name).is_some()
+    })
+}
+
 /// The method two instances of `class` compare with, when `==` runs one.
 pub(crate) fn equality_method(mir: &Mir, class: Symbol) -> Option<&smelt_mir::MirFunction> {
     let found = find_class(mir, class)?;

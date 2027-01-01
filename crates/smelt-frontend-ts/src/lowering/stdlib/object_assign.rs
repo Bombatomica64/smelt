@@ -1,5 +1,6 @@
 //! `Object.assign` onto records, classes and callable values.
 
+use crate::lowering::body_arena::BodyArena;
 use crate::lowering::erasure::NotNewErasure;
 use crate::lowering::js_text::{LONE_SURROGATE_NAME, has_lone_surrogate, js_str_text};
 use crate::lowering::support::source_spelling;
@@ -683,7 +684,8 @@ impl ModuleBuilder<'_> {
             return Ok(None);
         };
         let mark = self.speculation_mark(body);
-        let mut target = self.expression(target_expression, body)?;
+        let assigned = self.expression(target_expression, body)?;
+        let mut target = self.assigned_array(assigned, body);
         let target_ty = Self::expr_ty(body, target);
         // An error keeps any property, and is the same object where its type is not known.
         let is_error = self.is_error_object(target_ty);
@@ -735,6 +737,34 @@ impl ModuleBuilder<'_> {
             ty,
             span: self.span(call.span.start, call.span.end),
         })))
+    }
+
+    /// `target` as the object `Object.assign` writes the indices and the properties
+    /// of an array to: the erased value that a guard proved an array, else the live
+    /// erased view of the typed array. Any other target is answered as it is.
+    fn assigned_array(&mut self, target: smelt_hir::ExprId, body: &mut Body) -> smelt_hir::ExprId {
+        let Some(expr) = body.expr_at(target) else {
+            return target;
+        };
+        let (kind, ty, span) = (expr.kind.clone(), expr.ty, expr.span);
+        if !matches!(self.ctx.krate.types.get(ty), Some(Type::List(_))) {
+            return target;
+        }
+        if let ExprKind::UnknownCast { value, .. } = kind
+            && self.ctx.krate.types.get(Self::expr_ty(body, value)) == Some(&Type::Unknown)
+        {
+            return value;
+        }
+        let erased = self.erase_at(
+            ErasureReason::RuntimeNarrowing,
+            span,
+            "Object.assign target array",
+        );
+        body.push_expr(Expr {
+            kind: ExprKind::TypeAssert { value: target },
+            ty: erased,
+            span,
+        })
     }
 
     /// Lower `Object.assign(f, ..sources)` onto a function `f`.

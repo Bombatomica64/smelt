@@ -796,6 +796,7 @@ impl ModuleBuilder<'_> {
         else {
             return Stmt::Assign { target, value };
         };
+        let list = self.proved_array(list, body);
         let list_ty = Self::expr_ty(body, list);
         if !matches!(self.ctx.krate.types.get(list_ty), Some(Type::List(_))) {
             return Stmt::Assign { target, value };

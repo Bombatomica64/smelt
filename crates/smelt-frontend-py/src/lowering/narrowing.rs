@@ -1405,7 +1405,7 @@ impl ModuleBuilder<'_> {
         let (passing, failing): (Vec<TypeId>, Vec<TypeId>) =
             members.into_iter().partition(|&member| self.instance_answer(member, &targets) == InstanceAnswer::Always);
         let mut facts = NarrowingFacts::default();
-        if let Some(ty) = self.class_below_member(base_ty, &passing, &failing, &targets) {
+        if let Some(ty) = self.class_below_member(base_ty, &passing, &failing, &targets).or_else(|| self.members_or_below(&passing, &failing, &targets)) {
             facts.then_facts.push((key, Fact::sure(ty)));
         } else if let Some(ty) = self.narrowed_member_type(base_ty, &passing) {
             facts.then_facts.push((key, Fact::sure(ty)));
@@ -1431,6 +1431,29 @@ impl ModuleBuilder<'_> {
             return Some(*member);
         }
         Some(self.leaf_type(*member, *class, Span::new(self.file_id, 0, 0)))
+    }
+
+    /// The union that a test for several classes proves of a value: the members
+    /// `passing` it, and the classes below one of `failing` that it names (`Dog | str`
+    /// of an `Animal | str | int`). `None` where none is below one.
+    fn members_or_below(&mut self, passing: &[TypeId], failing: &[TypeId], targets: &[PyInstanceTarget]) -> Option<TypeId> {
+        let mut found = passing.to_vec();
+        for member in self.members_above(failing, targets) {
+            for target in targets {
+                let InstanceAnswer::Subclass(class) = self.instance_answer(member, &[*target]) else {
+                    continue;
+                };
+                let below = if self.ctx.krate.symbols.get(class).is_some_and(|name| self.is_builtin_exception(name)) { member } else { self.leaf_type(member, class, Span::new(self.file_id, 0, 0)) };
+                if !found.contains(&below) {
+                    found.push(below);
+                }
+            }
+        }
+        match found.as_slice() {
+            _ if found.len() == passing.len() => None,
+            [only] => Some(*only),
+            _ => Some(self.intern_type(Type::Union(found))),
+        }
     }
 
     /// Those of `members` whose value may be an instance of a class in

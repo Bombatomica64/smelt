@@ -26,8 +26,15 @@ impl ModuleBuilder<'_> {
         if has_none && !self.may_equal_another(left, None) && !self.may_equal_another(right, None) {
             return Ok(None);
         }
-        if op == CmpOp::NotEq && let Some(answer) = self.ask_unequal((lhs, rhs), span, body)? {
-            return Ok(Some(answer));
+        if op == CmpOp::NotEq {
+            if let Some(answer) = self.ask_unequal((lhs, rhs), span, body)? {
+                return Ok(Some(answer));
+            }
+            // A builtin type has a `!=` of its own, which does not ask the `__eq__` of a
+            // class below it.
+            if self.is_builtin_by_method(left) || self.is_builtin_by_method(right) {
+                return self.compare_as_objects(op, [lhs, rhs], span, body).map(Some);
+            }
         }
         let equal = if self.is_optional(left) || self.is_optional(right) {
             self.compare_optional_instances((lhs, rhs), span, body)?
@@ -70,6 +77,23 @@ impl ModuleBuilder<'_> {
             Some(Type::Union(members)) => members.iter().any(|member| self.is_compared_by_method(*member)),
             _ => false,
         }
+    }
+
+    /// Whether a value of type `ty` may be of such a class whose instances are values of
+    /// a builtin type too: a named tuple, a member of an `IntEnum`.
+    fn is_builtin_by_method(&self, ty: TypeId) -> bool {
+        match self.ctx.krate.types.get(ty) {
+            Some(Type::Optional(inner, _)) => self.is_builtin_by_method(*inner),
+            Some(Type::Union(members)) => members.iter().any(|member| self.is_builtin_by_method(*member)),
+            _ => self.compared_family(ty).is_some_and(|(_, family)| family.is_builtin_value),
+        }
+    }
+
+    /// `lhs op rhs` where only the objects can say.
+    fn compare_as_objects(&mut self, op: CmpOp, operands: [smelt_hir::ExprId; 2], span: Span, body: &mut Body) -> Result<smelt_hir::ExprId, SmeltError> {
+        let ty = self.intern_type(Type::PyValue);
+        let [one, other] = operands.map(|value| body.push_expr(HirExpr { kind: ExprKind::TypeAssert { value }, ty, span }));
+        self.compare_pair(op, one, other, span, body)
     }
 
     /// Whether `ty` is `T | None`.
@@ -151,7 +175,8 @@ impl ModuleBuilder<'_> {
         let (left, right) = (self.bind_temporary(lhs, span, body, block), self.bind_temporary(rhs, span, body, block));
         let read = |local, ty, target: &mut Body| target.push_expr(HirExpr { kind: ExprKind::Local(local), ty, span });
         let bool_ty = self.intern_type(Type::Bool);
-        let mut answer = self.is_one_object((left, left_ty), (right, right_ty), span, body);
+        let as_builtin = self.builtin_values_equal((left, left_ty), (right, right_ty), span, body)?;
+        let mut answer = as_builtin.unwrap_or_else(|| self.is_one_object((left, left_ty), (right, right_ty), span, body));
         for (asked, asked_ty, other, other_ty) in [(right, right_ty, left, left_ty), (left, left_ty, right, right_ty)] {
             let (receiver, operand) = (read(asked, asked_ty, body), read(other, other_ty, body));
             let Some(told) = self.ask_other(("__eq__", receiver, operand), span, body)? else {
@@ -194,6 +219,28 @@ impl ModuleBuilder<'_> {
             return None;
         };
         Some((Self::equals_of_class(upper), ty))
+    }
+
+    /// `left == right` by the builtin type of the two, where one is an instance whose
+    /// class is of that type too and the other has only the `==` of the type: a named
+    /// tuple beside a tuple. `None` for any other pair.
+    fn builtin_values_equal(&mut self, (left, left_ty): (smelt_hir::LocalId, TypeId), (right, right_ty): (smelt_hir::LocalId, TypeId), span: Span, body: &mut Body) -> Result<Option<smelt_hir::ExprId>, SmeltError> {
+        if self.compared_family(left_ty).is_some() && self.compared_family(right_ty).is_some() {
+            return Ok(None);
+        }
+        let reads = [(left, left_ty), (right, right_ty)].map(|(local, ty)| body.push_expr(HirExpr { kind: ExprKind::Local(local), ty, span }));
+        let mut values = Vec::with_capacity(reads.len());
+        for read in reads {
+            let tuple = self.named_tuple_as_tuple(read, body)?;
+            values.push(tuple.unwrap_or_else(|| self.member_value(read, body)));
+        }
+        let &[one, other] = values.as_slice() else {
+            return Ok(None);
+        };
+        if values == reads {
+            return Ok(None);
+        }
+        self.compare_pair(CmpOp::Eq, one, other, span, body).map(Some)
     }
 
     /// Whether `left` and `right`, of classes neither of which is above the

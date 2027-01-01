@@ -262,6 +262,9 @@ impl SmeltArray {
     fn iter(&self) -> ::std::vec::IntoIter<SmeltUnknown> { self.clone().into_vec().into_iter() }
     //~ Set the element at a numeric index, extending with `undefined` holes to match JS `arr[i] = v`.
     fn set_index(&self, index: usize, value: SmeltUnknown) { /*@if linked_lists*/smelt_list_sync(&self.values, true);/*@end*//*@if live_arrays*/if let Some(live) = self.live_view_for(index.saturating_add(1), ::std::slice::from_ref(&value)) { live.set_element(index, value); return; } /*@end*/let mut values = self.values.borrow_mut(); if index >= values.len() { values.resize(index.saturating_add(1), SmeltUnknown::Undefined); } values[index] = value; }
+    //~ Leave the hole of JavaScript's `delete arr[index]`. A typed list whose elements
+    //~ have no value for one is let go of, as by any other write.
+    fn vacate(&self, index: usize) { /*@if live_arrays*/if let Some(live) = self.live_view().filter(|live| live.holds_holes()) { live.vacate(index); return; } /*@end*/self.set_index(index, SmeltUnknown::Undefined); }
     //~ Append one element (JS `arr.push(v)`), through the shared buffer.
     fn push(&self, value: SmeltUnknown) { /*@if linked_lists*/smelt_list_sync(&self.values, true);/*@end*//*@if live_arrays*/if let Some(live) = self.live_view_for(0, ::std::slice::from_ref(&value)) { let end = live.element_count(); live.splice_elements(end, 0, vec![value]); return; } /*@end*/self.values.borrow_mut().push(value); }
     //~ Remove `delete` elements at `start` and insert `items` there (JS `splice`), answering the removed ones.

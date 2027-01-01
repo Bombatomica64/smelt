@@ -1876,26 +1876,82 @@ pub(crate) fn for_each_operand_flow(
     }
 }
 
-/// Call `flow(source, slot)` for every value a body hands to a slot, and every
-/// value it asserts to another type, where one of the two may be erased:
-/// `source` is `None` for a member or element of an erased value (`erased`), and for
-/// an asserted value that may hold an erased one.
+/// Which way a value crosses the erased boundary.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(crate) enum Crossing {
+    /// An erased value read at a type.
+    In,
+    /// A typed value handed to an erased slot.
+    Out,
+}
+
+/// How a value gets another type.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+enum Handed {
+    /// By a cast.
+    Cast,
+    /// By an assignment, an argument or a `return`.
+    Moved,
+}
+
+/// Call `cross(ty, way)` for every value a body hands to a slot of another type or
+/// asserts to one, where one of the two types is made of something erased (`erased`):
+/// the slot's type takes in what the value holds erased, and the value's own type
+/// goes out to what the slot holds erased.
+///
+/// ```ts
+/// const open: { xs: unknown } = { xs: JSON.parse("[1]") };
+/// const tight = open as { xs: number[] };          // its `number[]` comes in
+/// const add: (xs: any) => void = (xs: number[]) => { xs.push(1); };  // goes out
+/// ```
 ///
 /// `proofs/src/Crossed.antt` proves that a value whose type is made of nothing
-/// erased gives no erased value to the type it is asserted to.
-pub(crate) fn for_each_erased_flow(
+/// erased gives no erased value to the type it is handed to.
+pub(crate) fn for_each_erased_crossing(
     mir: &Mir,
     erased: &impl Fn(smelt_hir::TypeId) -> bool,
-    mut flow: impl FnMut(Option<smelt_hir::TypeId>, smelt_hir::TypeId),
+    mut cross: impl FnMut(smelt_hir::TypeId, Crossing),
 ) {
-    for_each_value_flow_into_parts(mir, |source, slot| flow(Some(source), slot));
     // Asked once of a type: a `switch` casts one union to each of its arms.
     let mut clean = HashMap::new();
-    let mut is_clean = |ty: smelt_hir::TypeId| {
-        *clean
-            .entry(ty)
-            .or_insert_with(|| !is_made_of(mir, ty, erased, &mut HashSet::new()))
+    let mut is_clean = |ty: smelt_hir::TypeId, by: Handed| {
+        *clean.entry((ty, by)).or_insert_with(|| {
+            // What a type parameter stands for is typed where the value comes from: a
+            // `T[]` is given a `number[]` as it is.
+            let is_erased = |part| {
+                erased(part)
+                    && (by == Handed::Cast
+                        || !matches!(mir.types.get(part), Some(Type::TypeParam { .. })))
+            };
+            !is_made_of(mir, ty, &is_erased, &mut HashSet::new())
+        })
     };
+    // `source` is `None` for a member of an erased value.
+    let mut hand = |source: Option<smelt_hir::TypeId>, slot: smelt_hir::TypeId, by: Handed| {
+        if source
+            .is_some_and(|ty| ty == slot || by == Handed::Moved && is_an_instance_of(mir, ty, slot))
+        {
+            return;
+        }
+        if !erased(slot) && !source.is_some_and(|ty| !erased(ty) && is_clean(ty, by)) {
+            cross(slot, Crossing::In);
+        }
+        if let Some(typed) = source.filter(|ty| !erased(*ty))
+            && (erased(slot) || !is_clean(slot, by))
+        {
+            cross(typed, Crossing::Out);
+        }
+    };
+    let mut moved = HashSet::new();
+    for_each_value_flow_into_parts(mir, |source, slot| {
+        // An arm of a union is the same value there.
+        if moved.insert((source, slot))
+            && !is_arm_of(mir, source, slot)
+            && !is_arm_of(mir, slot, source)
+        {
+            hand(Some(source), slot, Handed::Moved);
+        }
+    });
     let functions = mir
         .functions
         .iter()
@@ -1920,7 +1976,7 @@ pub(crate) fn for_each_erased_flow(
             true,
             |operand, slot, _| {
                 if member_of_erased(operand) {
-                    flow(None, slot);
+                    hand(None, slot, Handed::Moved);
                 }
             },
         );
@@ -1931,10 +1987,54 @@ pub(crate) fn for_each_erased_flow(
                     .place()
                     .filter(|_| !member_of_erased(value))
                     .and_then(|place| stored_type(mir, locals, place));
-                flow(source.filter(|ty| is_clean(*ty)), *target);
+                hand(source, *target, Handed::Cast);
             }
         }
     }
+}
+
+/// Whether `one` and `other` are the same type once each type parameter of either stands
+/// for what the other type has in its place: an `unknown[]` handed to a `T[]` is a list of
+/// what `T` is there. A function may take fewer parameters than its slot gives it.
+fn is_an_instance_of(mir: &Mir, one: smelt_hir::TypeId, other: smelt_hir::TypeId) -> bool {
+    let same = |left: &[smelt_hir::TypeId], right: &[smelt_hir::TypeId]| {
+        let mut pairs = left.iter().zip(right);
+        pairs.all(|(part, its_other)| is_an_instance_of(mir, *part, *its_other))
+    };
+    one == other
+        || match (mir.types.get(one), mir.types.get(other)) {
+            (Some(Type::TypeParam { .. }), _) | (_, Some(Type::TypeParam { .. })) => true,
+            (Some(Type::Function(left)), Some(Type::Function(right))) => {
+                left.rest == right.rest
+                    && same(&left.params, &right.params)
+                    && is_an_instance_of(mir, left.return_ty, right.return_ty)
+            }
+            (
+                Some(Type::Class { name, args }),
+                Some(Type::Class {
+                    name: other_name,
+                    args: other_args,
+                }),
+            ) => name == other_name && same(args, other_args),
+            (Some(left), Some(right)) => {
+                let parts = |kind: &Type| kind.children().collect::<Vec<_>>();
+                let (left_parts, right_parts) = (parts(left), parts(right));
+                std::mem::discriminant(left) == std::mem::discriminant(right)
+                    && !left_parts.is_empty()
+                    && left_parts.len() == right_parts.len()
+                    && same(&left_parts, &right_parts)
+            }
+            _ => false,
+        }
+}
+
+/// Whether `arm` is one of the types of the union `ty`, or what the optional `ty` holds.
+fn is_arm_of(mir: &Mir, arm: smelt_hir::TypeId, ty: smelt_hir::TypeId) -> bool {
+    matches!(mir.types.get(ty), Some(Type::Union(_) | Type::Optional(..)))
+        && mir
+            .types
+            .get(ty)
+            .is_some_and(|kind| kind.children().any(|part| part == arm))
 }
 
 /// Whether `wanted` holds of `ty` or of a type it is made of, the fields of its

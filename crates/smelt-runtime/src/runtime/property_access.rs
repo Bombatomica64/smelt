@@ -114,7 +114,7 @@ fn smelt_delete_item(value: &SmeltUnknown, key: &JsString) -> bool {
         SmeltUnknown::Array(array) => {
             if key == "length" { return false; }
             match smelt_canonical_array_index(&key).map(|index| index as usize) {
-                Some(index) => if index < array.len() { array.set_index(index, SmeltUnknown::Undefined); },
+                Some(index) => if index < array.len() { array.vacate(index); },
                 None => SMELT_ARRAY_PROPS.with(|props| { if let Some(entry) = props.borrow_mut().entries.get_mut(&array.id()) { entry.props.retain(|(name, _)| *name != key); } }),
             }
         }

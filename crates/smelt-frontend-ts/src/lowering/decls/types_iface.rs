@@ -1028,7 +1028,7 @@ impl ModuleBuilder<'_> {
                         let return_ty = method
                             .return_type
                             .as_ref()
-                            .map(|annotation| self.ts_type_to_hir(&annotation.type_annotation))
+                            .map(|annotation| self.answered_type(&annotation.type_annotation))
                             .transpose()?
                             .ok_or_else(|| {
                                 SmeltError::unsupported(
@@ -1204,7 +1204,7 @@ impl ModuleBuilder<'_> {
                         let return_ty = signature
                             .return_type
                             .as_ref()
-                            .map(|annotation| self.ts_type_to_hir(&annotation.type_annotation))
+                            .map(|annotation| self.answered_type(&annotation.type_annotation))
                             .transpose()?
                             .unwrap_or_else(|| self.erase(ErasureReason::MissingAnnotation));
                         let mut params = Vec::new();

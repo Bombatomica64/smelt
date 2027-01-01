@@ -50,6 +50,10 @@ struct EqualityFamily {
     is_alone: bool,
     /// Whether some `__eq__` of the family may return `NotImplemented`.
     may_decline: bool,
+    /// Whether its instances are values of a builtin type too, a named tuple's or an
+    /// `IntEnum`'s: what declines to compare one with such a value leaves it to that
+    /// type.
+    is_builtin_value: bool,
 }
 
 /// A dataclass field.
@@ -98,6 +102,11 @@ fn is_equality_method(function: &StmtFunctionDef) -> bool {
         && function.parameters.vararg.is_none()
         && function.parameters.kwarg.is_none()
         && answers_bool
+}
+
+/// Whether the class `base` of Python's library leaves `==` as `object` has it.
+fn is_compared_by_identity(base: &str) -> bool {
+    matches!(base, "object" | "ABC" | "Generic" | "Protocol" | "Enum" | "Flag") || builtin_exception_chain(base).is_some()
 }
 
 /// Rewrites `NotImplemented` to `None`, and notes that it did.
@@ -288,8 +297,20 @@ impl ProgramClasses {
         found
     }
 
-    /// The family of `class`, when its `==` runs a method. One with a base the
-    /// program does not define, an `Enum` or a named tuple, has its own rule.
+    /// Whether the `__eq__` of `class` is one the program has, or that of `object`: a
+    /// base the program does not define gives it none before one that it writes.
+    fn knows_equality(&self, class: &str) -> bool {
+        let told = |sketch: &ClassSketch| if sketch.own_equality().is_some() { Some(true) } else { self.has_builtin_equality(sketch).then_some(false) };
+        self.sketches_above(class).find_map(told).unwrap_or(true)
+    }
+
+    /// Whether `sketch` has a base outside the program with a `==` of its own.
+    fn has_builtin_equality(&self, sketch: &ClassSketch) -> bool {
+        !sketch.bases.iter().all(|base| self.hierarchy().written.contains_key(base) || is_compared_by_identity(base))
+    }
+
+    /// The family of `class`, when its `==` runs a method. One where some class has the
+    /// `==` of a base outside the program, a named tuple or an `IntEnum`, has none.
     fn equality_family(&self, class: &str) -> Option<EqualityFamily> {
         let related = self.equality_relatives(class);
         let runs_a_method = |name: &String| match self.sketches.get(name).and_then(ClassSketch::own_equality) {
@@ -297,8 +318,7 @@ impl ProgramClasses {
             Some(OwnEquality::Fields) => self.compared_names(name).iter().any(|field| self.may_be_unset(name, field)),
             None => false,
         };
-        let is_known = |name: &String| self.hierarchy().relatives.get(name).is_some_and(|relatives| relatives.is_complete);
-        if !related.iter().any(runs_a_method) || !related.iter().all(is_known) {
+        if !related.iter().any(runs_a_method) || !related.iter().all(|name| self.knows_equality(name)) {
             return None;
         }
         let is_top = |name: &&String| self.hierarchy().mro(name).iter().filter(|above| related.contains(*above)).count() == 1;
@@ -312,7 +332,8 @@ impl ProgramClasses {
             _ => false,
         };
         let (tops, is_alone, may_decline) = (related.iter().filter(is_top).cloned().collect(), related.len() == 1, related.iter().any(declines));
-        Some(EqualityFamily { classes: related, tops, is_alone, may_decline })
+        let is_builtin_value = related.iter().filter_map(|name| self.sketches.get(name)).any(|sketch| self.has_builtin_equality(sketch));
+        Some(EqualityFamily { classes: related, tops, is_alone, may_decline, is_builtin_value })
     }
 }
 
@@ -328,13 +349,13 @@ impl ProgramClasses {
 }
 
 /// Whether `own` answers no value that is of no class of `family` with anything
-/// but `False` or `NotImplemented`.
+/// but `False` or `NotImplemented`, which then says that they are not equal.
 fn own_never_equals_another(own: Option<&OwnEquality<'_>>, family: &EqualityFamily) -> bool {
     let Some(OwnEquality::Written(function)) = own else {
         return true;
     };
     let name = function.parameters.args.last().map_or("", |param| param.parameter.name.as_str());
-    !ModuleBuilder::rebinds(name, &function.body) && KnownOperand { name, class: None, family: &family.classes }.never_equal(&function.body)
+    !family.is_builtin_value && !ModuleBuilder::rebinds(name, &function.body) && KnownOperand { name, class: None, family: &family.classes }.never_equal(&function.body)
 }
 
 /// The other operand of a class's comparison methods.
