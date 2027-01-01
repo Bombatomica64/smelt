@@ -42,8 +42,8 @@
 use std::collections::HashMap;
 
 use smelt_hir::{
-    DictProjectionOp, OriginalNameTable, RecordMerge, Span, Symbol, SymbolInterner, Type, TypeId,
-    TypeInterner,
+    BinOp, DictProjectionOp, OriginalNameTable, PrimitiveCastOp, RecordMerge, Span, Symbol,
+    SymbolInterner, Type, TypeId, TypeInterner,
 };
 
 use crate::getter_names::{GetterNames, ReadKey};
@@ -76,6 +76,7 @@ pub(in crate::lower) fn guard_erased_reads(
     let strays = StrayProperties::of(mir);
     let getters = Getters::of_mir(mir);
     let freezes = super::frozen_writes::sets_integrity_levels(mir);
+    let objects_convert = mir.objects_convert_themselves;
     let records_compute = makes_erased_getters(mir);
     let property_types = property_types(mir);
     let mixes_entries = mixes_entries(mir);
@@ -115,6 +116,7 @@ pub(in crate::lower) fn guard_erased_reads(
         let mut body = GuardedBody {
             erased: &erased,
             freezes,
+            objects_convert,
             strays: &strays,
             getters: &getters,
             accessors: &*accessor_names,
@@ -245,6 +247,8 @@ struct GuardedBody<'a> {
     erased: &'a ErasedReceivers,
     /// Whether some object of the program may be frozen.
     freezes: bool,
+    /// [`Mir::objects_convert_themselves`].
+    objects_convert: bool,
     /// The typed properties that may hold a value of another type.
     strays: &'a StrayProperties,
     /// The properties an accessor may answer.
@@ -601,7 +605,8 @@ impl GuardedBody<'_> {
     /// values: a `delete` of a member or an `Object.assign` to it when the value is
     /// absent, a `structuredClone` when it holds a function. So is a `delete` of a
     /// property that a class seen as an object has as a static, and, in a program
-    /// that freezes one, a function of `Object` that changes it.
+    /// that freezes one, a function of `Object` that changes it. The conversion of an
+    /// object runs its own method, which may throw.
     fn refuses_value(&self, statement: &Statement) -> bool {
         if let Some(Rvalue::DictRemoveKey { dict, key }) = statement.value()
             && let Some(local) = dict.local()
@@ -624,6 +629,9 @@ impl GuardedBody<'_> {
         {
             return true;
         }
+        if self.objects_convert && statement.value().is_some_and(|value| self.converts(value)) {
+            return true;
+        }
         matches!(
             statement,
             Statement::Assign {
@@ -638,6 +646,52 @@ impl GuardedBody<'_> {
                 ..
             } if object.local().is_some_and(|local| self.is_erased(local))
         )
+    }
+
+    /// Whether `value` asks for the primitive of an object, which the object's own method
+    /// answers and may refuse: a conversion, an operator, a `join`.
+    fn converts(&self, value: &Rvalue) -> bool {
+        let converted: &[&Operand] = match value {
+            Rvalue::PrimitiveCast { op, operand }
+                if op.converts_objects()
+                    || op.gives_js_number()
+                    || *op == PrimitiveCastOp::ToString =>
+            {
+                &[operand]
+            }
+            Rvalue::StringJoin { items, .. } => &[items],
+            Rvalue::Binary { op, lhs, rhs }
+                if !matches!(
+                    op,
+                    BinOp::Eq
+                        | BinOp::NotEq
+                        | BinOp::StrictEq
+                        | BinOp::StrictNotEq
+                        | BinOp::JsStrictEq
+                        | BinOp::JsStrictNotEq
+                        | BinOp::And
+                        | BinOp::Or
+                ) =>
+            {
+                &[lhs, rhs]
+            }
+            _ => &[],
+        };
+        converted.iter().any(|operand| {
+            let local = operand.local().and_then(|own| self.locals.get(own.index()));
+            local.is_some_and(|held| self.may_hold_object(held.ty))
+        })
+    }
+
+    /// Whether a value of `ty` may be an object that only the running program knows the
+    /// conversion of, or a list of some.
+    fn may_hold_object(&self, ty: TypeId) -> bool {
+        match self.types.get(self.types.stored(ty)) {
+            Some(Type::Unknown | Type::Dict(_, _)) => true,
+            Some(Type::Optional(inner, _) | Type::List(inner)) => self.may_hold_object(*inner),
+            Some(Type::Union(arms)) => arms.iter().any(|arm| self.may_hold_object(*arm)),
+            _ => false,
+        }
     }
 
     /// Whether `local` holds an erased value.
