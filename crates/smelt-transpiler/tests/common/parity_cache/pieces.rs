@@ -219,7 +219,7 @@ mod tests {
                 Some("(x / 0.0).floor().max(x)"),
             ),
             (r#"let open = "goes on"#, Some(r#"let x = """#)),
-            ("// source: /tmp/a/main.ts", None),
+            ("// source: src/main.ts", None),
             ("   ", None),
         ] {
             ensure_eq(&shape(line, source).as_deref(), &expected, line)?;
