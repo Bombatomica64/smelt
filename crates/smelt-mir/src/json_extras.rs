@@ -162,6 +162,10 @@ fn bodies(mir: &Mir) -> impl Iterator<Item = Body<'_>> {
 }
 
 /// Record the plain interface records a decode into `ty` builds.
+#[expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "a walk names the types it is about"
+)]
 fn collect_built(mir: &Mir, ty: TypeId, found: &mut BTreeSet<u32>) {
     mir.types.search(ty, |part, kind| match kind {
         Type::Dict(_, item) => Step::Each(vec![*item]),
@@ -293,6 +297,10 @@ fn flow(mir: &Mir, source: TypeId, dest: TypeId, found: &mut BTreeSet<u32>, dept
 
 /// The record types `ty` holds directly: itself, or behind optionals,
 /// lists, union arms, tuple items and dictionary values.
+#[expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "a walk names the types it is about"
+)]
 fn shallow_records(mir: &Mir, ty: TypeId) -> Vec<TypeId> {
     let mut out = Vec::new();
     mir.types.search(ty, |part, kind| match kind {

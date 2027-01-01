@@ -148,6 +148,10 @@ impl FunctionEmitter<'_> {
     /// Whether a value of type `ty` has a `SmeltPyJson` impl: Python's
     /// scalars, `None`, and lists, tuples and hash-map dicts of such values,
     /// with `str`, `int`, `float` or `bool` keys.
+    #[expect(
+        clippy::wildcard_enum_match_arm,
+        reason = "a walk names the types it is about"
+    )]
     fn type_has_py_json(&self, ty: TypeId) -> bool {
         !self.mir.types.search(ty, |part, kind| match kind {
             Type::Int

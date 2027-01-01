@@ -243,8 +243,8 @@ fn is_text(types: &TypeInterner, ty: TypeId) -> bool {
 
 /// Whether two types are one but for which texts are enums.
 fn is_same_but_for_enums(types: &TypeInterner, one: TypeId, other: TypeId) -> bool {
-    !types.search_pairs((one, other), |(one, other), own, wanted| {
-        if one == other {
+    !types.search_pairs((one, other), |(part, wanted_part), own, wanted| {
+        if part == wanted_part {
             return Step::Past;
         }
         let is_text = |ty: &Type| ty.is_text() || matches!(ty, Type::Variants(_));

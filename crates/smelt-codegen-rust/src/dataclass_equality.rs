@@ -448,6 +448,10 @@ pub(crate) fn holds_class(mir: &Mir, ty: TypeId, class: Symbol) -> bool {
 /// Whether values of `ty` compare by value with `==` in generated Rust: no
 /// callable and no erased value anywhere in the type. One of a type parameter
 /// compares as its type argument does, which the impl's `where` clause asks.
+#[expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "a walk names the types it is about"
+)]
 fn type_has_value_equality(mir: &Mir, ty: TypeId) -> bool {
     use smelt_hir::Type;
     !mir.types.search(ty, |_, kind| match kind {

@@ -499,6 +499,10 @@ impl<'a> Program<'a> {
     /// types, an erased slot. A record's own fields are not looked into (a
     /// record value is converted as a whole where it meets one), nor a
     /// function signature.
+    #[expect(
+        clippy::wildcard_enum_match_arm,
+        reason = "a walk names the types it is about"
+    )]
     fn holds_erased_slot(&self, ty: TypeId) -> bool {
         if let Some(found) = self.erased.borrow().get(&ty) {
             return *found;

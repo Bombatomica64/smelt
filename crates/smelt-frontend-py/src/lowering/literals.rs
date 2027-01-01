@@ -308,7 +308,7 @@ impl ModuleBuilder<'_> {
         self.ctx.krate.types.holds(ty, |kind| {
             kind.param().is_some_and(|name| {
                 let text = self.ctx.krate.symbols.get(name);
-                !text.is_some_and(|text| self.function_type_params.names.iter().any(|param| param == text))
+                !text.is_some_and(|own| self.function_type_params.names.iter().any(|param| param == own))
             })
         })
     }

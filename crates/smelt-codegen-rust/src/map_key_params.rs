@@ -101,6 +101,10 @@ impl<'a> KeySearch<'a> {
     }
 
     /// [`type_param_in_dict_key`].
+    #[expect(
+        clippy::wildcard_enum_match_arm,
+        reason = "a walk names the types it is about"
+    )]
     fn ty(&mut self, ty: TypeId, name: Symbol) -> bool {
         let mir = self.mir;
         mir.types.search(ty, |_, kind| match kind {

@@ -844,9 +844,9 @@ impl FunctionEmitter<'_> {
     /// value is one of any optional.
     fn elements_may_agree(&self, held: TypeId, wanted: TypeId) -> bool {
         let types = &self.mir.types;
-        types.search_pairs((held, wanted), |(held, wanted), _, _| {
-            let (from, to) = (peel_optional(types, held).0, peel_optional(types, wanted).0);
-            if from == to || to != wanted && matches!(types.get(from), Some(Type::None(_))) {
+        types.search_pairs((held, wanted), |(own, other), _, _| {
+            let (from, to) = (peel_optional(types, own).0, peel_optional(types, other).0);
+            if from == to || to != other && matches!(types.get(from), Some(Type::None(_))) {
                 return Step::Found;
             }
             match (types.get(from), types.get(to)) {

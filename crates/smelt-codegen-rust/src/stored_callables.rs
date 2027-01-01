@@ -176,6 +176,10 @@ impl StoredCallables {
 
     /// Add those inside the declared type `ty`; `held` where nothing adapts a
     /// function on its way to and from the place of that type.
+    #[expect(
+        clippy::wildcard_enum_match_arm,
+        reason = "a walk names the types it is about"
+    )]
     fn visit(&mut self, mir: &Mir, ty: TypeId, arguments: &HashMap<Symbol, TypeId>, held: bool) {
         let Some(declared) = mir.types.get(ty) else {
             return;

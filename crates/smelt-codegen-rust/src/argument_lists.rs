@@ -140,9 +140,9 @@ fn pair_parts(
     bound: TypeId,
     parts: &mut Vec<(Symbol, TypeId)>,
 ) {
-    types.search_pairs((view, bound), |(_, bound), view_kind, _| {
+    types.search_pairs((view, bound), |(_, part), view_kind, _| {
         if let Type::TypeParam { name } = view_kind {
-            parts.push((*name, bound));
+            parts.push((*name, part));
             return Step::Past;
         }
         Step::Into
@@ -520,6 +520,10 @@ struct Rewriting<'run> {
 
 impl Rewriting<'_> {
     /// `ty` rewritten, interned.
+    #[expect(
+        clippy::wildcard_enum_match_arm,
+        reason = "a walk names the types it is about"
+    )]
     fn apply(&mut self, types: &mut TypeInterner, ty: TypeId) -> TypeId {
         let (rewrites, dropped) = (&self.rewrites, &self.dropped);
         let rewritten = rewritten_once(types, ty, &mut self.memo, |_, _, kind| match kind {

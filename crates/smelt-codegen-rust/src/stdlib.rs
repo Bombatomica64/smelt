@@ -176,6 +176,10 @@ pub(crate) fn host_override_slot_suffix(name: &str) -> String {
 ///
 /// A tuple of such members qualifies in a Python program, where a tuple hashes
 /// and compares by value. A JavaScript tuple is an array, compared by identity.
+#[expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "a walk names the types it is about"
+)]
 pub(crate) fn module_hash_set_key_safe(mir: &Mir, ty: smelt_hir::TypeId) -> bool {
     !mir.types.search(ty, |_, kind| match kind {
         Type::Bool | Type::Int | Type::PyInt | Type::String | Type::PyStr => Step::Past,

@@ -702,19 +702,23 @@ fn member_types(mir: &Mir, name: Symbol) -> Vec<TypeId> {
 
 /// `ty` with the arguments in `held` of each class in `owners` it mentions
 /// erased, interned.
+#[expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "a walk names the types it is about"
+)]
 fn settle_in(
     types: &mut TypeInterner,
     ty: TypeId,
     (owners, held): (&HashSet<Symbol>, &HashSet<TypeId>),
     memo: &mut HashMap<TypeId, TypeId>,
 ) -> TypeId {
-    let settled = rewritten_once(types, ty, memo, |types, _, kind| match kind {
+    let settled = rewritten_once(types, ty, memo, |own, _, kind| match kind {
         Type::Class { name, args } if owners.contains(name) => {
-            let unknown = types.intern(Type::Unknown);
-            let args = args.iter().copied();
+            let unknown = own.intern(Type::Unknown);
+            let given = args.iter().copied();
             Rewrite::PartsOf(Type::Class {
                 name: *name,
-                args: args
+                args: given
                     .map(|arg| if held.contains(&arg) { unknown } else { arg })
                     .collect(),
             })

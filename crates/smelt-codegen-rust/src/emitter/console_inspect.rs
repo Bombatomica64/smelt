@@ -888,6 +888,10 @@ impl FunctionEmitter<'_> {
     }
 
     /// [`Self::type_has_py_repr`] where each of `params`, type parameters, has one.
+    #[expect(
+        clippy::wildcard_enum_match_arm,
+        reason = "a walk names the types it is about"
+    )]
     pub(super) fn type_has_py_repr_where(&self, ty: TypeId, params: &[Symbol]) -> bool {
         !self.mir.types.search(ty, |part, kind| match kind {
             Type::TypeParam { name } => Step::found(!params.contains(name)),

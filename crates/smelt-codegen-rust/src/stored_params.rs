@@ -24,6 +24,10 @@ pub(crate) type Kind = Option<Symbol>;
 /// Whether a value of type `ty` can be, or have in it, a function: one of its type
 /// says so, or it is a record or an erased value, as one of a type parameter that a
 /// function type lists as its own is.
+#[expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "a walk names the types it is about"
+)]
 pub(crate) fn may_hold_function(mir: &Mir, ty: TypeId) -> bool {
     mir.types.holds(ty, |kind| match kind {
         Type::Function(_) | Type::Class { .. } | Type::Unknown | Type::Mapped(_) => true,
@@ -132,6 +136,10 @@ impl<'mir> StoredKinds<'mir> {
     }
 
     /// Add what a value of type `ty` stores.
+    #[expect(
+        clippy::wildcard_enum_match_arm,
+        reason = "a walk names the types it is about"
+    )]
     fn add(&self, ty: TypeId, stored: &mut HashSet<Kind>) {
         self.mir.types.search(ty, |_, kind| match kind {
             Type::TypeParam { name } => {

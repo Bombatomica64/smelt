@@ -121,9 +121,9 @@ fn arguments_given(
 /// parameter of `declared` is.
 fn match_params(mir: &Mir, declared: TypeId, given: TypeId, found: &mut Vec<(Symbol, TypeId)>) {
     mir.types
-        .search_pairs((declared, given), |(_, given), slot, value| {
+        .search_pairs((declared, given), |(_, part), slot, value| {
             if let Type::TypeParam { name } = slot {
-                found.push((*name, given));
+                found.push((*name, part));
                 Step::Past
             } else if std::mem::discriminant(slot) == std::mem::discriminant(value) {
                 Step::Into

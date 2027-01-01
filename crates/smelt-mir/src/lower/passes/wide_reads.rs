@@ -1564,6 +1564,10 @@ impl Uses<'_> {
     /// Whether the text of a value of `ty` is the same whatever type it is read
     /// at: that of a primitive, or the joined texts of an array of them. A value of a
     /// type parameter is asked for its text as one without a type is.
+    #[expect(
+        clippy::wildcard_enum_match_arm,
+        reason = "a walk names the types it is about"
+    )]
     fn has_own_text(&self, ty: TypeId) -> bool {
         !self.mir.types.search(ty, |part, kind| match kind {
             Type::Symbol | Type::TypeParam { .. } => Step::Past,

@@ -177,6 +177,10 @@ impl smelt_hir::Table for Wrapping<'_> {
         self.0
     }
 
+    #[expect(
+        clippy::wildcard_enum_match_arm,
+        reason = "a walk names the types it is about"
+    )]
     fn put(&mut self, ty: Type) -> Option<TypeId> {
         Some(match ty {
             Type::Optional(item, absence) => {

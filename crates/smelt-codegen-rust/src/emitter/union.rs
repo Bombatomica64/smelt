@@ -3312,6 +3312,10 @@ impl FunctionEmitter<'_> {
 /// Whether `ty` holds a type parameter inside a generated nominal type (a
 /// class or interface argument, or a nested union), where `inside_nominal`
 /// says the walk is already under one. See `emit_union_definitions`.
+#[expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "a walk names the types it is about"
+)]
 fn member_nests_type_param_in_nominal(mir: &Mir, ty: TypeId) -> bool {
     mir.types.search(ty, |part, kind| match kind {
         Type::Class { .. } | Type::Union(_) => Step::found(mir.types.mentions_type_param(part)),

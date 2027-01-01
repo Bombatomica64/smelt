@@ -1293,6 +1293,10 @@ fn closed_locals(source: Source<'_>, row: usize, body: MirBody<'_>) -> Vec<Optio
 }
 
 /// Whether Rust copies a value of this type for nothing.
+#[expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "a walk names the types it is about"
+)]
 fn is_plain(mir: &Mir, ty: TypeId) -> bool {
     use smelt_hir::Step;
 

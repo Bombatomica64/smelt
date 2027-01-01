@@ -66,9 +66,9 @@ pub(crate) fn retyped(mir: &Mir, erases: &impl Fn(&MirFunction, Symbol) -> bool)
 
 /// `ty` with the erased value for each type parameter of the program.
 fn erased(types: &mut TypeInterner, ty: TypeId) -> TypeId {
-    let made = rewritten(types, ty, |types, _, kind| {
+    let made = rewritten(types, ty, |own, _, kind| {
         let param = kind.param().filter(|name| !name.is_own_param());
-        Rewrite::to_or_parts(param.map(|_| types.intern(Type::Unknown)))
+        Rewrite::to_or_parts(param.map(|_| own.intern(Type::Unknown)))
     });
     made.unwrap_or(ty)
 }

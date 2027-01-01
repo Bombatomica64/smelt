@@ -171,14 +171,14 @@ fn erased_wrapper(types: &mut TypeInterner, declared: DeclaredWrapper) -> (MirCl
 
 /// `ty` with every type parameter erased, interned.
 fn erased(types: &mut TypeInterner, ty: TypeId) -> TypeId {
-    let made = rewritten(types, ty, |types, part, kind| {
-        let stored = types.stored(part);
+    let made = rewritten(types, ty, |own, part, kind| {
+        let stored = own.stored(part);
         if stored != part {
-            let made = erased(types, stored);
-            return Rewrite::To(if made == stored { part } else { made });
+            let inside = erased(own, stored);
+            return Rewrite::To(if inside == stored { part } else { inside });
         }
         let is_param = matches!(kind, Type::TypeParam { .. });
-        Rewrite::to_or_parts(is_param.then(|| types.intern(Type::Unknown)))
+        Rewrite::to_or_parts(is_param.then(|| own.intern(Type::Unknown)))
     });
     made.unwrap_or(ty)
 }

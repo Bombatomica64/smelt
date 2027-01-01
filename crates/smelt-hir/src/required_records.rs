@@ -9,6 +9,10 @@ use std::collections::HashSet;
 use crate::{Step, Symbol, Type, TypeId, TypeInterner};
 
 /// Adds the records a value of type `ty` is made of to `found`.
+#[expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "a walk names the types it is about"
+)]
 pub fn collect_required_records(types: &TypeInterner, ty: TypeId, found: &mut Vec<Symbol>) {
     types.search(ty, |_, kind| match kind {
         Type::Class { name, .. } => {

@@ -710,6 +710,10 @@ pub(crate) fn function_types(mir: &Mir, ty: TypeId) -> HashSet<TypeId> {
 /// The function types a value of type `ty` holds in its own representation: a
 /// tuple's items, a nested list's elements, a union's arms. A class converts by
 /// its own impl, and a function's parameters by its adapter.
+#[expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "a walk names the types it is about"
+)]
 fn collect_function_types(mir: &Mir, ty: TypeId, functions: &mut HashSet<TypeId>) {
     mir.types.search(ty, |part, kind| match kind {
         Type::Function(_) => {

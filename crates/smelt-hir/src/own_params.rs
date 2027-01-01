@@ -292,6 +292,10 @@ impl TypeInterner {
     /// lists nothing, and a parameter one listed is the same one wherever it is mentioned.
     /// `names` has the symbol in the signature for each parameter that a body or a reader
     /// of the signature names otherwise; `known` has what was asked before.
+    #[expect(
+        clippy::wildcard_enum_match_arm,
+        reason = "a walk names the types it is about"
+    )]
     pub fn stored_signature(
         &mut self,
         ty: TypeId,

@@ -522,6 +522,10 @@ impl<'a> ByValueGraph<'a> {
 
     /// Collect the by-value shapes of `ty` into `shapes`, and the type
     /// parameters it holds by value into `params`.
+    #[expect(
+        clippy::wildcard_enum_match_arm,
+        reason = "a walk names the types it is about"
+    )]
     fn collect(&self, ty: smelt_hir::TypeId, shapes: &mut Vec<Symbol>, params: &mut Vec<Symbol>) {
         self.mir.types.search(ty, |_, kind| match kind {
             Type::Optional(..) | Type::Tuple(_) | Type::Union(_) => Step::Into,
@@ -539,9 +543,9 @@ impl<'a> ByValueGraph<'a> {
                 shapes.push(*name);
                 let held = self.held.get(name);
                 let is_held = |param| held.is_some_and(|stored| stored.contains(param));
-                let args = declared.iter().zip(args);
+                let given = declared.iter().zip(args);
                 Step::each(
-                    args.filter(|(param, _)| is_held(*param))
+                    given.filter(|(param, _)| is_held(*param))
                         .map(|(_, arg)| arg),
                 )
             }
@@ -1127,6 +1131,10 @@ fn writes_typed_dictionaries(mir: &Mir) -> bool {
 /// Call `held(record)` for every record type a value of type `ty` holds by
 /// value: `ty` itself or, at any depth, its element types. A function's
 /// signature is not looked into.
+#[expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "a walk names the types it is about"
+)]
 fn for_each_held_record(mir: &Mir, ty: smelt_hir::TypeId, mut held: impl FnMut(Symbol)) {
     mir.types.search(ty, |_, kind| match kind {
         Type::Class { name, .. } => {
@@ -1142,6 +1150,10 @@ fn for_each_held_record(mir: &Mir, ty: smelt_hir::TypeId, mut held: impl FnMut(S
 /// slot an object crosses into erased: `unknown`/`any`, a type parameter, or a
 /// dictionary. A record's own fields are not looked into (a record is a
 /// record), nor a function's signature (a call is judged at the call).
+#[expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "a walk names the types it is about"
+)]
 fn holds_erased_slot(mir: &Mir, ty: smelt_hir::TypeId) -> bool {
     mir.types.search(ty, |_, kind| match kind {
         Type::Unknown | Type::TypeParam { .. } | Type::Dict(_, _) => Step::Found,

@@ -194,6 +194,10 @@ pub fn non_nullish_type(types: &mut TypeInterner, ty: TypeId) -> Option<TypeId> 
 }
 
 /// Normalize a type into the canonical operational shape used downstream.
+#[expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "a walk names the types it is about"
+)]
 pub fn normalize_type(types: &mut TypeInterner, ty: TypeId, options: NormalizeOptions) -> TypeId {
     // The arms of a union that is part of itself are in this form already.
     if types.is_part_of_itself(ty) {

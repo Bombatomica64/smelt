@@ -97,6 +97,10 @@ pub(crate) fn emit_program_types(mir: &Mir, context: &EmitContext) -> Result<Str
 /// field's `Clone`/`Default`/`Debug`/`PartialEq` need the full generated bound
 /// set on the parameter, which a derive does not supply. A callback is held by
 /// a shared pointer, which asks nothing of the types it spells.
+#[expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "a walk names the types it is about"
+)]
 fn nests_type_param_in_nominal(mir: &Mir, ty: smelt_hir::TypeId) -> bool {
     use smelt_hir::Type;
     // A function's own type mentions its parameters nowhere a value is stored.

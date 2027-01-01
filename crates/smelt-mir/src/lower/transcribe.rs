@@ -332,6 +332,10 @@ impl LoweringCtx<'_> {
     }
 
     /// Whether a value of `ty` is, or directly contains, a generated record.
+    #[expect(
+        clippy::wildcard_enum_match_arm,
+        reason = "a walk names the types it is about"
+    )]
     fn type_holds_record(&self, ty: TypeId) -> bool {
         self.krate.types.search(ty, |_, kind| match kind {
             Type::Class { .. } => Step::Found,

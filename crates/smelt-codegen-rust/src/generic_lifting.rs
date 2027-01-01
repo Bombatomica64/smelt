@@ -319,6 +319,10 @@ fn holds_a_union_of(mir: &Mir, function: &MirFunction, name: Symbol) -> bool {
 
 /// Whether `ty` has a container whose items are, or hold, a union that mentions
 /// `name`.
+#[expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "a walk names the types it is about"
+)]
 fn is_in_a_held_union(mir: &Mir, ty: TypeId, name: Symbol) -> bool {
     let mentions_in_union = |held: TypeId| {
         let is_union = matches!(mir.types.get(held_type(mir, held)), Some(Type::Union(_)));
@@ -336,6 +340,10 @@ fn is_in_a_held_union(mir: &Mir, ty: TypeId, name: Symbol) -> bool {
 /// Whether the Rust type of a value of type `ty` spells the type parameter
 /// `name`. The callable that takes any arguments is one Rust type, which says
 /// nothing of what it returns.
+#[expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "a walk names the types it is about"
+)]
 fn is_spelled_in(mir: &Mir, ty: TypeId, name: Symbol) -> bool {
     mir.types.search(ty, |_, kind| match kind {
         Type::Function(function)
@@ -1034,6 +1042,10 @@ fn type_param_preserved_in_returned_value(
 /// positions Rust can *infer* from. Here the walk is a *demotion* trigger, so
 /// being deliberately wide (it descends unions, tuples, class arguments and
 /// generator shapes) is the conservative direction.
+#[expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "a walk names the types it is about"
+)]
 pub(crate) fn type_param_in_callback(mir: &Mir, ty: TypeId, name: Symbol) -> bool {
     mir.types.search(ty, |part, kind| match kind {
         Type::Function(_) => Step::found(generic_bindings::type_param_occurs(mir, part, name)),

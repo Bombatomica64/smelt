@@ -391,9 +391,9 @@ impl Kept<'_> {
     /// own at each place, so it does not matter which of them keep it.
     fn is_parted(self, source: TypeId, slot: TypeId) -> bool {
         let types = &self.mir.types;
-        types.search_pairs((source, slot), |(source, slot), _, _| {
-            let from = strip_optionals(self.mir, source);
-            let to = strip_optionals(self.mir, slot);
+        types.search_pairs((source, slot), |(own, wanted), _, _| {
+            let from = strip_optionals(self.mir, own);
+            let to = strip_optionals(self.mir, wanted);
             if from == to {
                 return Step::Past;
             }

@@ -290,6 +290,10 @@ impl Type {
 
     /// The name of a type parameter.
     #[must_use]
+    #[expect(
+        clippy::wildcard_enum_match_arm,
+        reason = "a walk names the types it is about"
+    )]
     pub const fn param(&self) -> Option<Symbol> {
         match self {
             Self::TypeParam { name } => Some(*name),

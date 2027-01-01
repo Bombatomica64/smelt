@@ -189,6 +189,10 @@ impl FunctionEmitter<'_> {
     }
 
     /// Whether every part of `ty` that `==` reads has a type of its own.
+    #[expect(
+        clippy::wildcard_enum_match_arm,
+        reason = "a walk names the types it is about"
+    )]
     fn is_compared_typed(&self, ty: TypeId) -> bool {
         !self.mir.types.search(ty, |part, kind| match kind {
             Type::Unknown | Type::TypeParam { .. } => Step::Found,

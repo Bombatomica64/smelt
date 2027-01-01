@@ -534,6 +534,10 @@ impl FunctionEmitter<'_> {
     /// its handle is a `Box<f64>`, and code that is generic itself asks for a
     /// `Box<SmeltUnknown>`, which is built anew. The same goes for a `Map`, a
     /// `Set`, a dictionary and a function.
+    #[expect(
+        clippy::wildcard_enum_match_arm,
+        reason = "a walk names the types it is about"
+    )]
     fn stays_one_object_erased(&self, ty: TypeId) -> bool {
         !self.mir.types.search(ty, |_, kind| match kind {
             Type::Bool

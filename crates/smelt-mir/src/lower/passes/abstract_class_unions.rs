@@ -110,27 +110,31 @@ fn descends_from(mir: &Mir, class: Symbol, ancestor: Symbol) -> bool {
 
 /// `ty` with every member-less abstract class replaced by its descendants'
 /// union, at any depth.
+#[expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "a walk names the types it is about"
+)]
 fn rewrite(
     types: &mut smelt_hir::TypeInterner,
     ty: TypeId,
     replacements: &HashMap<Symbol, Vec<Symbol>>,
     cache: &mut HashMap<TypeId, TypeId>,
 ) -> TypeId {
-    let rewritten = rewritten_once(types, ty, cache, |types, _, kind| {
-        let descendants = match kind {
+    let rewritten = rewritten_once(types, ty, cache, |own, _, kind| {
+        let below = match kind {
             Type::Class { name, args } if args.is_empty() => replacements.get(name),
             _ => None,
         };
-        Rewrite::to_or_parts(descendants.map(|descendants| {
+        Rewrite::to_or_parts(below.map(|descendants| {
             let members = descendants.iter().map(|member| {
-                types.intern(Type::Class {
+                own.intern(Type::Class {
                     name: *member,
                     args: Vec::new(),
                 })
             });
             // A union of one is that one.
-            let members = members.collect();
-            types.intern(Type::Union(members))
+            let arms = members.collect();
+            own.intern(Type::Union(arms))
         }))
     });
     rewritten.unwrap_or(ty)

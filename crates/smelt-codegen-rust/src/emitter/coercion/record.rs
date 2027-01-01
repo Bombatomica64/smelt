@@ -1070,6 +1070,10 @@ pub(crate) fn emit_function_field(
 
 /// Whether converting a value of `ty` may convert a record this program
 /// generates, and so whether its conversion is worth a step on the error path.
+#[expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "a walk names the types it is about"
+)]
 pub(crate) fn type_holds_generated_record(mir: &Mir, ty: TypeId) -> bool {
     mir.types.search(ty, |_, kind| match kind {
         Type::Class { name, .. } => Step::found(mir.has_class(*name) || mir.has_interface(*name)),
