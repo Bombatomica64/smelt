@@ -247,7 +247,11 @@ fn module_files_are_unique_and_stale_ones_are_removed() -> TestResult {
     stems.sort();
     let mut unique = stems.clone();
     unique.dedup();
-    ensure_eq(&stems.len(), &5, "the root and four module files")?;
+    ensure_eq(
+        &stems.len(),
+        &6,
+        "the root, the AVX2 check and four module files",
+    )?;
     ensure_eq(&unique, &stems, "module files compared case-insensitively")?;
     // A generated module of an earlier build, and a hand-written file.
     fs::write(

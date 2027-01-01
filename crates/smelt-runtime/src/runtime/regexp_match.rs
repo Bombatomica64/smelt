@@ -59,9 +59,9 @@ impl PartialEq for SmeltMatch { fn eq(&self, other: &Self) -> bool { self.groups
 impl SmeltMatch {
     //~ Build a `SmeltMatch` from a `regress` match over `input`'s code units;
     //~ `spans` keeps the group indices (the `d` flag). Every offset `regress`
-    //~ reports is already a code unit index.
+    //~ reports is already a code unit index. The match shares a `JsString`
+    //~ input, so a search with many matches does not copy it for each.
     fn from_regress(found: &regress::Match, input: impl SmeltJsText, spans: bool) -> Self {
-        let input = input.as_js_str();
         let units = input.units();
         let text = |range: ::std::ops::Range<usize>| JsString::from_units(units.get(range).unwrap_or(&[]));
         let ranges = ::std::iter::once(Some(found.range())).chain(found.captures.iter().cloned()).collect::<Vec<_>>();
@@ -87,7 +87,6 @@ impl SmeltMatch {
     //~ entries are the whole matches (all present) and there are no named
     //~ groups. Without a position it erases and prints as the plain array.
     fn from_global_matches(matches: Vec<JsString>, input: impl SmeltJsText) -> Self {
-        let input = input.as_js_str();
         Self { id: smelt_next_object_id(), groups: ::std::rc::Rc::new(matches.into_iter().map(Some).collect()), named: ::std::rc::Rc::default(), match_index: None, input: input.to_js_string(), spans: None }
     }
 // @smelt:if smelt_list

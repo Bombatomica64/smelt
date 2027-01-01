@@ -396,6 +396,13 @@ fn regexp_semantics() -> TestResult {
     verify_node_parity("regexp_semantics")
 }
 
+/// Searches with `u` or `v` that start between the halves of a surrogate pair,
+/// and back references to one half.
+#[test]
+fn regexp_start_inside_a_pair() -> TestResult {
+    verify_node_parity("regexp_start_inside_a_pair")
+}
+
 /// Date parsing, setters and ISO output, and URL host accessors.
 #[test]
 fn date_semantics() -> TestResult {

@@ -320,6 +320,8 @@ fn run_generated(manifest: &Path, scratch: &Path) -> ParityResult<String> {
     let output = Command::new("cargo")
         .args(["run", "--quiet", "--manifest-path"])
         .arg(manifest)
+        // Cargo reads the crate's `.cargo/config.toml` from where it starts.
+        .current_dir(manifest.parent().ok_or("a manifest is in a folder")?)
         .env("CARGO_TARGET_DIR", scratch.join("generated-target"))
         .output()?;
     if !output.status.success() {
