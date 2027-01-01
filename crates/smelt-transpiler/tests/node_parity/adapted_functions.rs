@@ -198,6 +198,13 @@ fn answers_of_void_functions() -> TestResult {
     verify_node_parity("answers_of_void_functions")
 }
 
+/// An executor that takes `resolve` and `reject` as functions whose answer is read
+/// reads `undefined` from both.
+#[test]
+fn settlers_whose_answer_is_read() -> TestResult {
+    verify_node_parity("settlers_whose_answer_is_read")
+}
+
 /// A `void` method overridden by one that answers a value runs the override; the crate
 /// did not compile. The answer is dropped, so it is not erased.
 #[test]
