@@ -1182,6 +1182,12 @@ fn namespace_value_struct() -> TestResult {
     verify_node_parity_with("namespace_value_struct", &["shapes.ts", "ops.ts"])
 }
 
+/// A store under a computed key calls the setter of the property it names.
+#[test]
+fn computed_key_setter() -> TestResult {
+    verify_node_parity("computed_key_setter")
+}
+
 /// A spread fills a rest parameter element by element through a function value.
 #[test]
 fn spread_into_rest() -> TestResult {

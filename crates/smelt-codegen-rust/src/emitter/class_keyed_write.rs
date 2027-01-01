@@ -29,6 +29,9 @@
 //! here, and only the fields the value's own signature fits can be the ones
 //! that union named. Private (`#name`) fields are not reachable by a computed
 //! key and are never candidates.
+//!
+//! A property with a setter is a candidate by the type the setter takes, and its arm
+//! calls the setter.
 
 use crate::rust::RustExpr;
 use smelt_hir::{Symbol, Type, TypeId};
@@ -53,10 +56,12 @@ impl FunctionEmitter<'_> {
         let Rvalue::Use(value_operand) = value else {
             return Ok(None);
         };
-        let Some(write) = self.keyed_field_write_match(base_ty, value_operand, |field| {
-            let place = self.assignment_place_expr(&Place::Field { base, field })?;
-            Ok(place.delimited().to_owned())
-        })?
+        let object = self.local_mut_value(base)?;
+        let Some(write) =
+            self.keyed_field_write_match(base_ty, &object, value_operand, |field| {
+                let place = self.assignment_place_expr(&Place::Field { base, field })?;
+                Ok(place.delimited().to_owned())
+            })?
         else {
             return Ok(None);
         };
@@ -68,11 +73,12 @@ impl FunctionEmitter<'_> {
     }
 
     /// The `match` on `smelt_key` that stores `smelt_keyed_value`, the value of
-    /// `value_operand`, in the property of a `record_ty` the key names. `place`
-    /// spells a property for writing. `None` when no property can hold it.
+    /// `value_operand`, in the property of `object`, a `record_ty`, the key names.
+    /// `place` spells a field for writing. `None` when no property can hold it.
     pub(super) fn keyed_field_write_match(
         &self,
         record_ty: TypeId,
+        object: &RustExpr,
         value_operand: &Operand,
         place: impl Fn(Symbol) -> Result<String, EmitError>,
     ) -> Result<Option<String>, EmitError> {
@@ -81,22 +87,38 @@ impl FunctionEmitter<'_> {
         };
         let value_ty = self.operand_ty(value_operand)?;
         let scope = self.render_scope();
+        let given = RustExpr::path("smelt_keyed_value").given_up();
         let mut arms = Vec::new();
+        for name in self.accessor_names_of(record_ty) {
+            let key = self.symbol_source_name(name)?;
+            let Some((owner, descriptor)) = self.descriptor_for_field(record_ty, name) else {
+                continue;
+            };
+            let Some(taken) = self.setter_ty(record_ty, descriptor) else {
+                continue;
+            };
+            if is_reserved(key) || !self.slot_takes(value_ty, taken) {
+                continue;
+            }
+            let converted = self.rendered_at_type(&given, value_ty, taken, &scope)?;
+            let write = self.descriptor_setter_on(
+                (object, record_ty),
+                (owner, descriptor),
+                &converted,
+                self.function.can_throw,
+            )?;
+            arms.push(format!("{key:?} => {{ {write} }}"));
+        }
         for field in fields {
             let key = self.symbol_source_name(field.name)?;
-            if key.starts_with('#') || key.starts_with("__smelt") {
+            if is_reserved(key) {
                 continue;
             }
             if !self.slot_takes(value_ty, field.ty) {
                 continue;
             }
             let lvalue = place(field.name)?;
-            let converted = self.rendered_at_type(
-                &RustExpr::path("smelt_keyed_value").given_up(),
-                value_ty,
-                field.ty,
-                &scope,
-            )?;
+            let converted = self.rendered_at_type(&given, value_ty, field.ty, &scope)?;
             arms.push(format!(
                 "{key:?} => {{ {lvalue} = {converted}; }}",
                 converted = converted.delimited()
@@ -109,6 +131,26 @@ impl FunctionEmitter<'_> {
             "match smelt_key.as_str() {{ {} _ => {{}} }}",
             arms.join(" ")
         )))
+    }
+
+    /// The names of the accessors an instance of the class type `ty` has or inherits.
+    fn accessor_names_of(&self, ty: TypeId) -> Vec<Symbol> {
+        let class_named = |name| crate::classes::find_class(self.mir, name);
+        let mut next = match self.mir.types.get(ty) {
+            Some(Type::Class { name, .. }) => class_named(*name),
+            _ => None,
+        };
+        let mut names = Vec::new();
+        while let Some(class) = next {
+            let own = class.descriptors.iter().filter(|it| !it.is_static);
+            for name in own.map(|it| it.name) {
+                if !names.contains(&name) {
+                    names.push(name);
+                }
+            }
+            next = class.base.and_then(class_named);
+        }
+        names
     }
 
     /// The store of `smelt_keyed_value`, the value of `value_operand`, under
@@ -199,4 +241,9 @@ impl FunctionEmitter<'_> {
             _ => false,
         }
     }
+}
+
+/// Whether a computed key cannot name the property `key`: it is private, or Smelt's own.
+fn is_reserved(key: &str) -> bool {
+    key.starts_with('#') || key.starts_with("__smelt")
 }
