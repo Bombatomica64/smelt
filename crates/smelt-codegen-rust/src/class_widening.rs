@@ -385,6 +385,8 @@ enum Crossing {
     Again(String),
     /// The list itself, linked to one of the other items.
     List(Box<ListCrossing>),
+    /// As this one does, where there is a value.
+    Present(Box<Self>),
 }
 
 /// How a list goes from one side to the other.
@@ -589,6 +591,8 @@ impl CallableSlot {
 
 /// What the types of a class's fields are read and spelled with.
 struct ClassTypes<'a> {
+    /// The class.
+    class: Symbol,
     /// The program.
     mir: &'a Mir,
     /// The crate being written.
@@ -619,42 +623,103 @@ impl ClassTypes<'_> {
         open: &mut OpenRecords,
     ) -> Result<Option<Vec<CallableSlot>>, crate::EmitError> {
         let substitution = crate::type_substitution::TypeSubstitution::lexical(self.scoped);
-        let mut callables = Vec::new();
-        for (_, declared) in crate::view_retarget::handed_properties(self.mir, record) {
+        let mut slots = Vec::new();
+        let mut unnamed = Vec::new();
+        for (property, declared) in crate::view_retarget::handed_properties(self.mir, record) {
             // The property's type names the class's parameters, which only the class
-            // spells.
+            // spells. A union that does has no name of its own there.
             let Some(seen) = crate::generic_bindings::substituted_type_id_interning(
                 self.mir, declared, bindings,
             ) else {
-                return Ok(None);
+                unnamed.push((property, answer_type(self.mir, declared)));
+                continue;
             };
             // Only a function has a conversion written here: a record with any other
             // such property is converted as a whole.
-            let Some(mut callable) =
+            let Some(callable) =
                 CallableSlot::of(self.mir, self.context, seen, &substitution, self.mentions)?
             else {
                 return Ok(None);
             };
+            slots.push((property, seen, callable));
+        }
+        if !unnamed.is_empty() {
+            // Each is a function, or the record is converted as a whole as well.
+            let given: Option<Vec<_>> = unnamed
+                .into_iter()
+                .map(|(property, answer)| answer.map(|ty| (property, ty)))
+                .collect();
+            let copied = given
+                .into_iter()
+                .flatten()
+                .find(|(_, answer)| !self.is_same_erased(*answer));
+            return copied.map_or(Ok(None), |(property, answer)| {
+                Err(self.lost_writes(record, property, answer))
+            });
+        }
+        let mut callables = Vec::new();
+        for (property, seen, mut callable) in slots {
             if let Some(answer) = answer_type(self.mir, seen) {
-                callable.answer.1 = self.answer(answer, open)?;
+                callable.answer.1 = self
+                    .answer(answer, open)?
+                    .ok_or_else(|| self.lost_writes(record, property, answer))?;
             }
             callables.push(callable);
         }
         Ok(Some(callables))
     }
 
-    /// How the answer `ty` of a function goes to the other side: a record, or a list,
-    /// is the one the function gives wherever it can be.
-    fn answer(&self, ty: TypeId, open: &mut OpenRecords) -> Result<Crossing, crate::EmitError> {
+    /// Whether a value of type `ty` is the one it was after it went through the erased
+    /// value: a type parameter, an instance of a class or a union of such. A promise is
+    /// another one then.
+    fn is_same_erased(&self, ty: TypeId) -> bool {
+        if !crate::generic_bindings::visit_type_params(self.mir, ty, &mut |_| true) {
+            return true;
+        }
+        match self.mir.types.get(ty) {
+            Some(Type::Optional(held, _)) => self.is_same_erased(*held),
+            Some(Type::Union(arms)) => arms.iter().all(|arm| self.is_same_erased(*arm)),
+            Some(Type::Class { name, .. }) => find_class(self.mir, *name).is_some(),
+            held => matches!(held, Some(Type::TypeParam { .. })),
+        }
+    }
+
+    /// The refusal of a class whose view would hand on a copy of the `answer` that the
+    /// function `property` of `record` gives.
+    fn lost_writes(&self, record: Symbol, property: Symbol, answer: TypeId) -> crate::EmitError {
+        let name = |symbol: Symbol| self.mir.symbols.get(symbol).unwrap_or("?");
+        let (class, held, function) = (name(self.class), name(record), name(property));
+        // A tuple is a copy in generic code too.
+        let advice = if holds_tuple(self.mir, answer) {
+            String::new()
+        } else {
+            format!(
+                ". Keep the type argument where `{class}` is used, as in `function use<T>(value: {class}<T>)`"
+            )
+        };
+        crate::EmitError::new(format!(
+            "class `{class}` is used at other type arguments than it was made with, and what the function `{function}` of the `{held}` it holds gives would be a copy there: a write to it would be lost, and it would not be equal to itself{advice}"
+        ))
+    }
+
+    /// How the answer `ty` of a function goes to the other side, where that is known to
+    /// be right: as it is, or as the record or the list the function gives. `None` for an
+    /// answer that would be a copy, or hold one.
+    fn answer(
+        &self,
+        ty: TypeId,
+        open: &mut OpenRecords,
+    ) -> Result<Option<Crossing>, crate::EmitError> {
         if !(self.mentions)(ty) {
-            return Ok(Crossing::Same);
+            return Ok(Some(Crossing::Same));
+        }
+        if self.is_same_erased(ty) {
+            return Ok(Some(Crossing::Erased));
         }
         if let Some(Type::List(item)) = self.mir.types.get(ty) {
             let items = match self.answer(*item, open)? {
-                Crossing::Erased if !crate::view_retarget::is_plain_entry(self.mir, *item) => {
-                    return Ok(Crossing::Erased);
-                }
-                Crossing::Erased => ListCrossing::Erased {
+                None => return Ok(None),
+                Some(Crossing::Erased) => ListCrossing::Erased {
                     item: self.spelled(*item)?,
                     erase: crate::emitter::record_coercion::record_field_unknown_expr(
                         self.mir,
@@ -663,21 +728,22 @@ impl ClassTypes<'_> {
                     )?
                     .into_string(),
                 },
-                crossing @ (Crossing::Same
-                | Crossing::Record(_)
-                | Crossing::Again(_)
-                | Crossing::List(_)) => ListCrossing::Items(crossing),
+                Some(crossing) => ListCrossing::Items(crossing),
             };
-            return Ok(Crossing::List(Box::new(items)));
+            return Ok(Some(Crossing::List(Box::new(items))));
         }
         if let Some((_, function)) = open.iter().find(|(record, _)| *record == ty) {
-            return Ok(Crossing::Again(function.clone()));
+            return Ok(Some(Crossing::Again(function.clone())));
         }
-        Ok(
-            RecordSlot::of(self, ty, open)?.map_or(Crossing::Erased, |record| {
-                Crossing::Record(Box::new(record))
-            }),
-        )
+        if let Some(record) = RecordSlot::of(self, ty, open)? {
+            return Ok(Some(Crossing::Record(Box::new(record))));
+        }
+        let Some(Type::Optional(held, _)) = self.mir.types.get(ty) else {
+            return Ok(None);
+        };
+        Ok(self
+            .answer(*held, open)?
+            .map(|held_crossing| Crossing::Present(Box::new(held_crossing))))
     }
 }
 
@@ -695,6 +761,10 @@ impl Crossing {
             ),
             Self::Again(function) => called_between(function, to_view, idents, value),
             Self::List(items) => items.text(value, to_view, idents),
+            Self::Present(held) => format!(
+                "{value}.map(|smelt_item| {})",
+                held.text("smelt_item", to_view, idents)
+            ),
         }
     }
 }
@@ -864,6 +934,13 @@ fn generic_record(mir: &Mir, ty: TypeId) -> Option<(Symbol, &[TypeId])> {
     None
 }
 
+/// Whether `ty` is a tuple or has one in it.
+fn holds_tuple(mir: &Mir, ty: TypeId) -> bool {
+    mir.types.get(ty).is_some_and(|kind| {
+        matches!(kind, Type::Tuple(_)) || kind.children().any(|part| holds_tuple(mir, part))
+    })
+}
+
 /// What a function of type `ty`, or an optional one, answers.
 fn answer_type(mir: &Mir, ty: TypeId) -> Option<TypeId> {
     let slot = mir.types.get(ty)?;
@@ -878,8 +955,8 @@ fn answer_type(mir: &Mir, ty: TypeId) -> Option<TypeId> {
 
 /// The records in `found`, with those the functions of each give, by themselves or in a
 /// list.
-fn with_answered(mir: &Mir, found: impl Iterator<Item = Symbol>) -> HashSet<Symbol> {
-    let mut pending: Vec<Symbol> = found.collect();
+pub(crate) fn given_records(mir: &Mir, found: impl IntoIterator<Item = Symbol>) -> HashSet<Symbol> {
+    let mut pending: Vec<Symbol> = found.into_iter().collect();
     let mut records = HashSet::new();
     while let Some(record) = pending.pop() {
         if records.insert(record) {
@@ -895,10 +972,10 @@ fn with_answered(mir: &Mir, found: impl Iterator<Item = Symbol>) -> HashSet<Symb
     records
 }
 
-/// What the list type `ty` holds in the end, or `ty` itself.
+/// What the list type `ty`, or an optional one, holds in the end, or `ty` itself.
 fn listed_type(mir: &Mir, ty: TypeId) -> TypeId {
     match mir.types.get(ty) {
-        Some(Type::List(item)) => listed_type(mir, *item),
+        Some(Type::List(item) | Type::Optional(item, _)) => listed_type(mir, *item),
         _ => ty,
     }
 }
@@ -925,7 +1002,7 @@ pub(crate) fn viewed_records(mir: &Mir) -> HashSet<Symbol> {
         .flat_map(|class| crate::classes::effective_class_fields(mir, class))
         .filter(|field| crate::generic_bindings::visit_type_params(mir, field.ty, &mut |_| true))
         .filter_map(|field| generic_record(mir, field.ty).map(|(record, _)| record));
-    with_answered(mir, held)
+    given_records(mir, held)
 }
 
 /// The top-level comma-separated parameter list of the rendered slot type
@@ -1115,6 +1192,7 @@ pub(crate) fn widened_fields(
             &mentions,
         )?;
         let types = ClassTypes {
+            class: class.name,
             mir,
             context,
             scoped: &scoped,
@@ -1850,11 +1928,14 @@ pub(crate) fn instantiation_origins(
 
 /// Whether a function of `record`, or of a record such a function gives, gives a list.
 fn gives_a_list(mir: &Mir, record: Symbol) -> bool {
-    with_answered(mir, std::iter::once(record))
+    given_records(mir, [record])
         .into_iter()
         .flat_map(|given| crate::view_retarget::handed_properties(mir, given))
         .filter_map(|(_, ty)| answer_type(mir, ty))
-        .any(|answer| matches!(mir.types.get(answer), Some(Type::List(_))))
+        .any(|answer| match mir.types.get(answer) {
+            Some(Type::Optional(held, _)) => matches!(mir.types.get(*held), Some(Type::List(_))),
+            given => matches!(given, Some(Type::List(_))),
+        })
 }
 
 /// Whether a view of some widened class holds a list over the class's parameters,
