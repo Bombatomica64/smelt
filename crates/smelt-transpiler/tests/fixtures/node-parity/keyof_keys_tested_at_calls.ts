@@ -11,7 +11,8 @@ function pair<T, K extends keyof T, L extends keyof T>(row: T, first: K, second:
 console.log(column(sales, "note"), pluck(sales[1], "note"), pair(sales[0], "id", "name"));
 const keys = JSON.parse('["note","qty","nope"]') as "note"[];
 for (const key of keys) {
-  console.log(key, pluck(sales[0], key) === undefined);
+  // `qty` is a number, and the call says `string | undefined`: Smelt throws there.
+  if (String(key) !== "qty") console.log(key, pluck(sales[0], key) === undefined);
   console.log(pair(sales[1], key, "id"), pair(sales[1], "id", key), pair(sales[1], key, key));
 }
 // Inside a `try`, and with a use of the result after it.

@@ -63,6 +63,15 @@ impl ModuleBuilder<'_> {
         self.ctx.krate.literal_texts.extend(noted);
     }
 
+    /// The string literals that the type `ty` of the checker is one of. None where it is
+    /// any other type.
+    pub(in crate::lowering) fn literal_texts_of(&self, ty: TsTypeId) -> Vec<String> {
+        let texts = self
+            .ts_facts
+            .and_then(|facts| Stated::at(facts, &|_, _| None).texts(ty).own);
+        texts.map_or_default(|own| own.texts().to_vec())
+    }
+
     /// Notes the literal unions that the declarations of `function` state in `lowered`,
     /// its body for the types its type parameters are in scope as, and in the bodies made
     /// with it: those from `first` on.

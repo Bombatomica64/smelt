@@ -55,6 +55,14 @@ field of the type that the call reads goes to the typed body, any other text to 
 A list of names is not tested item by item, because a later write may add another, so such a
 call goes to the erased body.
 
+An object made by an assertion can lack a field (`{} as { name: string }`), and that field is a
+`string | undefined` although the call claims a `string`. Where the type of the key at a call
+has the name of such a field, the call asks for no typed body and keeps the erased one.
+
+The erased body answers a value without a type. Where its call was lowered for a number, a text
+or a boolean, the answer is read as one. A value that type has no room for, `undefined` or one
+of another type, throws a `TypeError`; Node goes on with the value.
+
 In a function that is not generic there is one body, so the read and the write answer:
 
 - A read gives `undefined` where its type has room for it. Where it has none it throws a

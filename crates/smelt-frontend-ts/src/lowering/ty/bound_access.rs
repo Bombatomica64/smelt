@@ -25,8 +25,8 @@ use oxc::ast::ast::{
 };
 use oxc::span::{GetSpan, Span};
 use smelt_hir::{Type, TypeId};
-use smelt_ts_model::TsTypeKind;
 use smelt_ts_model::model::TsDeferredKind;
+use smelt_ts_model::{Instantiation, TsTypeKind};
 
 use crate::lowering::ModuleBuilder;
 use crate::lowering::support::source_spelling;
@@ -206,6 +206,38 @@ impl ModuleBuilder<'_> {
         )
     }
 
+    /// Whether a call at `signature` may ask for a property that its object lacks, though
+    /// the checker says it is there. `instance` is what the type parameters are at the call.
+    ///
+    /// The checker says `string` of `get({} as { name: string }, "name")`, and the
+    /// property, which a value can lack (`smelt-ts-types/src/missing_members.rs`), is a
+    /// `string | undefined`. The body for a `string` does not read it, and the erased one
+    /// answers what is there, which the call then claims (`lowering/claimed_results.rs`).
+    pub(in crate::lowering) fn may_read_a_missing_field(
+        &self,
+        signature: &OverloadSignature,
+        instance: Option<&Instantiation>,
+    ) -> bool {
+        let bound = |name| {
+            let mut bindings = signature.bindings.iter();
+            bindings.find(|(own, _)| *own == name).map(|(_, ty)| *ty)
+        };
+        signature.accesses.iter().any(|access| {
+            let read =
+                bound(access.object).and_then(|record| self.names_of_type(record, access.ty));
+            let key = self.ctx.krate.symbols.get(access.key);
+            let given = instance.and_then(|own| {
+                let mut arguments = own.arguments.iter();
+                arguments.find(|(name, _)| Some(name.as_str()) == key)
+            });
+            let (Some(read), Some((_, given))) = (read, given) else {
+                return false;
+            };
+            let asked = self.literal_texts_of(*given);
+            asked.iter().any(|name| !read.contains(name))
+        })
+    }
+
     /// The names of the properties of a record of type `record` that a key of the type
     /// parameter `key`, one of the names of `object`, can be: those of the type that
     /// `object[key]` is. `None` where that is not known.
@@ -214,7 +246,12 @@ impl ModuleBuilder<'_> {
         record: TypeId,
         (object, key): (&str, &str),
     ) -> Option<Vec<String>> {
-        let read = self.bound_access(object, key)?;
+        self.names_of_type(record, self.bound_access(object, key)?)
+    }
+
+    /// The names of the properties of a record of type `record` whose values are all of type
+    /// `read`. `None` where `record` declares none.
+    fn names_of_type(&self, record: TypeId, read: TypeId) -> Option<Vec<String>> {
         let Some(&Type::Class { name, .. }) = self.ctx.krate.types.get(record) else {
             return None;
         };

@@ -21,16 +21,24 @@
 //! Both are bodies of one function, so for a name they answer alike (`tested_keys_sound`
 //! in `proofs/src/TestedKeys.antt`).
 //!
+//! The declaration answers an erased value where the other body answers, say, a `string`.
+//! The call was lowered for the `string`, and reads the answer as one
+//! ([`Rvalue::ClaimedRead`]): a property that is not there throws a `TypeError`, where its
+//! type has no room for `undefined`.
+//!
 //! # Which calls
 //!
 //! Those whose argument is not shown to hold only the names
 //! ([`crate::literal_variants::NotedPlaces`]). A list of names is not tested item by item,
 //! because code that runs later may add another: such a call reaches the body of the
-//! declaration. Where every call is shown to give names, nothing changes.
+//! declaration. Where every call is shown to give names, nothing changes. Nor does it
+//! where the two bodies take other parameters: the key stays a text there, and the access
+//! finds out what it names (`emitter/class_keyed_read.rs`).
 
 use std::collections::HashMap;
 
 use smelt_hir::literal_texts::{LiteralTexts, Notes};
+use smelt_hir::type_normalize::is_checked_at_once;
 use smelt_hir::{Absence, BinOp, Crate, Span, Type, TypeArguments, TypeId};
 
 use super::checked_reads::push_temp;
@@ -38,8 +46,8 @@ use super::wide_reads::body_mut;
 use crate::literal_variants::NotedPlaces;
 use crate::places::Slot;
 use crate::{
-    BasicBlock, BlockId, BodyOwner, Callee, Constant, FuncId, LocalDecl, LocalId, LowerError,
-    MatchArm, Mir, MirBody, Operand, Place, Rvalue, Statement, Terminator,
+    BasicBlock, BlockId, BodyOwner, Callee, Constant, ExceptionHandler, FuncId, LocalDecl, LocalId,
+    LowerError, MatchArm, Mir, MirBody, Operand, Place, Rvalue, Statement, Terminator,
 };
 
 /// The declaration a body was made for, and what its type parameters are there.
@@ -79,6 +87,8 @@ struct Call {
     /// The arguments to test, by their positions. None where the call is of the
     /// declaration, whatever they are.
     tested: Option<Vec<(usize, Vec<String>)>>,
+    /// Whether what the declaration answers is read as the type the call was lowered for.
+    is_claimed: bool,
 }
 
 /// Tests the key of each call of `mir` that may give no name to a body that takes only
@@ -99,16 +109,25 @@ pub(in crate::lower) fn test_keys(
     let kinds = Kinds {
         text,
         found: mir.types.intern(Type::Optional(text, Absence::Undefined)),
+        erased: mir.types.intern(Type::Unknown),
         flag: mir.types.intern(Type::Bool),
     };
-    for call in calls {
+    // Where the end of a block is now that changing a call moved it: the next call, perhaps.
+    let mut moved: HashMap<(BodyOwner, BlockId), BlockId> = HashMap::new();
+    for mut call in calls {
         let Some((locals, blocks)) = body_mut(mir, call.owner) else {
             continue;
         };
-        change_call(locals, blocks, &call, kinds).map_err(|message| LowerError {
+        if let Some(now) = moved.get(&(call.owner, call.block)) {
+            call.block = *now;
+        }
+        let own = change_call(locals, blocks, &call, kinds).map_err(|message| LowerError {
             message: format!("{:?}: {message}", call.owner),
             span: None,
         })?;
+        if let Some((from, to)) = own {
+            moved.insert((call.owner, from), to);
+        }
     }
     Ok(())
 }
@@ -121,7 +140,13 @@ fn untold_calls(mir: &Mir, declared: &HashMap<FuncId, Declared>) -> Vec<Call> {
     let notes = Notes::of(&mir.literal_texts);
     let mut named: HashMap<FuncId, Named<'_>> = HashMap::new();
     for function in &mir.functions {
-        if !declared.contains_key(&function.id) {
+        // One that is called otherwise takes no call of this one.
+        let takes_its_calls = declared.get(&function.id).is_some_and(|(declaration, _)| {
+            mir.function(*declaration).is_some_and(|own| {
+                own.params.len() == function.params.len() && own.rest == function.rest
+            })
+        });
+        if !takes_its_calls {
             continue;
         }
         let own: Named<'_> = function
@@ -154,6 +179,7 @@ fn untold_calls(mir: &Mir, declared: &HashMap<FuncId, Declared>) -> Vec<Call> {
             let Some(Terminator::Call {
                 callee: Callee::Static(function, _),
                 args,
+                dest,
                 ..
             }) = &block.terminator
             else {
@@ -176,7 +202,11 @@ fn untold_calls(mir: &Mir, declared: &HashMap<FuncId, Declared>) -> Vec<Call> {
                 Given::Tested(at, names) => Some((at, names)),
                 Given::Unknown => None,
             });
+            let answered = mir.function(declaration.0).map(|own| own.return_ty);
+            let asked = body.locals.get(dest.index()).map(|own| own.ty);
             found.push(Call {
+                is_claimed: answered.and_then(|ty| mir.types.get(ty)) == Some(&Type::Unknown)
+                    && asked.is_some_and(|ty| is_checked_at_once(&mir.types, ty)),
                 owner: body.owner,
                 block: block.id,
                 declared: declaration.clone(),
@@ -227,28 +257,31 @@ struct Kinds {
     text: TypeId,
     /// A text, or `undefined`.
     found: TypeId,
+    /// A value without a type.
+    erased: TypeId,
     /// A `boolean`.
     flag: TypeId,
 }
 
-/// Makes `call` one of the declaration, or one that tests its keys first.
+/// Makes `call` one of the declaration, or one that tests its keys first. Gives the block
+/// whose contents that moved, if it did, and the one that has them now.
 fn change_call(
     locals: &mut Vec<LocalDecl>,
     blocks: &mut Vec<BasicBlock>,
     call: &Call,
     kinds: Kinds,
-) -> Result<(), String> {
+) -> Result<Option<(BlockId, BlockId)>, String> {
     let (function, type_args) = &call.declared;
     let declaration = Callee::Static(*function, type_args.clone());
     let block = blocks
         .get_mut(call.block.index())
         .ok_or_else(|| format!("block {} is out of range", call.block.0))?;
-    let Some(tested) = &call.tested else {
+    if call.tested.is_none() && !call.is_claimed {
         if let Some(Terminator::Call { callee, .. }) = &mut block.terminator {
             *callee = declaration;
         }
-        return Ok(());
-    };
+        return Ok(None);
+    }
     let Some(Terminator::Call {
         callee,
         mut args,
@@ -268,7 +301,7 @@ fn change_call(
     };
     let mut named = args.clone();
     let mut names = Vec::new();
-    for (at, texts) in tested {
+    for (at, texts) in call.tested.iter().flatten() {
         let given = args.get_mut(*at).ok_or("a call lacks its key")?;
         let key = split.hold(kinds.text, Rvalue::Use(given.clone()))?;
         *given = copy(key);
@@ -302,9 +335,9 @@ fn change_call(
     let ty = split.decl(dest)?.ty;
     let answer = split.local(ty)?;
     let mut ends = Vec::new();
-    let untyped = (declaration, args);
-    for (is_untyped, (called, given)) in [(false, (callee, named)), (true, untyped)] {
-        if is_untyped {
+    let typed = call.tested.is_some().then_some((false, callee, named));
+    for (is_untyped, called, given) in typed.into_iter().chain([(true, declaration, args)]) {
+        if is_untyped && !tests.is_empty() {
             split.current = split.block()?;
             for (holder, present, then_block) in &tests {
                 let choice = Terminator::Switch {
@@ -315,7 +348,8 @@ fn change_call(
                 split.end(*holder, choice)?;
             }
         }
-        let own = split.local(ty)?;
+        let is_claimed = is_untyped && call.is_claimed;
+        let own = split.local(if is_claimed { kinds.erased } else { ty })?;
         let after = split.block()?;
         let made = Terminator::Call {
             callee: called,
@@ -326,20 +360,25 @@ fn change_call(
         };
         split.end(split.current, made)?;
         split.current = after;
-        split.assign(answer, Rvalue::Use(Operand::Move(Place::Local(own))))?;
-        ends.push(after);
+        let given = Operand::Move(Place::Local(own));
+        if is_claimed {
+            split.claim(answer, given, unwind)?;
+        } else {
+            split.assign(answer, Rvalue::Use(given))?;
+        }
+        ends.push(split.current);
     }
     let join = split.block()?;
     for end in ends {
         split.end(end, Terminator::Goto(join))?;
     }
-    split.continue_at(join, target)?;
+    let moved = split.continue_at(join, target)?;
     let given = Statement::Assign {
         dest,
         value: Rvalue::Use(Operand::Move(Place::Local(answer))),
     };
     split.block_mut(join)?.statements.insert(0, given);
-    Ok(())
+    Ok(moved.then_some((target, join)))
 }
 
 /// A read of `local`.
@@ -406,6 +445,38 @@ impl Split<'_> {
         Ok(())
     }
 
+    /// Puts `value`, which has no type, in `dest` as the type of that. Any other value
+    /// throws, which `unwind` handles.
+    fn claim(
+        &mut self,
+        dest: LocalId,
+        value: Operand,
+        unwind: Option<ExceptionHandler>,
+    ) -> Result<(), String> {
+        let ty = self.decl(dest)?.ty;
+        let read = Rvalue::ClaimedRead {
+            value,
+            target: ty,
+            missing: None,
+            adds: false,
+        };
+        if unwind.is_none() {
+            return self.assign(dest, read);
+        }
+        let held = self.local(ty)?;
+        let after = self.block()?;
+        let checked = Terminator::Call {
+            callee: Callee::Op(Box::new(read), Some(ty)),
+            args: Vec::new(),
+            dest: held,
+            target: after,
+            unwind,
+        };
+        self.end(self.current, checked)?;
+        self.current = after;
+        self.assign(dest, Rvalue::Use(Operand::Move(Place::Local(held))))
+    }
+
     /// Puts `value` in a new temporary of type `ty`.
     fn hold(&mut self, ty: TypeId, value: Rvalue) -> Result<LocalId, String> {
         let held = self.local(ty)?;
@@ -446,14 +517,15 @@ impl Split<'_> {
     }
 
     /// Goes on from `join` at `target`. What only this call reached moves into `join`, so
-    /// that the jumps to it go forward.
-    fn continue_at(&mut self, join: BlockId, target: BlockId) -> Result<(), String> {
+    /// that the jumps to it go forward; gives whether it did.
+    fn continue_at(&mut self, join: BlockId, target: BlockId) -> Result<bool, String> {
         let is_reached = self.blocks.iter().any(|block| {
             let next = block.terminator.as_ref().map(Terminator::successors);
             next.is_some_and(|blocks| blocks.contains(&target))
         });
         if is_reached {
-            return self.end(join, Terminator::Goto(target));
+            self.end(join, Terminator::Goto(target))?;
+            return Ok(false);
         }
         let moved = self.block_mut(target)?;
         let statements = std::mem::take(&mut moved.statements);
@@ -462,6 +534,6 @@ impl Split<'_> {
         let last = self.block_mut(join)?;
         last.statements = statements;
         last.terminator = terminator;
-        Ok(())
+        Ok(true)
     }
 }

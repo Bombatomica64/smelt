@@ -152,9 +152,32 @@ fn keyof_typed_columns() -> TestResult {
 #[test]
 fn keyof_keys_tested_at_calls() -> TestResult {
     let program = verified_program("keyof_keys_tested_at_calls", &[])?;
+    ensure(
+        program.contains("smelt_refuse_claim(\"string | undefined\""),
+        "a value that the claimed type does not have is not refused",
+    )?;
     let text = generated_fn(&program, "first")?;
     ensure(
         text.contains("IdOrQty::Id") && text.contains("column_at_") && text.contains("column("),
         format!("the key is not tested at the call:\n{text}"),
+    )
+}
+
+/// Rule: a generic read by a key of a field that an object can lack, because an assertion
+/// made it without that field, answers what is there.
+///
+/// Behaviour, against Node: such a field beside one of the same type that is always there,
+/// through a key that is written and one from JSON, after a write, and where no
+/// field is always there.
+///
+/// Type preservation, on the same source: the field that is always there is read through
+/// the typed body.
+#[test]
+fn keyof_missing_fields() -> TestResult {
+    let program = verified_program("keyof_missing_fields", &[])?;
+    let text = generated_fn(&program, "get_at_0")?;
+    ensure(
+        !text.contains("SmeltUnknown") && !text.contains(".name"),
+        format!("`get_at_0` is not the body for the fields that are there:\n{text}"),
     )
 }

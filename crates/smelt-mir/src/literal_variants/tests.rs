@@ -945,6 +945,14 @@ fn a_key_from_outside_is_tested_at_the_call() {
 }}"
     ));
     assert_eq!(calls_by_key(&outside, "column"), (2, 1));
+    // The second call ends the block that the first one goes on to.
+    let in_a_row = program(&format!(
+        "{COLUMN}export function f(sales: Sale[], text: string): void {{
+  const key = JSON.parse(text) as 'qty';
+  console.log(column(sales, key), column(sales, key));
+}}"
+    ));
+    assert_eq!(calls_by_key(&in_a_row, "column"), (2, 2));
 }
 
 /// The shared cases of `proofs/cases/variants.json`, which `AnTT` runs on the model that
