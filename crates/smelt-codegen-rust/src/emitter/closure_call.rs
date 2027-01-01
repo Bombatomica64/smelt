@@ -27,7 +27,7 @@ impl FunctionEmitter<'_> {
         for field in &fields {
             let member = self.context.names().field_text(self.mir, field.name);
             let value = if self.symbol_name(field.name)? == SMELT_CALL {
-                slot.to_string()
+                slot.to_owned()
             } else {
                 let held = RustExpr::chain(crate::record_cell::read_place(
                     self.mir,

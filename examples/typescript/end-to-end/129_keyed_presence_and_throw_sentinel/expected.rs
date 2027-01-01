@@ -6975,7 +6975,9 @@ fn smelt_output_written(written: ::std::io::Result<()>, stderr: bool, console: b
 // @smelt:prelude-end — generated program below
 
 #[allow(dead_code)]
-struct UnsupportedPathError(::std::rc::Rc<::std::cell::RefCell<UnsupportedPathErrorInner>>);
+struct UnsupportedPathError(::std::rc::Rc<UnsupportedPathErrorShared>);
+#[allow(dead_code)]
+type UnsupportedPathErrorShared = ::std::cell::RefCell<UnsupportedPathErrorInner>;
 #[derive(Debug, Default)]
 #[allow(dead_code)]
 struct UnsupportedPathErrorInner {
@@ -6997,7 +6999,7 @@ impl PartialEq for UnsupportedPathError {
 smelt_key_by_erasure!(UnsupportedPathError);
 impl Default for UnsupportedPathError {
     fn default() -> Self {
-        UnsupportedPathError(::std::rc::Rc::new(::std::cell::RefCell::new(UnsupportedPathErrorInner::default())))
+        UnsupportedPathError(::std::rc::Rc::new(UnsupportedPathErrorShared::default()))
     }
 }
 impl ::std::fmt::Debug for UnsupportedPathError {
@@ -7058,12 +7060,19 @@ impl SmeltFromUnknown for UnsupportedPathError {
 }
 
 #[allow(dead_code)]
-struct TrieNode(::std::rc::Rc<::std::cell::RefCell<TrieNodeInner>>);
+struct TrieNode(::std::rc::Rc<TrieNodeShared>);
+#[allow(dead_code)]
+struct TrieNodeShared {
+    terminal: ::std::cell::Cell<bool>,
+    smelt_rest: ::std::cell::RefCell<TrieNodeInner>,
+}
+impl ::std::ops::Deref for TrieNodeShared { type Target = ::std::cell::RefCell<TrieNodeInner>; fn deref(&self) -> &Self::Target { &self.smelt_rest } }
+impl Default for TrieNodeShared { fn default() -> Self { Self { terminal: ::std::cell::Cell::new(false), smelt_rest: ::std::default::Default::default() } } }
+impl ::std::fmt::Debug for TrieNodeShared { fn fmt(&self, formatter: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result { let smelt_rest = self.smelt_rest.borrow(); formatter.debug_struct("TrieNode").field("children", &smelt_rest.children).field("terminal", &self.terminal.get()).finish() } }
 #[derive(Debug, Default)]
 #[allow(dead_code)]
 struct TrieNodeInner {
     children: SmeltRecord<JsString, TrieNode>,
-    terminal: bool,
 }
 impl Clone for TrieNode {
     fn clone(&self) -> Self {
@@ -7078,12 +7087,12 @@ impl PartialEq for TrieNode {
 smelt_key_by_erasure!(TrieNode);
 impl Default for TrieNode {
     fn default() -> Self {
-        TrieNode(::std::rc::Rc::new(::std::cell::RefCell::new(TrieNodeInner::default())))
+        TrieNode(::std::rc::Rc::new(TrieNodeShared::default()))
     }
 }
 impl ::std::fmt::Debug for TrieNode {
     fn fmt(&self, formatter: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
-        ::std::fmt::Debug::fmt(&*self.0.borrow(), formatter)
+        ::std::fmt::Debug::fmt(&*self.0, formatter)
     }
 }
 /// `TrieNode` as its erased and map views read and write it (`SmeltLiveObject`).
@@ -7094,13 +7103,13 @@ impl SmeltLiveObject for TrieNode {
         let smelt_object_value = self;
         let smelt_struct_value = self;
         let mut smelt_object_entries = SmeltLiveSlot(None);
-        if key == "children" { smelt_object_entries.push(("children", smelt_object_value.0.borrow().children.clone().into_live_smelt_unknown_with(move |smelt_value| { let smelt_value = ::std::clone::Clone::clone(smelt_value); IntoSmeltUnknown::into_smelt_unknown(smelt_value) }))); } else if key == "terminal" { smelt_object_entries.push(("terminal", SmeltUnknown::Bool(smelt_object_value.0.borrow().terminal))); }
+        if key == "children" { smelt_object_entries.push(("children", smelt_object_value.0.borrow().children.clone().into_live_smelt_unknown_with(move |smelt_value| { let smelt_value = ::std::clone::Clone::clone(smelt_value); IntoSmeltUnknown::into_smelt_unknown(smelt_value) }))); } else if key == "terminal" { smelt_object_entries.push(("terminal", SmeltUnknown::Bool(smelt_object_value.0.terminal.get()))); }
         smelt_object_entries.0
     }
     #[allow(unused_variables)]
     fn smelt_field_set(&self, key: JsStr<'_>, value: SmeltUnknown) -> Result<(), SmeltUnknown> {
         if key == "children" { if !matches!(value, SmeltUnknown::Object(_)) { return Err(value); } let smelt_field_value = smelt_untyped_viewed_dictionary(smelt_not_null(value, "object").into_smelt_unknown(), move |smelt_value: SmeltUnknown| __smelt_from_unknown_record_0((smelt_value).into_smelt_unknown()), |smelt_typed| IntoSmeltUnknown::into_smelt_unknown(smelt_typed.clone()), |smelt_view| smelt_view, smelt_converted_entries); self.0.borrow_mut().children = smelt_field_value; return Ok(()); }
-        if key == "terminal" { if !matches!(value, SmeltUnknown::Bool(_)) { return Err(value); } let smelt_field_value = smelt_erased_truthy(&value); self.0.borrow_mut().terminal = smelt_field_value; return Ok(()); }
+        if key == "terminal" { if !matches!(value, SmeltUnknown::Bool(_)) { return Err(value); } let smelt_field_value = smelt_erased_truthy(&value); self.0.terminal.set(smelt_field_value); return Ok(()); }
         Err(value)
     }
     #[allow(unused_mut, unused_variables)]
@@ -7108,7 +7117,7 @@ impl SmeltLiveObject for TrieNode {
         let smelt_object_value = self;
         let smelt_struct_value = self;
         let mut smelt_object_entries = Vec::<(&'static str, SmeltUnknown)>::new();
-        smelt_object_entries.push(("children", smelt_object_value.0.borrow().children.clone().into_live_smelt_unknown_with(move |smelt_value| { let smelt_value = ::std::clone::Clone::clone(smelt_value); IntoSmeltUnknown::into_smelt_unknown(smelt_value) }))); smelt_object_entries.push(("terminal", SmeltUnknown::Bool(smelt_object_value.0.borrow().terminal)));
+        smelt_object_entries.push(("children", smelt_object_value.0.borrow().children.clone().into_live_smelt_unknown_with(move |smelt_value| { let smelt_value = ::std::clone::Clone::clone(smelt_value); IntoSmeltUnknown::into_smelt_unknown(smelt_value) }))); smelt_object_entries.push(("terminal", SmeltUnknown::Bool(smelt_object_value.0.terminal.get())));
         smelt_object_entries
     }
     fn smelt_live_cell(&self) -> ::std::rc::Rc<dyn ::std::any::Any> { self.0.clone() }
@@ -7130,13 +7139,15 @@ impl SmeltFromUnknown for TrieNode {
         if let Some(origin) = smelt_object.smelt_origin::<Self>() { return origin; }
         let smelt_result = Self::default();
         if let Some(smelt_field) = smelt_erased_member(&smelt_object, "children") { let _smelt_conv_frame = smelt_conv_enter("TrieNode", "children"); smelt_result.0.borrow_mut().children = SmeltFromUnknown::smelt_from_unknown(smelt_field); } else { smelt_throw_missing_record_field("Record<string, TrieNode>", "TrieNode", "children"); }
-        if let Some(smelt_field) = smelt_erased_member(&smelt_object, "terminal") { smelt_result.0.borrow_mut().terminal = SmeltFromUnknown::smelt_from_unknown(smelt_field); } else { smelt_throw_missing_record_field("boolean", "TrieNode", "terminal"); }
+        if let Some(smelt_field) = smelt_erased_member(&smelt_object, "terminal") { smelt_result.0.terminal.set(SmeltFromUnknown::smelt_from_unknown(smelt_field)); } else { smelt_throw_missing_record_field("boolean", "TrieNode", "terminal"); }
         smelt_result
     }
 }
 
 #[allow(dead_code)]
-struct Router(::std::rc::Rc<::std::cell::RefCell<RouterInner>>);
+struct Router(::std::rc::Rc<RouterShared>);
+#[allow(dead_code)]
+type RouterShared = ::std::cell::RefCell<RouterInner>;
 #[derive(Debug, Default)]
 #[allow(dead_code)]
 struct RouterInner {
@@ -7157,7 +7168,7 @@ impl PartialEq for Router {
 smelt_key_by_erasure!(Router);
 impl Default for Router {
     fn default() -> Self {
-        Router(::std::rc::Rc::new(::std::cell::RefCell::new(RouterInner::default())))
+        Router(::std::rc::Rc::new(RouterShared::default()))
     }
 }
 impl ::std::fmt::Debug for Router {
@@ -7256,10 +7267,10 @@ impl UnsupportedPathError {
 
 impl TrieNode {
     fn new() -> Self {
-    let mut this: Self = TrieNode(::std::rc::Rc::new(::std::cell::RefCell::new(TrieNodeInner { children: SmeltRecord::new(), terminal: false })));
+    let mut this: Self = TrieNode(::std::rc::Rc::new(TrieNodeShared { terminal: ::std::cell::Cell::new(false), smelt_rest: ::std::cell::RefCell::new(TrieNodeInner { children: SmeltRecord::new() }) }));
     let _smelt_tmp_1: SmeltRecord<JsString, TrieNode> = SmeltRecord::from([]);
     this.0.borrow_mut().children = _smelt_tmp_1;
-    this.0.borrow_mut().terminal = false;
+    this.0.terminal.set(false);
     return this;
     }
     fn insert(&self, tokens: SmeltList<JsString>) -> Result<(), Box<dyn std::error::Error>> {
@@ -7318,10 +7329,10 @@ impl TrieNode {
     _smelt_tmp_6 = _smelt_tmp_6 + 1;
     continue;
     }
-    if node.0.borrow().terminal {
+    if node.0.terminal.get() {
     return Err::<_, Box<dyn std::error::Error>>(smelt_throw(SmeltSymbol::from_spelling("Symbol()@237").into_smelt_unknown()));
     }
-    node.0.borrow_mut().terminal = true;
+    node.0.terminal.set(true);
     return Ok(());
     }
     /// Prototype-carried members of this class, as receiver-bound erased functions.
@@ -7501,7 +7512,7 @@ impl Router {
 }
 
 fn __smelt_from_unknown_record_0(smelt_value: SmeltUnknown) -> TrieNode {
-    match (smelt_value).into_smelt_unknown() { SmeltUnknown::Object(smelt_values) => { let smelt_record_map = smelt_values.smelt_shared_record(); { let smelt_record_map = smelt_record_map; match smelt_record_map.smelt_origin() { Some(smelt_origin) => smelt_origin, None => TrieNode(::std::rc::Rc::new(::std::cell::RefCell::new(TrieNodeInner { children: smelt_erased_record_member(&smelt_record_map, "children").cloned().map_or_else(|| smelt_throw_missing_record_field("Record<string, TrieNode>", "TrieNode", "children"), |smelt_value| { let _smelt_conv_frame = smelt_conv_enter("TrieNode", "children"); smelt_untyped_viewed_dictionary(smelt_not_null(smelt_value, "object").into_smelt_unknown(), move |smelt_value: SmeltUnknown| __smelt_from_unknown_record_0((smelt_value).into_smelt_unknown()), |smelt_typed| IntoSmeltUnknown::into_smelt_unknown(smelt_typed.clone()), |smelt_view| smelt_view, smelt_converted_entries) }), terminal: smelt_erased_record_member(&smelt_record_map, "terminal").cloned().map_or_else(|| smelt_throw_missing_record_field("boolean", "TrieNode", "terminal"), |smelt_value| smelt_erased_truthy(&smelt_value)) }))) } } }, smelt_other => smelt_throw_not_a_record("TrieNode", &smelt_other) }
+    match (smelt_value).into_smelt_unknown() { SmeltUnknown::Object(smelt_values) => { let smelt_record_map = smelt_values.smelt_shared_record(); { let smelt_record_map = smelt_record_map; match smelt_record_map.smelt_origin() { Some(smelt_origin) => smelt_origin, None => TrieNode(::std::rc::Rc::new({ let smelt_own_children = smelt_erased_record_member(&smelt_record_map, "children").cloned().map_or_else(|| smelt_throw_missing_record_field("Record<string, TrieNode>", "TrieNode", "children"), |smelt_value| { let _smelt_conv_frame = smelt_conv_enter("TrieNode", "children"); smelt_untyped_viewed_dictionary(smelt_not_null(smelt_value, "object").into_smelt_unknown(), move |smelt_value: SmeltUnknown| __smelt_from_unknown_record_0((smelt_value).into_smelt_unknown()), |smelt_typed| IntoSmeltUnknown::into_smelt_unknown(smelt_typed.clone()), |smelt_view| smelt_view, smelt_converted_entries) }); TrieNodeShared { terminal: ::std::cell::Cell::new(smelt_erased_record_member(&smelt_record_map, "terminal").cloned().map_or_else(|| smelt_throw_missing_record_field("boolean", "TrieNode", "terminal"), |smelt_value| smelt_erased_truthy(&smelt_value))), smelt_rest: ::std::cell::RefCell::new(TrieNodeInner { children: smelt_own_children }) } })) } } }, smelt_other => smelt_throw_not_a_record("TrieNode", &smelt_other) }
 }
 
 // ==== source_main.rs

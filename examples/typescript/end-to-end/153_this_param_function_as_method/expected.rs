@@ -5430,14 +5430,15 @@ impl<T> ::std::ops::Deref for SmeltFieldRead<'_, T> { type Target = T; fn deref(
 enum SmeltFieldWrite<'a, T> {
     Cell(::std::cell::RefMut<'a, T>),
     Converted(Option<T>, Option<Box<dyn FnOnce(T) + 'a>>),
+    Copied(Option<T>, &'a ::std::cell::Cell<T>),
 }
 #[allow(dead_code)]
 impl<'a, T> SmeltFieldWrite<'a, T> {
     fn converted(value: T, write_back: impl FnOnce(T) + 'a) -> Self { Self::Converted(Some(value), Some(Box::new(write_back))) }
 }
-impl<T> ::std::ops::Deref for SmeltFieldWrite<'_, T> { type Target = T; fn deref(&self) -> &T { match self { Self::Cell(guard) => guard, Self::Converted(value, _) => value.as_ref().expect("a field guard is read before its drop") } } }
-impl<T> ::std::ops::DerefMut for SmeltFieldWrite<'_, T> { fn deref_mut(&mut self) -> &mut T { match self { Self::Cell(guard) => guard, Self::Converted(value, _) => value.as_mut().expect("a field guard is written before its drop") } } }
-impl<T> Drop for SmeltFieldWrite<'_, T> { fn drop(&mut self) { if let Self::Converted(value, write_back) = self && let (Some(value), Some(write_back)) = (value.take(), write_back.take()) { write_back(value); } } }
+impl<T> ::std::ops::Deref for SmeltFieldWrite<'_, T> { type Target = T; fn deref(&self) -> &T { match self { Self::Cell(guard) => guard, Self::Converted(value, _) | Self::Copied(value, _) => value.as_ref().expect("a field guard is read before its drop") } } }
+impl<T> ::std::ops::DerefMut for SmeltFieldWrite<'_, T> { fn deref_mut(&mut self) -> &mut T { match self { Self::Cell(guard) => guard, Self::Converted(value, _) | Self::Copied(value, _) => value.as_mut().expect("a field guard is written before its drop") } } }
+impl<T> Drop for SmeltFieldWrite<'_, T> { fn drop(&mut self) { match self { Self::Cell(_) => {} Self::Converted(value, write_back) => { if let (Some(value), Some(write_back)) = (value.take(), write_back.take()) { write_back(value); } } Self::Copied(value, cell) => { if let Some(value) = value.take() { cell.set(value); } } } } }
 /// Store a value written through a view at a wider type than the object's
 /// field has (`{ n: number }` seen as `{ n: number | string }`, written a
 /// string): the field keeps its declared type, and the value is converted to
@@ -8038,6 +8039,8 @@ fn smelt_output_written(written: ::std::io::Result<()>, stderr: bool, console: b
 #[allow(dead_code)]
 struct Router(RouterSmeltView);
 #[allow(dead_code)]
+type RouterShared = ::std::cell::RefCell<RouterInner>;
+#[allow(dead_code)]
 struct RouterInner {
     name: JsString,
     add: ::std::rc::Rc<dyn Fn(JsString, JsString, JsString) -> ()>,
@@ -8058,7 +8061,7 @@ impl ::std::fmt::Debug for RouterInner {
     }
 }
 #[derive(Clone)]
-enum RouterSmeltView { Router(::std::rc::Rc<::std::cell::RefCell<RouterInner>>), TableRouter(::std::rc::Rc<::std::cell::RefCell<TableRouterInner>>) }
+enum RouterSmeltView { Router(::std::rc::Rc<RouterShared>), TableRouter(::std::rc::Rc<TableRouterShared>) }
 #[allow(dead_code, non_snake_case)]
 impl RouterSmeltView {
     fn name(&self) -> ::std::cell::Ref<'_, JsString> { match self { Self::Router(smelt_viewed) => ::std::cell::Ref::map(smelt_viewed.borrow(), |smelt_inner| &smelt_inner.name), Self::TableRouter(smelt_viewed) => ::std::cell::Ref::map(smelt_viewed.borrow(), |smelt_inner| &smelt_inner.name), } }
@@ -8086,7 +8089,7 @@ impl PartialEq for Router {
 smelt_key_by_erasure!(Router);
 impl Default for Router {
     fn default() -> Self {
-        Router(RouterSmeltView::Router(::std::rc::Rc::new(::std::cell::RefCell::new(RouterInner::default()))))
+        Router(RouterSmeltView::Router(::std::rc::Rc::new(RouterShared::default())))
     }
 }
 impl ::std::fmt::Debug for Router {
@@ -8165,7 +8168,9 @@ impl SmeltFromUnknown for Router {
 }
 
 #[allow(dead_code)]
-struct SmeltRecord24754b52e541c7b2(::std::rc::Rc<::std::cell::RefCell<SmeltRecord24754b52e541c7b2Inner>>);
+struct SmeltRecord24754b52e541c7b2(::std::rc::Rc<SmeltRecord24754b52e541c7b2Shared>);
+#[allow(dead_code)]
+type SmeltRecord24754b52e541c7b2Shared = ::std::cell::RefCell<SmeltRecord24754b52e541c7b2Inner>;
 #[derive(Debug, Default)]
 #[allow(dead_code)]
 struct SmeltRecord24754b52e541c7b2Inner {
@@ -8184,7 +8189,7 @@ impl PartialEq for SmeltRecord24754b52e541c7b2 {
 smelt_key_by_erasure!(SmeltRecord24754b52e541c7b2);
 impl Default for SmeltRecord24754b52e541c7b2 {
     fn default() -> Self {
-        SmeltRecord24754b52e541c7b2(::std::rc::Rc::new(::std::cell::RefCell::new(SmeltRecord24754b52e541c7b2Inner::default())))
+        SmeltRecord24754b52e541c7b2(::std::rc::Rc::new(SmeltRecord24754b52e541c7b2Shared::default()))
     }
 }
 impl ::std::fmt::Debug for SmeltRecord24754b52e541c7b2 {
@@ -8241,7 +8246,9 @@ impl SmeltFromUnknown for SmeltRecord24754b52e541c7b2 {
 }
 
 #[allow(dead_code)]
-struct TableRouter(::std::rc::Rc<::std::cell::RefCell<TableRouterInner>>);
+struct TableRouter(::std::rc::Rc<TableRouterShared>);
+#[allow(dead_code)]
+type TableRouterShared = ::std::cell::RefCell<TableRouterInner>;
 #[allow(dead_code)]
 struct TableRouterInner {
     name: JsString,
@@ -8277,7 +8284,7 @@ impl PartialEq for TableRouter {
 smelt_key_by_erasure!(TableRouter);
 impl Default for TableRouter {
     fn default() -> Self {
-        TableRouter(::std::rc::Rc::new(::std::cell::RefCell::new(TableRouterInner::default())))
+        TableRouter(::std::rc::Rc::new(TableRouterShared::default()))
     }
 }
 impl ::std::fmt::Debug for TableRouter {
@@ -8342,7 +8349,9 @@ impl SmeltFromUnknown for TableRouter {
 }
 
 #[allow(dead_code)]
-struct SmartRouter(::std::rc::Rc<::std::cell::RefCell<SmartRouterInner>>);
+struct SmartRouter(::std::rc::Rc<SmartRouterShared>);
+#[allow(dead_code)]
+type SmartRouterShared = ::std::cell::RefCell<SmartRouterInner>;
 #[allow(dead_code)]
 struct SmartRouterInner {
     name: JsString,
@@ -8379,7 +8388,7 @@ impl PartialEq for SmartRouter {
 smelt_key_by_erasure!(SmartRouter);
 impl Default for SmartRouter {
     fn default() -> Self {
-        SmartRouter(::std::rc::Rc::new(::std::cell::RefCell::new(SmartRouterInner::default())))
+        SmartRouter(::std::rc::Rc::new(SmartRouterShared::default()))
     }
 }
 impl ::std::fmt::Debug for SmartRouter {
@@ -8442,7 +8451,9 @@ impl SmeltFromUnknown for SmartRouter {
 }
 
 #[allow(dead_code)]
-struct App(::std::rc::Rc<::std::cell::RefCell<AppInner>>);
+struct App(::std::rc::Rc<AppShared>);
+#[allow(dead_code)]
+type AppShared = ::std::cell::RefCell<AppInner>;
 #[allow(dead_code)]
 struct AppInner {
     get: ::std::rc::Rc<dyn Fn(JsString) -> f64>,
@@ -8479,7 +8490,7 @@ impl PartialEq for App {
 smelt_key_by_erasure!(App);
 impl Default for App {
     fn default() -> Self {
-        App(::std::rc::Rc::new(::std::cell::RefCell::new(AppInner::default())))
+        App(::std::rc::Rc::new(AppShared::default()))
     }
 }
 impl ::std::fmt::Debug for App {

@@ -4462,6 +4462,41 @@ impl<V: SmeltFromUnknown + Clone + 'static> SmeltRecord<JsString, V> {
     fn smelt_live_unknown_record(self, erase: impl Fn(&V) -> SmeltUnknown + 'static) -> SmeltRecord<JsString, SmeltUnknown> { self.smelt_live_object(erase).smelt_shared_record() }
 }
 
+/// A field read through a handle that may be a converting view.
+#[allow(dead_code)]
+enum SmeltFieldRead<'a, T> {
+    Cell(::std::cell::Ref<'a, T>),
+    Owned(T),
+}
+impl<T> ::std::ops::Deref for SmeltFieldRead<'_, T> { type Target = T; fn deref(&self) -> &T { match self { Self::Cell(guard) => guard, Self::Owned(value) => value } } }
+/// A field written through a handle that may be a converting view.
+#[allow(dead_code)]
+enum SmeltFieldWrite<'a, T> {
+    Cell(::std::cell::RefMut<'a, T>),
+    Converted(Option<T>, Option<Box<dyn FnOnce(T) + 'a>>),
+    Copied(Option<T>, &'a ::std::cell::Cell<T>),
+}
+#[allow(dead_code)]
+impl<'a, T> SmeltFieldWrite<'a, T> {
+    fn converted(value: T, write_back: impl FnOnce(T) + 'a) -> Self { Self::Converted(Some(value), Some(Box::new(write_back))) }
+}
+impl<T> ::std::ops::Deref for SmeltFieldWrite<'_, T> { type Target = T; fn deref(&self) -> &T { match self { Self::Cell(guard) => guard, Self::Converted(value, _) | Self::Copied(value, _) => value.as_ref().expect("a field guard is read before its drop") } } }
+impl<T> ::std::ops::DerefMut for SmeltFieldWrite<'_, T> { fn deref_mut(&mut self) -> &mut T { match self { Self::Cell(guard) => guard, Self::Converted(value, _) | Self::Copied(value, _) => value.as_mut().expect("a field guard is written before its drop") } } }
+impl<T> Drop for SmeltFieldWrite<'_, T> { fn drop(&mut self) { match self { Self::Cell(_) => {} Self::Converted(value, write_back) => { if let (Some(value), Some(write_back)) = (value.take(), write_back.take()) { write_back(value); } } Self::Copied(value, cell) => { if let Some(value) = value.take() { cell.set(value); } } } } }
+/// An access a placeholder for an object seen at other type arguments cannot
+/// answer: a callable slot over the class's parameters that takes its
+/// arguments by reference, an upcast or a conversion into an instantiation no
+/// view is built at. Reported instead of answering from the placeholder's
+/// empty record.
+#[allow(dead_code)]
+fn smelt_widened_view_storage(class: &str) -> ! { panic!("a `{class}` seen at other type arguments than it was built with cannot answer this access through its converting view") }
+/// Run a method's forward to a converting view out of line, so the method's
+/// direct path stays small enough to inline: a real cell only tests the
+/// `smelt_is_view` flag.
+#[cold]
+#[inline(never)]
+#[allow(dead_code)]
+fn smelt_widened_cold<R>(forward: impl FnOnce() -> R) -> R { forward() }
 
 /// Concatenate an erased `BlobPart` array into the bytes it contributes.
 fn smelt_blob_parts_bytes(parts: SmeltUnknown) -> Vec<u8> {
@@ -6997,11 +7032,18 @@ fn smelt_inspect_string(indentation: usize, value: impl SmeltJsText) -> String {
 // @smelt:prelude-end — generated program below
 
 #[allow(dead_code)]
-struct Point(::std::rc::Rc<::std::cell::RefCell<PointInner>>);
+struct Point(::std::rc::Rc<PointShared>);
+#[allow(dead_code)]
+struct PointShared {
+    x: ::std::cell::Cell<f64>,
+    smelt_rest: ::std::cell::RefCell<PointInner>,
+}
+impl ::std::ops::Deref for PointShared { type Target = ::std::cell::RefCell<PointInner>; fn deref(&self) -> &Self::Target { &self.smelt_rest } }
+impl Default for PointShared { fn default() -> Self { Self { x: ::std::cell::Cell::new(0.0), smelt_rest: ::std::default::Default::default() } } }
+impl ::std::fmt::Debug for PointShared { fn fmt(&self, formatter: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result { let smelt_rest = self.smelt_rest.borrow(); formatter.debug_struct("Point").field("x", &self.x.get()).field("label", &smelt_rest.label).field("tags", &smelt_rest.tags).finish() } }
 #[derive(Debug, Default)]
 #[allow(dead_code)]
 struct PointInner {
-    x: f64,
     label: JsString,
     tags: SmeltList<JsString>,
 }
@@ -7018,12 +7060,12 @@ impl PartialEq for Point {
 smelt_key_by_erasure!(Point);
 impl Default for Point {
     fn default() -> Self {
-        Point(::std::rc::Rc::new(::std::cell::RefCell::new(PointInner::default())))
+        Point(::std::rc::Rc::new(PointShared::default()))
     }
 }
 impl ::std::fmt::Debug for Point {
     fn fmt(&self, formatter: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
-        ::std::fmt::Debug::fmt(&*self.0.borrow(), formatter)
+        ::std::fmt::Debug::fmt(&*self.0, formatter)
     }
 }
 /// `Point` as its erased and map views read and write it (`SmeltLiveObject`).
@@ -7034,12 +7076,12 @@ impl SmeltLiveObject for Point {
         let smelt_object_value = self;
         let smelt_struct_value = self;
         let mut smelt_object_entries = SmeltLiveSlot(None);
-        if key == "x" { smelt_object_entries.push(("x", SmeltUnknown::Number(smelt_object_value.0.borrow().x as f64))); } else if key == "label" { smelt_object_entries.push(("label", SmeltUnknown::String((smelt_object_value.0.borrow().label.clone()).into()))); } else if key == "tags" { smelt_object_entries.push(("tags", SmeltList::clone(&smelt_object_value.0.borrow().tags.clone()).into_live_smelt_unknown())); }
+        if key == "x" { smelt_object_entries.push(("x", SmeltUnknown::Number(smelt_object_value.0.x.get() as f64))); } else if key == "label" { smelt_object_entries.push(("label", SmeltUnknown::String((smelt_object_value.0.borrow().label.clone()).into()))); } else if key == "tags" { smelt_object_entries.push(("tags", SmeltList::clone(&smelt_object_value.0.borrow().tags.clone()).into_live_smelt_unknown())); }
         smelt_object_entries.0
     }
     #[allow(unused_variables)]
     fn smelt_field_set(&self, key: JsStr<'_>, value: SmeltUnknown) -> Result<(), SmeltUnknown> {
-        if key == "x" { if !matches!(value, SmeltUnknown::Number(_)) { return Err(value); } let smelt_field_value = smelt_untyped_number(smelt_seen_not_null(&value, "number")); self.0.borrow_mut().x = smelt_field_value; return Ok(()); }
+        if key == "x" { if !matches!(value, SmeltUnknown::Number(_)) { return Err(value); } let smelt_field_value = smelt_untyped_number(smelt_seen_not_null(&value, "number")); self.0.x.set(smelt_field_value); return Ok(()); }
         if key == "label" { if !matches!(value, SmeltUnknown::String(_)) { return Err(value); } let smelt_field_value = smelt_untyped_text(smelt_not_null(value, "string")); self.0.borrow_mut().label = smelt_field_value; return Ok(()); }
         if key == "tags" { if !matches!(value, SmeltUnknown::Array(_)) { return Err(value); } let smelt_field_value = smelt_untyped_list(smelt_not_null(value, "array").into_smelt_unknown(), |_, smelt_value| { <JsString as SmeltFromUnknown>::smelt_from_unknown(smelt_value) }); self.0.borrow_mut().tags = smelt_field_value; return Ok(()); }
         Err(value)
@@ -7049,7 +7091,7 @@ impl SmeltLiveObject for Point {
         let smelt_object_value = self;
         let smelt_struct_value = self;
         let mut smelt_object_entries = Vec::<(&'static str, SmeltUnknown)>::new();
-        smelt_object_entries.push(("x", SmeltUnknown::Number(smelt_object_value.0.borrow().x as f64))); smelt_object_entries.push(("label", SmeltUnknown::String((smelt_object_value.0.borrow().label.clone()).into()))); smelt_object_entries.push(("tags", SmeltList::clone(&smelt_object_value.0.borrow().tags.clone()).into_live_smelt_unknown()));
+        smelt_object_entries.push(("x", SmeltUnknown::Number(smelt_object_value.0.x.get() as f64))); smelt_object_entries.push(("label", SmeltUnknown::String((smelt_object_value.0.borrow().label.clone()).into()))); smelt_object_entries.push(("tags", SmeltList::clone(&smelt_object_value.0.borrow().tags.clone()).into_live_smelt_unknown()));
         smelt_object_entries
     }
     fn smelt_live_cell(&self) -> ::std::rc::Rc<dyn ::std::any::Any> { self.0.clone() }
@@ -7067,7 +7109,7 @@ impl IntoSmeltUnknown for Point {
         let smelt_inner = self.0.borrow();
         out.push('{');
         let mut smelt_first = true;
-        smelt_json_field(out, &mut smelt_first, "\"x\":", "x", &smelt_inner.x)?;
+        smelt_json_field(out, &mut smelt_first, "\"x\":", "x", &self.0.x.get())?;
         smelt_json_field(out, &mut smelt_first, "\"label\":", "label", &smelt_inner.label)?;
         smelt_json_field(out, &mut smelt_first, "\"tags\":", "tags", &smelt_inner.tags)?;
         let _ = &mut smelt_first;
@@ -7083,7 +7125,7 @@ impl SmeltFromUnknown for Point {
         let SmeltUnknown::Object(smelt_object) = value else { smelt_throw_not_a_record("Point", &value) };
         if let Some(origin) = smelt_object.smelt_origin::<Self>() { return origin; }
         let smelt_result = Self::default();
-        if let Some(smelt_field) = smelt_erased_member(&smelt_object, "x") { smelt_result.0.borrow_mut().x = SmeltFromUnknown::smelt_from_unknown(smelt_field); } else { smelt_throw_missing_record_field("number", "Point", "x"); }
+        if let Some(smelt_field) = smelt_erased_member(&smelt_object, "x") { smelt_result.0.x.set(SmeltFromUnknown::smelt_from_unknown(smelt_field)); } else { smelt_throw_missing_record_field("number", "Point", "x"); }
         if let Some(smelt_field) = smelt_erased_member(&smelt_object, "label") { smelt_result.0.borrow_mut().label = SmeltFromUnknown::smelt_from_unknown(smelt_field); } else { smelt_throw_missing_record_field("string", "Point", "label"); }
         if let Some(smelt_field) = smelt_erased_member(&smelt_object, "tags") { smelt_result.0.borrow_mut().tags = SmeltFromUnknown::smelt_from_unknown(smelt_field); } else { smelt_throw_missing_record_field("string[]", "Point", "tags"); }
         smelt_object.smelt_adopt(&smelt_result);
@@ -7093,19 +7135,21 @@ impl SmeltFromUnknown for Point {
 
 #[allow(dead_code)]
 struct Named(NamedSmeltView);
+#[allow(dead_code)]
+type NamedShared = ::std::cell::RefCell<NamedInner>;
 #[derive(Debug, Default)]
 #[allow(dead_code)]
 struct NamedInner {
     label: JsString,
 }
 #[derive(Clone)]
-enum NamedSmeltView { Named(::std::rc::Rc<::std::cell::RefCell<NamedInner>>), Point(::std::rc::Rc<::std::cell::RefCell<PointInner>>) }
+enum NamedSmeltView { Named(::std::rc::Rc<NamedShared>), Point(::std::rc::Rc<PointShared>) }
 #[allow(dead_code, non_snake_case)]
 impl NamedSmeltView {
     fn label(&self) -> ::std::cell::Ref<'_, JsString> { match self { Self::Named(smelt_viewed) => ::std::cell::Ref::map(smelt_viewed.borrow(), |smelt_inner| &smelt_inner.label), Self::Point(smelt_viewed) => ::std::cell::Ref::map(smelt_viewed.borrow(), |smelt_inner| &smelt_inner.label), } }
     fn label_mut(&self) -> ::std::cell::RefMut<'_, JsString> { match self { Self::Named(smelt_viewed) => ::std::cell::RefMut::map(smelt_viewed.borrow_mut(), |smelt_inner| &mut smelt_inner.label), Self::Point(smelt_viewed) => ::std::cell::RefMut::map(smelt_viewed.borrow_mut(), |smelt_inner| &mut smelt_inner.label), } }
     fn smelt_any(self) -> ::std::rc::Rc<dyn ::std::any::Any> { match self { Self::Named(smelt_viewed) => smelt_viewed, Self::Point(smelt_viewed) => smelt_viewed, } }
-    fn smelt_debug(&self, formatter: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result { match self { Self::Named(smelt_viewed) => ::std::fmt::Debug::fmt(&smelt_viewed.borrow(), formatter), Self::Point(smelt_viewed) => ::std::fmt::Debug::fmt(&smelt_viewed.borrow(), formatter), } }
+    fn smelt_debug(&self, formatter: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result { match self { Self::Named(smelt_viewed) => ::std::fmt::Debug::fmt(&smelt_viewed.borrow(), formatter), Self::Point(smelt_viewed) => ::std::fmt::Debug::fmt(&**smelt_viewed, formatter), } }
     fn into_smelt_unknown_as_concrete(self) -> SmeltUnknown { match self { Self::Named(smelt_viewed) => Named(NamedSmeltView::Named(smelt_viewed)).__smelt_own_into_smelt_unknown(), Self::Point(smelt_viewed) => IntoSmeltUnknown::into_smelt_unknown(Point(smelt_viewed)), } }
     fn smelt_as_Titled(self) -> TitledSmeltView { match self { Self::Named(smelt_viewed) => TitledSmeltView::Named(smelt_viewed), Self::Point(smelt_viewed) => TitledSmeltView::Point(smelt_viewed), } }
     fn smelt_address(&self) -> usize { match self { Self::Named(smelt_viewed) => ::std::rc::Rc::as_ptr(smelt_viewed).cast::<()>() as usize, Self::Point(smelt_viewed) => ::std::rc::Rc::as_ptr(smelt_viewed).cast::<()>() as usize, } }
@@ -7123,7 +7167,7 @@ impl PartialEq for Named {
 smelt_key_by_erasure!(Named);
 impl Default for Named {
     fn default() -> Self {
-        Named(NamedSmeltView::Named(::std::rc::Rc::new(::std::cell::RefCell::new(NamedInner::default()))))
+        Named(NamedSmeltView::Named(::std::rc::Rc::new(NamedShared::default())))
     }
 }
 impl ::std::fmt::Debug for Named {
@@ -7186,22 +7230,29 @@ impl SmeltFromUnknown for Named {
 
 #[allow(dead_code)]
 struct Spot(SpotSmeltView);
+#[allow(dead_code)]
+struct SpotShared {
+    x: ::std::cell::Cell<f64>,
+    smelt_rest: ::std::cell::RefCell<SpotInner>,
+}
+impl ::std::ops::Deref for SpotShared { type Target = ::std::cell::RefCell<SpotInner>; fn deref(&self) -> &Self::Target { &self.smelt_rest } }
+impl Default for SpotShared { fn default() -> Self { Self { x: ::std::cell::Cell::new(0.0), smelt_rest: ::std::default::Default::default() } } }
+impl ::std::fmt::Debug for SpotShared { fn fmt(&self, formatter: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result { let smelt_rest = self.smelt_rest.borrow(); formatter.debug_struct("Spot").field("x", &self.x.get()).field("label", &smelt_rest.label).finish() } }
 #[derive(Debug, Default)]
 #[allow(dead_code)]
 struct SpotInner {
-    x: f64,
     label: JsString,
 }
 #[derive(Clone)]
-enum SpotSmeltView { Spot(::std::rc::Rc<::std::cell::RefCell<SpotInner>>), Point(::std::rc::Rc<::std::cell::RefCell<PointInner>>) }
+enum SpotSmeltView { Spot(::std::rc::Rc<SpotShared>), Point(::std::rc::Rc<PointShared>) }
 #[allow(dead_code, non_snake_case)]
 impl SpotSmeltView {
-    fn x(&self) -> ::std::cell::Ref<'_, f64> { match self { Self::Spot(smelt_viewed) => ::std::cell::Ref::map(smelt_viewed.borrow(), |smelt_inner| &smelt_inner.x), Self::Point(smelt_viewed) => ::std::cell::Ref::map(smelt_viewed.borrow(), |smelt_inner| &smelt_inner.x), } }
-    fn x_mut(&self) -> ::std::cell::RefMut<'_, f64> { match self { Self::Spot(smelt_viewed) => ::std::cell::RefMut::map(smelt_viewed.borrow_mut(), |smelt_inner| &mut smelt_inner.x), Self::Point(smelt_viewed) => ::std::cell::RefMut::map(smelt_viewed.borrow_mut(), |smelt_inner| &mut smelt_inner.x), } }
+    fn x(&self) -> SmeltFieldRead<'_, f64> { match self { Self::Spot(smelt_viewed) => SmeltFieldRead::Owned(smelt_viewed.x.get()), Self::Point(smelt_viewed) => SmeltFieldRead::Owned(smelt_viewed.x.get()), } }
+    fn x_mut(&self) -> SmeltFieldWrite<'_, f64> { match self { Self::Spot(smelt_viewed) => SmeltFieldWrite::Copied(Some(smelt_viewed.x.get()), &smelt_viewed.x), Self::Point(smelt_viewed) => SmeltFieldWrite::Copied(Some(smelt_viewed.x.get()), &smelt_viewed.x), } }
     fn label(&self) -> ::std::cell::Ref<'_, JsString> { match self { Self::Spot(smelt_viewed) => ::std::cell::Ref::map(smelt_viewed.borrow(), |smelt_inner| &smelt_inner.label), Self::Point(smelt_viewed) => ::std::cell::Ref::map(smelt_viewed.borrow(), |smelt_inner| &smelt_inner.label), } }
     fn label_mut(&self) -> ::std::cell::RefMut<'_, JsString> { match self { Self::Spot(smelt_viewed) => ::std::cell::RefMut::map(smelt_viewed.borrow_mut(), |smelt_inner| &mut smelt_inner.label), Self::Point(smelt_viewed) => ::std::cell::RefMut::map(smelt_viewed.borrow_mut(), |smelt_inner| &mut smelt_inner.label), } }
     fn smelt_any(self) -> ::std::rc::Rc<dyn ::std::any::Any> { match self { Self::Spot(smelt_viewed) => smelt_viewed, Self::Point(smelt_viewed) => smelt_viewed, } }
-    fn smelt_debug(&self, formatter: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result { match self { Self::Spot(smelt_viewed) => ::std::fmt::Debug::fmt(&smelt_viewed.borrow(), formatter), Self::Point(smelt_viewed) => ::std::fmt::Debug::fmt(&smelt_viewed.borrow(), formatter), } }
+    fn smelt_debug(&self, formatter: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result { match self { Self::Spot(smelt_viewed) => ::std::fmt::Debug::fmt(&**smelt_viewed, formatter), Self::Point(smelt_viewed) => ::std::fmt::Debug::fmt(&**smelt_viewed, formatter), } }
     fn into_smelt_unknown_as_concrete(self) -> SmeltUnknown { match self { Self::Spot(smelt_viewed) => Spot(SpotSmeltView::Spot(smelt_viewed)).__smelt_own_into_smelt_unknown(), Self::Point(smelt_viewed) => IntoSmeltUnknown::into_smelt_unknown(Point(smelt_viewed)), } }
     fn smelt_address(&self) -> usize { match self { Self::Spot(smelt_viewed) => ::std::rc::Rc::as_ptr(smelt_viewed).cast::<()>() as usize, Self::Point(smelt_viewed) => ::std::rc::Rc::as_ptr(smelt_viewed).cast::<()>() as usize, } }
 }
@@ -7218,7 +7269,7 @@ impl PartialEq for Spot {
 smelt_key_by_erasure!(Spot);
 impl Default for Spot {
     fn default() -> Self {
-        Spot(SpotSmeltView::Spot(::std::rc::Rc::new(::std::cell::RefCell::new(SpotInner::default()))))
+        Spot(SpotSmeltView::Spot(::std::rc::Rc::new(SpotShared::default())))
     }
 }
 impl ::std::fmt::Debug for Spot {
@@ -7283,25 +7334,32 @@ impl SmeltFromUnknown for Spot {
 
 #[allow(dead_code)]
 struct Marker(MarkerSmeltView);
+#[allow(dead_code)]
+struct MarkerShared {
+    x: ::std::cell::Cell<f64>,
+    smelt_rest: ::std::cell::RefCell<MarkerInner>,
+}
+impl ::std::ops::Deref for MarkerShared { type Target = ::std::cell::RefCell<MarkerInner>; fn deref(&self) -> &Self::Target { &self.smelt_rest } }
+impl Default for MarkerShared { fn default() -> Self { Self { x: ::std::cell::Cell::new(0.0), smelt_rest: ::std::default::Default::default() } } }
+impl ::std::fmt::Debug for MarkerShared { fn fmt(&self, formatter: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result { let smelt_rest = self.smelt_rest.borrow(); formatter.debug_struct("Marker").field("tags", &smelt_rest.tags).field("label", &smelt_rest.label).field("x", &self.x.get()).finish() } }
 #[derive(Debug, Default)]
 #[allow(dead_code)]
 struct MarkerInner {
     tags: SmeltList<JsString>,
     label: JsString,
-    x: f64,
 }
 #[derive(Clone)]
-enum MarkerSmeltView { Marker(::std::rc::Rc<::std::cell::RefCell<MarkerInner>>), Point(::std::rc::Rc<::std::cell::RefCell<PointInner>>) }
+enum MarkerSmeltView { Marker(::std::rc::Rc<MarkerShared>), Point(::std::rc::Rc<PointShared>) }
 #[allow(dead_code, non_snake_case)]
 impl MarkerSmeltView {
     fn tags(&self) -> ::std::cell::Ref<'_, SmeltList<JsString>> { match self { Self::Marker(smelt_viewed) => ::std::cell::Ref::map(smelt_viewed.borrow(), |smelt_inner| &smelt_inner.tags), Self::Point(smelt_viewed) => ::std::cell::Ref::map(smelt_viewed.borrow(), |smelt_inner| &smelt_inner.tags), } }
     fn tags_mut(&self) -> ::std::cell::RefMut<'_, SmeltList<JsString>> { match self { Self::Marker(smelt_viewed) => ::std::cell::RefMut::map(smelt_viewed.borrow_mut(), |smelt_inner| &mut smelt_inner.tags), Self::Point(smelt_viewed) => ::std::cell::RefMut::map(smelt_viewed.borrow_mut(), |smelt_inner| &mut smelt_inner.tags), } }
     fn label(&self) -> ::std::cell::Ref<'_, JsString> { match self { Self::Marker(smelt_viewed) => ::std::cell::Ref::map(smelt_viewed.borrow(), |smelt_inner| &smelt_inner.label), Self::Point(smelt_viewed) => ::std::cell::Ref::map(smelt_viewed.borrow(), |smelt_inner| &smelt_inner.label), } }
     fn label_mut(&self) -> ::std::cell::RefMut<'_, JsString> { match self { Self::Marker(smelt_viewed) => ::std::cell::RefMut::map(smelt_viewed.borrow_mut(), |smelt_inner| &mut smelt_inner.label), Self::Point(smelt_viewed) => ::std::cell::RefMut::map(smelt_viewed.borrow_mut(), |smelt_inner| &mut smelt_inner.label), } }
-    fn x(&self) -> ::std::cell::Ref<'_, f64> { match self { Self::Marker(smelt_viewed) => ::std::cell::Ref::map(smelt_viewed.borrow(), |smelt_inner| &smelt_inner.x), Self::Point(smelt_viewed) => ::std::cell::Ref::map(smelt_viewed.borrow(), |smelt_inner| &smelt_inner.x), } }
-    fn x_mut(&self) -> ::std::cell::RefMut<'_, f64> { match self { Self::Marker(smelt_viewed) => ::std::cell::RefMut::map(smelt_viewed.borrow_mut(), |smelt_inner| &mut smelt_inner.x), Self::Point(smelt_viewed) => ::std::cell::RefMut::map(smelt_viewed.borrow_mut(), |smelt_inner| &mut smelt_inner.x), } }
+    fn x(&self) -> SmeltFieldRead<'_, f64> { match self { Self::Marker(smelt_viewed) => SmeltFieldRead::Owned(smelt_viewed.x.get()), Self::Point(smelt_viewed) => SmeltFieldRead::Owned(smelt_viewed.x.get()), } }
+    fn x_mut(&self) -> SmeltFieldWrite<'_, f64> { match self { Self::Marker(smelt_viewed) => SmeltFieldWrite::Copied(Some(smelt_viewed.x.get()), &smelt_viewed.x), Self::Point(smelt_viewed) => SmeltFieldWrite::Copied(Some(smelt_viewed.x.get()), &smelt_viewed.x), } }
     fn smelt_any(self) -> ::std::rc::Rc<dyn ::std::any::Any> { match self { Self::Marker(smelt_viewed) => smelt_viewed, Self::Point(smelt_viewed) => smelt_viewed, } }
-    fn smelt_debug(&self, formatter: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result { match self { Self::Marker(smelt_viewed) => ::std::fmt::Debug::fmt(&smelt_viewed.borrow(), formatter), Self::Point(smelt_viewed) => ::std::fmt::Debug::fmt(&smelt_viewed.borrow(), formatter), } }
+    fn smelt_debug(&self, formatter: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result { match self { Self::Marker(smelt_viewed) => ::std::fmt::Debug::fmt(&**smelt_viewed, formatter), Self::Point(smelt_viewed) => ::std::fmt::Debug::fmt(&**smelt_viewed, formatter), } }
     fn into_smelt_unknown_as_concrete(self) -> SmeltUnknown { match self { Self::Marker(smelt_viewed) => Marker(MarkerSmeltView::Marker(smelt_viewed)).__smelt_own_into_smelt_unknown(), Self::Point(smelt_viewed) => IntoSmeltUnknown::into_smelt_unknown(Point(smelt_viewed)), } }
     fn smelt_address(&self) -> usize { match self { Self::Marker(smelt_viewed) => ::std::rc::Rc::as_ptr(smelt_viewed).cast::<()>() as usize, Self::Point(smelt_viewed) => ::std::rc::Rc::as_ptr(smelt_viewed).cast::<()>() as usize, } }
 }
@@ -7318,7 +7376,7 @@ impl PartialEq for Marker {
 smelt_key_by_erasure!(Marker);
 impl Default for Marker {
     fn default() -> Self {
-        Marker(MarkerSmeltView::Marker(::std::rc::Rc::new(::std::cell::RefCell::new(MarkerInner::default()))))
+        Marker(MarkerSmeltView::Marker(::std::rc::Rc::new(MarkerShared::default())))
     }
 }
 impl ::std::fmt::Debug for Marker {
@@ -7385,19 +7443,21 @@ impl SmeltFromUnknown for Marker {
 
 #[allow(dead_code)]
 struct Titled(TitledSmeltView);
+#[allow(dead_code)]
+type TitledShared = ::std::cell::RefCell<TitledInner>;
 #[derive(Debug, Default)]
 #[allow(dead_code)]
 struct TitledInner {
     label: JsString,
 }
 #[derive(Clone)]
-enum TitledSmeltView { Titled(::std::rc::Rc<::std::cell::RefCell<TitledInner>>), Point(::std::rc::Rc<::std::cell::RefCell<PointInner>>), Named(::std::rc::Rc<::std::cell::RefCell<NamedInner>>) }
+enum TitledSmeltView { Titled(::std::rc::Rc<TitledShared>), Point(::std::rc::Rc<PointShared>), Named(::std::rc::Rc<NamedShared>) }
 #[allow(dead_code, non_snake_case)]
 impl TitledSmeltView {
     fn label(&self) -> ::std::cell::Ref<'_, JsString> { match self { Self::Titled(smelt_viewed) => ::std::cell::Ref::map(smelt_viewed.borrow(), |smelt_inner| &smelt_inner.label), Self::Point(smelt_viewed) => ::std::cell::Ref::map(smelt_viewed.borrow(), |smelt_inner| &smelt_inner.label), Self::Named(smelt_viewed) => ::std::cell::Ref::map(smelt_viewed.borrow(), |smelt_inner| &smelt_inner.label), } }
     fn label_mut(&self) -> ::std::cell::RefMut<'_, JsString> { match self { Self::Titled(smelt_viewed) => ::std::cell::RefMut::map(smelt_viewed.borrow_mut(), |smelt_inner| &mut smelt_inner.label), Self::Point(smelt_viewed) => ::std::cell::RefMut::map(smelt_viewed.borrow_mut(), |smelt_inner| &mut smelt_inner.label), Self::Named(smelt_viewed) => ::std::cell::RefMut::map(smelt_viewed.borrow_mut(), |smelt_inner| &mut smelt_inner.label), } }
     fn smelt_any(self) -> ::std::rc::Rc<dyn ::std::any::Any> { match self { Self::Titled(smelt_viewed) => smelt_viewed, Self::Point(smelt_viewed) => smelt_viewed, Self::Named(smelt_viewed) => smelt_viewed, } }
-    fn smelt_debug(&self, formatter: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result { match self { Self::Titled(smelt_viewed) => ::std::fmt::Debug::fmt(&smelt_viewed.borrow(), formatter), Self::Point(smelt_viewed) => ::std::fmt::Debug::fmt(&smelt_viewed.borrow(), formatter), Self::Named(smelt_viewed) => ::std::fmt::Debug::fmt(&smelt_viewed.borrow(), formatter), } }
+    fn smelt_debug(&self, formatter: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result { match self { Self::Titled(smelt_viewed) => ::std::fmt::Debug::fmt(&smelt_viewed.borrow(), formatter), Self::Point(smelt_viewed) => ::std::fmt::Debug::fmt(&**smelt_viewed, formatter), Self::Named(smelt_viewed) => ::std::fmt::Debug::fmt(&smelt_viewed.borrow(), formatter), } }
     fn into_smelt_unknown_as_concrete(self) -> SmeltUnknown { match self { Self::Titled(smelt_viewed) => Titled(TitledSmeltView::Titled(smelt_viewed)).__smelt_own_into_smelt_unknown(), Self::Point(smelt_viewed) => IntoSmeltUnknown::into_smelt_unknown(Point(smelt_viewed)), Self::Named(smelt_viewed) => Named(NamedSmeltView::Named(smelt_viewed)).__smelt_own_into_smelt_unknown(), } }
     fn smelt_address(&self) -> usize { match self { Self::Titled(smelt_viewed) => ::std::rc::Rc::as_ptr(smelt_viewed).cast::<()>() as usize, Self::Point(smelt_viewed) => ::std::rc::Rc::as_ptr(smelt_viewed).cast::<()>() as usize, Self::Named(smelt_viewed) => ::std::rc::Rc::as_ptr(smelt_viewed).cast::<()>() as usize, } }
 }
@@ -7414,7 +7474,7 @@ impl PartialEq for Titled {
 smelt_key_by_erasure!(Titled);
 impl Default for Titled {
     fn default() -> Self {
-        Titled(TitledSmeltView::Titled(::std::rc::Rc::new(::std::cell::RefCell::new(TitledInner::default()))))
+        Titled(TitledSmeltView::Titled(::std::rc::Rc::new(TitledShared::default())))
     }
 }
 impl ::std::fmt::Debug for Titled {
@@ -7478,22 +7538,29 @@ impl SmeltFromUnknown for Titled {
 
 #[allow(dead_code)]
 struct Reading(ReadingSmeltView);
+#[allow(dead_code)]
+struct ReadingShared {
+    value: ::std::cell::Cell<f64>,
+    smelt_rest: ::std::cell::RefCell<ReadingInner>,
+}
+impl ::std::ops::Deref for ReadingShared { type Target = ::std::cell::RefCell<ReadingInner>; fn deref(&self) -> &Self::Target { &self.smelt_rest } }
+impl Default for ReadingShared { fn default() -> Self { Self { value: ::std::cell::Cell::new(0.0), smelt_rest: ::std::default::Default::default() } } }
+impl ::std::fmt::Debug for ReadingShared { fn fmt(&self, formatter: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result { let smelt_rest = self.smelt_rest.borrow(); formatter.debug_struct("Reading").field("value", &self.value.get()).field("unit", &smelt_rest.unit).finish() } }
 #[derive(Debug, Default)]
 #[allow(dead_code)]
 struct ReadingInner {
-    value: f64,
     unit: JsString,
 }
 #[derive(Clone)]
-enum ReadingSmeltView { Reading(::std::rc::Rc<::std::cell::RefCell<ReadingInner>>), Sample(::std::rc::Rc<::std::cell::RefCell<SampleInner>>) }
+enum ReadingSmeltView { Reading(::std::rc::Rc<ReadingShared>), Sample(::std::rc::Rc<SampleShared>) }
 #[allow(dead_code, non_snake_case)]
 impl ReadingSmeltView {
-    fn value(&self) -> ::std::cell::Ref<'_, f64> { match self { Self::Reading(smelt_viewed) => ::std::cell::Ref::map(smelt_viewed.borrow(), |smelt_inner| &smelt_inner.value), Self::Sample(smelt_viewed) => ::std::cell::Ref::map(smelt_viewed.borrow(), |smelt_inner| &smelt_inner.value), } }
-    fn value_mut(&self) -> ::std::cell::RefMut<'_, f64> { match self { Self::Reading(smelt_viewed) => ::std::cell::RefMut::map(smelt_viewed.borrow_mut(), |smelt_inner| &mut smelt_inner.value), Self::Sample(smelt_viewed) => ::std::cell::RefMut::map(smelt_viewed.borrow_mut(), |smelt_inner| &mut smelt_inner.value), } }
+    fn value(&self) -> SmeltFieldRead<'_, f64> { match self { Self::Reading(smelt_viewed) => SmeltFieldRead::Owned(smelt_viewed.value.get()), Self::Sample(smelt_viewed) => SmeltFieldRead::Owned(smelt_viewed.value.get()), } }
+    fn value_mut(&self) -> SmeltFieldWrite<'_, f64> { match self { Self::Reading(smelt_viewed) => SmeltFieldWrite::Copied(Some(smelt_viewed.value.get()), &smelt_viewed.value), Self::Sample(smelt_viewed) => SmeltFieldWrite::Copied(Some(smelt_viewed.value.get()), &smelt_viewed.value), } }
     fn unit(&self) -> ::std::cell::Ref<'_, JsString> { match self { Self::Reading(smelt_viewed) => ::std::cell::Ref::map(smelt_viewed.borrow(), |smelt_inner| &smelt_inner.unit), Self::Sample(smelt_viewed) => ::std::cell::Ref::map(smelt_viewed.borrow(), |smelt_inner| &smelt_inner.unit), } }
     fn unit_mut(&self) -> ::std::cell::RefMut<'_, JsString> { match self { Self::Reading(smelt_viewed) => ::std::cell::RefMut::map(smelt_viewed.borrow_mut(), |smelt_inner| &mut smelt_inner.unit), Self::Sample(smelt_viewed) => ::std::cell::RefMut::map(smelt_viewed.borrow_mut(), |smelt_inner| &mut smelt_inner.unit), } }
     fn smelt_any(self) -> ::std::rc::Rc<dyn ::std::any::Any> { match self { Self::Reading(smelt_viewed) => smelt_viewed, Self::Sample(smelt_viewed) => smelt_viewed, } }
-    fn smelt_debug(&self, formatter: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result { match self { Self::Reading(smelt_viewed) => ::std::fmt::Debug::fmt(&smelt_viewed.borrow(), formatter), Self::Sample(smelt_viewed) => ::std::fmt::Debug::fmt(&smelt_viewed.borrow(), formatter), } }
+    fn smelt_debug(&self, formatter: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result { match self { Self::Reading(smelt_viewed) => ::std::fmt::Debug::fmt(&**smelt_viewed, formatter), Self::Sample(smelt_viewed) => ::std::fmt::Debug::fmt(&**smelt_viewed, formatter), } }
     fn into_smelt_unknown_as_concrete(self) -> SmeltUnknown { match self { Self::Reading(smelt_viewed) => Reading(ReadingSmeltView::Reading(smelt_viewed)).__smelt_own_into_smelt_unknown(), Self::Sample(smelt_viewed) => Sample(SampleSmeltView::Sample(smelt_viewed)).__smelt_own_into_smelt_unknown(), } }
     fn smelt_as_Sample(self) -> SampleSmeltView { match self { Self::Reading(smelt_viewed) => SampleSmeltView::Reading(smelt_viewed), Self::Sample(smelt_viewed) => SampleSmeltView::Sample(smelt_viewed), } }
     fn smelt_address(&self) -> usize { match self { Self::Reading(smelt_viewed) => ::std::rc::Rc::as_ptr(smelt_viewed).cast::<()>() as usize, Self::Sample(smelt_viewed) => ::std::rc::Rc::as_ptr(smelt_viewed).cast::<()>() as usize, } }
@@ -7511,7 +7578,7 @@ impl PartialEq for Reading {
 smelt_key_by_erasure!(Reading);
 impl Default for Reading {
     fn default() -> Self {
-        Reading(ReadingSmeltView::Reading(::std::rc::Rc::new(::std::cell::RefCell::new(ReadingInner::default()))))
+        Reading(ReadingSmeltView::Reading(::std::rc::Rc::new(ReadingShared::default())))
     }
 }
 impl ::std::fmt::Debug for Reading {
@@ -7576,22 +7643,29 @@ impl SmeltFromUnknown for Reading {
 
 #[allow(dead_code)]
 struct Sample(SampleSmeltView);
+#[allow(dead_code)]
+struct SampleShared {
+    value: ::std::cell::Cell<f64>,
+    smelt_rest: ::std::cell::RefCell<SampleInner>,
+}
+impl ::std::ops::Deref for SampleShared { type Target = ::std::cell::RefCell<SampleInner>; fn deref(&self) -> &Self::Target { &self.smelt_rest } }
+impl Default for SampleShared { fn default() -> Self { Self { value: ::std::cell::Cell::new(0.0), smelt_rest: ::std::default::Default::default() } } }
+impl ::std::fmt::Debug for SampleShared { fn fmt(&self, formatter: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result { let smelt_rest = self.smelt_rest.borrow(); formatter.debug_struct("Sample").field("unit", &smelt_rest.unit).field("value", &self.value.get()).finish() } }
 #[derive(Debug, Default)]
 #[allow(dead_code)]
 struct SampleInner {
     unit: JsString,
-    value: f64,
 }
 #[derive(Clone)]
-enum SampleSmeltView { Sample(::std::rc::Rc<::std::cell::RefCell<SampleInner>>), Reading(::std::rc::Rc<::std::cell::RefCell<ReadingInner>>) }
+enum SampleSmeltView { Sample(::std::rc::Rc<SampleShared>), Reading(::std::rc::Rc<ReadingShared>) }
 #[allow(dead_code, non_snake_case)]
 impl SampleSmeltView {
     fn unit(&self) -> ::std::cell::Ref<'_, JsString> { match self { Self::Sample(smelt_viewed) => ::std::cell::Ref::map(smelt_viewed.borrow(), |smelt_inner| &smelt_inner.unit), Self::Reading(smelt_viewed) => ::std::cell::Ref::map(smelt_viewed.borrow(), |smelt_inner| &smelt_inner.unit), } }
     fn unit_mut(&self) -> ::std::cell::RefMut<'_, JsString> { match self { Self::Sample(smelt_viewed) => ::std::cell::RefMut::map(smelt_viewed.borrow_mut(), |smelt_inner| &mut smelt_inner.unit), Self::Reading(smelt_viewed) => ::std::cell::RefMut::map(smelt_viewed.borrow_mut(), |smelt_inner| &mut smelt_inner.unit), } }
-    fn value(&self) -> ::std::cell::Ref<'_, f64> { match self { Self::Sample(smelt_viewed) => ::std::cell::Ref::map(smelt_viewed.borrow(), |smelt_inner| &smelt_inner.value), Self::Reading(smelt_viewed) => ::std::cell::Ref::map(smelt_viewed.borrow(), |smelt_inner| &smelt_inner.value), } }
-    fn value_mut(&self) -> ::std::cell::RefMut<'_, f64> { match self { Self::Sample(smelt_viewed) => ::std::cell::RefMut::map(smelt_viewed.borrow_mut(), |smelt_inner| &mut smelt_inner.value), Self::Reading(smelt_viewed) => ::std::cell::RefMut::map(smelt_viewed.borrow_mut(), |smelt_inner| &mut smelt_inner.value), } }
+    fn value(&self) -> SmeltFieldRead<'_, f64> { match self { Self::Sample(smelt_viewed) => SmeltFieldRead::Owned(smelt_viewed.value.get()), Self::Reading(smelt_viewed) => SmeltFieldRead::Owned(smelt_viewed.value.get()), } }
+    fn value_mut(&self) -> SmeltFieldWrite<'_, f64> { match self { Self::Sample(smelt_viewed) => SmeltFieldWrite::Copied(Some(smelt_viewed.value.get()), &smelt_viewed.value), Self::Reading(smelt_viewed) => SmeltFieldWrite::Copied(Some(smelt_viewed.value.get()), &smelt_viewed.value), } }
     fn smelt_any(self) -> ::std::rc::Rc<dyn ::std::any::Any> { match self { Self::Sample(smelt_viewed) => smelt_viewed, Self::Reading(smelt_viewed) => smelt_viewed, } }
-    fn smelt_debug(&self, formatter: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result { match self { Self::Sample(smelt_viewed) => ::std::fmt::Debug::fmt(&smelt_viewed.borrow(), formatter), Self::Reading(smelt_viewed) => ::std::fmt::Debug::fmt(&smelt_viewed.borrow(), formatter), } }
+    fn smelt_debug(&self, formatter: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result { match self { Self::Sample(smelt_viewed) => ::std::fmt::Debug::fmt(&**smelt_viewed, formatter), Self::Reading(smelt_viewed) => ::std::fmt::Debug::fmt(&**smelt_viewed, formatter), } }
     fn into_smelt_unknown_as_concrete(self) -> SmeltUnknown { match self { Self::Sample(smelt_viewed) => Sample(SampleSmeltView::Sample(smelt_viewed)).__smelt_own_into_smelt_unknown(), Self::Reading(smelt_viewed) => Reading(ReadingSmeltView::Reading(smelt_viewed)).__smelt_own_into_smelt_unknown(), } }
     fn smelt_as_Reading(self) -> ReadingSmeltView { match self { Self::Sample(smelt_viewed) => ReadingSmeltView::Sample(smelt_viewed), Self::Reading(smelt_viewed) => ReadingSmeltView::Reading(smelt_viewed), } }
     fn smelt_address(&self) -> usize { match self { Self::Sample(smelt_viewed) => ::std::rc::Rc::as_ptr(smelt_viewed).cast::<()>() as usize, Self::Reading(smelt_viewed) => ::std::rc::Rc::as_ptr(smelt_viewed).cast::<()>() as usize, } }
@@ -7609,7 +7683,7 @@ impl PartialEq for Sample {
 smelt_key_by_erasure!(Sample);
 impl Default for Sample {
     fn default() -> Self {
-        Sample(SampleSmeltView::Sample(::std::rc::Rc::new(::std::cell::RefCell::new(SampleInner::default()))))
+        Sample(SampleSmeltView::Sample(::std::rc::Rc::new(SampleShared::default())))
     }
 }
 impl ::std::fmt::Debug for Sample {
@@ -7673,11 +7747,18 @@ impl SmeltFromUnknown for Sample {
 }
 
 #[allow(dead_code)]
-struct Draft(::std::rc::Rc<::std::cell::RefCell<DraftInner>>);
+struct Draft(::std::rc::Rc<DraftShared>);
+#[allow(dead_code)]
+struct DraftShared {
+    x: ::std::cell::Cell<f64>,
+    smelt_rest: ::std::cell::RefCell<DraftInner>,
+}
+impl ::std::ops::Deref for DraftShared { type Target = ::std::cell::RefCell<DraftInner>; fn deref(&self) -> &Self::Target { &self.smelt_rest } }
+impl Default for DraftShared { fn default() -> Self { Self { x: ::std::cell::Cell::new(0.0), smelt_rest: ::std::default::Default::default() } } }
+impl ::std::fmt::Debug for DraftShared { fn fmt(&self, formatter: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result { let smelt_rest = self.smelt_rest.borrow(); formatter.debug_struct("Draft").field("x", &self.x.get()).field("label", &smelt_rest.label).field("note", &smelt_rest.note).finish() } }
 #[derive(Debug, Default)]
 #[allow(dead_code)]
 struct DraftInner {
-    x: f64,
     label: JsString,
     note: Option<JsString>,
 }
@@ -7694,12 +7775,12 @@ impl PartialEq for Draft {
 smelt_key_by_erasure!(Draft);
 impl Default for Draft {
     fn default() -> Self {
-        Draft(::std::rc::Rc::new(::std::cell::RefCell::new(DraftInner::default())))
+        Draft(::std::rc::Rc::new(DraftShared::default()))
     }
 }
 impl ::std::fmt::Debug for Draft {
     fn fmt(&self, formatter: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
-        ::std::fmt::Debug::fmt(&*self.0.borrow(), formatter)
+        ::std::fmt::Debug::fmt(&*self.0, formatter)
     }
 }
 /// `Draft` as its erased and map views read and write it (`SmeltLiveObject`).
@@ -7710,12 +7791,12 @@ impl SmeltLiveObject for Draft {
         let smelt_object_value = self;
         let smelt_struct_value = self;
         let mut smelt_object_entries = SmeltLiveSlot(None);
-        if key == "x" { smelt_object_entries.push(("x", SmeltUnknown::Number(smelt_object_value.0.borrow().x as f64))); } else if key == "label" { smelt_object_entries.push(("label", SmeltUnknown::String((smelt_object_value.0.borrow().label.clone()).into()))); } else if key == "note" { if let Some(smelt_value) = smelt_object_value.0.borrow().note.clone() { smelt_object_entries.push(("note", SmeltUnknown::String(smelt_value.into()))); } }
+        if key == "x" { smelt_object_entries.push(("x", SmeltUnknown::Number(smelt_object_value.0.x.get() as f64))); } else if key == "label" { smelt_object_entries.push(("label", SmeltUnknown::String((smelt_object_value.0.borrow().label.clone()).into()))); } else if key == "note" { if let Some(smelt_value) = smelt_object_value.0.borrow().note.clone() { smelt_object_entries.push(("note", SmeltUnknown::String(smelt_value.into()))); } }
         smelt_object_entries.0
     }
     #[allow(unused_variables)]
     fn smelt_field_set(&self, key: JsStr<'_>, value: SmeltUnknown) -> Result<(), SmeltUnknown> {
-        if key == "x" { if !matches!(value, SmeltUnknown::Number(_)) { return Err(value); } let smelt_field_value = smelt_untyped_number(smelt_seen_not_null(&value, "number")); self.0.borrow_mut().x = smelt_field_value; return Ok(()); }
+        if key == "x" { if !matches!(value, SmeltUnknown::Number(_)) { return Err(value); } let smelt_field_value = smelt_untyped_number(smelt_seen_not_null(&value, "number")); self.0.x.set(smelt_field_value); return Ok(()); }
         if key == "label" { if !matches!(value, SmeltUnknown::String(_)) { return Err(value); } let smelt_field_value = smelt_untyped_text(smelt_not_null(value, "string")); self.0.borrow_mut().label = smelt_field_value; return Ok(()); }
         if key == "note" { if !(matches!(value, SmeltUnknown::Null | SmeltUnknown::Undefined) || matches!(value, SmeltUnknown::String(_))) { return Err(value); } let smelt_field_value = if smelt_unknown_is_nullish(&value) { None } else { Some(smelt_untyped_text(value)) }; self.0.borrow_mut().note = smelt_field_value; return Ok(()); }
         Err(value)
@@ -7725,7 +7806,7 @@ impl SmeltLiveObject for Draft {
         let smelt_object_value = self;
         let smelt_struct_value = self;
         let mut smelt_object_entries = Vec::<(&'static str, SmeltUnknown)>::new();
-        smelt_object_entries.push(("x", SmeltUnknown::Number(smelt_object_value.0.borrow().x as f64))); smelt_object_entries.push(("label", SmeltUnknown::String((smelt_object_value.0.borrow().label.clone()).into()))); if let Some(smelt_value) = smelt_object_value.0.borrow().note.clone() { smelt_object_entries.push(("note", SmeltUnknown::String(smelt_value.into()))); }
+        smelt_object_entries.push(("x", SmeltUnknown::Number(smelt_object_value.0.x.get() as f64))); smelt_object_entries.push(("label", SmeltUnknown::String((smelt_object_value.0.borrow().label.clone()).into()))); if let Some(smelt_value) = smelt_object_value.0.borrow().note.clone() { smelt_object_entries.push(("note", SmeltUnknown::String(smelt_value.into()))); }
         smelt_object_entries
     }
     fn smelt_live_cell(&self) -> ::std::rc::Rc<dyn ::std::any::Any> { self.0.clone() }
@@ -7742,7 +7823,7 @@ impl IntoSmeltUnknown for Draft {
         let smelt_inner = self.0.borrow();
         out.push('{');
         let mut smelt_first = true;
-        smelt_json_field(out, &mut smelt_first, "\"x\":", "x", &smelt_inner.x)?;
+        smelt_json_field(out, &mut smelt_first, "\"x\":", "x", &self.0.x.get())?;
         smelt_json_field(out, &mut smelt_first, "\"label\":", "label", &smelt_inner.label)?;
         smelt_json_field(out, &mut smelt_first, "\"note\":", "note", &smelt_inner.note)?;
         let _ = &mut smelt_first;
@@ -7758,7 +7839,7 @@ impl SmeltFromUnknown for Draft {
         let SmeltUnknown::Object(smelt_object) = value else { smelt_throw_not_a_record("Draft", &value) };
         if let Some(origin) = smelt_object.smelt_origin::<Self>() { return origin; }
         let smelt_result = Self::default();
-        if let Some(smelt_field) = smelt_erased_member(&smelt_object, "x") { smelt_result.0.borrow_mut().x = SmeltFromUnknown::smelt_from_unknown(smelt_field); } else { smelt_throw_missing_record_field("number", "Draft", "x"); }
+        if let Some(smelt_field) = smelt_erased_member(&smelt_object, "x") { smelt_result.0.x.set(SmeltFromUnknown::smelt_from_unknown(smelt_field)); } else { smelt_throw_missing_record_field("number", "Draft", "x"); }
         if let Some(smelt_field) = smelt_erased_member(&smelt_object, "label") { smelt_result.0.borrow_mut().label = SmeltFromUnknown::smelt_from_unknown(smelt_field); } else { smelt_throw_missing_record_field("string", "Draft", "label"); }
         if let Some(smelt_field) = smelt_erased_member(&smelt_object, "note") { smelt_result.0.borrow_mut().note = SmeltFromUnknown::smelt_from_unknown(smelt_field); }
         smelt_object.smelt_adopt(&smelt_result);
@@ -7768,6 +7849,8 @@ impl SmeltFromUnknown for Draft {
 
 #[allow(dead_code)]
 struct Annotated(AnnotatedSmeltView);
+#[allow(dead_code)]
+type AnnotatedShared = ::std::cell::RefCell<AnnotatedInner>;
 #[derive(Debug, Default)]
 #[allow(dead_code)]
 struct AnnotatedInner {
@@ -7775,7 +7858,7 @@ struct AnnotatedInner {
     note: Option<JsString>,
 }
 #[derive(Clone)]
-enum AnnotatedSmeltView { Annotated(::std::rc::Rc<::std::cell::RefCell<AnnotatedInner>>), Draft(::std::rc::Rc<::std::cell::RefCell<DraftInner>>) }
+enum AnnotatedSmeltView { Annotated(::std::rc::Rc<AnnotatedShared>), Draft(::std::rc::Rc<DraftShared>) }
 #[allow(dead_code, non_snake_case)]
 impl AnnotatedSmeltView {
     fn label(&self) -> ::std::cell::Ref<'_, JsString> { match self { Self::Annotated(smelt_viewed) => ::std::cell::Ref::map(smelt_viewed.borrow(), |smelt_inner| &smelt_inner.label), Self::Draft(smelt_viewed) => ::std::cell::Ref::map(smelt_viewed.borrow(), |smelt_inner| &smelt_inner.label), } }
@@ -7783,7 +7866,7 @@ impl AnnotatedSmeltView {
     fn note(&self) -> ::std::cell::Ref<'_, Option<JsString>> { match self { Self::Annotated(smelt_viewed) => ::std::cell::Ref::map(smelt_viewed.borrow(), |smelt_inner| &smelt_inner.note), Self::Draft(smelt_viewed) => ::std::cell::Ref::map(smelt_viewed.borrow(), |smelt_inner| &smelt_inner.note), } }
     fn note_mut(&self) -> ::std::cell::RefMut<'_, Option<JsString>> { match self { Self::Annotated(smelt_viewed) => ::std::cell::RefMut::map(smelt_viewed.borrow_mut(), |smelt_inner| &mut smelt_inner.note), Self::Draft(smelt_viewed) => ::std::cell::RefMut::map(smelt_viewed.borrow_mut(), |smelt_inner| &mut smelt_inner.note), } }
     fn smelt_any(self) -> ::std::rc::Rc<dyn ::std::any::Any> { match self { Self::Annotated(smelt_viewed) => smelt_viewed, Self::Draft(smelt_viewed) => smelt_viewed, } }
-    fn smelt_debug(&self, formatter: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result { match self { Self::Annotated(smelt_viewed) => ::std::fmt::Debug::fmt(&smelt_viewed.borrow(), formatter), Self::Draft(smelt_viewed) => ::std::fmt::Debug::fmt(&smelt_viewed.borrow(), formatter), } }
+    fn smelt_debug(&self, formatter: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result { match self { Self::Annotated(smelt_viewed) => ::std::fmt::Debug::fmt(&smelt_viewed.borrow(), formatter), Self::Draft(smelt_viewed) => ::std::fmt::Debug::fmt(&**smelt_viewed, formatter), } }
     fn into_smelt_unknown_as_concrete(self) -> SmeltUnknown { match self { Self::Annotated(smelt_viewed) => Annotated(AnnotatedSmeltView::Annotated(smelt_viewed)).__smelt_own_into_smelt_unknown(), Self::Draft(smelt_viewed) => IntoSmeltUnknown::into_smelt_unknown(Draft(smelt_viewed)), } }
     fn smelt_address(&self) -> usize { match self { Self::Annotated(smelt_viewed) => ::std::rc::Rc::as_ptr(smelt_viewed).cast::<()>() as usize, Self::Draft(smelt_viewed) => ::std::rc::Rc::as_ptr(smelt_viewed).cast::<()>() as usize, } }
 }
@@ -7800,7 +7883,7 @@ impl PartialEq for Annotated {
 smelt_key_by_erasure!(Annotated);
 impl Default for Annotated {
     fn default() -> Self {
-        Annotated(AnnotatedSmeltView::Annotated(::std::rc::Rc::new(::std::cell::RefCell::new(AnnotatedInner::default()))))
+        Annotated(AnnotatedSmeltView::Annotated(::std::rc::Rc::new(AnnotatedShared::default())))
     }
 }
 impl ::std::fmt::Debug for Annotated {
@@ -7873,7 +7956,7 @@ fn smelt_global_init__kept_named__9() -> Named {
 }
 
 fn smelt_global_init__kept_spot__10() -> Spot {
-    let _smelt_tmp_0: Spot = Spot(SpotSmeltView::Spot(::std::rc::Rc::new(::std::cell::RefCell::new(SpotInner { x: 0.0, label: smelt_text!("nowhere").clone() }))));
+    let _smelt_tmp_0: Spot = Spot(SpotSmeltView::Spot(::std::rc::Rc::new(SpotShared { x: ::std::cell::Cell::new(0.0), smelt_rest: ::std::cell::RefCell::new(SpotInner { label: smelt_text!("nowhere").clone() }) })));
     return _smelt_tmp_0;
 }
 
@@ -7893,7 +7976,7 @@ fn main() {
     SMELT_GLOBAL_KEPT_SPOT_1.with(|_| ());
     SMELT_GLOBAL_ROSTER_2.with(|_| ());
     let _ = main__10();
-    draft = Draft(::std::rc::Rc::new(::std::cell::RefCell::new(DraftInner { x: 1.0, label: smelt_text!("d").clone(), note: Some(smelt_text!("hi").clone()) })));
+    draft = Draft(::std::rc::Rc::new(DraftShared { x: ::std::cell::Cell::new(1.0), smelt_rest: ::std::cell::RefCell::new(DraftInner { label: smelt_text!("d").clone(), note: Some(smelt_text!("hi").clone()) }) }));
     let _smelt_tmp_7: bool = drop_note(&Annotated(AnnotatedSmeltView::Draft(draft.0.clone())));
     _smelt_tmp_8 = draft.0.borrow().note.is_none();
     _smelt_tmp_9 = JsString::from(smelt_json_text(&draft).expect("JSON serialization failed"));
@@ -8037,7 +8120,7 @@ pub(crate) fn main__10() -> () {
     let _smelt_tmp_86: bool;
     let _smelt_tmp_87: JsString;
     let _smelt_tmp_11: SmeltList<JsString> = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![smelt_text!("first").clone()]; smelt_list_items });
-    let mut point: Point = Point(::std::rc::Rc::new(::std::cell::RefCell::new(PointInner { x: 1.0, label: smelt_text!("a").clone(), tags: _smelt_tmp_11 })));
+    let mut point: Point = Point(::std::rc::Rc::new(PointShared { x: ::std::cell::Cell::new(1.0), smelt_rest: ::std::cell::RefCell::new(PointInner { label: smelt_text!("a").clone(), tags: _smelt_tmp_11 }) }));
     let _smelt_tmp_13: Named = rename(Named(NamedSmeltView::Point(point.0.clone())), smelt_text!("renamed").clone());
     named = _smelt_tmp_13;
     let _ = { smelt_console_log(format_args!("{}", point.0.borrow().label.clone())); };
@@ -8049,7 +8132,7 @@ pub(crate) fn main__10() -> () {
     let _ = { smelt_console_log(format_args!("{}", point.0.borrow().label.clone())); };
     _smelt_tmp_19 = SMELT_GLOBAL_KEPT_NAMED_0.with(|smelt_value| smelt_value.borrow().clone());
     _smelt_tmp_20 = ((named).0.smelt_address()) == ((_smelt_tmp_19).0.smelt_address());
-    _smelt_tmp_21 = { let smelt_struct_value = named.clone(); match { if let NamedSmeltView::Point(smelt_cell) = &smelt_struct_value.0 { Some(Point(smelt_cell.clone())) } else { None } } { Some(smelt_downcast) => smelt_downcast, None => Point(::std::rc::Rc::new(::std::cell::RefCell::new(PointInner { x: 0.0, label: (*smelt_struct_value.0.label()).clone(), tags: SmeltList::new(Vec::<JsString>::new()) }))) } };
+    _smelt_tmp_21 = { let smelt_struct_value = named.clone(); match { if let NamedSmeltView::Point(smelt_cell) = &smelt_struct_value.0 { Some(Point(smelt_cell.clone())) } else { None } } { Some(smelt_downcast) => smelt_downcast, None => Point(::std::rc::Rc::new(PointShared { x: ::std::cell::Cell::new(0.0), smelt_rest: ::std::cell::RefCell::new(PointInner { label: (*smelt_struct_value.0.label()).clone(), tags: SmeltList::new(Vec::<JsString>::new()) }) })) } };
     _smelt_tmp_22 = (::std::rc::Rc::as_ptr(&(_smelt_tmp_21).0) as *const () as usize) == (::std::rc::Rc::as_ptr(&(point).0) as *const () as usize);
     let _ = { smelt_console_log(format_args!("{} {}", _smelt_tmp_20, _smelt_tmp_22)); };
     let _smelt_tmp_24: JsString = describe(&Named(NamedSmeltView::Point(point.0.clone())));
@@ -8057,17 +8140,17 @@ pub(crate) fn main__10() -> () {
     let _ = { smelt_console_format(false, &[SmeltFormatArg::Text(&_smelt_tmp_24), SmeltFormatArg::Text(&_smelt_tmp_25)]); };
     let _smelt_tmp_27: Spot = move_(Spot(SpotSmeltView::Point(point.0.clone())), 4.0);
     spot = _smelt_tmp_27;
-    let _ = { smelt_console_log(format_args!("{} {}", smelt_console_number(point.0.borrow().x), point.0.borrow().label.clone())); };
-    point.0.borrow_mut().x = 40.0;
+    let _ = { smelt_console_log(format_args!("{} {}", smelt_console_number(point.0.x.get()), point.0.borrow().label.clone())); };
+    point.0.x.set(40.0);
     _smelt_tmp_29 = SMELT_GLOBAL_KEPT_SPOT_1.with(|smelt_value| smelt_value.borrow().clone());
     let _ = { smelt_console_log(format_args!("{} {}", smelt_console_number((*_smelt_tmp_29.0.x())), smelt_console_number((*spot.0.x())))); };
     _smelt_tmp_31 = SMELT_GLOBAL_KEPT_SPOT_1.with(|smelt_value| smelt_value.borrow().clone());
     _smelt_tmp_32 = (*_smelt_tmp_31.0.x()) + 2.0;
     (*_smelt_tmp_31.0.x_mut()) = _smelt_tmp_32;
-    let _ = { smelt_console_log(format_args!("{}", smelt_console_number(point.0.borrow().x))); };
+    let _ = { smelt_console_log(format_args!("{}", smelt_console_number(point.0.x.get()))); };
     _smelt_tmp_34 = SMELT_GLOBAL_KEPT_SPOT_1.with(|smelt_value| smelt_value.borrow().clone());
     _smelt_tmp_35 = ((spot).0.smelt_address()) == ((_smelt_tmp_34).0.smelt_address());
-    _smelt_tmp_36 = { let smelt_struct_value = spot.clone(); match { if let SpotSmeltView::Point(smelt_cell) = &smelt_struct_value.0 { Some(Point(smelt_cell.clone())) } else { None } } { Some(smelt_downcast) => smelt_downcast, None => Point(::std::rc::Rc::new(::std::cell::RefCell::new(PointInner { x: (*smelt_struct_value.0.x()).clone(), label: (*smelt_struct_value.0.label()).clone(), tags: SmeltList::new(Vec::<JsString>::new()) }))) } };
+    _smelt_tmp_36 = { let smelt_struct_value = spot.clone(); match { if let SpotSmeltView::Point(smelt_cell) = &smelt_struct_value.0 { Some(Point(smelt_cell.clone())) } else { None } } { Some(smelt_downcast) => smelt_downcast, None => Point(::std::rc::Rc::new(PointShared { x: ::std::cell::Cell::new((*smelt_struct_value.0.x()).clone()), smelt_rest: ::std::cell::RefCell::new(PointInner { label: (*smelt_struct_value.0.label()).clone(), tags: SmeltList::new(Vec::<JsString>::new()) }) })) } };
     _smelt_tmp_37 = (::std::rc::Rc::as_ptr(&(_smelt_tmp_36).0) as *const () as usize) == (::std::rc::Rc::as_ptr(&(point).0) as *const () as usize);
     let _ = { smelt_console_log(format_args!("{} {}", _smelt_tmp_35, _smelt_tmp_37)); };
     _smelt_tmp_39 = JsString::from(smelt_json_stringify(&IntoSmeltUnknown::into_smelt_unknown(spot)).expect("JSON serialization failed"));
@@ -8075,7 +8158,7 @@ pub(crate) fn main__10() -> () {
     let _smelt_tmp_41: Marker = tag(Marker(MarkerSmeltView::Point(point.0.clone())), smelt_text!("second").clone());
     marker = _smelt_tmp_41;
     _smelt_tmp_42 = JsString::join(point.0.borrow().tags.borrow().iter(), smelt_text!(","));
-    let _ = { smelt_console_log(format_args!("{} {}", smelt_console_number(point.0.borrow().x), _smelt_tmp_42)); };
+    let _ = { smelt_console_log(format_args!("{} {}", smelt_console_number(point.0.x.get()), _smelt_tmp_42)); };
     _smelt_tmp_45 = { let smelt_push_item = smelt_text!("third").clone(); point.0.borrow().tags.borrow_mut().push(smelt_push_item); point.0.borrow().tags.len() as f64 };
     _smelt_tmp_46 = (*marker.0.tags()).clone().len() as f64;
     _smelt_tmp_47 = Marker(MarkerSmeltView::Point(point.0.clone()));
@@ -8088,9 +8171,9 @@ pub(crate) fn main__10() -> () {
     _smelt_tmp_53 = ((titled).0.smelt_address()) == ((named).0.smelt_address());
     let _ = { smelt_console_format(false, &[SmeltFormatArg::Text(&point.0.borrow().label.clone()), SmeltFormatArg::Bool(_smelt_tmp_53)]); };
     _smelt_tmp_55 = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![]; smelt_list_items });
-    _smelt_tmp_56 = Point(::std::rc::Rc::new(::std::cell::RefCell::new(PointInner { x: 1.0, label: smelt_text!("p").clone(), tags: _smelt_tmp_55 })));
+    _smelt_tmp_56 = Point(::std::rc::Rc::new(PointShared { x: ::std::cell::Cell::new(1.0), smelt_rest: ::std::cell::RefCell::new(PointInner { label: smelt_text!("p").clone(), tags: _smelt_tmp_55 }) }));
     _smelt_tmp_57 = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![]; smelt_list_items });
-    _smelt_tmp_58 = Point(::std::rc::Rc::new(::std::cell::RefCell::new(PointInner { x: 2.0, label: smelt_text!("q").clone(), tags: _smelt_tmp_57 })));
+    _smelt_tmp_58 = Point(::std::rc::Rc::new(PointShared { x: ::std::cell::Cell::new(2.0), smelt_rest: ::std::cell::RefCell::new(PointInner { label: smelt_text!("q").clone(), tags: _smelt_tmp_57 }) }));
     points = SmeltList::from({ let smelt_list_items: Vec<Point> = vec![_smelt_tmp_56, _smelt_tmp_58]; smelt_list_items });
     let _ = shout(&{ let smelt_l: SmeltList<_> = points.clone().into(); SmeltList::with_id(smelt_l.id(), smelt_l.into_iter().map(|smelt_value| Named(NamedSmeltView::Point(smelt_value.0))).collect::<Vec<_>>()) });
     _smelt_tmp_61 = ::std::cell::Ref::map(points.borrow(), |smelt_list| smelt_list.get(0).unwrap_or_else(|| smelt_throw_absent("Cannot read properties of undefined (reading 'label')")));
@@ -8110,7 +8193,7 @@ pub(crate) fn main__10() -> () {
     _smelt_tmp_73 = _smelt_tmp_72.map(|smelt_value| Named(NamedSmeltView::Point(smelt_value.0)));
     _smelt_tmp_74 = _smelt_tmp_71 == _smelt_tmp_73;
     let _ = { smelt_console_format(false, &[SmeltFormatArg::Text(&point.0.borrow().label.clone()), SmeltFormatArg::Bool(_smelt_tmp_74)]); };
-    reading = Reading(ReadingSmeltView::Reading(::std::rc::Rc::new(::std::cell::RefCell::new(ReadingInner { value: 20.0, unit: smelt_text!("C").clone() }))));
+    reading = Reading(ReadingSmeltView::Reading(::std::rc::Rc::new(ReadingShared { value: ::std::cell::Cell::new(20.0), smelt_rest: ::std::cell::RefCell::new(ReadingInner { unit: smelt_text!("C").clone() }) })));
     let _smelt_tmp_77: Sample = calibrate(Sample(reading.0.clone().smelt_as_Sample()));
     sample = _smelt_tmp_77;
     let _ = relabel(&Reading(sample.0.clone().smelt_as_Reading()));

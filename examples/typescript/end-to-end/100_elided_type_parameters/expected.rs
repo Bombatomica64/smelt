@@ -833,7 +833,9 @@ struct Route {
 }
 
 #[allow(dead_code)]
-struct Session(::std::rc::Rc<::std::cell::RefCell<SessionInner>>);
+struct Session(::std::rc::Rc<SessionShared>);
+#[allow(dead_code)]
+type SessionShared = ::std::cell::RefCell<SessionInner>;
 #[allow(dead_code)]
 struct SessionInner {
     name: JsString,
@@ -864,7 +866,7 @@ impl PartialEq for Session {
 }
 impl Default for Session {
     fn default() -> Self {
-        Session(::std::rc::Rc::new(::std::cell::RefCell::new(SessionInner::default())))
+        Session(::std::rc::Rc::new(SessionShared::default()))
     }
 }
 impl ::std::fmt::Debug for Session {

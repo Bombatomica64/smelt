@@ -8,7 +8,7 @@ const fn = make();
 fn.index++;
 const host: { base: number; run: Fn } = { base: 10, run: fn };
 host.run.index += 2;
-console.log(host.run(1), fn.index, host.run.index, fn.label);
+console.log(fn(1), fn.index, host.run.index, fn.label);
 fn.done = !fn.done;
 console.log(host.run.done, fn.call({ base: 5 }, 2), fn.index);
 const bound = fn.bind({ base: 100 });

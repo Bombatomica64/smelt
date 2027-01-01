@@ -6764,12 +6764,13 @@ impl SmeltFromUnknown for Brand {
 }
 
 #[allow(dead_code)]
-struct Counter(::std::rc::Rc<::std::cell::RefCell<CounterInner>>);
-#[derive(Debug, Default)]
+struct Counter(::std::rc::Rc<CounterShared>);
 #[allow(dead_code)]
-struct CounterInner {
-    total: f64,
+struct CounterShared {
+    total: ::std::cell::Cell<f64>,
 }
+impl Default for CounterShared { fn default() -> Self { Self { total: ::std::cell::Cell::new(0.0) } } }
+impl ::std::fmt::Debug for CounterShared { fn fmt(&self, formatter: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result { formatter.debug_struct("Counter").field("total", &self.total.get()).finish() } }
 impl Clone for Counter {
     fn clone(&self) -> Self {
         Counter(::std::rc::Rc::clone(&self.0))
@@ -6783,12 +6784,12 @@ impl PartialEq for Counter {
 smelt_key_by_erasure!(Counter);
 impl Default for Counter {
     fn default() -> Self {
-        Counter(::std::rc::Rc::new(::std::cell::RefCell::new(CounterInner::default())))
+        Counter(::std::rc::Rc::new(CounterShared::default()))
     }
 }
 impl ::std::fmt::Debug for Counter {
     fn fmt(&self, formatter: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
-        ::std::fmt::Debug::fmt(&*self.0.borrow(), formatter)
+        ::std::fmt::Debug::fmt(&*self.0, formatter)
     }
 }
 /// `Counter` as its erased and map views read and write it (`SmeltLiveObject`).
@@ -6799,12 +6800,12 @@ impl SmeltLiveObject for Counter {
         let smelt_object_value = self;
         let smelt_struct_value = self;
         let mut smelt_object_entries = SmeltLiveSlot(None);
-        if key == "total" { smelt_object_entries.push(("total", SmeltUnknown::Number(smelt_object_value.0.borrow().total as f64))); }
+        if key == "total" { smelt_object_entries.push(("total", SmeltUnknown::Number(smelt_object_value.0.total.get() as f64))); }
         smelt_object_entries.0
     }
     #[allow(unused_variables)]
     fn smelt_field_set(&self, key: JsStr<'_>, value: SmeltUnknown) -> Result<(), SmeltUnknown> {
-        if key == "total" { if !matches!(value, SmeltUnknown::Number(_)) { return Err(value); } let smelt_field_value = smelt_untyped_number(smelt_seen_not_null(&value, "number")); self.0.borrow_mut().total = smelt_field_value; return Ok(()); }
+        if key == "total" { if !matches!(value, SmeltUnknown::Number(_)) { return Err(value); } let smelt_field_value = smelt_untyped_number(smelt_seen_not_null(&value, "number")); self.0.total.set(smelt_field_value); return Ok(()); }
         Err(value)
     }
     #[allow(unused_mut, unused_variables)]
@@ -6812,7 +6813,7 @@ impl SmeltLiveObject for Counter {
         let smelt_object_value = self;
         let smelt_struct_value = self;
         let mut smelt_object_entries = Vec::<(&'static str, SmeltUnknown)>::new();
-        smelt_object_entries.push(("total", SmeltUnknown::Number(smelt_object_value.0.borrow().total as f64)));
+        smelt_object_entries.push(("total", SmeltUnknown::Number(smelt_object_value.0.total.get() as f64)));
         smelt_object_entries
     }
     fn smelt_live_cell(&self) -> ::std::rc::Rc<dyn ::std::any::Any> { self.0.clone() }
@@ -6833,7 +6834,7 @@ impl SmeltFromUnknown for Counter {
         let SmeltUnknown::Object(smelt_object) = value else { smelt_throw_not_a_record("Counter", &value) };
         if let Some(origin) = smelt_object.smelt_origin::<Self>() { return origin; }
         let smelt_result = Self::default();
-        if let Some(smelt_field) = smelt_erased_member(&smelt_object, "total") { smelt_result.0.borrow_mut().total = SmeltFromUnknown::smelt_from_unknown(smelt_field); } else { smelt_throw_missing_record_field("number", "Counter", "total"); }
+        if let Some(smelt_field) = smelt_erased_member(&smelt_object, "total") { smelt_result.0.total.set(SmeltFromUnknown::smelt_from_unknown(smelt_field)); } else { smelt_throw_missing_record_field("number", "Counter", "total"); }
         smelt_result
     }
 }
@@ -6895,20 +6896,20 @@ smelt_local.block_on(&smelt_runtime, async move {
 
 impl Counter {
     fn new() -> Self {
-    let mut this: Self = Counter(::std::rc::Rc::new(::std::cell::RefCell::new(CounterInner { total: 0.0 })));
-    this.0.borrow_mut().total = 0.0;
+    let mut this: Self = Counter(::std::rc::Rc::new(CounterShared { total: ::std::cell::Cell::new(0.0) }));
+    this.0.total.set(0.0);
     return this;
     }
     fn bump(&self) -> f64 {
-    let _smelt_tmp_1: f64 = add__module_main(self.0.borrow().total, Some(2.0));
-    self.0.borrow_mut().total = _smelt_tmp_1;
-    let _smelt_tmp_2: f64 = add__module_main(self.0.borrow().total, None::<f64>);
+    let _smelt_tmp_1: f64 = add__module_main(self.0.total.get(), Some(2.0));
+    self.0.total.set(_smelt_tmp_1);
+    let _smelt_tmp_2: f64 = add__module_main(self.0.total.get(), None::<f64>);
     return _smelt_tmp_2;
     }
     fn __smelt_get_label(&self) -> JsString {
     let _smelt_tmp_3: JsString;
     let _smelt_tmp_4: SmeltList<JsString>;
-    let _smelt_tmp_1: JsString = JsString::from(smelt_number_to_string(self.0.borrow().total));
+    let _smelt_tmp_1: JsString = JsString::from(smelt_number_to_string(self.0.total.get()));
     let _smelt_tmp_2: f64 = fact__module_main(4.0);
     _smelt_tmp_3 = JsString::from(smelt_number_to_string(_smelt_tmp_2));
     _smelt_tmp_4 = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![_smelt_tmp_1, _smelt_tmp_3]; smelt_list_items });
@@ -6916,7 +6917,7 @@ impl Counter {
     return _smelt_tmp_5;
     }
     fn reply(&self) -> SmeltUnion3 {
-    let _smelt_tmp_1: JsString = smelt_text!("ok:").clone() + &JsString::from(smelt_number_to_string(self.0.borrow().total));
+    let _smelt_tmp_1: JsString = smelt_text!("ok:").clone() + &JsString::from(smelt_number_to_string(self.0.total.get()));
     let _smelt_tmp_2: SmeltResponse = respond__module_main(_smelt_tmp_1, Some(201.0));
     return SmeltUnion3::M0(_smelt_tmp_2);
     }

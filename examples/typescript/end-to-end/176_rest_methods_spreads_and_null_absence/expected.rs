@@ -7254,7 +7254,9 @@ impl SmeltFromUnknown for Entry {
 }
 
 #[allow(dead_code)]
-struct Bag(::std::rc::Rc<::std::cell::RefCell<BagInner>>);
+struct Bag(::std::rc::Rc<BagShared>);
+#[allow(dead_code)]
+type BagShared = ::std::cell::RefCell<BagInner>;
 #[derive(Debug, Default)]
 #[allow(dead_code)]
 struct BagInner {
@@ -7273,7 +7275,7 @@ impl PartialEq for Bag {
 smelt_key_by_erasure!(Bag);
 impl Default for Bag {
     fn default() -> Self {
-        Bag(::std::rc::Rc::new(::std::cell::RefCell::new(BagInner::default())))
+        Bag(::std::rc::Rc::new(BagShared::default()))
     }
 }
 impl ::std::fmt::Debug for Bag {

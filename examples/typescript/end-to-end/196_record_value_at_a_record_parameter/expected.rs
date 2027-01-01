@@ -6358,7 +6358,9 @@ fn smelt_output_written(written: ::std::io::Result<()>, stderr: bool, console: b
 // @smelt:prelude-end — generated program below
 
 #[allow(dead_code)]
-struct Names(::std::rc::Rc<::std::cell::RefCell<NamesInner>>);
+struct Names(::std::rc::Rc<NamesShared>);
+#[allow(dead_code)]
+type NamesShared = ::std::cell::RefCell<NamesInner>;
 #[derive(Debug, Default)]
 #[allow(dead_code)]
 struct NamesInner {
@@ -6378,7 +6380,7 @@ impl PartialEq for Names {
 smelt_key_by_erasure!(Names);
 impl Default for Names {
     fn default() -> Self {
-        Names(::std::rc::Rc::new(::std::cell::RefCell::new(NamesInner::default())))
+        Names(::std::rc::Rc::new(NamesShared::default()))
     }
 }
 impl ::std::fmt::Debug for Names {

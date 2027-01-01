@@ -7439,8 +7439,9 @@ impl SmeltInspect for SmeltRecord23d53f1d924da528 {
     fn smelt_inspect(&self, ctx: &mut SmeltInspectContext, depth: usize) -> String {
         if smelt_live_is_open(&self.0) { return SmeltInspect::smelt_inspect(&IntoSmeltUnknown::into_smelt_unknown(self.clone()), ctx, depth); }
         let __smelt_inner = self.0.borrow();
+        let smelt_copied_0 = self.0.b.get();
         let mut entries: Vec<(&str, &dyn SmeltInspect)> = Vec::new();
-        entries.push(("b", &__smelt_inner.b));
+        entries.push(("b", &smelt_copied_0));
         entries.push(("a", &__smelt_inner.a));
         entries.push(("inner", &__smelt_inner.inner));
         smelt_inspect_object(ctx, depth, Some(smelt_reference_object_identity(&self.0)), "", &entries)
@@ -7450,10 +7451,11 @@ impl SmeltInspect for SmeltRecord23d53f1d924da528 {
 impl SmeltInspect for SmeltRecord355fff2c5e8888da {
     fn smelt_inspect(&self, ctx: &mut SmeltInspectContext, depth: usize) -> String {
         if smelt_live_is_open(&self.0) { return SmeltInspect::smelt_inspect(&IntoSmeltUnknown::into_smelt_unknown(self.clone()), ctx, depth); }
-        let __smelt_inner = self.0.borrow();
+        let smelt_copied_0 = self.0.id.get();
+        let smelt_copied_1 = self.0.enabled.get();
         let mut entries: Vec<(&str, &dyn SmeltInspect)> = Vec::new();
-        entries.push(("id", &__smelt_inner.id));
-        entries.push(("enabled", &__smelt_inner.enabled));
+        entries.push(("id", &smelt_copied_0));
+        entries.push(("enabled", &smelt_copied_1));
         smelt_inspect_object(ctx, depth, Some(smelt_reference_object_identity(&self.0)), "", &entries)
     }
 }
@@ -7462,8 +7464,9 @@ impl SmeltInspect for SmeltRecorda086cf5c99222122 {
     fn smelt_inspect(&self, ctx: &mut SmeltInspectContext, depth: usize) -> String {
         if smelt_live_is_open(&self.0) { return SmeltInspect::smelt_inspect(&IntoSmeltUnknown::into_smelt_unknown(self.clone()), ctx, depth); }
         let __smelt_inner = self.0.borrow();
+        let smelt_copied_0 = self.0.depth.get();
         let mut entries: Vec<(&str, &dyn SmeltInspect)> = Vec::new();
-        entries.push(("depth", &__smelt_inner.depth));
+        entries.push(("depth", &smelt_copied_0));
         entries.push(("name", &__smelt_inner.name));
         smelt_inspect_object(ctx, depth, Some(smelt_reference_object_identity(&self.0)), "", &entries)
     }
@@ -7666,13 +7669,14 @@ impl SmeltFromUnknown for SmeltRecorddb69fa9d0b776f56 {
 }
 
 #[allow(dead_code)]
-struct SmeltRecord355fff2c5e8888da(::std::rc::Rc<::std::cell::RefCell<SmeltRecord355fff2c5e8888daInner>>);
-#[derive(Debug, Default)]
+struct SmeltRecord355fff2c5e8888da(::std::rc::Rc<SmeltRecord355fff2c5e8888daShared>);
 #[allow(dead_code)]
-struct SmeltRecord355fff2c5e8888daInner {
-    id: f64,
-    enabled: bool,
+struct SmeltRecord355fff2c5e8888daShared {
+    id: ::std::cell::Cell<f64>,
+    enabled: ::std::cell::Cell<bool>,
 }
+impl Default for SmeltRecord355fff2c5e8888daShared { fn default() -> Self { Self { id: ::std::cell::Cell::new(0.0), enabled: ::std::cell::Cell::new(false) } } }
+impl ::std::fmt::Debug for SmeltRecord355fff2c5e8888daShared { fn fmt(&self, formatter: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result { formatter.debug_struct("SmeltRecord355fff2c5e8888da").field("id", &self.id.get()).field("enabled", &self.enabled.get()).finish() } }
 impl Clone for SmeltRecord355fff2c5e8888da {
     fn clone(&self) -> Self {
         SmeltRecord355fff2c5e8888da(::std::rc::Rc::clone(&self.0))
@@ -7686,12 +7690,12 @@ impl PartialEq for SmeltRecord355fff2c5e8888da {
 smelt_key_by_erasure!(SmeltRecord355fff2c5e8888da);
 impl Default for SmeltRecord355fff2c5e8888da {
     fn default() -> Self {
-        SmeltRecord355fff2c5e8888da(::std::rc::Rc::new(::std::cell::RefCell::new(SmeltRecord355fff2c5e8888daInner::default())))
+        SmeltRecord355fff2c5e8888da(::std::rc::Rc::new(SmeltRecord355fff2c5e8888daShared::default()))
     }
 }
 impl ::std::fmt::Debug for SmeltRecord355fff2c5e8888da {
     fn fmt(&self, formatter: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
-        ::std::fmt::Debug::fmt(&*self.0.borrow(), formatter)
+        ::std::fmt::Debug::fmt(&*self.0, formatter)
     }
 }
 /// `SmeltRecord355fff2c5e8888da` as its erased and map views read and write it (`SmeltLiveObject`).
@@ -7702,13 +7706,13 @@ impl SmeltLiveObject for SmeltRecord355fff2c5e8888da {
         let smelt_object_value = self;
         let smelt_struct_value = self;
         let mut smelt_object_entries = SmeltLiveSlot(None);
-        if key == "id" { smelt_object_entries.push(("id", SmeltUnknown::Number(smelt_object_value.0.borrow().id as f64))); } else if key == "enabled" { smelt_object_entries.push(("enabled", SmeltUnknown::Bool(smelt_object_value.0.borrow().enabled))); }
+        if key == "id" { smelt_object_entries.push(("id", SmeltUnknown::Number(smelt_object_value.0.id.get() as f64))); } else if key == "enabled" { smelt_object_entries.push(("enabled", SmeltUnknown::Bool(smelt_object_value.0.enabled.get()))); }
         smelt_object_entries.0
     }
     #[allow(unused_variables)]
     fn smelt_field_set(&self, key: JsStr<'_>, value: SmeltUnknown) -> Result<(), SmeltUnknown> {
-        if key == "id" { if !matches!(value, SmeltUnknown::Number(_)) { return Err(value); } let smelt_field_value = smelt_untyped_number(smelt_seen_not_null(&value, "number")); self.0.borrow_mut().id = smelt_field_value; return Ok(()); }
-        if key == "enabled" { if !matches!(value, SmeltUnknown::Bool(_)) { return Err(value); } let smelt_field_value = smelt_erased_truthy(&value); self.0.borrow_mut().enabled = smelt_field_value; return Ok(()); }
+        if key == "id" { if !matches!(value, SmeltUnknown::Number(_)) { return Err(value); } let smelt_field_value = smelt_untyped_number(smelt_seen_not_null(&value, "number")); self.0.id.set(smelt_field_value); return Ok(()); }
+        if key == "enabled" { if !matches!(value, SmeltUnknown::Bool(_)) { return Err(value); } let smelt_field_value = smelt_erased_truthy(&value); self.0.enabled.set(smelt_field_value); return Ok(()); }
         Err(value)
     }
     #[allow(unused_mut, unused_variables)]
@@ -7716,7 +7720,7 @@ impl SmeltLiveObject for SmeltRecord355fff2c5e8888da {
         let smelt_object_value = self;
         let smelt_struct_value = self;
         let mut smelt_object_entries = Vec::<(&'static str, SmeltUnknown)>::new();
-        smelt_object_entries.push(("id", SmeltUnknown::Number(smelt_object_value.0.borrow().id as f64))); smelt_object_entries.push(("enabled", SmeltUnknown::Bool(smelt_object_value.0.borrow().enabled)));
+        smelt_object_entries.push(("id", SmeltUnknown::Number(smelt_object_value.0.id.get() as f64))); smelt_object_entries.push(("enabled", SmeltUnknown::Bool(smelt_object_value.0.enabled.get())));
         smelt_object_entries
     }
     fn smelt_live_cell(&self) -> ::std::rc::Rc<dyn ::std::any::Any> { self.0.clone() }
@@ -7731,11 +7735,10 @@ impl IntoSmeltUnknown for SmeltRecord355fff2c5e8888da {
     fn smelt_json_write(&self, smelt_key: SmeltJsonKey<'_>, out: &mut String) -> Result<bool, &'static str> {
         if smelt_live_is_open(&self.0) { return smelt_json_write_erased(smelt_key, self.clone().into_smelt_unknown(), out); }
         let _ = smelt_key;
-        let smelt_inner = self.0.borrow();
         out.push('{');
         let mut smelt_first = true;
-        smelt_json_field(out, &mut smelt_first, "\"id\":", "id", &smelt_inner.id)?;
-        smelt_json_field(out, &mut smelt_first, "\"enabled\":", "enabled", &smelt_inner.enabled)?;
+        smelt_json_field(out, &mut smelt_first, "\"id\":", "id", &self.0.id.get())?;
+        smelt_json_field(out, &mut smelt_first, "\"enabled\":", "enabled", &self.0.enabled.get())?;
         let _ = &mut smelt_first;
         out.push('}');
         Ok(true)
@@ -7749,19 +7752,26 @@ impl SmeltFromUnknown for SmeltRecord355fff2c5e8888da {
         let SmeltUnknown::Object(smelt_object) = value else { smelt_throw_not_a_record("SmeltRecord355fff2c5e8888da", &value) };
         if let Some(origin) = smelt_object.smelt_origin::<Self>() { return origin; }
         let smelt_result = Self::default();
-        if let Some(smelt_field) = smelt_erased_member(&smelt_object, "id") { smelt_result.0.borrow_mut().id = SmeltFromUnknown::smelt_from_unknown(smelt_field); } else { smelt_throw_missing_record_field("number", "SmeltRecord355fff2c5e8888da", "id"); }
-        if let Some(smelt_field) = smelt_erased_member(&smelt_object, "enabled") { smelt_result.0.borrow_mut().enabled = SmeltFromUnknown::smelt_from_unknown(smelt_field); } else { smelt_throw_missing_record_field("boolean", "SmeltRecord355fff2c5e8888da", "enabled"); }
+        if let Some(smelt_field) = smelt_erased_member(&smelt_object, "id") { smelt_result.0.id.set(SmeltFromUnknown::smelt_from_unknown(smelt_field)); } else { smelt_throw_missing_record_field("number", "SmeltRecord355fff2c5e8888da", "id"); }
+        if let Some(smelt_field) = smelt_erased_member(&smelt_object, "enabled") { smelt_result.0.enabled.set(SmeltFromUnknown::smelt_from_unknown(smelt_field)); } else { smelt_throw_missing_record_field("boolean", "SmeltRecord355fff2c5e8888da", "enabled"); }
         smelt_object.smelt_adopt(&smelt_result);
         smelt_result
     }
 }
 
 #[allow(dead_code)]
-struct SmeltRecorda086cf5c99222122(::std::rc::Rc<::std::cell::RefCell<SmeltRecorda086cf5c99222122Inner>>);
+struct SmeltRecorda086cf5c99222122(::std::rc::Rc<SmeltRecorda086cf5c99222122Shared>);
+#[allow(dead_code)]
+struct SmeltRecorda086cf5c99222122Shared {
+    depth: ::std::cell::Cell<f64>,
+    smelt_rest: ::std::cell::RefCell<SmeltRecorda086cf5c99222122Inner>,
+}
+impl ::std::ops::Deref for SmeltRecorda086cf5c99222122Shared { type Target = ::std::cell::RefCell<SmeltRecorda086cf5c99222122Inner>; fn deref(&self) -> &Self::Target { &self.smelt_rest } }
+impl Default for SmeltRecorda086cf5c99222122Shared { fn default() -> Self { Self { depth: ::std::cell::Cell::new(0.0), smelt_rest: ::std::default::Default::default() } } }
+impl ::std::fmt::Debug for SmeltRecorda086cf5c99222122Shared { fn fmt(&self, formatter: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result { let smelt_rest = self.smelt_rest.borrow(); formatter.debug_struct("SmeltRecorda086cf5c99222122").field("depth", &self.depth.get()).field("name", &smelt_rest.name).finish() } }
 #[derive(Debug, Default)]
 #[allow(dead_code)]
 struct SmeltRecorda086cf5c99222122Inner {
-    depth: f64,
     name: JsString,
 }
 impl Clone for SmeltRecorda086cf5c99222122 {
@@ -7777,12 +7787,12 @@ impl PartialEq for SmeltRecorda086cf5c99222122 {
 smelt_key_by_erasure!(SmeltRecorda086cf5c99222122);
 impl Default for SmeltRecorda086cf5c99222122 {
     fn default() -> Self {
-        SmeltRecorda086cf5c99222122(::std::rc::Rc::new(::std::cell::RefCell::new(SmeltRecorda086cf5c99222122Inner::default())))
+        SmeltRecorda086cf5c99222122(::std::rc::Rc::new(SmeltRecorda086cf5c99222122Shared::default()))
     }
 }
 impl ::std::fmt::Debug for SmeltRecorda086cf5c99222122 {
     fn fmt(&self, formatter: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
-        ::std::fmt::Debug::fmt(&*self.0.borrow(), formatter)
+        ::std::fmt::Debug::fmt(&*self.0, formatter)
     }
 }
 /// `SmeltRecorda086cf5c99222122` as its erased and map views read and write it (`SmeltLiveObject`).
@@ -7793,12 +7803,12 @@ impl SmeltLiveObject for SmeltRecorda086cf5c99222122 {
         let smelt_object_value = self;
         let smelt_struct_value = self;
         let mut smelt_object_entries = SmeltLiveSlot(None);
-        if key == "depth" { smelt_object_entries.push(("depth", SmeltUnknown::Number(smelt_object_value.0.borrow().depth as f64))); } else if key == "name" { smelt_object_entries.push(("name", SmeltUnknown::String((smelt_object_value.0.borrow().name.clone()).into()))); }
+        if key == "depth" { smelt_object_entries.push(("depth", SmeltUnknown::Number(smelt_object_value.0.depth.get() as f64))); } else if key == "name" { smelt_object_entries.push(("name", SmeltUnknown::String((smelt_object_value.0.borrow().name.clone()).into()))); }
         smelt_object_entries.0
     }
     #[allow(unused_variables)]
     fn smelt_field_set(&self, key: JsStr<'_>, value: SmeltUnknown) -> Result<(), SmeltUnknown> {
-        if key == "depth" { if !matches!(value, SmeltUnknown::Number(_)) { return Err(value); } let smelt_field_value = smelt_untyped_number(smelt_seen_not_null(&value, "number")); self.0.borrow_mut().depth = smelt_field_value; return Ok(()); }
+        if key == "depth" { if !matches!(value, SmeltUnknown::Number(_)) { return Err(value); } let smelt_field_value = smelt_untyped_number(smelt_seen_not_null(&value, "number")); self.0.depth.set(smelt_field_value); return Ok(()); }
         if key == "name" { if !matches!(value, SmeltUnknown::String(_)) { return Err(value); } let smelt_field_value = smelt_untyped_text(smelt_not_null(value, "string")); self.0.borrow_mut().name = smelt_field_value; return Ok(()); }
         Err(value)
     }
@@ -7807,7 +7817,7 @@ impl SmeltLiveObject for SmeltRecorda086cf5c99222122 {
         let smelt_object_value = self;
         let smelt_struct_value = self;
         let mut smelt_object_entries = Vec::<(&'static str, SmeltUnknown)>::new();
-        smelt_object_entries.push(("depth", SmeltUnknown::Number(smelt_object_value.0.borrow().depth as f64))); smelt_object_entries.push(("name", SmeltUnknown::String((smelt_object_value.0.borrow().name.clone()).into())));
+        smelt_object_entries.push(("depth", SmeltUnknown::Number(smelt_object_value.0.depth.get() as f64))); smelt_object_entries.push(("name", SmeltUnknown::String((smelt_object_value.0.borrow().name.clone()).into())));
         smelt_object_entries
     }
     fn smelt_live_cell(&self) -> ::std::rc::Rc<dyn ::std::any::Any> { self.0.clone() }
@@ -7825,7 +7835,7 @@ impl IntoSmeltUnknown for SmeltRecorda086cf5c99222122 {
         let smelt_inner = self.0.borrow();
         out.push('{');
         let mut smelt_first = true;
-        smelt_json_field(out, &mut smelt_first, "\"depth\":", "depth", &smelt_inner.depth)?;
+        smelt_json_field(out, &mut smelt_first, "\"depth\":", "depth", &self.0.depth.get())?;
         smelt_json_field(out, &mut smelt_first, "\"name\":", "name", &smelt_inner.name)?;
         let _ = &mut smelt_first;
         out.push('}');
@@ -7840,7 +7850,7 @@ impl SmeltFromUnknown for SmeltRecorda086cf5c99222122 {
         let SmeltUnknown::Object(smelt_object) = value else { smelt_throw_not_a_record("SmeltRecorda086cf5c99222122", &value) };
         if let Some(origin) = smelt_object.smelt_origin::<Self>() { return origin; }
         let smelt_result = Self::default();
-        if let Some(smelt_field) = smelt_erased_member(&smelt_object, "depth") { smelt_result.0.borrow_mut().depth = SmeltFromUnknown::smelt_from_unknown(smelt_field); } else { smelt_throw_missing_record_field("number", "SmeltRecorda086cf5c99222122", "depth"); }
+        if let Some(smelt_field) = smelt_erased_member(&smelt_object, "depth") { smelt_result.0.depth.set(SmeltFromUnknown::smelt_from_unknown(smelt_field)); } else { smelt_throw_missing_record_field("number", "SmeltRecorda086cf5c99222122", "depth"); }
         if let Some(smelt_field) = smelt_erased_member(&smelt_object, "name") { smelt_result.0.borrow_mut().name = SmeltFromUnknown::smelt_from_unknown(smelt_field); } else { smelt_throw_missing_record_field("string", "SmeltRecorda086cf5c99222122", "name"); }
         smelt_object.smelt_adopt(&smelt_result);
         smelt_result
@@ -7848,11 +7858,18 @@ impl SmeltFromUnknown for SmeltRecorda086cf5c99222122 {
 }
 
 #[allow(dead_code)]
-struct SmeltRecord23d53f1d924da528(::std::rc::Rc<::std::cell::RefCell<SmeltRecord23d53f1d924da528Inner>>);
+struct SmeltRecord23d53f1d924da528(::std::rc::Rc<SmeltRecord23d53f1d924da528Shared>);
+#[allow(dead_code)]
+struct SmeltRecord23d53f1d924da528Shared {
+    b: ::std::cell::Cell<f64>,
+    smelt_rest: ::std::cell::RefCell<SmeltRecord23d53f1d924da528Inner>,
+}
+impl ::std::ops::Deref for SmeltRecord23d53f1d924da528Shared { type Target = ::std::cell::RefCell<SmeltRecord23d53f1d924da528Inner>; fn deref(&self) -> &Self::Target { &self.smelt_rest } }
+impl Default for SmeltRecord23d53f1d924da528Shared { fn default() -> Self { Self { b: ::std::cell::Cell::new(0.0), smelt_rest: ::std::default::Default::default() } } }
+impl ::std::fmt::Debug for SmeltRecord23d53f1d924da528Shared { fn fmt(&self, formatter: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result { let smelt_rest = self.smelt_rest.borrow(); formatter.debug_struct("SmeltRecord23d53f1d924da528").field("b", &self.b.get()).field("a", &smelt_rest.a).field("inner", &smelt_rest.inner).finish() } }
 #[derive(Debug, Default)]
 #[allow(dead_code)]
 struct SmeltRecord23d53f1d924da528Inner {
-    b: f64,
     a: JsString,
     inner: SmeltRecorda086cf5c99222122,
 }
@@ -7869,12 +7886,12 @@ impl PartialEq for SmeltRecord23d53f1d924da528 {
 smelt_key_by_erasure!(SmeltRecord23d53f1d924da528);
 impl Default for SmeltRecord23d53f1d924da528 {
     fn default() -> Self {
-        SmeltRecord23d53f1d924da528(::std::rc::Rc::new(::std::cell::RefCell::new(SmeltRecord23d53f1d924da528Inner::default())))
+        SmeltRecord23d53f1d924da528(::std::rc::Rc::new(SmeltRecord23d53f1d924da528Shared::default()))
     }
 }
 impl ::std::fmt::Debug for SmeltRecord23d53f1d924da528 {
     fn fmt(&self, formatter: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
-        ::std::fmt::Debug::fmt(&*self.0.borrow(), formatter)
+        ::std::fmt::Debug::fmt(&*self.0, formatter)
     }
 }
 /// `SmeltRecord23d53f1d924da528` as its erased and map views read and write it (`SmeltLiveObject`).
@@ -7885,12 +7902,12 @@ impl SmeltLiveObject for SmeltRecord23d53f1d924da528 {
         let smelt_object_value = self;
         let smelt_struct_value = self;
         let mut smelt_object_entries = SmeltLiveSlot(None);
-        if key == "b" { smelt_object_entries.push(("b", SmeltUnknown::Number(smelt_object_value.0.borrow().b as f64))); } else if key == "a" { smelt_object_entries.push(("a", SmeltUnknown::String((smelt_object_value.0.borrow().a.clone()).into()))); } else if key == "inner" { smelt_object_entries.push(("inner", IntoSmeltUnknown::into_smelt_unknown(smelt_object_value.0.borrow().inner.clone()))); }
+        if key == "b" { smelt_object_entries.push(("b", SmeltUnknown::Number(smelt_object_value.0.b.get() as f64))); } else if key == "a" { smelt_object_entries.push(("a", SmeltUnknown::String((smelt_object_value.0.borrow().a.clone()).into()))); } else if key == "inner" { smelt_object_entries.push(("inner", IntoSmeltUnknown::into_smelt_unknown(smelt_object_value.0.borrow().inner.clone()))); }
         smelt_object_entries.0
     }
     #[allow(unused_variables)]
     fn smelt_field_set(&self, key: JsStr<'_>, value: SmeltUnknown) -> Result<(), SmeltUnknown> {
-        if key == "b" { if !matches!(value, SmeltUnknown::Number(_)) { return Err(value); } let smelt_field_value = smelt_untyped_number(smelt_seen_not_null(&value, "number")); self.0.borrow_mut().b = smelt_field_value; return Ok(()); }
+        if key == "b" { if !matches!(value, SmeltUnknown::Number(_)) { return Err(value); } let smelt_field_value = smelt_untyped_number(smelt_seen_not_null(&value, "number")); self.0.b.set(smelt_field_value); return Ok(()); }
         if key == "a" { if !matches!(value, SmeltUnknown::String(_)) { return Err(value); } let smelt_field_value = smelt_untyped_text(smelt_not_null(value, "string")); self.0.borrow_mut().a = smelt_field_value; return Ok(()); }
         if key == "inner" { if !matches!(value, SmeltUnknown::Object(_)) { return Err(value); } let smelt_field_value = <SmeltRecorda086cf5c99222122 as SmeltFromUnknown>::smelt_from_unknown((value).into_smelt_unknown()); self.0.borrow_mut().inner = smelt_field_value; return Ok(()); }
         Err(value)
@@ -7900,7 +7917,7 @@ impl SmeltLiveObject for SmeltRecord23d53f1d924da528 {
         let smelt_object_value = self;
         let smelt_struct_value = self;
         let mut smelt_object_entries = Vec::<(&'static str, SmeltUnknown)>::new();
-        smelt_object_entries.push(("b", SmeltUnknown::Number(smelt_object_value.0.borrow().b as f64))); smelt_object_entries.push(("a", SmeltUnknown::String((smelt_object_value.0.borrow().a.clone()).into()))); smelt_object_entries.push(("inner", IntoSmeltUnknown::into_smelt_unknown(smelt_object_value.0.borrow().inner.clone())));
+        smelt_object_entries.push(("b", SmeltUnknown::Number(smelt_object_value.0.b.get() as f64))); smelt_object_entries.push(("a", SmeltUnknown::String((smelt_object_value.0.borrow().a.clone()).into()))); smelt_object_entries.push(("inner", IntoSmeltUnknown::into_smelt_unknown(smelt_object_value.0.borrow().inner.clone())));
         smelt_object_entries
     }
     fn smelt_live_cell(&self) -> ::std::rc::Rc<dyn ::std::any::Any> { self.0.clone() }
@@ -7918,7 +7935,7 @@ impl IntoSmeltUnknown for SmeltRecord23d53f1d924da528 {
         let smelt_inner = self.0.borrow();
         out.push('{');
         let mut smelt_first = true;
-        smelt_json_field(out, &mut smelt_first, "\"b\":", "b", &smelt_inner.b)?;
+        smelt_json_field(out, &mut smelt_first, "\"b\":", "b", &self.0.b.get())?;
         smelt_json_field(out, &mut smelt_first, "\"a\":", "a", &smelt_inner.a)?;
         smelt_json_field(out, &mut smelt_first, "\"inner\":", "inner", &smelt_inner.inner)?;
         let _ = &mut smelt_first;
@@ -7934,7 +7951,7 @@ impl SmeltFromUnknown for SmeltRecord23d53f1d924da528 {
         let SmeltUnknown::Object(smelt_object) = value else { smelt_throw_not_a_record("SmeltRecord23d53f1d924da528", &value) };
         if let Some(origin) = smelt_object.smelt_origin::<Self>() { return origin; }
         let smelt_result = Self::default();
-        if let Some(smelt_field) = smelt_erased_member(&smelt_object, "b") { smelt_result.0.borrow_mut().b = SmeltFromUnknown::smelt_from_unknown(smelt_field); } else { smelt_throw_missing_record_field("number", "SmeltRecord23d53f1d924da528", "b"); }
+        if let Some(smelt_field) = smelt_erased_member(&smelt_object, "b") { smelt_result.0.b.set(SmeltFromUnknown::smelt_from_unknown(smelt_field)); } else { smelt_throw_missing_record_field("number", "SmeltRecord23d53f1d924da528", "b"); }
         if let Some(smelt_field) = smelt_erased_member(&smelt_object, "a") { smelt_result.0.borrow_mut().a = SmeltFromUnknown::smelt_from_unknown(smelt_field); } else { smelt_throw_missing_record_field("string", "SmeltRecord23d53f1d924da528", "a"); }
         if let Some(smelt_field) = smelt_erased_member(&smelt_object, "inner") { let _smelt_conv_frame = smelt_conv_enter("SmeltRecord23d53f1d924da528", "inner"); smelt_result.0.borrow_mut().inner = SmeltFromUnknown::smelt_from_unknown(smelt_field); } else { smelt_throw_missing_record_field("SmeltRecorda086cf5c99222122", "SmeltRecord23d53f1d924da528", "inner"); }
         smelt_object.smelt_adopt(&smelt_result);
@@ -7994,9 +8011,9 @@ pub(crate) fn describe_items() -> JsString {
     let mut _smelt_tmp_18: JsString;
     let mut _smelt_tmp_19: f64;
     let mut _smelt_tmp_20: JsString;
-    let _smelt_tmp_3: SmeltRecord355fff2c5e8888da = SmeltRecord355fff2c5e8888da(::std::rc::Rc::new(::std::cell::RefCell::new(SmeltRecord355fff2c5e8888daInner { id: 1.0, enabled: false })));
-    let _smelt_tmp_4: SmeltRecord355fff2c5e8888da = SmeltRecord355fff2c5e8888da(::std::rc::Rc::new(::std::cell::RefCell::new(SmeltRecord355fff2c5e8888daInner { id: 2.0, enabled: true })));
-    let _smelt_tmp_5: SmeltRecord355fff2c5e8888da = SmeltRecord355fff2c5e8888da(::std::rc::Rc::new(::std::cell::RefCell::new(SmeltRecord355fff2c5e8888daInner { id: 3.0, enabled: false })));
+    let _smelt_tmp_3: SmeltRecord355fff2c5e8888da = SmeltRecord355fff2c5e8888da(::std::rc::Rc::new(SmeltRecord355fff2c5e8888daShared { id: ::std::cell::Cell::new(1.0), enabled: ::std::cell::Cell::new(false) }));
+    let _smelt_tmp_4: SmeltRecord355fff2c5e8888da = SmeltRecord355fff2c5e8888da(::std::rc::Rc::new(SmeltRecord355fff2c5e8888daShared { id: ::std::cell::Cell::new(2.0), enabled: ::std::cell::Cell::new(true) }));
+    let _smelt_tmp_5: SmeltRecord355fff2c5e8888da = SmeltRecord355fff2c5e8888da(::std::rc::Rc::new(SmeltRecord355fff2c5e8888daShared { id: ::std::cell::Cell::new(3.0), enabled: ::std::cell::Cell::new(false) }));
     let items: Vec<SmeltRecord355fff2c5e8888da> = vec![_smelt_tmp_3, _smelt_tmp_4, _smelt_tmp_5];
     let mut total: f64 = 0.0;
     let mut _smelt_tmp_7: usize = 0;
@@ -8005,24 +8022,24 @@ pub(crate) fn describe_items() -> JsString {
     _smelt_tmp_9 = _smelt_tmp_7 < _smelt_tmp_8;
     if !(_smelt_tmp_9) { break; }
     item = items[_smelt_tmp_7].clone();
-    if item.0.borrow().enabled {
+    if item.0.enabled.get() {
     _smelt_tmp_10 = true;
     } else {
-    _smelt_tmp_10 = item.0.borrow().id > 2.0;
+    _smelt_tmp_10 = item.0.id.get() > 2.0;
     }
     if _smelt_tmp_10 {
-    _smelt_tmp_12 = item.0.borrow().id * 10.0;
-    item.0.borrow_mut().id = _smelt_tmp_12;
+    _smelt_tmp_12 = item.0.id.get() * 10.0;
+    item.0.id.set(_smelt_tmp_12);
     } else {
     }
-    total = total + item.0.borrow().id;
+    total = total + item.0.id.get();
     _smelt_tmp_7 = _smelt_tmp_7 + 1;
     continue;
     }
     _smelt_tmp_14 = smelt_text!("").clone() + &JsString::from(smelt_number_to_string(total));
     _smelt_tmp_15 = _smelt_tmp_14 + smelt_text!(":");
     _smelt_tmp_16 = items[1].clone();
-    _smelt_tmp_17 = _smelt_tmp_15 + &JsString::from(smelt_number_to_string(_smelt_tmp_16.0.borrow().id));
+    _smelt_tmp_17 = _smelt_tmp_15 + &JsString::from(smelt_number_to_string(_smelt_tmp_16.0.id.get()));
     _smelt_tmp_18 = _smelt_tmp_17 + smelt_text!(":");
     _smelt_tmp_19 = items.len() as f64;
     _smelt_tmp_20 = _smelt_tmp_18 + &JsString::from(smelt_number_to_string(_smelt_tmp_19));
@@ -8031,18 +8048,18 @@ pub(crate) fn describe_items() -> JsString {
 
 pub(crate) fn aliases_share_the_record() -> () {
     let _smelt_tmp_11: JsString;
-    let _smelt_tmp_3: SmeltRecorda086cf5c99222122 = SmeltRecorda086cf5c99222122(::std::rc::Rc::new(::std::cell::RefCell::new(SmeltRecorda086cf5c99222122Inner { depth: 2.0, name: smelt_text!("in").clone() })));
-    let smelt_capture_point: ::std::rc::Rc<::std::cell::RefCell<SmeltRecord23d53f1d924da528>> = ::std::rc::Rc::new(::std::cell::RefCell::new(SmeltRecord23d53f1d924da528(::std::rc::Rc::new(::std::cell::RefCell::new(SmeltRecord23d53f1d924da528Inner { b: 1.0, a: smelt_text!("x").clone(), inner: _smelt_tmp_3 })))));
+    let _smelt_tmp_3: SmeltRecorda086cf5c99222122 = SmeltRecorda086cf5c99222122(::std::rc::Rc::new(SmeltRecorda086cf5c99222122Shared { depth: ::std::cell::Cell::new(2.0), smelt_rest: ::std::cell::RefCell::new(SmeltRecorda086cf5c99222122Inner { name: smelt_text!("in").clone() }) }));
+    let smelt_capture_point: ::std::rc::Rc<::std::cell::RefCell<SmeltRecord23d53f1d924da528>> = ::std::rc::Rc::new(::std::cell::RefCell::new(SmeltRecord23d53f1d924da528(::std::rc::Rc::new(SmeltRecord23d53f1d924da528Shared { b: ::std::cell::Cell::new(1.0), smelt_rest: ::std::cell::RefCell::new(SmeltRecord23d53f1d924da528Inner { a: smelt_text!("x").clone(), inner: _smelt_tmp_3 }) }))));
     let mut alias: SmeltRecord23d53f1d924da528 = ((*smelt_capture_point.borrow())).clone();
-    alias.0.borrow_mut().b = 21.0;
+    alias.0.b.set(21.0);
     let _smelt_tmp_5 = ::std::rc::Rc::new({
     let smelt_capture_point = smelt_capture_point.clone();
     move || {
-    let _smelt_tmp_1: f64 = (*smelt_capture_point.borrow()).0.borrow().b + 1.0;
-    (*smelt_capture_point.borrow()).0.borrow_mut().b = _smelt_tmp_1;
+    let _smelt_tmp_1: f64 = (*smelt_capture_point.borrow()).0.b.get() + 1.0;
+    (*smelt_capture_point.borrow()).0.b.set(_smelt_tmp_1);
     let mut _smelt_tmp_2: SmeltRecorda086cf5c99222122 = ((*smelt_capture_point.borrow()).0.borrow().inner).clone();
-    let _smelt_tmp_4: f64 = (*smelt_capture_point.borrow()).0.borrow().inner.0.borrow().depth + 1.0;
-    _smelt_tmp_2.0.borrow_mut().depth = _smelt_tmp_4;
+    let _smelt_tmp_4: f64 = (*smelt_capture_point.borrow()).0.borrow().inner.0.depth.get() + 1.0;
+    _smelt_tmp_2.0.depth.set(_smelt_tmp_4);
     ()
     }
 });
@@ -8050,7 +8067,7 @@ pub(crate) fn aliases_share_the_record() -> () {
     let _smelt_tmp_6: () = (bump)();
     let _smelt_tmp_7: SmeltRecorda086cf5c99222122 = alias.0.borrow().inner.clone();
     let _smelt_tmp_8: SmeltRecorda086cf5c99222122 = ((*smelt_capture_point.borrow()).0.borrow().inner).clone();
-    let _ = { smelt_console_log(format_args!("{} {} {} {}", smelt_console_number((*smelt_capture_point.borrow()).0.borrow().b), smelt_console_number(alias.0.borrow().b), smelt_console_number(_smelt_tmp_7.0.borrow().depth), _smelt_tmp_8.0.borrow().name.clone())); };
+    let _ = { smelt_console_log(format_args!("{} {} {} {}", smelt_console_number((*smelt_capture_point.borrow()).0.b.get()), smelt_console_number(alias.0.b.get()), smelt_console_number(_smelt_tmp_7.0.depth.get()), _smelt_tmp_8.0.borrow().name.clone())); };
     let _ = { smelt_console_log(format_args!("{}", SmeltInspect::smelt_console_text(&((*smelt_capture_point.borrow())).clone()))); };
     _smelt_tmp_11 = JsString::from(smelt_json_text(&alias).expect("JSON serialization failed"));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_11)); };

@@ -165,6 +165,7 @@ fn every_need_closes_to_a_self_contained_runtime() {
         live_records: true,
         keyed_records: true,
         widened_classes: true,
+        field_guards: true,
         converted_views: true,
         function_tokens: true,
         cycle_collection: true,

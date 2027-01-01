@@ -6977,11 +6977,18 @@ fn smelt_inspect_string(indentation: usize, value: impl SmeltJsText) -> String {
 // @smelt:prelude-end — generated program below
 
 #[allow(dead_code)]
-struct Point(::std::rc::Rc<::std::cell::RefCell<PointInner>>);
+struct Point(::std::rc::Rc<PointShared>);
+#[allow(dead_code)]
+struct PointShared {
+    x: ::std::cell::Cell<f64>,
+    smelt_rest: ::std::cell::RefCell<PointInner>,
+}
+impl ::std::ops::Deref for PointShared { type Target = ::std::cell::RefCell<PointInner>; fn deref(&self) -> &Self::Target { &self.smelt_rest } }
+impl Default for PointShared { fn default() -> Self { Self { x: ::std::cell::Cell::new(0.0), smelt_rest: ::std::default::Default::default() } } }
+impl ::std::fmt::Debug for PointShared { fn fmt(&self, formatter: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result { let smelt_rest = self.smelt_rest.borrow(); formatter.debug_struct("Point").field("x", &self.x.get()).field("label", &smelt_rest.label).finish() } }
 #[derive(Debug, Default)]
 #[allow(dead_code)]
 struct PointInner {
-    x: f64,
     label: JsString,
 }
 impl Clone for Point {
@@ -6997,12 +7004,12 @@ impl PartialEq for Point {
 smelt_key_by_erasure!(Point);
 impl Default for Point {
     fn default() -> Self {
-        Point(::std::rc::Rc::new(::std::cell::RefCell::new(PointInner::default())))
+        Point(::std::rc::Rc::new(PointShared::default()))
     }
 }
 impl ::std::fmt::Debug for Point {
     fn fmt(&self, formatter: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
-        ::std::fmt::Debug::fmt(&*self.0.borrow(), formatter)
+        ::std::fmt::Debug::fmt(&*self.0, formatter)
     }
 }
 /// `Point` as its erased and map views read and write it (`SmeltLiveObject`).
@@ -7013,12 +7020,12 @@ impl SmeltLiveObject for Point {
         let smelt_object_value = self;
         let smelt_struct_value = self;
         let mut smelt_object_entries = SmeltLiveSlot(None);
-        if key == "x" { smelt_object_entries.push(("x", SmeltUnknown::Number(smelt_object_value.0.borrow().x as f64))); } else if key == "label" { smelt_object_entries.push(("label", SmeltUnknown::String((smelt_object_value.0.borrow().label.clone()).into()))); }
+        if key == "x" { smelt_object_entries.push(("x", SmeltUnknown::Number(smelt_object_value.0.x.get() as f64))); } else if key == "label" { smelt_object_entries.push(("label", SmeltUnknown::String((smelt_object_value.0.borrow().label.clone()).into()))); }
         smelt_object_entries.0
     }
     #[allow(unused_variables)]
     fn smelt_field_set(&self, key: JsStr<'_>, value: SmeltUnknown) -> Result<(), SmeltUnknown> {
-        if key == "x" { if !matches!(value, SmeltUnknown::Number(_)) { return Err(value); } let smelt_field_value = smelt_untyped_number(smelt_seen_not_null(&value, "number")); self.0.borrow_mut().x = smelt_field_value; return Ok(()); }
+        if key == "x" { if !matches!(value, SmeltUnknown::Number(_)) { return Err(value); } let smelt_field_value = smelt_untyped_number(smelt_seen_not_null(&value, "number")); self.0.x.set(smelt_field_value); return Ok(()); }
         if key == "label" { if !matches!(value, SmeltUnknown::String(_)) { return Err(value); } let smelt_field_value = smelt_untyped_text(smelt_not_null(value, "string")); self.0.borrow_mut().label = smelt_field_value; return Ok(()); }
         Err(value)
     }
@@ -7027,7 +7034,7 @@ impl SmeltLiveObject for Point {
         let smelt_object_value = self;
         let smelt_struct_value = self;
         let mut smelt_object_entries = Vec::<(&'static str, SmeltUnknown)>::new();
-        smelt_object_entries.push(("x", SmeltUnknown::Number(smelt_object_value.0.borrow().x as f64))); smelt_object_entries.push(("label", SmeltUnknown::String((smelt_object_value.0.borrow().label.clone()).into())));
+        smelt_object_entries.push(("x", SmeltUnknown::Number(smelt_object_value.0.x.get() as f64))); smelt_object_entries.push(("label", SmeltUnknown::String((smelt_object_value.0.borrow().label.clone()).into())));
         smelt_object_entries
     }
     fn smelt_live_cell(&self) -> ::std::rc::Rc<dyn ::std::any::Any> { self.0.clone() }
@@ -7045,7 +7052,7 @@ impl IntoSmeltUnknown for Point {
         let smelt_inner = self.0.borrow();
         out.push('{');
         let mut smelt_first = true;
-        smelt_json_field(out, &mut smelt_first, "\"x\":", "x", &smelt_inner.x)?;
+        smelt_json_field(out, &mut smelt_first, "\"x\":", "x", &self.0.x.get())?;
         smelt_json_field(out, &mut smelt_first, "\"label\":", "label", &smelt_inner.label)?;
         let _ = &mut smelt_first;
         out.push('}');
@@ -7060,7 +7067,7 @@ impl SmeltFromUnknown for Point {
         let SmeltUnknown::Object(smelt_object) = value else { smelt_throw_not_a_record("Point", &value) };
         if let Some(origin) = smelt_object.smelt_origin::<Self>() { return origin; }
         let smelt_result = Self::default();
-        if let Some(smelt_field) = smelt_erased_member(&smelt_object, "x") { smelt_result.0.borrow_mut().x = SmeltFromUnknown::smelt_from_unknown(smelt_field); } else { smelt_throw_missing_record_field("number", "Point", "x"); }
+        if let Some(smelt_field) = smelt_erased_member(&smelt_object, "x") { smelt_result.0.x.set(SmeltFromUnknown::smelt_from_unknown(smelt_field)); } else { smelt_throw_missing_record_field("number", "Point", "x"); }
         if let Some(smelt_field) = smelt_erased_member(&smelt_object, "label") { smelt_result.0.borrow_mut().label = SmeltFromUnknown::smelt_from_unknown(smelt_field); } else { smelt_throw_missing_record_field("string", "Point", "label"); }
         smelt_object.smelt_adopt(&smelt_result);
         smelt_result
@@ -7103,13 +7110,13 @@ pub(crate) fn main__3() -> () {
     let _smelt_tmp_16: f64;
     let _smelt_tmp_18: bool;
     let _smelt_tmp_20: JsString;
-    let mut point: Point = Point(::std::rc::Rc::new(::std::cell::RefCell::new(PointInner { x: 1.0, label: smelt_text!("a").clone() })));
+    let mut point: Point = Point(::std::rc::Rc::new(PointShared { x: ::std::cell::Cell::new(1.0), smelt_rest: ::std::cell::RefCell::new(PointInner { label: smelt_text!("a").clone() }) }));
     let _smelt_tmp_4: Point = identity(point.clone());
     same = _smelt_tmp_4;
     _smelt_tmp_5 = (::std::rc::Rc::as_ptr(&(same).0) as *const () as usize) == (::std::rc::Rc::as_ptr(&(point).0) as *const () as usize);
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_5)); };
-    same.0.borrow_mut().x = 30.0;
-    let _ = { smelt_console_log(format_args!("{}", smelt_console_number(point.0.borrow().x))); };
+    same.0.x.set(30.0);
+    let _ = { smelt_console_log(format_args!("{}", smelt_console_number(point.0.x.get()))); };
     let _smelt_tmp_8: SmeltList<Point> = pair(&point);
     both = _smelt_tmp_8;
     _smelt_tmp_9 = ::std::cell::Ref::map(both.borrow(), |smelt_list| smelt_list.get(0).unwrap_or_else(|| smelt_throw_absent("Cannot set properties of undefined (setting 'label')")));
@@ -7121,9 +7128,9 @@ pub(crate) fn main__3() -> () {
     _smelt_tmp_13 = _smelt_tmp_11 == _smelt_tmp_12;
     let _ = { smelt_console_format(false, &[SmeltFormatArg::Text(&(*_smelt_tmp_10).0.borrow().label.clone()), SmeltFormatArg::Text(&point.0.borrow().label.clone()), SmeltFormatArg::Bool(_smelt_tmp_13)]); };
     drop(_smelt_tmp_10);
-    point.0.borrow_mut().x = 4.0;
+    point.0.x.set(4.0);
     let _smelt_tmp_15: Point = first(&both);
-    _smelt_tmp_16 = _smelt_tmp_15.0.borrow().x;
+    _smelt_tmp_16 = _smelt_tmp_15.0.x.get();
     let _smelt_tmp_17: Point = first(&both);
     _smelt_tmp_18 = (::std::rc::Rc::as_ptr(&(_smelt_tmp_17).0) as *const () as usize) == (::std::rc::Rc::as_ptr(&(point).0) as *const () as usize);
     let _ = { smelt_console_log(format_args!("{} {}", smelt_console_number(_smelt_tmp_16), _smelt_tmp_18)); };

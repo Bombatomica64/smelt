@@ -208,7 +208,7 @@ impl FunctionEmitter<'_> {
         let fields = [
             FieldInit::new("address", format!("JsString::from({address})")),
             FieldInit::new("family", format!("JsString::from({family})")),
-            FieldInit::new("port", port.to_string()),
+            FieldInit::new("port", port.to_owned()),
         ];
         if self.context.is_reference_class(interface.name) {
             let cell = crate::structural_views::cases::new_cell(

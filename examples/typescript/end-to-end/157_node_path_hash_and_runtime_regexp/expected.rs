@@ -7396,7 +7396,9 @@ fn smelt_inspect_string(indentation: usize, value: impl SmeltJsText) -> String {
 // @smelt:prelude-end — generated program below
 
 #[allow(dead_code)]
-struct UnsupportedPathError(::std::rc::Rc<::std::cell::RefCell<UnsupportedPathErrorInner>>);
+struct UnsupportedPathError(::std::rc::Rc<UnsupportedPathErrorShared>);
+#[allow(dead_code)]
+type UnsupportedPathErrorShared = ::std::cell::RefCell<UnsupportedPathErrorInner>;
 #[derive(Debug, Default)]
 #[allow(dead_code)]
 struct UnsupportedPathErrorInner {
@@ -7418,7 +7420,7 @@ impl PartialEq for UnsupportedPathError {
 smelt_key_by_erasure!(UnsupportedPathError);
 impl Default for UnsupportedPathError {
     fn default() -> Self {
-        UnsupportedPathError(::std::rc::Rc::new(::std::cell::RefCell::new(UnsupportedPathErrorInner::default())))
+        UnsupportedPathError(::std::rc::Rc::new(UnsupportedPathErrorShared::default()))
     }
 }
 impl ::std::fmt::Debug for UnsupportedPathError {

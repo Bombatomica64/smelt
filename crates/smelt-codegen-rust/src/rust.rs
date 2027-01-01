@@ -993,16 +993,16 @@ pub fn erased_string(value: &RustExpr) -> RustExpr {
 
 /// One `name: value` of a struct literal.
 #[derive(Clone, Debug)]
-pub struct FieldInit {
+pub(crate) struct FieldInit {
     /// The Rust name of the field.
-    pub name: String,
+    pub(crate) name: String,
     /// The Rust text of its value.
-    pub value: String,
+    pub(crate) value: String,
 }
 
 impl FieldInit {
     /// The initializer that gives the field `name` the `value`.
-    pub fn new(name: impl Into<String>, value: impl Into<String>) -> Self {
+    pub(crate) fn new(name: impl Into<String>, value: impl Into<String>) -> Self {
         Self {
             name: name.into(),
             value: value.into(),
@@ -1010,24 +1010,22 @@ impl FieldInit {
     }
 
     /// The `fields` as a struct literal lists them.
-    #[must_use]
-    pub fn list(fields: &[Self]) -> String {
+    pub(crate) fn list(fields: &[Self]) -> String {
         let texts: Vec<String> = fields.iter().map(ToString::to_string).collect();
         texts.join(", ")
     }
 
     /// [`may_act`] of the value.
-    #[must_use]
-    pub fn acts(&self) -> bool {
+    pub(crate) fn acts(&self) -> bool {
         may_act(&self.value)
     }
 }
 
-/// Whether evaluating the expression `text` may run code of the program or throw: a read
-/// of an untyped value does both, a name, a constant, a copy and a new closure do neither.
-/// It answers `true` where the text does not tell.
-#[must_use]
-pub fn may_act(text: &str) -> bool {
+/// Whether evaluating the expression `text` may run code of the program or throw.
+///
+/// A read of an untyped value does both; a name, a constant, a copy and a new closure do
+/// neither. It answers `true` where the text does not tell.
+pub(crate) fn may_act(text: &str) -> bool {
     const QUIET: [&str; 8] = [
         "::std::default::Default::default()",
         "JsString::new()",

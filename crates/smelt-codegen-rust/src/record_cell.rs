@@ -315,8 +315,8 @@ pub(crate) fn literal(
         .flat_map(|split| &split.cells)
         .map(|field| context.names().field_text(mir, *field))
         .collect();
-    let (before, parts) = bound_in_turn(parts, &names);
-    let (own, shared): (Vec<_>, Vec<_>) = parts
+    let (before, in_turn) = bound_in_turn(parts, &names);
+    let (own, shared): (Vec<_>, Vec<_>) = in_turn
         .into_iter()
         .partition(|part| names.contains(&part.name));
     let rest = format!("::std::cell::RefCell::new({})", inner(shared));
@@ -358,7 +358,7 @@ fn bound_in_turn(parts: &[FieldInit], cells: &HashSet<String>) -> (String, Vec<F
         .rposition(|part| !in_cell(part) && part.acts())
         .map_or(0, |last| last.saturating_add(1));
     let mut before = String::new();
-    let parts = parts
+    let in_turn = parts
         .iter()
         .enumerate()
         .map(|(at, part)| {
@@ -370,7 +370,7 @@ fn bound_in_turn(parts: &[FieldInit], cells: &HashSet<String>) -> (String, Vec<F
             FieldInit::new(part.name.as_str(), bound)
         })
         .collect();
-    (before, parts)
+    (before, in_turn)
 }
 
 /// The `Cell`s of an object of the hierarchy `levels`, from the `initializers` of all of
