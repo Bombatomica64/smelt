@@ -5,6 +5,7 @@ use crate::SmeltError;
 use crate::lowering::ModuleBuilder;
 use crate::lowering::body_arena::BodyArena;
 use crate::lowering::erasure::NotNewErasure;
+use crate::lowering::literal_record_uses::const_asserted;
 use crate::lowering::presence_tested_locals::PresenceTest;
 use oxc::ast::ast::{BindingPattern, Expression, Statement};
 use smelt_hir::{Body, ErasureReason, FunctionType, LocalDecl, Pattern, Stmt, Type};
@@ -803,10 +804,13 @@ impl ModuleBuilder<'_> {
                 // An unannotated object or array literal takes the type
                 // TypeScript inferred for the binding, as if that were its
                 // annotation (`checker_literal_binding_type`).
-                (
-                    BindingPattern::BindingIdentifier(binding),
-                    Some(Expression::ObjectExpression(_) | Expression::ArrayExpression(_)),
-                ) if annotated_ty.is_none() => {
+                (BindingPattern::BindingIdentifier(binding), Some(init))
+                    if annotated_ty.is_none()
+                        && matches!(
+                            const_asserted(init).unwrap_or(init),
+                            Expression::ObjectExpression(_) | Expression::ArrayExpression(_)
+                        ) =>
+                {
                     self.checker_literal_binding_type(binding.span.start, binding.span.end)
                 }
                 _ => annotated_ty,

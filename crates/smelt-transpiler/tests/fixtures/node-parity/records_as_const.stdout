@@ -1,0 +1,14 @@
+4 4 160 { retries: 3, mode: 'fast', net: { host: 'h', port: 80 } }
+2 A
+3 B
+[ 2, 4 ] b 2 [ { kind: 'a', n: 1 }, { kind: 'b', n: 2 } ]
+[ 3 ] true
+{
+  a: [ { kind: 'a', n: 1 }, { kind: 'a', n: 3 } ],
+  b: [ { kind: 'b', n: 2 } ]
+} [ 2, 4 ]
+[ 'red', 'blue' ] #f00 2
+2 1 [ { a: 1 }, { b: 'x' } ]
+[ 1, 1 ] 2 { title: 'm', items: [ 'x', 'y' ], sizes: [ 1, 'l' ] }
+2 IN
+3 OUT

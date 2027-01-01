@@ -388,7 +388,10 @@ impl ModuleBuilder<'_> {
                     }
                 }
                 let key_ty = self.ctx.krate.types.intern(Type::String);
-                Ok(self.ctx.krate.types.intern(Type::Dict(key_ty, value_ty)))
+                let dictionary = self.ctx.krate.types.intern(Type::Dict(key_ty, value_ty));
+                Ok(self
+                    .mapped_record(dictionary, &[], mapped.span)
+                    .unwrap_or(dictionary))
             }
             TSType::TSFunctionType(function) => self.function_type_to_hir(function),
             TSType::TSConstructorType(constructor) => self.constructor_type_to_hir(constructor),
