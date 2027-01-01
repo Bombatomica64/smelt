@@ -15,8 +15,15 @@ use crate::verified_program;
 #[test]
 fn a_callback_looks_its_key_up_in_the_map_it_is_given() -> TestResult {
     let program = verified_program("callbacks_given_their_collection", &[])?;
-    ensure(
-        program.contains("fn find_value<K: ") && !program.contains("SmeltJsMap<SmeltUnknown"),
-        format!("`findValue` does not keep its map typed in:\n{program}"),
-    )
+    for function in ["find_value", "find_key", "find_in", "each_entry"] {
+        let signature = program
+            .lines()
+            .find(|line| line.contains(&format!("fn {function}<K: ")))
+            .ok_or_else(|| format!("`{function}` does not keep its key type in:\n{program}"))?;
+        ensure(
+            signature.matches("SmeltJsMap<K, V>").count() == 2,
+            format!("`{function}` and its callback do not take the typed map: {signature}"),
+        )?;
+    }
+    Ok(())
 }
