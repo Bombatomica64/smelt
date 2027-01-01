@@ -168,7 +168,7 @@ fn global_interfaces() -> TestResult {
         "struct ExtraInner {\n    z: f64,\n    own: Option<Local>,\n    w: Option<JsString>,\n}",
         "struct EnvInner {\n    host: JsString,\n    port: f64,\n}",
         "struct Deep_Leaf {\n    n: f64,\n    m: f64,\n}",
-        "struct global_Mine {\n    g: f64,\n}",
+        "struct Global_Mine {\n    g: f64,\n}",
         "struct Mine {\n    l: JsString,\n}",
     ] {
         ensure(

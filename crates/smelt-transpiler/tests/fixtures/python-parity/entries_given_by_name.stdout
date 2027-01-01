@@ -1,0 +1,14 @@
+{'a': [3, 1, 3], 'b': {2}}
+a {5} 5
+b [3, 1, 3] 7
+c (4, 4) 8
+d range(0, 2) 1
+{'a': [3, 1, 3], 'b': {2}}
+{'a': [1], 'b': (2, 3), 'c': {4}}
+{1: 'b'} {'n': [], 'm': [1]}
+{'a': 1} {'a': 1, 'b': 2} {'a': 5} {'x': 1}
+OrderedDict({'a': [3, 1, 3], 'b': {2}})
+[]
+defaultdict(<class 'list'>, {'a': (1, 2), 'b': {2}, 'c': []})
+Counter({'red': 5, 'blue': 2}) [('red', 5)]
+defaultdict(<class 'int'>, {'z': 4, 'q': 1}) OrderedDict({'k': 1, 'z': 3}) OrderedDict({'b': 1, 'a': 2})

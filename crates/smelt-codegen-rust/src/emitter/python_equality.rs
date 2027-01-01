@@ -39,6 +39,9 @@ pub(super) enum ContainerEquality {
     /// Two values of this union with a `float` arm, outside any container: a
     /// `nan` equals nothing, though the `PartialEq` that containers use says so.
     BareUnion(TypeId),
+    /// A value of type `Any` inside a container beside one of another type, or the
+    /// other way round: Python values of no static type compare themselves.
+    Dynamic,
     /// Two numbers, or two texts, of different types.
     Numbers(Number, Number),
     /// The member that the union on this side holds, with the other value. The
@@ -279,6 +282,15 @@ impl FunctionEmitter<'_> {
             if self.has_partial_eq(left) {
                 return Some(self.same_type_equality(left, place));
             }
+        }
+        let is_any = |ty| self.mir.types.get(ty) == Some(&Type::PyValue);
+        let holds_function = |ty| {
+            self.find_component(ty, |found| matches!(found, Type::Function(_)).then_some(()))
+                .is_some()
+        };
+        if place == Place::Inside && (is_any(left) || is_any(right)) {
+            let is_comparable = !holds_function(left) && !holds_function(right);
+            return is_comparable.then_some(ContainerEquality::Dynamic);
         }
         if let (Some(one), Some(other)) = (self.number_of(left), self.number_of(right)) {
             return Some(if one.is_text() == other.is_text() {
@@ -532,6 +544,9 @@ impl FunctionEmitter<'_> {
         Ok(match rule {
             ContainerEquality::Never => "false".to_owned(),
             ContainerEquality::Native => format!("{left} == {right}"),
+            ContainerEquality::Dynamic => format!(
+                "SmeltPyTyped::into_py_value({left}.clone()) == SmeltPyTyped::into_py_value({right}.clone())"
+            ),
             ContainerEquality::SameObject => same_object_text(left, right),
             ContainerEquality::SameFunction(one_ty, other_ty) => {
                 let one_key = self.function_reference_key(&RustExpr::path(left), *one_ty)?;

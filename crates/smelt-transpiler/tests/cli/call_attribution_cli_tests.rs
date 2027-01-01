@@ -21,7 +21,7 @@ type RunOutcome = (bool, String, String);
 
 /// Run `smelt typedness-report` in `dir`.
 fn report(dir: &Path, args: &[&str]) -> TestResult<RunOutcome> {
-    let output = Command::new(env!("CARGO_BIN_EXE_smelt"))
+    let output = Command::new(common::smelt_bin::smelt_bin()?)
         .current_dir(dir)
         .arg("typedness-report")
         .args(args)

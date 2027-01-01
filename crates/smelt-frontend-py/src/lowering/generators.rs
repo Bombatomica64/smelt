@@ -130,6 +130,10 @@ impl ModuleBuilder<'_> {
             ));
         }
         let annotated = match func.returns.as_deref() {
+            // `Iterable[T]` says less of the iterator that the function makes.
+            Some(Expr::Subscript(iterable)) if self.standard_path(&iterable.value).is_some_and(|path| path.ends_with(".Iterable")) => {
+                Some(self.generator_annotation(iterable, "Iterator", self.span(iterable.range))?)
+            }
             Some(annotation) => Some(self.annotation_to_hir(annotation)?),
             None => None,
         };

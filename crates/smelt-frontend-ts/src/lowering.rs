@@ -93,7 +93,8 @@ pub(crate) use self::absent_reads::AssignmentProofs;
     reason = "the module graph reads them; `pub` here would be an unreachable_pub"
 )]
 pub(crate) use self::{
-    js_text::{js_str_text, static_name_text},
+    function_consts::function_of_const,
+    js_text::{js_str_text, number_text, static_name_text},
     stdlib::present_callee::member_text,
     support::module_export_name,
 };
@@ -212,7 +213,7 @@ impl ConstLiteral {
             Literal::Int(value) => Some(value.to_string()),
             // `obj[10n]` reads the property `"10"`: a bigint key is its digits.
             Literal::BigInt(digits) => Some(digits.clone()),
-            Literal::Float(value) => Some(ModuleBuilder::numeric_property_key_name(*value)),
+            Literal::Float(value) => Some(number_text(*value)),
             Literal::Symbol(value) => Self::symbol_literal_member_name(value),
             // A key holding a lone surrogate has no Rust field spelling; it stays
             // on the runtime-keyed path.
@@ -957,7 +958,11 @@ pub fn predeclare_program_types(
 
 /// Parse the module at `path`. Nothing of it is changed, except that a statement
 /// that gives a prototype several members is one per member.
-fn parse_as_written<'a>(
+#[expect(
+    clippy::redundant_pub_crate,
+    reason = "the scan for replaced classes calls it; `pub` here would be an unreachable_pub"
+)]
+pub(crate) fn parse_as_written<'a>(
     allocator: &'a Allocator,
     source: &'a str,
     path: &str,
@@ -1010,6 +1015,17 @@ fn parse_module<'a>(
         let mut shapes = module_shapes::normalize(&mut parsed.program, allocator);
         shapes.is_value = is_value;
         crate::merged_interfaces::merge(&mut parsed.program, allocator);
+        if let Some((replaced, initializers)) = rewrites.replaced {
+            crate::replaced_classes::rewrite(
+                &mut parsed.program,
+                &replaced.other,
+                initializers,
+                allocator,
+            );
+        }
+        if let Some(copies) = rewrites.copies {
+            crate::class_copies::rewrite(&mut parsed.program, copies, allocator);
+        }
         return Ok((parsed.program, shapes));
     }
     Err(parsed
@@ -1047,6 +1063,49 @@ pub fn declare_early_bindings(
     let Some(early) = ctx.early_declarations.get(&key).cloned() else {
         return Ok(());
     };
+    declare_early(&early, (source, path), file_id, ctx, options)
+}
+
+/// Declares the class `class` for the copy of a function in another module that is
+/// about to be lowered: what it extends is known only now
+/// ([`crate::class_copies`]).
+fn declare_given_class(
+    class: &crate::context::QualifiedExport,
+    ctx: &mut HirCtx,
+    ts_facts: Option<&smelt_ts_model::TsTypeFacts>,
+    trust: SourceTrust,
+) {
+    let (Some((path, source)), Some(&file_id)) = (
+        ctx.given_sources.get(&class.module).cloned(),
+        ctx.module_files.get(&class.module),
+    ) else {
+        return;
+    };
+    let options = FrontendOptions {
+        specialization: None,
+        excluded_modules: &[],
+        ts_facts,
+        trust,
+    };
+    let names = std::collections::BTreeSet::from([class.name.clone()]);
+    // Lowering the module reports a class that cannot be declared.
+    drop(declare_early(
+        &names,
+        (&source, &path),
+        file_id,
+        ctx,
+        options,
+    ));
+}
+
+/// Declares what `early` names of the module `source` at `path`.
+fn declare_early(
+    early: &std::collections::BTreeSet<String>,
+    (source, path): (&str, &str),
+    file_id: FileId,
+    ctx: &mut HirCtx,
+    options: FrontendOptions<'_>,
+) -> Result<(), Vec<SmeltError>> {
     if is_generated_declaration_file(path, source) {
         return Ok(());
     }
@@ -1065,7 +1124,7 @@ pub fn declare_early_bindings(
     ctx.rewrite_own_method_fields(&mut program, &allocator, path);
     let mut builder = module_builder(source, file_id, path, ctx, options);
     builder.read_program_facts(&program);
-    builder.declare_early_bindings(&program, &early)
+    builder.declare_early_bindings(&program, early)
 }
 
 /// The builder that lowers the module at `path`, with what the checker and the
@@ -1165,13 +1224,14 @@ fn link_module<'a>(
     if let Some(vars) = ctx.early_reads.vars.get(&key) {
         module_graph::separate_early_vars(program, vars, allocator);
     }
-    ctx.module_graph.record(key, record);
+    ctx.module_graph.record(key.clone(), record);
     decorators::call_decorators(
         program,
         allocator,
         (source, path),
         checker,
         ctx.initializers,
+        (ctx.replaced_classes.get(&key)).map(|known| &known.same),
     )
 }
 
@@ -1324,6 +1384,80 @@ pub fn record_loaded_modules(
         for (specifier, module) in ctx.loaded_modules.specifiers() {
             ctx.module_graph
                 .resolve_also(key.clone(), specifier, module.clone());
+        }
+        record_module_declarations(source, file_id, path, ctx);
+    }
+}
+
+/// Record the classes of `sources` (path, source, file) whose decorators say what
+/// stands in their place (`crate::replaced_classes`).
+///
+/// Every module must be recorded already ([`record_module_declarations`]); one
+/// that has such a class is recorded again, as it is written then.
+pub fn record_replaced_classes(
+    sources: &[(&str, &str, FileId)],
+    ts_facts: Option<&smelt_ts_model::TsTypeFacts>,
+    ctx: &mut HirCtx,
+) {
+    let read: Vec<_> = (sources.iter())
+        .map(|(path, source, _)| (*path, *source))
+        .collect();
+    let replaced = crate::ReplacedClasses::find(&read, ts_facts);
+    for &(path, source, file_id) in sources {
+        if let Some(known) = replaced.of(path) {
+            let key = ctx.module_key(path);
+            ctx.replaced_classes.insert(key, known.clone());
+            record_module_declarations(source, file_id, path, ctx);
+        }
+    }
+}
+
+/// Record the functions of `sources` (path, source, file) that make a class from a
+/// class they are given, and the classes each call gives them
+/// (`crate::class_copies`).
+///
+/// Every module must be recorded already ([`record_module_declarations`]); one
+/// that has such a function, call or class is recorded again, with what it writes.
+pub fn record_class_copies(sources: &[(&str, &str, FileId)], ctx: &mut HirCtx) {
+    let allocator = Allocator::default();
+    let has_one = sources.iter().any(|(path, source, _)| {
+        source.contains("class")
+            && !is_typescript_declaration_path(path)
+            && crate::class_copies::may_have_copies(
+                &parse_as_written(&allocator, source, path).program,
+            )
+    });
+    if !has_one {
+        return;
+    }
+    let mut programs = Vec::new();
+    for &(path, source, file_id) in sources {
+        if is_typescript_declaration_path(path) || is_generated_declaration_file(path, source) {
+            continue;
+        }
+        let key = ctx.module_key(path);
+        if let Ok((program, _)) =
+            parse_module(&allocator, source, file_id, path, ctx.rewrites(path))
+        {
+            programs.push((key, program));
+        }
+    }
+    ctx.class_copies = crate::class_copies::ClassCopies::find(&programs, &ctx.module_graph);
+    let specifiers: Vec<_> = (ctx.class_copies.specifiers())
+        .map(|(specifier, module)| (specifier, module.clone()))
+        .collect();
+    for &(path, source, file_id) in sources {
+        let key = ctx.module_key(path);
+        if ctx.class_copies.of(&key).is_none() {
+            continue;
+        }
+        if ctx.class_copies.names_class_of(&key) {
+            let read = (path.to_owned(), source.to_owned());
+            ctx.given_sources.insert(key.clone(), read);
+        }
+        for (specifier, module) in &specifiers {
+            ctx.module_graph
+                .resolve_also(key.clone(), specifier.clone(), module.clone());
         }
         record_module_declarations(source, file_id, path, ctx);
     }

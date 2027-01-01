@@ -56,3 +56,22 @@ def main() -> int:
         format!("expected the first error alone, got {found:?}"),
     )
 }
+
+/// A function is copied for the types of each call. An argument of no known type asks
+/// for the function itself, and rewriting that call to a "copy" of the same name went on
+/// until the stack ended.
+#[test]
+fn a_call_with_an_argument_that_did_not_lower_ends() -> TestResult {
+    let found = error_messages(py!(r#"
+from collections.abc import Sequence
+def widest(rows: list[Sequence[int]]) -> Sequence[int]:
+    return best
+def main() -> None:
+    table = missing()
+    print(widest(table.rows))
+"#))?;
+    ensure(
+        found.iter().any(|message| message.contains("best")),
+        format!("the unresolved name is reported: {found:?}"),
+    )
+}

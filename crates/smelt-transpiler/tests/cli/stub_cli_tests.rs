@@ -20,7 +20,7 @@ fn build(dir: &Path, files: &[(&str, &str)]) -> TestResult<(bool, String)> {
             "[project]\nname = \"stubs\"\nversion = \"0.1.0\"\n\n[sources]\nentries = [\"src/{entry}\"]\n\n[output]\ntarget = \"./dist\"\ncrate-name = \"stubs\"\nbuild = false\n"
         ),
     )?;
-    let output = Command::new(env!("CARGO_BIN_EXE_smelt"))
+    let output = Command::new(common::smelt_bin::smelt_bin()?)
         .current_dir(dir)
         .arg("build")
         .output()?;
@@ -37,7 +37,7 @@ fn build(dir: &Path, files: &[(&str, &str)]) -> TestResult<(bool, String)> {
 /// no name the lowering made up.
 #[test]
 fn declarations_keep_every_kind_of_generic() -> TestResult {
-    let stubs = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/stubs");
+    let stubs = common::workspace_root()?.join("crates/smelt-transpiler/tests/fixtures/stubs");
     let module = fs::read_to_string(stubs.join("generic_families.py"))?;
     let main = fs::read_to_string(stubs.join("main.py"))?;
     let temp = TempProject::new()?;
