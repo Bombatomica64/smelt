@@ -276,7 +276,7 @@ async fn main (FuncId(6)) -> None throws
     %44 = move %3?.[1.0]
     %45 = call @console_log(move %41, move %43, move %44) -> bb11
   bb11:
-    %46 = external_new39("a/b", "")
+    %46 = external_new40("a/b", "")
     %47 = call @console_log(copy %46.field30) -> bb12
   bb12:
     %48 = call fn5() -> bb13

@@ -2124,8 +2124,8 @@ impl LoweringCtx<'_> {
             && let checked = self.hir_expr(value)?.clone()
             && let ExprKind::MethodReceiver { method, callee, .. } = checked.kind
         {
-            let held = self.read_place_into_temp(place, checked.ty, checked.span)?;
-            let held = Operand::Copy(Place::Local(held));
+            let local = self.read_place_into_temp(place, checked.ty, checked.span)?;
+            let held = Operand::Copy(Place::Local(local));
             self.check_method(held.clone(), (method, callee), checked.span)?;
             let cast = self.place_source_call_op(
                 target,

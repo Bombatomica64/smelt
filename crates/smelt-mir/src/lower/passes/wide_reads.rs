@@ -1804,10 +1804,12 @@ fn widen((locals, blocks): BodyParts<'_>, reads: &DeclaredTypes, (asks, whole): 
         }
     }
     let read_wide = |read: &mut Rvalue, dest: LocalId, wide: TypeId| {
-        let (Rvalue::UnknownCast { value, .. } | Rvalue::ClaimedRead { value, .. }) = &*read else {
+        let (Rvalue::UnknownCast { value: held, .. } | Rvalue::ClaimedRead { value: held, .. }) =
+            &*read
+        else {
             return;
         };
-        let value = value.clone();
+        let value = held.clone();
         if whole {
             *read = Rvalue::Use(value);
         } else if asks == Asks::Number {
