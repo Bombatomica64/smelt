@@ -13,7 +13,8 @@
 //! stored in — what a hand port would write as
 //! `match key { "get" => self.get = f, "post" => self.post = f, .. }`. A key
 //! that names no such field is an expando property the struct has no slot for,
-//! and is discarded.
+//! and is discarded. A property with an accessor is none of these: its write was handled
+//! before (`store_by_accessor` in `smelt_mir::lower`).
 //!
 //! A field is a candidate when the value can be one the field holds: the same
 //! type, a function value stored into a callable-interface field (a record
@@ -29,12 +30,17 @@
 //! here, and only the fields the value's own signature fits can be the ones
 //! that union named. Private (`#name`) fields are not reachable by a computed
 //! key and are never candidates.
+//!
+//! A key that is an enum (`class_keyed_read`) names fields only, so each of its texts has
+//! an arm, and the write there is the one `row.name = value` makes. A field that can hold
+//! no such value throws: TypeScript admits none (`row[key] = text as never`).
 
 use crate::rust::RustExpr;
 use smelt_hir::{Symbol, Type, TypeId};
 use smelt_mir::{LocalId, Operand, Rvalue};
 use smelt_stdlib::runtime_symbols::markers::SMELT_CALL;
 
+use super::class_keyed_read::RecordKey;
 use super::{EmitError, FunctionEmitter};
 use smelt_mir::Place;
 
@@ -53,27 +59,29 @@ impl FunctionEmitter<'_> {
         let Rvalue::Use(value_operand) = value else {
             return Ok(None);
         };
-        let Some(write) = self.keyed_field_write_match(base_ty, value_operand, |field| {
+        let key = self.bound_key(index)?;
+        let Some(write) = self.keyed_field_write_match(base_ty, value_operand, &key, |field| {
             let place = self.assignment_place_expr(&Place::Field { base, field })?;
             Ok(place.delimited().to_owned())
         })?
         else {
             return Ok(None);
         };
-        let key_text = self.record_key_text(index)?;
         Ok(Some(RustExpr::atom(format!(
-            "{{ let smelt_keyed_value = {}; let smelt_key = {key_text}; {write} }}",
+            "{{ let smelt_keyed_value = {}; {} {write} }}",
             self.operand_expr(value_operand)?.delimited(),
+            key.bound,
         ))))
     }
 
-    /// The `match` on `smelt_key` that stores `smelt_keyed_value`, the value of
+    /// The `match` on `key` that stores `smelt_keyed_value`, the value of
     /// `value_operand`, in the property of a `record_ty` the key names. `place`
     /// spells a property for writing. `None` when no property can hold it.
     pub(super) fn keyed_field_write_match(
         &self,
         record_ty: TypeId,
         value_operand: &Operand,
+        record_key: &RecordKey,
         place: impl Fn(Symbol) -> Result<String, EmitError>,
     ) -> Result<Option<String>, EmitError> {
         let Some(fields) = self.structural_record_fields(record_ty) else {
@@ -84,11 +92,24 @@ impl FunctionEmitter<'_> {
         let mut arms = Vec::new();
         for field in fields {
             let key = self.symbol_source_name(field.name)?;
-            if key.starts_with('#') || key.starts_with("__smelt") {
+            if !self.key_can_be(record_key.union, key) {
                 continue;
             }
+            let arm = self.key_arm(record_key.union, key)?;
             if !self.slot_takes(value_ty, field.ty) {
-                continue;
+                let both_call = [value_ty, field.ty]
+                    .iter()
+                    .all(|ty| matches!(self.mir.types.get(*ty), Some(Type::Function(_))));
+                if record_key.union.is_none() {
+                    continue;
+                }
+                if !both_call {
+                    let refused = format!("`{key}` cannot hold this value");
+                    arms.push(format!(
+                        "{arm} => smelt_throw_builtin_error(\"TypeError\", {refused:?}.to_owned()),"
+                    ));
+                    continue;
+                }
             }
             let lvalue = place(field.name)?;
             let converted = self.rendered_at_type(
@@ -98,15 +119,19 @@ impl FunctionEmitter<'_> {
                 &scope,
             )?;
             arms.push(format!(
-                "{key:?} => {{ {lvalue} = {converted}; }}",
+                "{arm} => {{ {lvalue} = {converted}; }}",
                 converted = converted.delimited()
             ));
         }
-        if arms.is_empty() {
-            return Ok(None);
+        if record_key.union.is_none() {
+            if arms.is_empty() {
+                return Ok(None);
+            }
+            arms.push("_ => {}".to_owned());
         }
         Ok(Some(format!(
-            "match smelt_key.as_str() {{ {} _ => {{}} }}",
+            "match {} {{ {} }}",
+            record_key.matched,
             arms.join(" ")
         )))
     }

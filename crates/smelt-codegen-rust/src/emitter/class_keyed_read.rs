@@ -33,11 +33,23 @@
 //! A record that may own a property its type does not declare has none either
 //! (`added_properties.rs`, `prepared::open_records`): there the key can name that
 //! property, and the read answers what the object holds. A key that still names no
-//! field here throws a `TypeError` with the key, since the read type has no room
-//! for an `undefined`.
+//! field here answers `undefined` where the read type has room for it, and throws a
+//! `TypeError` with the key where it has none.
+//!
+//! # A key that is an enum
+//!
+//! A key that is one of some texts is an enum (`smelt_mir::literal_variants`), and stays
+//! one here where each of them names a field: the match is then over those fields only,
+//! and has no other arm.
+//!
+//! ```ts
+//! function get(s: S, k: "volume" | "name") { return s[k]; }
+//! // match k { VolumeOrName::Volume => .., VolumeOrName::Name => .. }
+//! ```
 
 use crate::rust::RustExpr;
-use smelt_hir::{Type, TypeId};
+use smelt_hir::literal_texts::TextUnion;
+use smelt_hir::{Absence, Type, TypeId};
 use smelt_mir::{LocalId, MirField, Operand, Place};
 
 use super::{EmitError, FunctionEmitter};
@@ -48,6 +60,16 @@ pub(super) struct ClassKeyedRead {
     pub(super) read_ty: TypeId,
     /// The data fields a key can name, in declaration order.
     fields: Vec<MirField>,
+}
+
+/// The key of a record, bound as `smelt_key` for a `match`.
+pub(super) struct RecordKey {
+    /// The statement that binds it.
+    pub(super) bound: String,
+    /// What the `match` is on.
+    pub(super) matched: &'static str,
+    /// The literal union it is the enum of, if it is one.
+    pub(super) union: Option<u32>,
 }
 
 impl FunctionEmitter<'_> {
@@ -63,11 +85,14 @@ impl FunctionEmitter<'_> {
             return Ok(None);
         };
         let class_name = *name;
-        if !self.keyof_key(self.operand_ty(index)?)
+        let key_ty = self.operand_ty(index)?;
+        let union = self.key_union(key_ty);
+        if !(union.is_some() || self.keyof_key(key_ty))
             || self.is_match_class_symbol(class_name)?
             || self.has_open_part(base_ty)
             || self.is_typed_array_view_class_type(base_ty)?
-            || self.record_has_non_field_members(class_name)
+            // The texts of an enum name fields, whatever else the record has.
+            || union.is_none() && self.record_has_non_field_members(class_name)
         {
             return Ok(None);
         }
@@ -85,15 +110,18 @@ impl FunctionEmitter<'_> {
         let mut fields = Vec::new();
         for field in record_fields {
             let key = self.symbol_source_name(field.name)?;
-            if !key.starts_with('#') && !key.starts_with("__smelt") {
+            if self.key_can_be(union, key) {
                 fields.push(field);
             }
+        }
+        if union.is_some_and(|own| fields.len() != self.key_texts(own).len()) {
+            return Ok(None);
         }
         Ok(Some(ClassKeyedRead { read_ty, fields }))
     }
 
-    /// Render the decided read of `base[index]`: a match on the key's text
-    /// over the record's fields, each field injected into the read type.
+    /// Render the decided read of `base[index]`: a match on the key over the record's
+    /// fields, each field injected into the read type.
     pub(super) fn class_keyed_read_expr(
         &self,
         read: &ClassKeyedRead,
@@ -101,27 +129,90 @@ impl FunctionEmitter<'_> {
         index: &Operand,
     ) -> Result<RustExpr, EmitError> {
         let scope = self.render_scope();
+        let key = self.bound_key(index)?;
         let mut arms = Vec::new();
         for field in &read.fields {
-            let key = self.symbol_source_name(field.name)?;
             let value = self.place_expr(&Place::Field {
                 base,
                 field: field.name,
             })?;
             let injected =
                 self.rendered_at_type(&value.cloned_value(), field.ty, read.read_ty, &scope)?;
-            arms.push(format!("{key:?} => {},", injected.delimited()));
+            let arm = self.key_arm(key.union, self.symbol_source_name(field.name)?)?;
+            arms.push(format!("{arm} => {},", injected.delimited()));
         }
-        let key_text = self.record_key_text(index)?;
+        if key.union.is_none() {
+            arms.push(if self.admits_absence(read.read_ty, Absence::Undefined) {
+                let absent = self.absent_value_at(read.read_ty, Absence::Undefined)?;
+                format!("_ => {},", absent.delimited())
+            } else {
+                "smelt_key => smelt_throw_builtin_error(\"TypeError\", format!(\"`{smelt_key}` is not a declared key\")),".to_owned()
+            });
+        }
         Ok(RustExpr::atom(format!(
-            "{{ let smelt_key = {key_text}; match smelt_key.as_str() {{ {} smelt_key => smelt_throw_builtin_error(\"TypeError\", format!(\"`{{smelt_key}}` is not a declared key\")), }} }}",
+            "{{ {} match {} {{ {} }} }}",
+            key.bound,
+            key.matched,
             arms.join(" ")
         )))
     }
 
+    /// The key `index` of a record, for a `match`: the enum it is, or its text.
+    pub(super) fn bound_key(&self, index: &Operand) -> Result<RecordKey, EmitError> {
+        let union = self.key_union(self.operand_ty(index)?);
+        let (key, matched) = if union.is_some() {
+            let own = self.operand_expr(index)?;
+            (own.delimited().to_owned(), "smelt_key")
+        } else {
+            (self.record_key_text(index)?, "smelt_key.as_str()")
+        };
+        Ok(RecordKey {
+            bound: format!("let smelt_key = {key};"),
+            matched,
+            union,
+        })
+    }
+
+    /// The pattern of the property `key` in a `match` on a key that is the enum of
+    /// `union`, or text.
+    pub(super) fn key_arm(&self, union: Option<u32>, key: &str) -> Result<String, EmitError> {
+        let Some(number) = union else {
+            return Ok(format!("{key:?}"));
+        };
+        self.context
+            .names()
+            .variants(number)?
+            .arm(key)
+            .ok_or_else(|| EmitError::new("internal: a property outside the keys of its enum"))
+    }
+
+    /// Whether a key that is the enum of `union`, or text, can be the property `key`.
+    pub(super) fn key_can_be(&self, union: Option<u32>, key: &str) -> bool {
+        match union {
+            Some(number) => self.key_texts(number).iter().any(|text| text == key),
+            None => !key.starts_with('#') && !key.starts_with("__smelt"),
+        }
+    }
+
+    /// The texts of the literal union `union`.
+    pub(super) fn key_texts(&self, union: u32) -> &[String] {
+        usize::try_from(union)
+            .ok()
+            .and_then(|number| self.mir.variants.get(number))
+            .map_or(&[], TextUnion::texts)
+    }
+
+    /// The literal union a key of type `key` is the enum of.
+    fn key_union(&self, key: TypeId) -> Option<u32> {
+        match self.mir.types.get(key) {
+            Some(Type::Variants(union)) => Some(*union),
+            _ => None,
+        }
+    }
+
     /// The property-key text of a computed record key, as an owned
     /// `String` expression a `match` on `.as_str()` reads.
-    pub(super) fn record_key_text(&self, index: &Operand) -> Result<String, EmitError> {
+    fn record_key_text(&self, index: &Operand) -> Result<String, EmitError> {
         let index_ty = self.operand_ty(index)?;
         let index_text = self.operand_expr(index)?;
         // A key typed by a type parameter the signature erased arrives as the

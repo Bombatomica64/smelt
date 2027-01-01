@@ -2168,7 +2168,9 @@ impl ModuleBuilder<'_> {
         let declared = optional_access
             .then(|| self.keyof_record_read_type(access_receiver_ty, index_ty))
             .flatten();
-        let is_record = declared.is_some() || self.is_open_record(access_receiver_ty);
+        let is_record = declared.is_some()
+            || self.is_open_record(access_receiver_ty)
+            || self.is_declared_record(access_receiver_ty);
         if optional_access && is_record && access_receiver_ty != receiver_ty {
             let ty = match declared {
                 Some(ty) => ty,

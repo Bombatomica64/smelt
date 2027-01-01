@@ -3744,8 +3744,8 @@ fn class_read_with_a_runtime_key(mir: &Mir, locals: &[LocalDecl], place: &Place)
     let key_is_text = match index.as_ref() {
         Operand::Const(Constant::String(_) | Constant::StringUnits(_)) => true,
         Operand::Copy(Place::Local(local)) | Operand::Move(Place::Local(local)) => {
-            local_type(locals, *local)
-                .is_some_and(|ty| mir.types.get(ty).is_some_and(Type::is_text))
+            let key = local_type(locals, *local).and_then(|ty| mir.types.get(ty));
+            key.is_some_and(|own| own.is_text() || matches!(own, Type::Variants(_)))
         }
         Operand::Copy(_) | Operand::Move(_) | Operand::Const(_) => false,
     };

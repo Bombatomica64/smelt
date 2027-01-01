@@ -1386,7 +1386,7 @@ impl LoweringCtx<'_> {
 
     /// The getter that a read of `field` on an instance of `class` runs, its own
     /// or an inherited one.
-    fn getter_of_class(&self, class: Symbol, field: Symbol) -> Option<smelt_hir::ItemId> {
+    pub(super) fn getter_of_class(&self, class: Symbol, field: Symbol) -> Option<smelt_hir::ItemId> {
         for class_name in self.class_mro(class) {
             let class_item = self.krate.items.iter().find_map(|item| {
                 if let smelt_hir::Item::Class(class_item) = item

@@ -28,7 +28,8 @@ use super::typed::{element_type, operand_type, part_type, place_type, property_t
 use crate::places::Slot;
 use crate::{
     BasicBlock, BlockId, BodyOwner, Callee, Constant, GlobalProjection, LocalDecl, LocalId,
-    LocalInit, LocalKind, Mir, MirGlobalInit, Operand, Place, Rvalue, Statement, Terminator,
+    LocalInit, LocalKind, Mir, MirGlobalInit, MirInterface, Operand, Place, Rvalue, Statement,
+    Terminator,
 };
 
 /// Retypes the texts of `mir` that can be enums. Answers whether there is one.
@@ -466,20 +467,43 @@ impl Rewriter<'_> {
 
     /// What the place `place` is a part of, and the key that names it.
     fn place(&mut self, place: &mut Place, before: &mut Vec<Statement>) {
-        let (object, index) = match place {
+        let (object, index, of_local) = match place {
             Place::Index { base, index, .. } => {
                 self.base(base, before);
-                (self.local_type(*base), index)
+                (self.local_type(*base), index, true)
             }
             Place::Global {
                 base,
                 projection: GlobalProjection::Index { index, .. },
-            } => (self.mir.global(*base).map(|own| own.ty), index),
+            } => (self.mir.global(*base).map(|own| own.ty), index, false),
             Place::Field { base, .. } => return self.base(base, before),
             Place::Local(_) | Place::Global { .. } => return,
         };
+        // Only a place in a local can have the key of a record: of a global it is text.
+        if of_local && self.names_fields(object, index) {
+            return;
+        }
         let key = self.key_type(object);
         self.fit_type(index, key, before);
+    }
+
+    /// Whether `index` is an enum each text of which names a field of the record
+    /// `object`, so that a `match` on it finds one.
+    fn names_fields(&mut self, object: Option<TypeId>, index: &Operand) -> bool {
+        let key = self.type_of(index);
+        let Some(&Type::Variants(union)) = key.and_then(|ty| self.mir.types.get(ty)) else {
+            return false;
+        };
+        let found = usize::try_from(union)
+            .ok()
+            .and_then(|number| self.mir.variants.get(number));
+        object.is_some_and(|ty| {
+            matches!(self.mir.types.get(ty), Some(Type::Class { .. }))
+                && found.is_some_and(|own| {
+                    let mut texts = own.texts().iter();
+                    texts.all(|text| self.field_named(Some(ty), text).is_some())
+                })
+        })
     }
 
     /// The type of the keys of the map `object`.
@@ -753,6 +777,23 @@ impl Rewriter<'_> {
         }
     }
 
+    /// The interface `name` and those it extends.
+    fn interfaces_of(&self, name: Symbol) -> Vec<&MirInterface> {
+        let mut found: Vec<&MirInterface> = self.mir.interface_named(name).into_iter().collect();
+        let mut next = 0;
+        while let Some(own) = found.get(next) {
+            for parent in &own.extends {
+                if let Some(above) = self.mir.interface_named(parent.parent)
+                    && found.iter().all(|known| known.name != above.name)
+                {
+                    found.push(above);
+                }
+            }
+            next += 1;
+        }
+        found
+    }
+
     /// The property that `text` names of an object of type `ty`.
     #[expect(
         clippy::wildcard_enum_match_arm,
@@ -768,8 +809,8 @@ impl Rewriter<'_> {
                 let of_classes = classes
                     .filter_map(|class| self.mir.class_named(class))
                     .flat_map(|class| &class.fields);
-                let interface = self.mir.interface_named(*name).into_iter();
-                let mut fields = of_classes.chain(interface.flat_map(|own| &own.fields));
+                let interfaces = self.interfaces_of(*name);
+                let mut fields = of_classes.chain(interfaces.iter().flat_map(|own| &own.fields));
                 let spelled = |symbol| {
                     let names = self.mir.names.get(symbol);
                     names.or_else(|| self.mir.symbols.get(symbol)) == Some(text)

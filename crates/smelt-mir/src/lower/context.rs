@@ -88,6 +88,9 @@ pub(super) struct LoweringCtx<'hir> {
     pub(super) loop_range_ty: TypeId,
     /// Boolean type used for generated loop conditions.
     pub(super) loop_bool_ty: TypeId,
+    /// The type of the absent value whose use is the refusal of a write
+    /// (`keyed_accessors`), where a class has a property with only a getter.
+    pub(super) refused_ty: Option<TypeId>,
     /// See [`LoweringShared::thrown_ty`].
     pub(super) thrown_ty: Option<(TypeId, Symbol)>,
     /// See [`LoweringShared::py_thrown_ty`].
@@ -207,6 +210,9 @@ pub(super) struct LoweringShared<'hir> {
     pub(super) loop_range_ty: TypeId,
     /// Boolean type used for generated loop conditions.
     pub(super) loop_bool_ty: TypeId,
+    /// The type of the absent value whose use is the refusal of a write
+    /// (`keyed_accessors`), where a class has a property with only a getter.
+    pub(super) refused_ty: Option<TypeId>,
     /// The erased type a `finally` clause's rethrown value is held at; `Some`
     /// when the crate has a `try` with a `finally` (see `lower_try_catch`).
     pub(super) thrown_ty: Option<(TypeId, Symbol)>,
@@ -442,6 +448,7 @@ impl<'hir> LoweringCtx<'hir> {
             loop_usize_ty: shared.loop_usize_ty,
             loop_range_ty: shared.loop_range_ty,
             loop_bool_ty: shared.loop_bool_ty,
+            refused_ty: shared.refused_ty,
             thrown_ty: shared.thrown_ty,
             py_thrown_ty: shared.py_thrown_ty,
             type_param_bounds: HashMap::new(),

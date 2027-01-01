@@ -35,6 +35,8 @@ mod erased_receivers;
 mod expr;
 /// Interface field flattening and generic type-parameter substitution.
 mod generics;
+/// Writes at a computed key that may name an accessor.
+mod keyed_accessors;
 /// Optional-chained method calls lowered with an unwind edge inside `try`.
 mod late_check;
 mod object_conversion;
@@ -303,6 +305,9 @@ struct HelperTypes {
     loop_range_ty: TypeId,
     /// The bool type used for generated loop conditions.
     loop_bool_ty: TypeId,
+    /// The type of the absent value whose use is the refusal of a write
+    /// (`keyed_accessors`), where a class has a property with only a getter.
+    refused_ty: Option<TypeId>,
     /// The erased type a `finally`'s exceptional exit holds the thrown value
     /// at, and the name of the local holding it (`smelt_pending_thrown`).
     ///
@@ -398,6 +403,11 @@ pub fn lower_hir(source: &smelt_hir::Crate) -> Result<Mir, Vec<LowerError>> {
             args: Vec::new(),
         }),
         loop_bool_ty: mir.types.intern(Type::Bool),
+        refused_ty: keyed_accessors::has_getter_alone(krate, &languages).then(|| {
+            let held = mir.types.intern(Type::Bool);
+            let absent = Type::Optional(held, smelt_hir::Absence::Undefined);
+            mir.types.intern(absent)
+        }),
         thrown_ty: krate
             .bodies
             .iter()
@@ -1074,6 +1084,7 @@ fn lower_item_functions(
             loop_usize_ty: helpers.loop_usize_ty,
             loop_range_ty: helpers.loop_range_ty,
             loop_bool_ty: helpers.loop_bool_ty,
+            refused_ty: helpers.refused_ty,
             thrown_ty: helpers.thrown_ty,
             py_thrown_ty: helpers.py_thrown_ty,
             closure_base: mir.closures.len(),
@@ -1178,6 +1189,7 @@ fn lower_module_bodies(
             loop_usize_ty: helpers.loop_usize_ty,
             loop_range_ty: helpers.loop_range_ty,
             loop_bool_ty: helpers.loop_bool_ty,
+            refused_ty: helpers.refused_ty,
             thrown_ty: helpers.thrown_ty,
             py_thrown_ty: helpers.py_thrown_ty,
             closure_base: mir.closures.len(),

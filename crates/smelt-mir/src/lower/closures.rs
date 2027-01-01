@@ -192,6 +192,7 @@ impl LoweringCtx<'_> {
             loop_usize_ty: self.loop_usize_ty,
             loop_range_ty: self.loop_range_ty,
             loop_bool_ty: self.loop_bool_ty,
+            refused_ty: self.refused_ty,
             thrown_ty: self.thrown_ty,
             py_thrown_ty: self.py_thrown_ty,
             closure_base: closure_index

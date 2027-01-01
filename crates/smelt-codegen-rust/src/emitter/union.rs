@@ -2293,6 +2293,7 @@ impl FunctionEmitter<'_> {
             return Ok(None);
         };
         let union_enum_name = self.union_name(base_ty);
+        let record_key = self.bound_key(key)?;
         let mut arms = Vec::with_capacity(members.len());
         for (index, member) in members.iter().enumerate() {
             if self.has_open_part(*member) {
@@ -2301,7 +2302,7 @@ impl FunctionEmitter<'_> {
             let keyed = if let Some((key_ty, item_ty)) = self.shared_dictionary_arm(*member) {
                 self.keyed_entry_write(*member, (key_ty, item_ty), written)?
             } else {
-                self.keyed_field_write_match(*member, written, |field| {
+                self.keyed_field_write_match(*member, written, &record_key, |field| {
                     self.union_arm_write_place(*member, field)
                 })?
             };
@@ -2313,9 +2314,9 @@ impl FunctionEmitter<'_> {
             ));
         }
         Ok(Some(RustExpr::atom(format!(
-            "{{ let smelt_keyed_value = {}; let smelt_key = {}; match {} {{ {} }} }}",
+            "{{ let smelt_keyed_value = {}; {} match {} {{ {} }} }}",
             self.operand_expr(written)?.delimited(),
-            self.record_key_text(key)?,
+            record_key.bound,
             self.union_written_receiver(base, members)?,
             arms.join(", ")
         ))))

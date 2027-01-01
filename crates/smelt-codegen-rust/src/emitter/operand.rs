@@ -627,6 +627,7 @@ impl FunctionEmitter<'_> {
         // its `String` text transcoded.
         match self.mir.types.get(source_key) {
             Some(Type::String) => Ok(value_text.cloned_value()),
+            Some(Type::Variants(_)) => Ok(value_text.read_in_place().postfix(".text()").owned()),
             // A symbol, or a property key holding one, is stored on an erased
             // object under its reserved spelling; a string key is itself.
             Some(Type::PropKey) => Ok(value_text.read_in_place().postfix(".storage_key()").owned()),
@@ -683,6 +684,7 @@ impl FunctionEmitter<'_> {
         match self.mir.types.get(source_key) {
             Some(Type::String) => Ok(owned_value_text.postfix(".to_string()")),
             Some(Type::PyStr) => Ok(owned_value_text),
+            Some(Type::Variants(_)) => Ok(value_text.postfix(".as_str().to_owned()")),
             Some(Type::PropKey) => Ok(value_text.postfix(".storage_key().to_string()")),
             Some(Type::Symbol) => Ok(value_text.postfix(".storage_key()")),
             Some(Type::Bool) => Ok(value_text.postfix(".to_string()")),

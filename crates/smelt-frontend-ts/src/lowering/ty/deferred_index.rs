@@ -479,6 +479,14 @@ impl ModuleBuilder<'_> {
             .is_some_and(|own| !closed.contains(own))
     }
 
+    /// Whether `object` is a class or an interface of the program.
+    pub(in crate::lowering) fn is_declared_record(&self, object: TypeId) -> bool {
+        let Some(&Type::Class { name, .. }) = self.ctx.krate.types.get(object) else {
+            return false;
+        };
+        self.class_by_symbol(name).is_some() || self.find_interface(name).is_some()
+    }
+
     /// `read`, the erased read of a record of type `object` at a key of type `key`, as
     /// a claim that it is one of the declared properties, where an object of that type
     /// may own others (`claimed_results`):
