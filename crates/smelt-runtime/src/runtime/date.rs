@@ -128,7 +128,7 @@ impl SmeltFromUnknown for SmeltDate {
     fn smelt_from_unknown(value: SmeltUnknown) -> Self {
         let value = smelt_not_null(value, "Date");
         if let Some(origin) = smelt_restore_host_origin::<Self>(&value) { return origin; }
-        let time_ms = match &value { SmeltUnknown::Number(time_ms) => *time_ms, SmeltUnknown::Object(map) => match map.get("__smelt_date") { Some(SmeltUnknown::Number(time_ms)) => time_ms, _ => f64::NAN }, SmeltUnknown::String(text) => chrono::DateTime::parse_from_rfc3339(&text.to_string_lossy()).map(|date| date.timestamp_millis() as f64).unwrap_or(f64::NAN), _ => f64::NAN };
+        let time_ms = match &value { SmeltUnknown::Number(time_ms) => *time_ms, SmeltUnknown::Object(map) => match map.get("__smelt_date") { Some(SmeltUnknown::Number(time_ms)) => time_ms, _ => f64::NAN }, SmeltUnknown::String(text) => smelt_date_from_text(text), _ => f64::NAN };
 // @smelt:if date_timezone_context
         if let Some(zone) = smelt_unknown_date_zone(&value) { return Self::with_zone(time_ms, zone); }
 // @smelt:end
@@ -169,7 +169,11 @@ fn smelt_date_utc_offset_for_local(t: i64) -> Option<i32> { smelt_date_wall_offs
 #[allow(dead_code)]
 fn smelt_date_utc_from_local(t: i64) -> i64 { if t == i64::MIN { return t; } smelt_date_utc_offset_for_local(t).map_or(i64::MIN, |offset| t - i64::from(offset) * 1000) }
 /// The offset used to interpret wall-clock fields in the selected zone.
-fn smelt_date_wall_offset_in(t: i64, zone: &impl chrono::TimeZone) -> Option<i32> { use chrono::Offset as _; let naive = chrono::DateTime::<chrono::Utc>::from_timestamp_millis(t)?.naive_utc(); match zone.offset_from_local_datetime(&naive) { chrono::LocalResult::Single(local) => Some(local.fix().local_minus_utc()), chrono::LocalResult::Ambiguous(first, second) => Some(first.fix().local_minus_utc().max(second.fix().local_minus_utc())), chrono::LocalResult::None => naive.checked_sub_signed(chrono::TimeDelta::days(1)).map(|before| zone.offset_from_utc_datetime(&before).fix().local_minus_utc()) } }
+//~ `chrono` stops at the year 262142 and a `Date` at 275760: past 8.2e15 the offset
+//~ is the one 40 times 400 years nearer, where the calendar is the same.
+//~ It also calls the second after a repeated hour repeated: the earlier instant
+//~ counts only if its offset is in effect there.
+fn smelt_date_wall_offset_in(t: i64, zone: &impl chrono::TimeZone) -> Option<i32> { use chrono::Offset as _; let t = if t.abs() > 8_200_000_000_000_000 { t - t.signum() * 40 * 12_622_780_800_000 } else { t }; let naive = chrono::DateTime::<chrono::Utc>::from_timestamp_millis(t)?.naive_utc(); match zone.offset_from_local_datetime(&naive) { chrono::LocalResult::Single(local) => Some(local.fix().local_minus_utc()), chrono::LocalResult::Ambiguous(first, second) => { let (first, second) = (first.fix().local_minus_utc(), second.fix().local_minus_utc()); let earlier = first.max(second); if smelt_date_offset_in(t - i64::from(earlier) * 1000, zone) == Some(earlier) { Some(earlier) } else { Some(first.min(second)) } }, chrono::LocalResult::None => naive.checked_sub_signed(chrono::TimeDelta::days(1)).map(|before| zone.offset_from_utc_datetime(&before).fix().local_minus_utc()) } }
 // @smelt:item-end
 
 // @smelt:item smelt_date_from_parts when date_from_parts
@@ -178,20 +182,16 @@ fn smelt_date_wall_offset_in(t: i64, zone: &impl chrono::TimeZone) -> Option<i32
 /// carrying into the next unit; a year in 0..=99 means 19xx. `i64::MIN` is `NaN`.
 //~ Only the year and the month go through the calendar; the rest is arithmetic, as
 //~ the specification states it.
+//~ The limits of the year and the month are V8's.
 fn smelt_date_from_parts(parts: [f64; 7]) -> i64 {
     if !parts.iter().all(|part| part.is_finite()) { return i64::MIN; }
     let [year, month, day, hour, minute, second, milli] = parts.map(f64::trunc);
     let year = if (0.0..=99.0).contains(&year) { 1900.0 + year } else { year };
-    let calendar_year = year + (month / 12.0).floor();
-    i32::try_from(calendar_year as i64).ok()
-        .and_then(|calendar_year| chrono::NaiveDate::from_ymd_opt(calendar_year, month.rem_euclid(12.0) as u32 + 1, 1))
-        .map(|first| {
-            let days = first.signed_duration_since(chrono::NaiveDate::default()).num_days() as i32;
-            let units = [(f64::from(days) + day - 1.0, 86_400_000.0), (hour, 3_600_000.0), (minute, 60_000.0), (second, 1_000.0), (milli, 1.0)];
-            units.map(|(count, unit)| count * unit).iter().sum::<f64>()
-        })
-        .filter(|time| time.abs() <= 8.64e15)
-        .map_or(i64::MIN, |time| time as i64)
+    if year.abs() > 1e6 || month.abs() > 1e7 { return i64::MIN; }
+    let days = smelt_date_days((year + (month / 12.0).floor()) as i64, month.rem_euclid(12.0) as i64 + 1) as f64;
+    let units = [(days + day - 1.0, 86_400_000.0), (hour, 3_600_000.0), (minute, 60_000.0), (second, 1_000.0), (milli, 1.0)];
+    let time = units.map(|(count, unit)| count * unit).iter().sum::<f64>();
+    if time.abs() <= 8.64e15 { time as i64 } else { i64::MIN }
 }
 // @smelt:item-end
 

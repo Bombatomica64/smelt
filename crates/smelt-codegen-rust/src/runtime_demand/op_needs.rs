@@ -361,11 +361,6 @@ impl RuntimeDemand {
             Rvalue::DateToUtcString { .. } => {
                 self.add(Need::DepChrono);
             }
-            // A string read without an offset is local time.
-            Rvalue::DateFromValue { .. } => {
-                self.add(Need::DepChrono);
-                self.add(Need::DateLocalTime);
-            }
             Rvalue::DateFromParts { zone, .. }
             | Rvalue::DateGetPart { zone, .. }
             | Rvalue::DateSetPart { zone, .. } => {
@@ -374,7 +369,9 @@ impl RuntimeDemand {
                     self.add(Need::DateLocalTime);
                 }
             }
-            Rvalue::DateSetTime { .. } => self.add(Need::DepChrono),
+            Rvalue::DateSetTime { .. } | Rvalue::DateFromValue { .. } => {
+                self.add(Need::DepChrono);
+            }
             // The map or set it marks carries its own needs.
             Rvalue::WeakCollection { .. } => {}
             Rvalue::ObjectIntegritySet { .. }

@@ -304,6 +304,10 @@ const iso = bump(value as any);
 /// offset-less date-time string is read through the same `UTC` conversion
 /// (ECMA-262 LocalTime/UTC; values pinned by the `date_local_tz` parity
 /// fixture). The emitted shape this test pins is otherwise unchanged.
+///
+/// Corrected expectation (date texts). Old requirement: the text was tried
+/// against a list of `chrono` formats written out here. New requirement: the
+/// runtime's one reader takes it, which reads what V8 reads (`date_texts`).
 #[test]
 fn emits_date_to_iso_string_for_erased_datearg_surfaces() {
     let source = source_for(
@@ -317,7 +321,7 @@ export function isoFrom(value: unknown): string {
     assert_eq!(
         rust_fn(&source, "iso_from"),
         r#"fn iso_from(value: SmeltUnknown) -> JsString {
-let _smelt_tmp_1: f64 = smelt_time_value((match &value { SmeltUnknown::Number(smelt_value) => *smelt_value, SmeltUnknown::Object(smelt_value) => match smelt_value.get("__smelt_date") { Some(SmeltUnknown::Number(smelt_value)) => smelt_value, _ => f64::NAN }, SmeltUnknown::String(smelt_value) => { let smelt_value = smelt_value.to_string_lossy(); chrono::DateTime::parse_from_rfc3339(&smelt_value).or_else(|_| chrono::DateTime::parse_from_str(smelt_value.rsplit_once(" (").map_or(&smelt_value[..], |(smelt_head, _)| smelt_head), "%a %b %d %Y %H:%M:%S GMT%z")).map(|smelt_date| smelt_date.timestamp_millis() as f64).or_else(|_| chrono::NaiveDateTime::parse_from_str(&smelt_value, "%Y-%m-%dT%H:%M:%S%.f").or_else(|_| chrono::NaiveDateTime::parse_from_str(&smelt_value, "%Y-%m-%dT%H:%M")).or_else(|_| chrono::NaiveDate::parse_from_str(&smelt_value, "%Y/%m/%d").map(|smelt_date| smelt_date.and_hms_opt(0, 0, 0).unwrap_or_default())).map(|smelt_date| { let smelt_local_ms = smelt_date.and_utc().timestamp_millis(); smelt_date_utc_offset_for_local(smelt_local_ms).map_or(f64::NAN, |smelt_offset| (smelt_local_ms - i64::from(smelt_offset) * 1000) as f64) })).or_else(|_| chrono::NaiveDate::parse_from_str(&smelt_value, "%Y-%m-%d").map(|smelt_date| smelt_date.and_hms_opt(0, 0, 0).unwrap_or_default().and_utc().timestamp_millis() as f64)).unwrap_or_else(|_| smelt_value.parse::<f64>().unwrap_or(f64::NAN)) }, SmeltUnknown::Bool(smelt_value) => if *smelt_value { 1.0 } else { 0.0 }, SmeltUnknown::Null => 0.0, SmeltUnknown::Undefined | SmeltUnknown::Symbol(_) | SmeltUnknown::Array(_) | SmeltUnknown::Function(_) | SmeltUnknown::Promise(_) => f64::NAN }) as f64);
+let _smelt_tmp_1: f64 = smelt_time_value((match &value { SmeltUnknown::Number(smelt_value) => *smelt_value, SmeltUnknown::Object(smelt_value) => match smelt_value.get("__smelt_date") { Some(SmeltUnknown::Number(smelt_value)) => smelt_value, _ => f64::NAN }, SmeltUnknown::String(smelt_value) => smelt_date_from_text(smelt_value), SmeltUnknown::Bool(smelt_value) => if *smelt_value { 1.0 } else { 0.0 }, SmeltUnknown::Null => 0.0, SmeltUnknown::Undefined | SmeltUnknown::Symbol(_) | SmeltUnknown::Array(_) | SmeltUnknown::Function(_) | SmeltUnknown::Promise(_) => f64::NAN }) as f64);
 let _smelt_tmp_2: SmeltDate = SmeltDate::new((_smelt_tmp_1) as f64);
 let _smelt_tmp_3: JsString = JsString::from((_smelt_tmp_2).to_iso_string());
 return _smelt_tmp_3;

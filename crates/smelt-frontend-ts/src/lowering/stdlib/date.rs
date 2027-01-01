@@ -62,7 +62,6 @@ impl ModuleBuilder<'_> {
             return true;
         }
         match &expr.kind {
-            ExprKind::DateFromParts { .. } | ExprKind::DateFromValue { .. } => true,
             ExprKind::Local(local) => self.scope.is_date_value(*local),
             ExprKind::TypeAssert {
                 value: asserted_value,
@@ -105,6 +104,9 @@ impl ModuleBuilder<'_> {
             return Ok(None);
         };
         if let Some(expr) = self.date_utc_call(member, call, body)? {
+            return Ok(Some(expr));
+        }
+        if let Some(expr) = self.date_parse_call(member, call, body)? {
             return Ok(Some(expr));
         }
         if let Some(expr) = self.date_member_call(member, call, body)? {
@@ -150,26 +152,13 @@ impl ModuleBuilder<'_> {
         if !self.names_host(object.name.as_str(), "Date") || member.property.name != "UTC" {
             return Ok(None);
         }
-        if !(2..=7).contains(&call.arguments.len()) {
+        if !(1..=7).contains(&call.arguments.len()) {
             return Err(SmeltError::unsupported(
                 self.span(call.span.start, call.span.end),
-                "Date.UTC requires between two and seven numeric arguments",
+                "Date.UTC requires between one and seven numeric arguments",
             ));
         }
-        let mut parts = Vec::with_capacity(call.arguments.len());
-        for argument in &call.arguments {
-            let part = self.argument(argument, body)?;
-            if !matches!(
-                self.ctx.krate.types.get(Self::expr_ty(body, part)),
-                Some(Type::Int | Type::Float)
-            ) {
-                return Err(SmeltError::unsupported(
-                    self.span(argument.span().start, argument.span().end),
-                    "Date.UTC arguments must be numeric",
-                ));
-            }
-            parts.push(part);
-        }
+        let parts = self.date_parts(&call.arguments, body)?;
         let ty = self.ctx.krate.types.intern(Type::Float);
         Ok(Some(body.push_expr(Expr {
             kind: ExprKind::DateFromParts {
@@ -178,6 +167,77 @@ impl ModuleBuilder<'_> {
             },
             ty,
             span: self.span(call.span.start, call.span.end),
+        })))
+    }
+
+    /// The parts of `Date.UTC(..)` and `new Date(y, m, ..)` as numbers, each
+    /// converted by `ToNumber`: a part of a split text that is not there
+    /// (`const [y, m, d] = text.split("-").map(Number)`) is `NaN`.
+    fn date_parts(
+        &mut self,
+        arguments: &[oxc::ast::ast::Argument<'_>],
+        body: &mut Body,
+    ) -> Result<Vec<smelt_hir::ExprId>, SmeltError> {
+        arguments
+            .iter()
+            .map(|argument| {
+                let part = self.argument(argument, body)?;
+                let part = self.number_operand_of_read(part, body);
+                if matches!(
+                    self.ctx.krate.types.get(Self::expr_ty(body, part)),
+                    Some(Type::Int | Type::Float)
+                ) {
+                    return Ok(part);
+                }
+                Err(SmeltError::unsupported(
+                    self.span(argument.span().start, argument.span().end),
+                    "the parts of a Date must be numeric",
+                ))
+            })
+            .collect()
+    }
+
+    /// Lower `Date.parse(text)`: the time value `new Date(text)` holds.
+    fn date_parse_call(
+        &mut self,
+        member: &oxc::ast::ast::StaticMemberExpression<'_>,
+        call: &CallExpression<'_>,
+        body: &mut Body,
+    ) -> Result<Option<smelt_hir::ExprId>, SmeltError> {
+        let Expression::Identifier(object) = &member.object else {
+            return Ok(None);
+        };
+        if !self.names_host(object.name.as_str(), "Date") || member.property.name != "parse" {
+            return Ok(None);
+        }
+        let span = self.span(call.span.start, call.span.end);
+        let [argument] = call.arguments.as_slice() else {
+            return Err(SmeltError::unsupported(
+                span,
+                "Date.parse requires exactly one argument",
+            ));
+        };
+        let text = self.argument(argument, body)?;
+        let text =
+            self.string_conversion_operand(text, argument.span().start, argument.span().end, body);
+        let string = self.ctx.krate.types.intern(Type::String);
+        let value = if Self::expr_ty(body, text) == string {
+            text
+        } else {
+            body.push_expr(Expr {
+                kind: ExprKind::PrimitiveCast {
+                    op: PrimitiveCastOp::ToString,
+                    operand: text,
+                },
+                ty: string,
+                span,
+            })
+        };
+        let ty = self.ctx.krate.types.intern(Type::Float);
+        Ok(Some(body.push_expr(Expr {
+            kind: ExprKind::DateFromValue { value },
+            ty,
+            span,
         })))
     }
 
@@ -305,20 +365,7 @@ impl ModuleBuilder<'_> {
                     "new Date(year, month, ...) supports at most seven numeric arguments",
                 ));
             }
-            let mut parts = Vec::with_capacity(new_expr.arguments.len());
-            for argument in &new_expr.arguments {
-                let part = self.argument(argument, body)?;
-                if !matches!(
-                    self.ctx.krate.types.get(Self::expr_ty(body, part)),
-                    Some(Type::Int | Type::Float)
-                ) {
-                    return Err(SmeltError::unsupported(
-                        self.span(argument.span().start, argument.span().end),
-                        "Date constructor parts must be numeric",
-                    ));
-                }
-                parts.push(part);
-            }
+            let parts = self.date_parts(&new_expr.arguments, body)?;
             let ty = self.ctx.krate.types.intern(Type::Float);
             return Ok(body.push_expr(Expr {
                 kind: ExprKind::DateFromParts {
@@ -467,6 +514,7 @@ impl ModuleBuilder<'_> {
                 ));
             };
             let value = self.argument(argument, body)?;
+            let value = self.number_operand_of_read(value, body);
             let value_ty = Self::expr_ty(body, value);
             let value = if self.is_date_constructor_arg_type(value_ty) {
                 value
@@ -612,7 +660,8 @@ impl ModuleBuilder<'_> {
         let receiver = self.expression(&member.object, body)?;
         let mut values = Vec::with_capacity(call.arguments.len());
         for argument in &call.arguments {
-            let mut value = self.argument(argument, body)?;
+            let value = self.argument(argument, body)?;
+            let mut value = self.number_operand_of_read(value, body);
             let value_ty = Self::expr_ty(body, value);
             let value_is_numeric = matches!(
                 self.ctx.krate.types.get(value_ty),
@@ -755,11 +804,10 @@ impl ModuleBuilder<'_> {
 }
 
 impl ModuleBuilder<'_> {
-    /// `Date.now` read as a value (`const now = Date.now`): a parameterless
-    /// closure running the op the direct `Date.now()` call lowers to, so a call
-    /// through the copy reads the same clock and answers the same integer
-    /// milliseconds. Returns `None` for any other member, or when `Date` is
-    /// shadowed.
+    /// `Date.now` or `Date.parse` read as a value (`const now = Date.now`,
+    /// `days.map(Date.parse)`): a closure running the op the direct call
+    /// lowers to, so a call through the copy answers the same number. Returns
+    /// `None` for any other member, or when `Date` is shadowed.
     pub(in crate::lowering) fn date_static_function_member(
         &mut self,
         member: &oxc::ast::ast::StaticMemberExpression<'_>,
@@ -768,11 +816,29 @@ impl ModuleBuilder<'_> {
         let Expression::Identifier(object) = &member.object else {
             return None;
         };
-        if !self.names_host(object.name.as_str(), "Date") || member.property.name != "now" {
+        if !self.names_host(object.name.as_str(), "Date") {
             return None;
         }
         let span = self.span(member.span.start, member.span.end);
-        let ty = self.ctx.krate.types.intern(Type::Float);
-        Some(self.builtin_nullary_closure_expression(ty, span, outer_body, ExprKind::DateNow))
+        let float = self.ctx.krate.types.intern(Type::Float);
+        match member.property.name.as_str() {
+            "now" => Some(self.builtin_nullary_closure_expression(
+                float,
+                span,
+                outer_body,
+                ExprKind::DateNow,
+            )),
+            "parse" => {
+                let string = self.ctx.krate.types.intern(Type::String);
+                Some(self.builtin_unary_closure_expression(
+                    string,
+                    float,
+                    span,
+                    outer_body,
+                    |value| ExprKind::DateFromValue { value },
+                ))
+            }
+            _ => None,
+        }
     }
 }

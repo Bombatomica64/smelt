@@ -292,6 +292,12 @@ fn has_regexp_origins(demand: &RuntimeDemand) -> bool {
     demand.has(Need::RegexpValues) && demand.has(Need::Unknown)
 }
 
+/// Whether the program reads the text of a date: where it says so, and where an
+/// erased value that may be a text becomes a `Date`.
+fn has_date_text(demand: &RuntimeDemand) -> bool {
+    demand.has(Need::DateText) || (demand.has(Need::Date) && demand.has(Need::Unknown))
+}
+
 /// Answers a flag named by a runtime marker from a closed `demand` and the
 /// program's other `facts`, or `None` for a name nothing answers.
 pub(crate) fn flag_for(demand: &RuntimeDemand, facts: ProgramFacts, name: &str) -> Option<bool> {
@@ -329,6 +335,10 @@ pub(crate) fn flag_for(demand: &RuntimeDemand, facts: ProgramFacts, name: &str) 
         "erased_callable" => {
             Some(demand.has(Need::ErasedCallable) || demand.has(Need::ArgumentAliases))
         }
+        // An erased text made a date is read by the same reader.
+        "date_text" => Some(has_date_text(demand)),
+        "date_local_time" => Some(demand.has(Need::DateLocalTime) || has_date_text(demand)),
+        "date_days" => Some(demand.has(Need::DateFromParts) || has_date_text(demand)),
         // Timers and `Date.now()` share one clock.
         "virtual_clock" => Some(demand.has(Need::Timers) || demand.has(Need::DateNow)),
         "crypto_any" => Some(
@@ -490,7 +500,6 @@ fn need_of_flag(name: &str) -> Option<Need> {
         "date_now" => Need::DateNow,
         "function_names" => Need::FunctionNames,
         "date_timezone_offset" => Need::DateTimezoneOffset,
-        "date_local_time" => Need::DateLocalTime,
         "date_timezone_context" => Need::DateTimezoneContext,
         "date_local_string" => Need::DateLocalString,
         "object_integrity" => Need::ObjectIntegrity,

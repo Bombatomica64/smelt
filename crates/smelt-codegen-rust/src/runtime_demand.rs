@@ -169,6 +169,8 @@ declare_needs! {
     CallableHandleOf,
     /// `new Date(y, m, ..)` and `Date.UTC` (`smelt_date_from_parts`).
     DateFromParts,
+    /// The text of a date read as a time value (`smelt_date_from_text`).
+    DateText,
     /// A time value read as a number (`smelt_time_value`).
     TimeValue,
     /// A member the program gives to the prototype object of a built-in.
@@ -1535,6 +1537,7 @@ pub(crate) const EMITTED_NEEDS: &[Need] = &[
     Need::CallableHandleRead,
     Need::CallableHandleOf,
     Need::DateFromParts,
+    Need::DateText,
     Need::TimeValue,
 ];
 

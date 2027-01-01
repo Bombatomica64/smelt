@@ -1403,6 +1403,27 @@ mod host_family {
         assert!(SmeltDate::new(9e15).get_time().is_nan(), "past the range clips to NaN");
     }
 
+    /// The texts of a date whose answer depends on no time zone, as V8 reads them.
+    #[test]
+    fn date_texts_are_read_as_v8_reads_them() {
+        for (text, time) in [
+            ("2026", 1_767_225_600_000.0),
+            ("2026-05", 1_777_593_600_000.0),
+            ("2026-02-30", 1_772_409_600_000.0),
+            ("20 May 2026 10:00:00 GMT", 1_779_271_200_000.0),
+            ("2026-05-20T24:00Z", 1_779_321_600_000.0),
+            ("2026-05-20T10:00:00.1239+02:00", 1_779_264_000_123.0),
+            ("+275760-09-13", 8.64e15),
+            ("-271821-04-20", -8.64e15),
+            ("2026-05-20\0 and more", 1_779_235_200_000.0),
+        ] {
+            assert_eq!(smelt_date_from_text(JsString::from(text)), time, "{text:?}");
+        }
+        for text in ["", "abc", "-000000", "2026-05-20T10", "2026-05-20T24:01Z", "+275760-09-13T00:00:00.001Z", "20 May 2026 10:00 CEST"] {
+            assert!(smelt_date_from_text(JsString::from(text)).is_nan(), "{text:?} is no date");
+        }
+    }
+
     /// A setter through `DateLike` writes the date an erased value holds: the
     /// `Date` it was made from, or the marker record of a `Date` subclass.
     #[test]
