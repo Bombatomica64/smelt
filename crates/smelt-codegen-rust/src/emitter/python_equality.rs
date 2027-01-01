@@ -340,7 +340,10 @@ impl FunctionEmitter<'_> {
                     match object_equality(self.mir, is_handle, left_kind, right_kind) {
                         ObjectEquality::Never => Some(ContainerEquality::Never),
                         ObjectEquality::SameObject => Some(ContainerEquality::SameObject),
-                        ObjectEquality::Asks => Some(ContainerEquality::Objects),
+                        // What a type parameter stands for need not be a Python value.
+                        ObjectEquality::Asks => (!self.holds_type_param(left)
+                            && !self.holds_type_param(right))
+                        .then_some(ContainerEquality::Objects),
                     }
                 }
             }

@@ -353,11 +353,8 @@ impl ModuleBuilder<'_> {
         &mut self,
         annotation: &TSType<'_>,
     ) -> Result<smelt_hir::TypeId, SmeltError> {
-        if matches!(annotation, TSType::TSVoidKeyword(_))
-            && self
-                .ts_facts
-                .is_some_and(smelt_ts_model::TsTypeFacts::reads_void_results)
-        {
+        // Asked of the program, since a library's declarations have no facts of their own.
+        if matches!(annotation, TSType::TSVoidKeyword(_)) && self.ctx.reads_void_results {
             return Ok(self.erase(smelt_hir::erasure::ErasureReason::SourceUnknown));
         }
         self.ts_type_to_hir(annotation)

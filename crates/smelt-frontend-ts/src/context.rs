@@ -592,6 +592,9 @@ pub struct HirCtx {
     /// (`crate::program_facts`, decision F), decided once over every module before
     /// any is lowered ([`Self::decide_own_method_fields`]).
     own_method_fields: crate::OwnMethodFields,
+    /// Whether the program reads what a `void` function answers
+    /// (`TsTypeFacts::reads_void_results`), for the modules lowered without facts.
+    pub(crate) reads_void_results: bool,
     /// The abstract members subclasses answer another way than they are
     /// declared, decided with [`Self::own_method_fields`].
     abstract_members: crate::AbstractMembers,
@@ -1084,6 +1087,7 @@ impl HirCtx {
             exported_literals: crate::lowering::ExportedLiterals::default(),
             record_reads: RecordReadFacts::default(),
             own_method_fields: crate::OwnMethodFields::default(),
+            reads_void_results: false,
             abstract_members: crate::AbstractMembers::default(),
             private_names: crate::PrivateNames::default(),
             class_objects: crate::ClassObjects::default(),
@@ -1215,13 +1219,16 @@ impl HirCtx {
     /// Decides, over every TypeScript `(path, source)` of the crate, which
     /// arrow-valued class fields lower as methods (decision F of
     /// `docs/design/decisions-2026-12.md`), and which property names the
-    /// program observes, for the type-only brands of decision G. Without
+    /// program observes, for the type-only brands of decision G. Notes too whether
+    /// the program reads what a `void` function answers. Without
     /// checker facts no field and no brand qualifies.
     pub fn decide_own_method_fields(
         &mut self,
         sources: &[(&str, &str)],
         facts: Option<&smelt_ts_model::TsTypeFacts>,
     ) {
+        self.reads_void_results =
+            facts.is_some_and(smelt_ts_model::TsTypeFacts::reads_void_results);
         self.own_method_fields = crate::analyze_own_method_fields(sources, facts);
         self.abstract_members = crate::analyze_abstract_members(sources, facts);
         self.private_names = crate::analyze_private_names(sources, facts);
