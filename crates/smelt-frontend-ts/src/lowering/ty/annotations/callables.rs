@@ -2,6 +2,7 @@
 //! predicate return types of type guards.
 
 use crate::SmeltError;
+use crate::context::VoidAnswers;
 use crate::lowering::ModuleBuilder;
 use oxc::ast::ast::TSType;
 use smelt_hir::{FunctionType, Type};
@@ -354,7 +355,9 @@ impl ModuleBuilder<'_> {
         annotation: &TSType<'_>,
     ) -> Result<smelt_hir::TypeId, SmeltError> {
         // Asked of the program, since a library's declarations have no facts of their own.
-        if matches!(annotation, TSType::TSVoidKeyword(_)) && self.ctx.reads_void_results {
+        if matches!(annotation, TSType::TSVoidKeyword(_))
+            && self.ctx.void_answers == VoidAnswers::Read
+        {
             return Ok(self.erase(smelt_hir::erasure::ErasureReason::SourceUnknown));
         }
         self.ts_type_to_hir(annotation)
