@@ -1500,8 +1500,9 @@ impl<'p> Search<'_, 'p> {
         for &maker in &self.untold {
             self.write_refused(&mut written, maker, |name| {
                 format!(
-                    "`{name}` may be given a class that such a function makes, through a value \
-                     nothing is known of, so the number of its classes is not known; Rust needs \
+                    "`{name}` may be given the class it makes, through a value nothing is known \
+                     of (`{name}` -> its class -> that value -> `{name}`), so the number of its \
+                     classes is known only when it runs; Rust needs \
                      each of them written"
                 )
             });

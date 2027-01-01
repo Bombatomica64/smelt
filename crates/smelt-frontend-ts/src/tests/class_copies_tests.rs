@@ -61,8 +61,8 @@ export const made = new (Tagged(held.keep(Tagged(First))))().v;
     ensure!(
         errors.iter().any(|error| error
             .message
-            .contains("through a value nothing is known of")),
-        "the reason is not said: {errors:?}"
+            .contains("(`Tagged` -> its class -> that value -> `Tagged`)")),
+        "the cycle is not named: {errors:?}"
     );
     Ok(())
 }
