@@ -25,6 +25,29 @@ fn files_in(root: &Path) -> TestResult<Files> {
     Ok(files)
 }
 
+/// Writes the project `sources`, and its manifest with the lines `settings` under
+/// `[sources]` and `output` under `[output]`.
+fn write_project(
+    project: &Path,
+    sources: &[(&str, &str)],
+    settings: &str,
+    output: &str,
+) -> TestResult {
+    for (path, text) in sources {
+        let file = project.join(path);
+        fs::create_dir_all(file.parent().unwrap_or(project))?;
+        fs::write(file, text)?;
+    }
+    fs::write(
+        project.join("Smelt.toml"),
+        format!(
+            "[project]\nname = \"placed\"\nversion = \"0.1.0\"\n\n[sources]\n{settings}\n\n\
+             [output]\ntarget = \"./dist\"\nbuild = false\n{output}\n"
+        ),
+    )?;
+    Ok(())
+}
+
 /// Builds the project `sources` in two folders of another name and depth, and
 /// returns what it wrote: once from inside, once with the whole path of its
 /// manifest. `../shared/` is beside the project.
@@ -32,23 +55,11 @@ fn built_anywhere(sources: &[(&str, &str)], settings: &str) -> TestResult<Files>
     let temp = TempProject::new()?;
     let build = |folder: &str, from_inside: bool| -> TestResult<Files> {
         let project = temp.path().join(folder);
-        for (path, text) in sources {
-            let file = project.join(path);
-            fs::create_dir_all(file.parent().unwrap_or(&project))?;
-            fs::write(file, text)?;
-        }
-        let manifest = project.join("Smelt.toml");
-        fs::write(
-            &manifest,
-            format!(
-                "[project]\nname = \"placed\"\nversion = \"0.1.0\"\n\n[sources]\n{settings}\n\n\
-                 [output]\ntarget = \"./dist\"\nbuild = false\n"
-            ),
-        )?;
+        write_project(&project, sources, settings, "")?;
         if from_inside {
             smelt_in(&project, &["build"])?;
         } else {
-            let manifest = manifest.to_string_lossy();
+            let manifest = project.join("Smelt.toml").display().to_string();
             smelt_in(temp.path(), &["--manifest-path", &manifest, "build"])?;
         }
         files_in(&project.join("dist"))
@@ -83,32 +94,36 @@ fn ensure_sources(files: &Files, sources: &[&str]) -> TestResult {
     ensure_eq(&named, &sources.to_vec(), "the sources the modules name")
 }
 
-#[test]
-fn a_typescript_project_builds_the_same_in_any_folder() -> TestResult {
-    let files = built_anywhere(
-        &[
-            (
-                "src/main.ts",
-                "import { area } from './shapes/square';\nimport { twice } from '../../shared/twice';\n\
+/// Two modules, a test file and a module outside the project.
+const TYPESCRIPT: &[(&str, &str)] = &[
+    (
+        "src/main.ts",
+        "import { area } from './shapes/square';\nimport { twice } from '../../shared/twice';\n\
                  function show(side: number): string { return `${twice(area(side))}`; }\n\
                  console.log(show(3));\n",
-            ),
-            (
-                "src/shapes/square.ts",
-                "export function area(side: number): number {\n  if (side < 0) throw new RangeError('side');\n  return side * side;\n}\n",
-            ),
-            (
-                "src/shapes/square.spec.ts",
-                "import { expect, test } from 'vitest';\nimport { area } from './square';\n\
+    ),
+    (
+        "src/shapes/square.ts",
+        "export function area(side: number): number {\n  if (side < 0) throw new RangeError('side');\n  return side * side;\n}\n",
+    ),
+    (
+        "src/shapes/square.spec.ts",
+        "import { expect, test } from 'vitest';\nimport { area } from './square';\n\
                  test('area', () => { expect(area(2)).toBe(4); });\n",
-            ),
-            (
-                "../shared/twice.ts",
-                "export function twice(value: any): number { return value * 2; }\n",
-            ),
-        ],
-        "entries = [\"src/main.ts\"]\nroots = [\"src\"]\ntest-globs = [\"**/*.spec.ts\"]",
-    )?;
+    ),
+    (
+        "../shared/twice.ts",
+        "export function twice(value: any): number { return value * 2; }\n",
+    ),
+];
+
+/// The `[sources]` of [`TYPESCRIPT`].
+const TYPESCRIPT_SETTINGS: &str =
+    "entries = [\"src/main.ts\"]\nroots = [\"src\"]\ntest-globs = [\"**/*.spec.ts\"]";
+
+#[test]
+fn a_typescript_project_builds_the_same_in_any_folder() -> TestResult {
+    let files = built_anywhere(TYPESCRIPT, TYPESCRIPT_SETTINGS)?;
     ensure_sources(
         &files,
         &[
@@ -150,5 +165,73 @@ fn a_python_project_builds_the_same_in_any_folder() -> TestResult {
     ensure_sources(
         &files,
         &["src/main.py", "src/names.py", "src/shapes/square.py"],
+    )
+}
+
+/// `[output] source-comments`, and `--source-comments` over it: without the comment
+/// nothing else changes, and a report that needs it says so.
+#[test]
+fn the_source_comment_can_be_left_out() -> TestResult {
+    let temp = TempProject::new()?;
+    let project = temp.path().join("app");
+    let build = |output: &str, arguments: &[&str]| -> TestResult<Files> {
+        write_project(&project, TYPESCRIPT, TYPESCRIPT_SETTINGS, output)?;
+        smelt_in(&project, &[&["build"][..], arguments].concat())?;
+        files_in(&project.join("dist"))
+    };
+    let report = |arguments: &[&str]| {
+        let command = ["smelt-unknown-report", "dist", "--format", "json"];
+        smelt_in(&project, &[&command[..], arguments].concat())
+    };
+
+    let named = build("", &[])?;
+    let occurrences = |text: &str| -> TestResult<serde_json::Value> {
+        let counts: serde_json::Value = serde_json::from_str(text)?;
+        Ok(counts.get("category_totals").ok_or("no totals")?.clone())
+    };
+    let counted = occurrences(&report(&[])?)?;
+    ensure(
+        named
+            .values()
+            .any(|text| text.contains("\n// source: src/main.ts\n")),
+        "the comment is written unless a setting says otherwise",
+    )?;
+    ensure_eq(
+        &build("source-comments = false", &["--source-comments", "true"])?,
+        &named,
+        "the command line decides before the manifest",
+    )?;
+
+    let without = named
+        .iter()
+        .map(|(name, text)| {
+            let kept = text
+                .split_inclusive('\n')
+                .filter(|line| !line.starts_with("// source: "))
+                .collect::<String>();
+            (name.clone(), kept)
+        })
+        .collect::<Files>();
+    ensure_eq(
+        &build("", &["--source-comments", "false"])?,
+        &without,
+        "left out on the command line",
+    )?;
+    ensure_eq(
+        &build("source-comments = false", &[])?,
+        &without,
+        "left out in the manifest",
+    )?;
+    ensure_eq(
+        &occurrences(&report(&[])?)?,
+        &counted,
+        "the report still knows a module from the runtime",
+    )?;
+    let refused = report(&["--group", "all=src"])
+        .err()
+        .map(|error| error.to_string());
+    ensure(
+        refused.is_some_and(|error| error.contains("--source-comments true")),
+        "counts by source need the comment",
     )
 }

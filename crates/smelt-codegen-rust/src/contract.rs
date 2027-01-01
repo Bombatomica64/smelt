@@ -6,7 +6,7 @@
 pub use smelt_stdlib::PRELUDE_END_MARKER;
 
 /// Header line that opens every generated module file, followed by the path of
-/// the source file the module lowers.
+/// the source file the module lowers, unless `EmitOptions::source_comments` is off.
 ///
 /// It is the path `emit_crate_with_modules` is given, which `smelt build` spells
 /// from the folder of `Smelt.toml`.

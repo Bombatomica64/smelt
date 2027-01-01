@@ -139,6 +139,7 @@ pub(crate) fn build_rust_crate_with_erasure(
                 .with_allocator(codegen_allocator(config.rust_allocator()))
                 .with_release_profile(codegen_release_profile(config.rust_release_profile()))
                 .with_avx2(config.rust_avx2())
+                .with_source_comments(config.source_comments())
                 .with_package(generated_package(config))
                 .with_dependencies(config.rust_dependencies()),
         )
