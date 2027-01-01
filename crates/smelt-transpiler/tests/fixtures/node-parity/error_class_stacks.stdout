@@ -1,0 +1,21 @@
+3 true false
+true 5 false
+Sub: s Base: b own stack Gotten: g Fielded: f
+Sub: s redeclared
+Sub: t name,code
+undefined true
+undefined false
+Named: m
+Named: m
+true
+d RangeError: d
+RangeError: clone
+Error: a Error: a Error: a
+{ name: 'Again', stack: 'Named: m' }
+Gotten Gotten: m Gotten: m
+Gotten Gotten: m
+Gotten
+W W: w name 0
+Gotten t true
+Sub: async false
+AggregateError: All promises were rejected 1

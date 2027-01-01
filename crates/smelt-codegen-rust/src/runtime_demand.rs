@@ -1052,6 +1052,7 @@ const REQUIRES: &[(Need, &[Need])] = &[
     (Need::PanicRaise, &[Need::PanicRoute]),
     (Need::AbsentRead, &[Need::PanicRaise]),
     (Need::Unknown, &[Need::ErrorStack]),
+    (Need::ErrorStack, &[Need::JsString]),
     (Need::Accessors, &[Need::PanicRaise]),
     (Need::MethodCheck, &[Need::Unknown]),
     (Need::ClaimedRead, &[Need::Unknown]),
@@ -1516,7 +1517,6 @@ pub(crate) const EMITTED_NEEDS: &[Need] = &[
     Need::UnionArmExcluded,
     Need::RecordViews,
     Need::AbsentRead,
-    Need::ErrorStack,
     Need::BuiltinRecord,
     Need::PanicRaise,
     Need::PanicRoute,
@@ -2307,6 +2307,14 @@ impl RuntimeDemand {
         // `instanceof` need the class-value runtime.
         if mir.classes.iter().any(|class| class.statics_of.is_some()) {
             self.add(Need::EvaluationClasses);
+        }
+        // The constructor of an error class writes the `stack` (`emitter::errors`).
+        let has_stack = |class: &smelt_mir::MirClass| {
+            (class.fields.iter()).any(|field| mir.symbols.get(field.name) == Some("stack"))
+                && smelt_mir::presence::has_built_in_base(mir, class)
+        };
+        if mir.classes.iter().any(has_stack) {
+            self.add(Need::ErrorStack);
         }
         if mir
             .classes

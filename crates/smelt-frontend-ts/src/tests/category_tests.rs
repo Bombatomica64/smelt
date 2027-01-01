@@ -1432,12 +1432,16 @@ fn error_options_constructor_retains_cause_and_aggregate_errors() -> Result<(), 
 /// Options that are no literal are read for their `cause`; before, they were refused.
 #[test]
 fn error_options_may_be_any_value() -> Result<(), String> {
-    ensure_eq!(
-        made_error_names(
-            ts!("const opts = { cause: 'root' }; const e = new Error('boom', opts);"),
-            "Error"
-        )?,
-        ["cause"]
+    let mut ctx = HirCtx::new();
+    let module_id = lower_ok(
+        ts!("const opts = { cause: 'root' }; const e = new Error('boom', opts);"),
+        &mut ctx,
+    )?;
+    let body = module_body(&ctx, module(&ctx, module_id)?)?;
+    let asks = |expr: &smelt_hir::Expr| matches!(&expr.kind, ExprKind::ErrorNew { names, options: Some(_), .. } if names.is_empty());
+    ensure!(
+        body.exprs.iter().any(asks),
+        "the error does not ask its options for a cause"
     );
     Ok(())
 }

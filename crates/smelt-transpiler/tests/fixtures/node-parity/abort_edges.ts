@@ -25,6 +25,13 @@ d.signal.onabort = () => { order.push("replaced"); }; d.signal.onabort = (event)
 d.signal.addEventListener("abort", () => { order.push("last"); });
 d.abort(); console.log(order.join());
 const off = new AbortController(); off.signal.onabort = () => console.log("never"); off.signal.onabort = null; off.abort();
+// An event of that name tells the listeners and aborts nothing.
+const told = new AbortController(); let heard = 0;
+told.signal.addEventListener("abort", () => { heard += 1; });
+const events: Event[] = []; const teller = new AbortController();
+teller.signal.addEventListener("abort", (event) => { events.push(event); }); teller.abort();
+told.signal.dispatchEvent(events[0]); console.log(heard, told.signal.aborted);
+told.abort(); console.log(heard, told.signal.aborted);
 // Requests follow their signal.
 const source = new AbortController();
 const request = new Request("http://a.test/", { signal: source.signal });

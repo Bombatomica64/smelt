@@ -116,8 +116,6 @@ impl FunctionEmitter<'_> {
         } else {
             ("is_empty", "")
         };
-        self.context
-            .note_emitted_need(crate::runtime_demand::Need::ErrorStack);
         out.push_str(&format!(
             "    if {}.{unwritten}() {{ let smelt_stack = smelt_error_stack(&{}, &{}); {} = {wrap}(smelt_stack); }}\n",
             held.tight(),
