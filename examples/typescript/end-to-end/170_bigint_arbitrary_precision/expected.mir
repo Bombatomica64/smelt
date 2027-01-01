@@ -491,9 +491,8 @@ closure ClosureId(0) -> Float
     %1 param b: BigInt
     %2 temp: Bool
     %3 temp: Float
-    %4 temp: Float
-    %5 temp: Bool
-    %6 temp: Float
+    %4 temp: Bool
+    %5 temp: Float
   bb0:
     %2 = copy %0 < copy %1
     switch move %2 ? bb1 : bb2
@@ -501,16 +500,16 @@ closure ClosureId(0) -> Float
     %3 = -1.0
     goto bb6
   bb2:
-    %5 = move %0 > move %1
-    switch move %5 ? bb3 : bb4
+    %4 = move %0 > move %1
+    switch move %4 ? bb3 : bb4
   bb3:
-    %6 = 1.0
+    %5 = 1.0
     goto bb5
   bb4:
-    %6 = 0.0
+    %5 = 0.0
     goto bb5
   bb5:
-    %3 = move %6
+    %3 = move %5
     goto bb6
   bb6:
     return move %3

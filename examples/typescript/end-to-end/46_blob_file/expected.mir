@@ -37,57 +37,56 @@ async fn main (FuncId(0)) -> None throws
     %34 temp: String
     %35 temp: Bool
     %36 temp: None
-    %37 temp: Float
-    %38 temp: Blob
-    %39 temp: Float
-    %40 temp: None
-    %41 temp: Blob
-    %42 temp: String
-    %43 temp: None
-    %44 temp: Blob
-    %45 temp: Float
-    %46 temp: None
-    %47 temp: List<String>
-    %48 temp: Blob
-    %49 temp: List<Blob>
-    %50 temp: Blob
-    %51 temp: Float
-    %52 temp: None
-    %53 temp: String
-    %54 temp: None
-    %55 temp: Future<String>
-    %56 temp: String
-    %57 temp: None
-    %58 temp: Future<String>
-    %59 temp: String
-    %60 temp: None
-    %61 temp: Future<String>
-    %62 temp: String
-    %63 temp: None
-    %64 temp: Future<ArrayBuffer>
-    %65 temp: ArrayBuffer
-    %66 temp: Float
-    %67 temp: None
-    %68 temp: Future<Uint8Array>
-    %69 temp: Uint8Array
-    %70 temp: Float
-    %71 temp: None
-    %72 temp: List<String>
-    %73 temp: Blob
-    %74 temp: Float
-    %75 temp: String
-    %76 temp: Future<String>
-    %77 temp: String
-    %78 temp: None
-    %79 temp: List<String>
-    %80 temp: Blob
-    %81 temp: Float
-    %82 temp: None
-    %83 temp: Future<String>
-    %84 temp: String
-    %85 temp: None
-    %86 temp: Future<None>
-    %87 temp: None
+    %37 temp: Blob
+    %38 temp: Float
+    %39 temp: None
+    %40 temp: Blob
+    %41 temp: String
+    %42 temp: None
+    %43 temp: Blob
+    %44 temp: Float
+    %45 temp: None
+    %46 temp: List<String>
+    %47 temp: Blob
+    %48 temp: List<Blob>
+    %49 temp: Blob
+    %50 temp: Float
+    %51 temp: None
+    %52 temp: String
+    %53 temp: None
+    %54 temp: Future<String>
+    %55 temp: String
+    %56 temp: None
+    %57 temp: Future<String>
+    %58 temp: String
+    %59 temp: None
+    %60 temp: Future<String>
+    %61 temp: String
+    %62 temp: None
+    %63 temp: Future<ArrayBuffer>
+    %64 temp: ArrayBuffer
+    %65 temp: Float
+    %66 temp: None
+    %67 temp: Future<Uint8Array>
+    %68 temp: Uint8Array
+    %69 temp: Float
+    %70 temp: None
+    %71 temp: List<String>
+    %72 temp: Blob
+    %73 temp: Float
+    %74 temp: String
+    %75 temp: Future<String>
+    %76 temp: String
+    %77 temp: None
+    %78 temp: List<String>
+    %79 temp: Blob
+    %80 temp: Float
+    %81 temp: None
+    %82 temp: Future<String>
+    %83 temp: String
+    %84 temp: None
+    %85 temp: Future<None>
+    %86 temp: None
   bb0:
     %8 = ["hello, ", "world"]
     %0 = blob_from_parts move %8, "text/plain", none, none
@@ -129,69 +128,68 @@ async fn main (FuncId(0)) -> None throws
     %35 = instanceof copy %2, class1
     %36 = call @console_log(move %33, move %34, move %35) -> bb11
   bb11:
-    %37 = -5.0
-    %3 = blob_slice copy %0 move %37
-    %39 = blob_size move %3
-    %40 = call @console_log(move %39) -> bb12
+    %3 = blob_slice copy %0 -5.0
+    %38 = blob_size move %3
+    %39 = call @console_log(move %38) -> bb12
   bb12:
     %4 = blob_slice copy %0 0.0, 5.0, "text/html"
-    %42 = blob_type move %4
-    %43 = call @console_log(move %42) -> bb13
+    %41 = blob_type move %4
+    %42 = call @console_log(move %41) -> bb13
   bb13:
-    %44 = blob_slice copy %0 9.0, 2.0
-    %45 = blob_size move %44
-    %46 = call @console_log(move %45) -> bb14
+    %43 = blob_slice copy %0 9.0, 2.0
+    %44 = blob_size move %43
+    %45 = call @console_log(move %44) -> bb14
   bb14:
-    %47 = ["!"]
-    %48 = blob_from_parts move %47, "", none, none
-    %49 = [copy %0, move %48]
-    %5 = blob_from_parts move %49, "", none, none
-    %51 = blob_size copy %5
-    %52 = call @console_log(move %51) -> bb15
+    %46 = ["!"]
+    %47 = blob_from_parts move %46, "", none, none
+    %48 = [copy %0, move %47]
+    %5 = blob_from_parts move %48, "", none, none
+    %50 = blob_size copy %5
+    %51 = call @console_log(move %50) -> bb15
   bb15:
-    %53 = blob_type copy %5
-    %54 = call @console_log(move %53) -> bb16
+    %52 = blob_type copy %5
+    %53 = call @console_log(move %52) -> bb16
   bb16:
-    %55 = blob_text copy %0
-    %56 = await move %55
-    %57 = call @console_log(move %56) -> bb17
+    %54 = blob_text copy %0
+    %55 = await move %54
+    %56 = call @console_log(move %55) -> bb17
   bb17:
-    %58 = blob_text move %2
-    %59 = await move %58
-    %60 = call @console_log(move %59) -> bb18
+    %57 = blob_text move %2
+    %58 = await move %57
+    %59 = call @console_log(move %58) -> bb18
   bb18:
-    %61 = blob_text move %5
-    %62 = await move %61
-    %63 = call @console_log(move %62) -> bb19
+    %60 = blob_text move %5
+    %61 = await move %60
+    %62 = call @console_log(move %61) -> bb19
   bb19:
-    %64 = blob_array_buffer move %0
-    %65 = await move %64
-    %66 = byte_array_byte_length move %65
-    %67 = call @console_log(move %66) -> bb20
+    %63 = blob_array_buffer move %0
+    %64 = await move %63
+    %65 = byte_array_byte_length move %64
+    %66 = call @console_log(move %65) -> bb20
   bb20:
-    %68 = blob_bytes move %1
-    %69 = await move %68
-    %70 = byte_array_length move %69
-    %71 = call @console_log(move %70) -> bb21
+    %67 = blob_bytes move %1
+    %68 = await move %67
+    %69 = byte_array_length move %68
+    %70 = call @console_log(move %69) -> bb21
   bb21:
-    %72 = []
-    %6 = blob_from_parts move %72, "", none, none
-    %74 = blob_size copy %6
-    %75 = blob_type copy %6
-    %76 = blob_text move %6
-    %77 = await move %76
-    %78 = call @console_log(move %74, move %75, move %77) -> bb22
+    %71 = []
+    %6 = blob_from_parts move %71, "", none, none
+    %73 = blob_size copy %6
+    %74 = blob_type copy %6
+    %75 = blob_text move %6
+    %76 = await move %75
+    %77 = call @console_log(move %73, move %74, move %76) -> bb22
   bb22:
-    %79 = ["héllo 😀"]
-    %7 = blob_from_parts move %79, "", none, none
-    %81 = blob_size copy %7
-    %82 = call @console_log(move %81) -> bb23
+    %78 = ["héllo 😀"]
+    %7 = blob_from_parts move %78, "", none, none
+    %80 = blob_size copy %7
+    %81 = call @console_log(move %80) -> bb23
   bb23:
-    %83 = blob_text move %7
-    %84 = await move %83
-    %85 = call @console_log(move %84) -> bb24
+    %82 = blob_text move %7
+    %83 = await move %82
+    %84 = call @console_log(move %83) -> bb24
   bb24:
-    %86 = async_exit_drain()
-    %87 = await move %86
+    %85 = async_exit_drain()
+    %86 = await move %85
     return undefined
 
