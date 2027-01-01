@@ -803,6 +803,8 @@ const REQUIRES: &[(Need, &[Need])] = &[
     (Need::ListOrder, &[Need::SmeltList]),
     // The key index hashes with the record store's hasher.
     (Need::JsKeyed, &[Need::ObjectIds, Need::Record]),
+    // A `Counter`, a `defaultdict` and an `OrderedDict` find a key as a dict does.
+    (Need::PyCollections, &[Need::JsKeyed]),
     (Need::OptionalKeys, &[Need::JsKeyed]),
     // `smelt_js_string_to_number` trims and checks a `JsStr`, then converts
     // through the `&str` rule.
@@ -1805,6 +1807,9 @@ impl RuntimeDemand {
         {
             demand.add(Need::JsKeyed);
             demand.add(Need::SmeltList);
+        }
+        for ty in crate::class_keys::keyed(mir).types {
+            demand.function_keys(mir, ty);
         }
         if crate::class_keys::hashes_dynamic_values(mir) {
             demand.add(Need::PyObjectHash);

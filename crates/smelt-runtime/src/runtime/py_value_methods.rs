@@ -432,9 +432,9 @@ impl<K: SmeltPyTyped + SmeltKey, V: SmeltPyTyped> SmeltPyMapping<K, V> for Smelt
 }
 // @smelt:end
 // @smelt:if py_collections
-//~ The three mappings of `collections` are one shared `IndexMap` each.
-type SmeltPyShared<K, V> = ::std::rc::Rc<::std::cell::RefCell<::indexmap::IndexMap<K, V>>>;
-impl<K: SmeltPyTyped + Eq + ::std::hash::Hash, V: SmeltPyTyped> SmeltPyMapping<K, V> for SmeltPyShared<K, V> {
+//~ The three mappings of `collections` are one shared `SmeltPyKeyed` each.
+type SmeltPyShared<K, V> = ::std::rc::Rc<::std::cell::RefCell<SmeltPyKeyed<K, V>>>;
+impl<K: SmeltPyTyped + SmeltKey, V: SmeltPyTyped> SmeltPyMapping<K, V> for SmeltPyShared<K, V> {
     fn read(&self, key: &K) -> Option<V> { self.borrow().get(key).cloned() }
     fn put(&self, key: K, value: V) { self.borrow_mut().insert(key, value); }
     fn take(&self, key: &K) -> Option<V> { self.borrow_mut().shift_remove(key) }
@@ -443,7 +443,7 @@ impl<K: SmeltPyTyped + Eq + ::std::hash::Hash, V: SmeltPyTyped> SmeltPyMapping<K
     fn remove_all(&self) { self.borrow_mut().clear(); }
 }
 //~ Through its own operations, which count the changes a loop asks for.
-impl<K: SmeltPyTyped + Eq + ::std::hash::Hash, V: SmeltPyTyped> SmeltPyMapping<K, V> for SmeltPyOrderedDict<K, V> {
+impl<K: SmeltPyTyped + SmeltKey, V: SmeltPyTyped> SmeltPyMapping<K, V> for SmeltPyOrderedDict<K, V> {
     fn read(&self, key: &K) -> Option<V> { self.get(key) }
     fn put(&self, key: K, value: V) { self.set(key, value); }
     fn take(&self, key: &K) -> Option<V> { self.change(|store| store.shift_remove(key)) }
@@ -616,7 +616,7 @@ fn smelt_py_dict_method<K: SmeltPyTyped, V: SmeltPyTyped, D: SmeltPyMapping<K, V
 
 // @smelt:if py_collections
 /// The methods of a `Counter`: `update` counts, and a missing key is read as 0.
-fn smelt_py_counter_method<K: SmeltPyTyped + Eq + ::std::hash::Hash>(counter: &SmeltPyCounter<K>, call: &SmeltPyArguments<'_>) -> SmeltPyAnswer {
+fn smelt_py_counter_method<K: SmeltPyTyped + SmeltKey>(counter: &SmeltPyCounter<K>, call: &SmeltPyArguments<'_>) -> SmeltPyAnswer {
     //~ `Counter` writes these two in Python.
     match call.method {
         "update" => call.bound(&SmeltPyCallShape { callee: "Counter.update", parameters: &[("self", false), ("iterable", true)], positional_only: 2, positional: 2, takes_items: false, takes_names: true, is_plain_class: false })?,
@@ -782,7 +782,7 @@ fn smelt_py_deque_method<T: SmeltPyTyped + PartialEq>(deque: &SmeltPyDeque<T>, c
 // @smelt:end
 
 // @smelt:if py_collections
-fn smelt_py_ordered_method<K: SmeltPyTyped + Eq + ::std::hash::Hash, V: SmeltPyTyped>(dict: &SmeltPyOrderedDict<K, V>, call: &SmeltPyArguments<'_>) -> SmeltPyAnswer {
+fn smelt_py_ordered_method<K: SmeltPyTyped + SmeltKey, V: SmeltPyTyped>(dict: &SmeltPyOrderedDict<K, V>, call: &SmeltPyArguments<'_>) -> SmeltPyAnswer {
     match call.method {
         // @smelt:if iterator_result
         "__iter__" => Ok(Some(smelt_py_ordered_steps(dict).into_py_value())),

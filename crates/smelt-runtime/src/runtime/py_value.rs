@@ -1219,7 +1219,7 @@ fn smelt_py_dynamic_entries<'a, K: SmeltPyTyped, V: SmeltPyTyped>(entries: impl 
     SmeltPyParts::Dict(entries.map(|(key, value)| (key.clone().into_py_value(), value.clone().into_py_value())).collect())
 }
 
-impl<K: SmeltPyTyped + Eq + ::std::hash::Hash> SmeltPyTyped for SmeltPyCounter<K> {
+impl<K: SmeltPyTyped + SmeltKey> SmeltPyTyped for SmeltPyCounter<K> {
     fn is_builtin(&self, builtin: SmeltPyBuiltin) -> bool { matches!(builtin, SmeltPyBuiltin::Dict) }
     fn py_type_name() -> &'static str { "Counter" }
     fn into_py_value(self) -> SmeltPyValue { SmeltPyValue::container(SmeltPyContainer {
@@ -1243,7 +1243,7 @@ impl<K: SmeltPyTyped + Eq + ::std::hash::Hash> SmeltPyTyped for SmeltPyCounter<K
         value.stored_as().or_else(|| match value.parts()? { SmeltPyParts::Dict(entries) if value.type_name() == "Counter" => entries.iter().map(|(key, count)| Some((K::from_py_value(key)?, SmeltPyInt::from_py_value(count)?))).collect::<Option<_>>().map(Self::from_map), _ => None })
     }
 }
-impl<K: SmeltPyTyped + Eq + ::std::hash::Hash, V: SmeltPyTyped> SmeltPyTyped for SmeltPyDefaultDict<K, V> {
+impl<K: SmeltPyTyped + SmeltKey, V: SmeltPyTyped> SmeltPyTyped for SmeltPyDefaultDict<K, V> {
     fn is_builtin(&self, builtin: SmeltPyBuiltin) -> bool { matches!(builtin, SmeltPyBuiltin::Dict) }
     fn py_type_name() -> &'static str { "defaultdict" }
     fn into_py_value(self) -> SmeltPyValue { SmeltPyValue::container(SmeltPyContainer {
@@ -1265,7 +1265,7 @@ impl<K: SmeltPyTyped + Eq + ::std::hash::Hash, V: SmeltPyTyped> SmeltPyTyped for
     }
     fn from_py_value(value: &SmeltPyValue) -> Option<Self> { value.stored_as() }
 }
-impl<K: SmeltPyTyped + Eq + ::std::hash::Hash, V: SmeltPyTyped> SmeltPyTyped for SmeltPyOrderedDict<K, V> {
+impl<K: SmeltPyTyped + SmeltKey, V: SmeltPyTyped> SmeltPyTyped for SmeltPyOrderedDict<K, V> {
     fn is_builtin(&self, builtin: SmeltPyBuiltin) -> bool { matches!(builtin, SmeltPyBuiltin::Dict) }
     fn py_type_name() -> &'static str { "OrderedDict" }
     fn into_py_value(self) -> SmeltPyValue { SmeltPyValue::container(SmeltPyContainer {

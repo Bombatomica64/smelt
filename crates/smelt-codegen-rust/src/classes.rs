@@ -224,7 +224,7 @@ pub(crate) fn class_type_args_text(
 /// instead ([`crate::record_keys`]).
 fn map_key_bounds(context: &EmitContext, keys_a_map: bool, name: Symbol) -> Option<&'static str> {
     if context.record_keys().contains(name) {
-        return Some(crate::record_keys::KEY_BOUNDS);
+        return Some(context.record_keys().bounds());
     }
     keys_a_map.then_some("SmeltKey")
 }
@@ -304,7 +304,7 @@ pub(crate) fn default_impl_generics_text(
             Ok(if context.record_keys().contains(name) {
                 bounded_param(
                     &listed,
-                    &format!("{bounds} + {}", crate::record_keys::KEY_BOUNDS),
+                    &format!("{bounds} + {}", context.record_keys().bounds()),
                 )
             } else {
                 bounded_param(&listed, &bounds)

@@ -922,6 +922,7 @@ impl FunctionEmitter<'_> {
             {
                 true
             }
+            Some(Type::Function(_)) => keyed_functions::has_key_text(self.mir, self.context, ty),
             _ => self.is_py_exception_type(ty) || self.is_py_exception_args_type(ty),
         }
     }
