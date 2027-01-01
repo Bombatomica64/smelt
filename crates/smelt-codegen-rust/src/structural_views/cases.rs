@@ -321,7 +321,7 @@ pub(crate) fn new_cell(
     record: Symbol,
     inner: &str,
 ) -> Result<String, EmitError> {
-    let cell = crate::record_cell::new_shared_cell(inner);
+    let cell = crate::record_cell::new_shared_cell(context, record, inner);
     held_text(context, record, record, &cell)
 }
 

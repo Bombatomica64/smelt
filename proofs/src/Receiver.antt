@@ -139,7 +139,7 @@ pub data Entry (p : List Fact) (given hands : Set) : ℕ → Option ℕ → Opti
   passed_out : {w g : ℕ} {s x : Option ℕ} → Entry p given hands w s x → wrapper p w ≡ true
       → In (asks w) p → Can p (entered g) → Entry p given hands g s x
 
-both : {a b : Bool} → (a && b) ≡ true → (a ≡ true) × (b ≡ true)
+pub both : {a b : Bool} → (a && b) ≡ true → (a ≡ true) × (b ≡ true)
 both {a = true} e = (refl, e)
 both {a = false} e = absurd (grind_qf e)
 
@@ -147,11 +147,11 @@ and_true : {a b : Bool} → a ≡ true → b ≡ true → (a && b) ≡ true
 and_true {a = true} p q = q
 and_true {a = false} p q = absurd (grind_qf p)
 
-either : (b : Bool) → (b ≡ true) ⊎ (b ≡ false)
+pub either : (b : Bool) → (b ≡ true) ⊎ (b ≡ false)
 either true = inl refl
 either false = inr refl
 
-use_implied : {a b : Bool} → implied a b ≡ true → a ≡ true → b ≡ true
+pub use_implied : {a b : Bool} → implied a b ≡ true → a ≡ true → b ≡ true
 unfolding implied
 use_implied {a = true} e q = e
 use_implied {a = false} e q = absurd (grind_qf q)
@@ -159,7 +159,7 @@ use_implied {a = false} e q = absurd (grind_qf q)
 not_true : {b : Bool} → b ≡ false → not b ≡ true
 not_true e = ap not e
 
-all_in : {A : Type 0} (k : A → Bool) (x : A) (xs : List A) → all_of k xs ≡ true → In x xs → k x ≡ true
+pub all_in : {A : Type 0} (k : A → Bool) (x : A) (xs : List A) → all_of k xs ≡ true → In x xs → k x ≡ true
 unfolding all_of
 all_in k x [] e i = elim i [ ]
 all_in k x (y ∷ xs) e first = (both e).0

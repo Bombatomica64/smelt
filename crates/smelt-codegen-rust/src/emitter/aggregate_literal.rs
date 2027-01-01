@@ -669,8 +669,10 @@ impl FunctionEmitter<'_> {
         if self.context.is_reference_class(class) {
             let inner =
                 crate::class_polymorphism::inner_literal(self.mir, self.context, class, &parts)?;
-            let allocated = RustExpr::atom(class_name)
-                .postfix(format!("({})", crate::record_cell::new_shared_cell(&inner)));
+            let allocated = RustExpr::atom(class_name).postfix(format!(
+                "({})",
+                crate::record_cell::new_shared_cell(self.context, class, &inner)
+            ));
             // The class's own constructor allocates its instance here;
             // bind its virtual method slots before any statement of the
             // body can dispatch through them.

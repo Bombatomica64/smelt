@@ -3,7 +3,7 @@
 //! The runtime collector (`smelt-runtime/src/runtime/cycle_collector.rs`) frees
 //! the reference cycles `Rc` counting cannot, over the program's own `Rc`
 //! allocations. It only sees the edges a value reports through `SmeltCcTrace`,
-//! and a cycle is only collected when one of its values is a candidate root.
+//! and a cycle is only collected when one of its values is registered with it.
 //! This module decides, from the program's types alone, which values those are,
 //! so a program whose types cannot form a cycle emits exactly what it did
 //! before.
@@ -47,10 +47,9 @@
 //! Everything else is early: the value inside a `T | undefined`, a closure's
 //! captures, a field only constructors store. In a component with a late edge:
 //!
-//! * a reference record is a **root**: its handle's `Drop`
-//!   releases a candidate (`smelt_cc_release`). Only non-generic records: a
-//!   `Drop` impl cannot carry the `'static` bound the collector needs, and Rust
-//!   refuses a `Drop` with bounds its struct does not have;
+//! * a reference record is **registered**: each of its objects is in the collector's
+//!   registry from the moment it is made (`smelt_cc_new`), and keeps its slot there
+//!   beside its `RefCell` (`crate::record_cell`). Nothing else it does costs anything;
 //! * a type that reaches such a cycle is **traced**: a record field of that
 //!   type reports its edges, and a closure capturing a value of that type is
 //!   registered with the collector when it is created.
@@ -124,8 +123,8 @@ impl Edge {
 /// The cycle collector's plan for one program.
 #[derive(Debug, Default)]
 pub(crate) struct CyclePlan {
-    /// Reference records whose handle releases a candidate root on `Drop`.
-    roots: HashSet<Symbol>,
+    /// Reference records whose objects are registered when they are made.
+    registered: HashSet<Symbol>,
     /// Reference records that report their edges (`impl SmeltCcTrace`).
     traced_records: HashSet<Symbol>,
     /// Types whose values report edges, and whose rendering every runtime
@@ -151,14 +150,10 @@ impl CyclePlan {
             return Self::default();
         }
         let reaching = graph.reaching(&cyclic);
-        let roots = cyclic
-            .iter()
-            .filter_map(|node| node.record())
-            .filter(|name| !is_generic(mir, *name))
-            .collect();
+        let registered = cyclic.iter().filter_map(|node| node.record()).collect();
         let traced_records = reaching.iter().filter_map(|node| node.record()).collect();
         let mut plan = Self {
-            roots,
+            registered,
             traced_records,
             traced_types: HashSet::new(),
             erased_cycles: cyclic.contains(&Node::Erased),
@@ -183,9 +178,9 @@ impl CyclePlan {
         self.erased_cycles
     }
 
-    /// Whether `name`'s handle releases a candidate root when dropped.
-    pub(crate) fn is_root(&self, name: Symbol) -> bool {
-        self.roots.contains(&name)
+    /// Whether the objects of `name` are registered when they are made.
+    pub(crate) fn is_registered(&self, name: Symbol) -> bool {
+        self.registered.contains(&name)
     }
 
     /// Whether `name` implements `SmeltCcTrace`.
@@ -198,19 +193,6 @@ impl CyclePlan {
     pub(crate) fn traces(&self, ty: TypeId) -> bool {
         self.traced_types.contains(&ty)
     }
-}
-
-/// Whether the record `name` declares type parameters.
-fn is_generic(mir: &Mir, name: Symbol) -> bool {
-    find_class(mir, name).map_or_else(
-        || {
-            mir.interfaces
-                .iter()
-                .find(|interface| interface.name == name)
-                .is_some_and(|interface| !interface.type_params.is_empty())
-        },
-        |class| !class.type_params.is_empty(),
-    )
 }
 
 /// The references a record `name` holds: one for each declared field, late when
@@ -687,7 +669,7 @@ pub(crate) fn record_trace_impls(
         let _ = write!(edges, " self.{field_name}.smelt_cc_edges(smelt_cc);");
     }
     let split = if context.cell_fields().splits(declared) {
-        crate::record_cell::trace_impl(name, impl_generics, type_args)
+        crate::record_cell::trace_impl(name, impl_generics, type_args, plan.is_registered(declared))
     } else {
         String::new()
     };
@@ -695,15 +677,6 @@ pub(crate) fn record_trace_impls(
         "{split}impl{impl_generics} SmeltCcTrace for {name}{type_args} {{ fn smelt_cc_edges(&self, smelt_cc: &mut SmeltCcEdges) {{ smelt_cc.cell(&self.0); }} }}\n\
          impl{impl_generics} SmeltCcTrace for {inner}{type_args} {{ fn smelt_cc_edges(&self, smelt_cc: &mut SmeltCcEdges) {{{edges} }} fn smelt_cc_clear(&mut self, smelt_sink: &mut SmeltCcSink) {{ smelt_sink.keep(::std::mem::take(self)); }} }}"
     )
-}
-
-/// The statement a root record's handle `Drop` runs: a handle dropped while
-/// others remain releases a candidate root.
-pub(crate) const RELEASE_STATEMENT: &str = "smelt_cc_release(&self.0);";
-
-/// The `Drop` of a root record `name` that has no other `Drop`.
-pub(crate) fn root_drop_impl(name: &str) -> String {
-    format!("impl Drop for {name} {{ fn drop(&mut self) {{ {RELEASE_STATEMENT} }} }}")
 }
 
 #[cfg(test)]

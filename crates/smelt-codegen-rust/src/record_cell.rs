@@ -11,6 +11,9 @@
 //! struct ItemInner { label: JsString }
 //! ```
 //!
+//! An object that the cycle collector registers keeps its place in the registry there too,
+//! in `smelt_slot` (`crate::cycle_collection`).
+//!
 //! `ItemShared` lends its `RefCell` as its `Deref` target, so `item.0.borrow().label`
 //! reads a field that is not `Copy` whatever the record's form is. A record with no
 //! `Copy` field is that `RefCell` alone (`type ItemShared = RefCell<ItemInner>`), and
@@ -59,6 +62,10 @@ const REST: &str = "smelt_rest";
 /// cell of the hierarchy that answers them.
 const CELLS: &str = "smelt_cells";
 
+/// The field of a split cell that holds the object's place in the registry of the cycle
+/// collector.
+const SLOT: &str = "smelt_slot";
+
 /// The Rust type of the `Cell`s of the hierarchy class named `name`. It has no type
 /// parameters: what mentions one is not `Copy`.
 fn cells_type(name: &str) -> String {
@@ -71,10 +78,14 @@ pub(crate) fn cell_type(name: &str, args: &str) -> String {
     format!("{name}Shared{args}")
 }
 
-/// A new cell, shared by the handles that will be cloned from the first one, whose
-/// content is `cell` ([`literal`], [`default_literal`]).
-pub(crate) fn new_shared_cell(cell: &str) -> String {
-    format!("::std::rc::Rc::new({cell})")
+/// A new cell of a `record`, shared by the handles that will be cloned from the first one,
+/// whose content is `cell` ([`literal`], [`default_literal`]).
+pub(crate) fn new_shared_cell(context: &EmitContext, record: Symbol, cell: &str) -> String {
+    if context.cycle_plan().is_registered(record) {
+        format!("smelt_cc_new({cell})")
+    } else {
+        format!("::std::rc::Rc::new({cell})")
+    }
 }
 
 /// The cell of a record of the type `name` that holds its default.
@@ -109,6 +120,8 @@ struct Split {
     nests: bool,
     /// Whether anything else is in the record.
     has_rest: bool,
+    /// Whether it keeps a place in the cycle collector's registry.
+    registered: bool,
 }
 
 /// The fields of the program's reference records that have a `Cell` of their own.
@@ -118,11 +131,13 @@ pub(crate) struct CellFields(HashMap<Symbol, Split>);
 impl CellFields {
     /// Those of the `records`, each with whether it carries more than its fields. The
     /// classes `polymorphic` have subclasses; `is_moved` tells the ones whose handle may
-    /// stand for an object that is not the cell it holds.
+    /// stand for an object that is not the cell it holds, and `is_registered` the ones
+    /// whose objects the cycle collector registers.
     pub(crate) fn plan(
         mir: &Mir,
         polymorphic: &HashSet<Symbol>,
         is_moved: &dyn Fn(Symbol) -> bool,
+        is_registered: &dyn Fn(Symbol) -> bool,
         records: impl Iterator<Item = (Symbol, bool)>,
     ) -> Self {
         Self(
@@ -170,12 +185,14 @@ impl CellFields {
                         .map(|field| field.name)
                         .collect();
                     let has_rest = has_more || nests || cells.len() < fields.len();
-                    (!cells.is_empty()).then_some((
+                    let registered = is_registered(record);
+                    (registered || !cells.is_empty()).then_some((
                         record,
                         Split {
                             cells,
                             nests,
                             has_rest,
+                            registered,
                         },
                     ))
                 })
@@ -208,9 +225,15 @@ impl CellFields {
         self.0.get(&record).is_some_and(|split| split.nests)
     }
 
-    /// Whether some field of `record` has a `Cell` of its own.
+    /// Whether the cell of `record` is more than a `RefCell`: some field has a `Cell` of
+    /// its own, or the object a place in the cycle collector's registry.
     pub(crate) fn splits(&self, record: Symbol) -> bool {
         self.0.contains_key(&record)
+    }
+
+    /// Whether `record` keeps a place in the cycle collector's registry.
+    fn is_registered(&self, record: Symbol) -> bool {
+        self.0.get(&record).is_some_and(|split| split.registered)
     }
 
     /// Whether `record` has a `RefCell`: something in it is not in a `Cell` of its own.
@@ -320,7 +343,7 @@ pub(crate) fn literal(
         "::std::cell::RefCell::new({})",
         inner(shared.into_iter().cloned().collect())
     );
-    if names.is_empty() {
+    if !cells.splits(record) {
         return rest;
     }
     let mut fields: Vec<String> = own
@@ -331,6 +354,9 @@ pub(crate) fn literal(
     if cells.nests(record) {
         let copied = nested_cells(mir, context, levels, &fields);
         return format!("{name}Shared {{ {CELLS}: {copied}, {REST}: {rest} }}");
+    }
+    if cells.is_registered(record) {
+        fields.push(format!("{SLOT}: SmeltCcSlot::default()"));
     }
     if cells.has_rest(record) {
         fields.push(format!("{REST}: {rest}"));
@@ -414,10 +440,16 @@ pub(crate) fn cells_method_impl(cells: &str) -> String {
 }
 
 /// How the cycle collector (`crate::cycle_collection`) goes through the split cell of the
-/// record type `name`: a `Copy` field owns nothing.
-pub(crate) fn trace_impl(name: &str, impl_generics: &str, args: &str) -> String {
+/// record type `name`: a `Copy` field owns nothing. An object that is `registered` answers
+/// its slot.
+pub(crate) fn trace_impl(name: &str, impl_generics: &str, args: &str, registered: bool) -> String {
+    let slot = if registered {
+        format!("    fn smelt_cc_slot(&self) -> Option<&SmeltCcSlot> {{ Some(&self.{SLOT}) }}\n")
+    } else {
+        String::new()
+    };
     format!(
-        "impl{impl_generics} SmeltCcCell for {name}Shared{args} {{\n    fn smelt_cc_cell_edges(&self, smelt_cc: &mut SmeltCcEdges) -> bool {{ self.{REST}.smelt_cc_cell_edges(smelt_cc) }}\n    fn smelt_cc_cell_clear(&self, smelt_sink: &mut SmeltCcSink) {{ self.{REST}.smelt_cc_cell_clear(smelt_sink); }}\n    fn smelt_cc_cell_may_have_edges(&self) -> bool {{ self.{REST}.smelt_cc_cell_may_have_edges() }}\n}}\n"
+        "impl{impl_generics} SmeltCcCell for {name}Shared{args} {{\n    fn smelt_cc_cell_edges(&self, smelt_cc: &mut SmeltCcEdges) -> bool {{ self.{REST}.smelt_cc_cell_edges(smelt_cc) }}\n    fn smelt_cc_cell_clear(&self, smelt_sink: &mut SmeltCcSink) {{ self.{REST}.smelt_cc_cell_clear(smelt_sink); }}\n{slot}}}\n"
     )
 }
 
@@ -478,6 +510,10 @@ pub(crate) fn emit_items(
         defaults.push(default);
         copied.push(format!("self.{text}.swap(&smelt_other.{text});"));
         printed.push(format!(".field({text:?}, &self.{text}.get())"));
+    }
+    if plan.is_registered(record) {
+        declared.push(format!("{SLOT}: SmeltCcSlot,"));
+        defaults.push(format!("{SLOT}: SmeltCcSlot::default()"));
     }
     if has_rest {
         declared.push(format!("{REST}: ::std::cell::RefCell<{name}Inner{args}>,"));

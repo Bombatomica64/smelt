@@ -56,6 +56,6 @@ impl SmeltFromUnknown for JsNull {
 // @smelt:item-end
 
 // @smelt:item impl_SmeltCcTrace_for_JsNull when cycle_collection & js_null
-impl SmeltCcTrace for JsNull { fn smelt_cc_edges(&self, _edges: &mut SmeltCcEdges) {} fn smelt_cc_has_edges(&self) -> bool { false } }
+impl SmeltCcTrace for JsNull { fn smelt_cc_edges(&self, _edges: &mut SmeltCcEdges) {} }
 
 // @smelt:item-end

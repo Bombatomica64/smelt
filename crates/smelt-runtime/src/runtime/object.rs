@@ -281,7 +281,7 @@ impl Drop for SmeltArray {
     fn drop(&mut self) {
 // @smelt:if erased_cycles
         //~ Released to a non-zero count: a candidate root (`cycle_collector.rs`).
-        smelt_cc_release(&self.values);
+        smelt_cc_release(&self.values, |values| values.try_borrow().map_or(true, |values| smelt_cc_any_edges(values.len(), values.iter())));
 // @smelt:end
         if ::std::rc::Rc::strong_count(&self.values) != 1 { return; }
         let Ok(mut values) = self.values.try_borrow_mut() else { return };
@@ -295,7 +295,11 @@ impl Drop for SmeltArray {
 impl Drop for SmeltObject {
     fn drop(&mut self) {
 // @smelt:if erased_cycles
-        smelt_cc_release(&self.store);
+// @smelt:if reference_origins
+        smelt_cc_release(&self.store, |store| store.cell/*@if py_wide*/.store/*@end*/.try_borrow().map_or(true, |store| smelt_cc_any_edges(store.entries.len(), store.entries.iter().map(|entry| &entry.value))));
+// @smelt:else
+//=         smelt_cc_release(&self.store, |store| store.try_borrow().map_or(true, |store| smelt_cc_any_edges(store.entries.len(), store.entries.iter().map(|entry| &entry.value))));
+// @smelt:end
 // @smelt:end
         if let Some(pending) = smelt_take_object_values(self) { smelt_drop_erased_values(pending); }
     }

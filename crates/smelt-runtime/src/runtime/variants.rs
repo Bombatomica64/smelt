@@ -77,7 +77,7 @@ macro_rules! smelt_variants {
         impl SmeltDeepEq for $name { fn smelt_deep_eq(&self, other: &Self, _seen: &mut SmeltDeepSeen) -> bool { self == other } }
         // @smelt:end
         // @smelt:if cycle_collection
-        impl SmeltCcTrace for $name { fn smelt_cc_edges(&self, _edges: &mut SmeltCcEdges) {} fn smelt_cc_has_edges(&self) -> bool { false } }
+        impl SmeltCcTrace for $name { fn smelt_cc_edges(&self, _edges: &mut SmeltCcEdges) {} }
         // @smelt:end
         // @smelt:if structured_clone_typed
         smelt_clone_by_value!($name);

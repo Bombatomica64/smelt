@@ -27,11 +27,9 @@ use crate::type_substitution::TypeSubstitution;
 use crate::{EmitError, class_proto, classes, reference_origin};
 
 /// Whether the handle type of the record `record` has a `Drop`: a handle that
-/// releases a candidate root of the cycle collector, or keeps the closures of its
-/// object alive. Rust moves no field out of such a value.
+/// keeps the closures of its object alive. Rust moves no field out of such a value.
 pub(crate) fn handle_has_drop(mir: &Mir, context: &EmitContext, record: smelt_hir::Symbol) -> bool {
-    context.cycle_plan().is_root(record)
-        || context.weak_receivers().has_weak_fields(record)
+    context.weak_receivers().has_weak_fields(record)
         || emitter::weak_receiver::holds_others_closures(mir, context, record)
 }
 
@@ -210,10 +208,9 @@ pub(crate) fn emit_reference_record_storage(
         .map(|field| field.name)
         .collect();
     // The cycle collector (`crate::cycle_collection`): a plain handle on a
-    // possible cycle reports its edges, and a root releases candidates.
+    // possible cycle reports its edges.
     let collected =
         layout.is_none() && !view_target && context.cycle_plan().is_traced_record(*declared_name);
-    let collected_root = collected && context.cycle_plan().is_root(*declared_name);
     let closed_view = view_target && context.structural_views().is_closed(*declared_name);
     // What the handle holds of a cell of the record itself.
     let own_cell = |cell: &str| {
@@ -247,7 +244,6 @@ pub(crate) fn emit_reference_record_storage(
         context,
         *declared_name,
         (name, type_params, type_args),
-        collected_root,
     ) {
         writer.line(check);
         writer.blank_line();
@@ -430,9 +426,6 @@ pub(crate) fn emit_reference_record_storage(
             *declared_name,
             &level_fields,
         ));
-        if collected_root && weak_fields.is_empty() {
-            writer.line(crate::cycle_collection::root_drop_impl(name));
-        }
     }
 
     // The polymorphic layout (`crate::class_polymorphism`): a nested record
@@ -699,6 +692,8 @@ pub(crate) fn emit_reference_record_storage(
 
     // `Default` wraps a defaulted inner record in a fresh cell.
     let default_cell = own_cell(&crate::record_cell::new_shared_cell(
+        context,
+        *declared_name,
         &crate::record_cell::default_literal(name),
     ))?;
     writer.block(

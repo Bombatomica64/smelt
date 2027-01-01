@@ -218,7 +218,7 @@ impl OpenRecord<'_> {
         Ok(RustExpr::atom(format!(
             "match {open} {{ Err(smelt_met) => smelt_met, Ok(smelt_open) => {{ let smelt_cell = {fresh}; let smelt_built = if let Some(smelt_lent) = smelt_open.lent() {{ {fill} smelt_lent }} else {{ {handle}({built}) }}; {kept} {close} smelt_built }} }}",
             open = self.open_text(),
-            fresh = crate::record_cell::new_shared_cell(inner),
+            fresh = crate::record_cell::new_shared_cell(self.context, self.class, inner),
             fill = self.fill_text("smelt_lent", "smelt_cell"),
             close = self.close_text("smelt_built"),
         )))

@@ -1014,7 +1014,6 @@ pub(crate) fn drop_impl_text(
     context: &super::EmitContext,
     declared: Symbol,
     (name, type_params, type_args): (&str, &str, &str),
-    release: bool,
 ) -> Option<String> {
     let (counted, another) = if context.structural_views().is_closed(declared) {
         ("self.0.smelt_handles()", "self.0.clone()")
@@ -1029,15 +1028,8 @@ pub(crate) fn drop_impl_text(
     } else {
         shared_closures_text(mir, context, declared, "self.0.try_borrow()")?
     };
-    // A cycle-collector root also releases a candidate
-    // (`crate::cycle_collection`): the pin above only acts at the last handle.
-    let release_text = if release {
-        format!(" {}", crate::cycle_collection::RELEASE_STATEMENT)
-    } else {
-        String::new()
-    };
     Some(format!(
-        "impl{type_params} Drop for {name}{type_args} {{ fn drop(&mut self) {{ if {counted} == 1 {{ let smelt_shared = {shared}; if smelt_shared {{ ::std::mem::forget({another}); }} }}{release_text} }} }}"
+        "impl{type_params} Drop for {name}{type_args} {{ fn drop(&mut self) {{ if {counted} == 1 {{ let smelt_shared = {shared}; if smelt_shared {{ ::std::mem::forget({another}); }} }} }} }}"
     ))
 }
 

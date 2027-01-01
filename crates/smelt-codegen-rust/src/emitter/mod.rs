@@ -1121,6 +1121,7 @@ impl EmitContext {
             mir,
             &self.polymorphic_classes,
             &|class| self.widened_classes.contains(&class),
+            &|record| self.cycle_plan.is_registered(record),
             records,
         )
     }

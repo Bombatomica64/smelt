@@ -275,7 +275,6 @@ impl<S: SmeltPyStore> From<::std::cell::RefCell<S>> for SmeltPyCell<S> { fn from
 impl<S: SmeltPyStore + SmeltCcTrace> SmeltCcCell for SmeltPyCell<S> {
     fn smelt_cc_cell_edges(&self, edges: &mut SmeltCcEdges) -> bool { self.store.smelt_cc_cell_edges(edges) }
     fn smelt_cc_cell_clear(&self, sink: &mut SmeltCcSink) { self.store.smelt_cc_cell_clear(sink); }
-    fn smelt_cc_cell_may_have_edges(&self) -> bool { self.store.smelt_cc_cell_may_have_edges() }
 }
 // @smelt:end
 #[allow(dead_code)]

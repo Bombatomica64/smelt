@@ -1,0 +1,412 @@
+-- When a collection may free an object, and that it misses none. An object is a number. `runtime/cycle_collector.rs`
+-- keeps every collected object in a registry from the moment it is made, and a collection compares the strong count
+-- of each with the references the objects report. What the count has more is a reference from elsewhere.
+--
+-- `SmeltCcGraph::mark_live` is `live_in`. Rust finds the set with a worklist. Here it is found by rounds and then
+-- checked by `settled`, and `freed_is_unreached` holds for all sets that pass.
+from Prim.Native.Nat use suc, zero, ℕ, ◌<◌, ◌≤◌
+from native.Bool use eqb, eqb-eq-true_iff
+from smelt.Called use In, first, later
+from smelt.Receiver use all_in, all_of, any_of, both, either, implied, looked_up, rounds, table, use_implied
+from std.Bool use Bool, cond, false, not, true, ◌&&◌, ◌||◌
+from std.List use List, [], ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- one strong reference to an object
+pub data Hold : Type 0 where
+  outside : ℕ → Hold  -- of a frame, a global, or any value that is not in the registry
+  hidden : ℕ → ℕ → Hold  -- of the first object, which does not report it
+  edge : ℕ → ℕ → Hold  -- of the first object, which reports it
+
+abbrev pub Set : Type 0
+Set = ℕ → Bool
+
+unfoldable pub to : ℕ → Hold → Bool
+to x (outside y) = eqb y x
+to x (hidden o y) = eqb y x
+to x (edge o y) = eqb y x
+
+unfoldable pub edge_to : ℕ → Hold → Bool
+edge_to x (outside y) = false
+edge_to x (hidden o y) = false
+edge_to x (edge o y) = eqb y x
+
+unfoldable pub how_many : (Hold → Bool) → List Hold → ℕ
+how_many k [] = zero
+how_many k (r ∷ h) = cond (k r) (suc (how_many k h)) (how_many k h)
+
+-- the strong count of x, which is exact: one for every reference there is
+unfoldable pub strong : List Hold → ℕ → ℕ
+strong h x = how_many (to x) h
+
+-- does the count say more than the reported edges, or could the object not be read?
+unfoldable pub root : List Hold → Set → Set
+root h unread x = unread x || not (eqb (strong h x) (how_many (edge_to x) h))
+
+unfoldable pub follows : Set → Hold → Bool
+follows live (edge o y) = implied (live o) (live y)
+follows live (hidden o y) = true
+follows live (outside y) = true
+
+unfoldable pub all_below : ℕ → Set → Bool
+all_below zero k = true
+all_below (suc n) k = k n && all_below n k
+
+-- what the set of live objects must keep
+unfoldable pub settled : ℕ → List Hold → Set → Set → Bool
+settled n h unread live = all_below n (λ x. implied (root h unread x) (live x)) && all_of (follows live) h
+
+-- what the program can still get at. A reference that is not reported is one of these, whoever has it.
+pub data Reached (h : List Hold) (unread : Set) : ℕ → Type 0 where
+  held : {x : ℕ} → In (outside x) h → Reached h unread x
+  unreported : {o x : ℕ} → In (hidden o x) h → Reached h unread x
+  borrowed : {x : ℕ} → unread x ≡ true → Reached h unread x
+  through : {o x : ℕ} → Reached h unread o → In (edge o x) h → Reached h unread x
+
+-- every object that is referenced has a number below n
+abbrev pub Numbered : ℕ → List Hold → Set → Type 0
+Numbered n h unread = ((r : Hold) (x : ℕ) → In r h → to x r ≡ true → x < n) × ((x : ℕ) → unread x ≡ true → x < n)
+
+same : (x : ℕ) → eqb x x ≡ true
+same x = (eqb-eq-true_iff x x).1 refl
+
+edge_is_reference : (x : ℕ) (r : Hold) → edge_to x r ≡ true → to x r ≡ true
+unfolding edge_to to
+edge_is_reference x (outside y) e = absurd (grind_qf e)
+edge_is_reference x (hidden o y) e = absurd (grind_qf e)
+edge_is_reference x (edge o y) e = e
+
+no_more_edges : (x : ℕ) (h : List Hold) → how_many (edge_to x) h ≤ how_many (to x) h
+unfolding how_many
+no_more_edges x [] = omega
+no_more_edges x (r ∷ h) = go (no_more_edges x h) (either (edge_to x r)) (either (to x r))
+  where
+    go : how_many (edge_to x) h ≤ how_many (to x) h → (edge_to x r ≡ true) ⊎ (edge_to x r ≡ false) → (to x r ≡ true) ⊎ (to x r ≡ false)
+        → how_many (edge_to x) (r ∷ h) ≤ how_many (to x) (r ∷ h)
+    go m (inl a) (inl b) = grind (a, b, m)
+    go m (inl a) (inr b) = absurd (grind_qf (sym b ∙ edge_is_reference x r a))
+    go m (inr a) (inl b) = grind (a, b, m)
+    go m (inr a) (inr b) = grind (a, b, m)
+
+-- a reference that is no reported edge shows in the count
+one_more : (x : ℕ) (r : Hold) (h : List Hold) → In r h → to x r ≡ true → edge_to x r ≡ false
+    → how_many (edge_to x) h < how_many (to x) h
+unfolding how_many
+one_more x r [] i a b = elim i [ ]
+one_more x r (q ∷ h) first a b = grind (a, b, no_more_edges x h)
+one_more x r (q ∷ h) (later i) a b = go (one_more x r h i a b) (either (edge_to x q)) (either (to x q))
+  where
+    go : how_many (edge_to x) h < how_many (to x) h → (edge_to x q ≡ true) ⊎ (edge_to x q ≡ false) → (to x q ≡ true) ⊎ (to x q ≡ false)
+        → how_many (edge_to x) (q ∷ h) < how_many (to x) (q ∷ h)
+    go m (inl c) (inl d) = grind (c, d, m)
+    go m (inl c) (inr d) = absurd (grind_qf (sym d ∙ edge_is_reference x q c))
+    go m (inr c) (inl d) = grind (c, d, m)
+    go m (inr c) (inr d) = grind (c, d, m)
+
+different : (a b : ℕ) → a < b → not (eqb b a) ≡ true
+different a b l = go (either (eqb b a))
+  where
+    go : (eqb b a ≡ true) ⊎ (eqb b a ≡ false) → not (eqb b a) ≡ true
+    go (inl e) = absurd (omega (l, (eqb-eq-true_iff b a).0 e))
+    go (inr e) = ap not e
+
+or_right : (a b : Bool) → b ≡ true → (a || b) ≡ true
+or_right true b e = refl
+or_right false b e = e
+
+or_left : (a b : Bool) → a ≡ true → (a || b) ≡ true
+or_left true b e = refl
+or_left false b e = absurd (grind_qf e)
+
+or_either : (a b : Bool) → (a || b) ≡ true → (a ≡ true) ⊎ (b ≡ true)
+or_either true b e = inl refl
+or_either false b e = inr e
+
+is_root : (h : List Hold) (unread : Set) (x : ℕ) (r : Hold) → In r h → to x r ≡ true → edge_to x r ≡ false
+    → root h unread x ≡ true
+unfolding root strong
+is_root h unread x r i a b = or_right (unread x) _ (different _ _ (one_more x r h i a b))
+
+below : (n : ℕ) (k : Set) → all_below n k ≡ true → (x : ℕ) → x < n → k x ≡ true
+unfolding all_below
+below zero k e x l = absurd (omega l)
+below (suc n) k e x l = go (below n k (both e).1 x) (either (eqb n x))
+  where
+    go : (x < n → k x ≡ true) → (eqb n x ≡ true) ⊎ (eqb n x ≡ false) → k x ≡ true
+    go m (inl q) = subst (λ y. k y ≡ true) ((eqb-eq-true_iff n x).0 q) (both e).0
+    go m (inr q) = m (grind (l, q))
+
+-- everything the program can get at is live
+reached_is_live : (n : ℕ) (h : List Hold) (unread live : Set) → Numbered n h unread
+    → settled n h unread live ≡ true
+    → (x : ℕ) → Reached h unread x → live x ≡ true
+unfolding settled follows to edge_to root
+reached_is_live n h unread live (size, sized) ok x (held i) =
+    use_implied (below n _ (both ok).0 x (size (outside x) x i (same x))) (is_root h unread x (outside x) i (same x) refl)
+reached_is_live n h unread live (size, sized) ok x (unreported {o = o} i) =
+    use_implied (below n _ (both ok).0 x (size (hidden o x) x i (same x)))
+      (is_root h unread x (hidden o x) i (same x) refl)
+reached_is_live n h unread live (size, sized) ok x (borrowed e) =
+    use_implied (below n _ (both ok).0 x (sized x e)) (or_left (unread x) _ e)
+reached_is_live n h unread live size ok x (through {o = o} r i) =
+    use_implied (all_in (follows live) (edge o x) h (both ok).1 i) (reached_is_live n h unread live size ok o r)
+
+-- Nothing live is freed: what a collection frees, no reference from outside the registry leads to, and no reference
+-- that an object has and does not report.
+pub freed_is_unreached : (n : ℕ) (h : List Hold) (unread live : Set) → Numbered n h unread
+    → settled n h unread live ≡ true
+    → (x : ℕ) → live x ≡ false → ¬ Reached h unread x
+freed_is_unreached n h unread live size ok x e r =
+    absurd (grind_qf (sym e ∙ reached_is_live n h unread live size ok x r))
+
+-- The set itself: the roots, and by rounds what the live objects have edges to.
+unfoldable pub marks : Set → ℕ → Hold → Bool
+marks live x (edge o y) = eqb y x && live o
+marks live x (hidden o y) = false
+marks live x (outside y) = false
+
+unfoldable pub spread : ℕ → List Hold → Set → Set
+spread n h live = looked_up n (table n (λ x. live x || any_of (marks live x) h))
+
+unfoldable pub live_in : ℕ → List Hold → Set → Set
+live_in n h unread = rounds n (looked_up n (table n (root h unread))) (spread n h)
+
+pub data Fate : Type 0 where
+  freed : Fate
+  kept : Fate
+  unsettled : Fate  -- the rounds did not reach the end
+
+unfoldable pub fate : ℕ → List Hold → Set → ℕ → Fate
+fate n h unread x = answer (live_in n h unread)
+  where
+    answer : Set → Fate
+    answer live = cond (settled n h unread live) (cond (live x) kept freed) unsettled
+
+from_table : (n : ℕ) (k : Set) (x : ℕ) → looked_up n (table n k) x ≡ true → k x ≡ true
+unfolding looked_up table
+from_table zero k x e = absurd (grind_qf e)
+from_table (suc n) k x e = go (from_table n k x) (either (eqb n x))
+  where
+    go : (looked_up n (table n k) x ≡ true → k x ≡ true) → (eqb n x ≡ true) ⊎ (eqb n x ≡ false) → k x ≡ true
+    go m (inl q) = subst (λ y. k y ≡ true) ((eqb-eq-true_iff n x).0 q) (grind_qf (e, q))
+    go m (inr q) = m (grind_qf (e, q))
+
+-- a count that says more has a reference to show for it
+some_reference : (x : ℕ) (h : List Hold) → ¬ (how_many (to x) h ≡ how_many (edge_to x) h)
+    → (r : Hold) × In r h × (to x r ≡ true) × (edge_to x r ≡ false)
+unfolding how_many
+some_reference x [] n = absurd (n refl)
+some_reference x (r ∷ h) n = go (some_reference x h) (either (edge_to x r)) (either (to x r))
+  where
+    deeper : (r : Hold) × In r h × (to x r ≡ true) × (edge_to x r ≡ false)
+        → (q : Hold) × In q (r ∷ h) × (to x q ≡ true) × (edge_to x q ≡ false)
+    deeper (q, i, a, b) = (q, later i, a, b)
+    go : (¬ (how_many (to x) h ≡ how_many (edge_to x) h) → (r : Hold) × In r h × (to x r ≡ true) × (edge_to x r ≡ false))
+        → (edge_to x r ≡ true) ⊎ (edge_to x r ≡ false) → (to x r ≡ true) ⊎ (to x r ≡ false)
+        → (q : Hold) × In q (r ∷ h) × (to x q ≡ true) × (edge_to x q ≡ false)
+    go m (inr a) (inl b) = (r, first, b, a)
+    go m (inl a) (inr b) = absurd (grind_qf (sym b ∙ edge_is_reference x r a))
+    go m (inl a) (inl b) = deeper (m (λ e. n (grind (a, b, e))))
+    go m (inr a) (inr b) = deeper (m (λ e. n (grind (a, b, e))))
+
+to_reached : (h : List Hold) (unread : Set) (x : ℕ) (r : Hold) → In r h → to x r ≡ true → edge_to x r ≡ false
+    → Reached h unread x
+unfolding to edge_to
+to_reached h unread x (outside y) i a b = held (subst (λ z. In (outside z) h) ((eqb-eq-true_iff y x).0 a) i)
+to_reached h unread x (hidden o y) i a b = unreported (subst (λ z. In (hidden o z) h) ((eqb-eq-true_iff y x).0 a) i)
+to_reached h unread x (edge o y) i a b = absurd (grind_qf (sym b ∙ a))
+
+root_reached : (h : List Hold) (unread : Set) (x : ℕ) → root h unread x ≡ true → Reached h unread x
+unfolding root strong
+root_reached h unread x e = go (or_either _ _ e)
+  where
+    go : (unread x ≡ true) ⊎ (not (eqb (strong h x) (how_many (edge_to x) h)) ≡ true) → Reached h unread x
+    go (inl q) = borrowed q
+    go (inr q) =
+        let s = some_reference x h (λ p. grind_qf (q, (eqb-eq-true_iff _ _).1 p)) in
+        to_reached h unread x s.0 s.1 s.2 s.3
+
+marked : (h : List Hold) (live : Set) (x : ℕ) → any_of (marks live x) h ≡ true
+    → (o : ℕ) × In (edge o x) h × (live o ≡ true)
+unfolding any_of marks
+marked [] live x e = absurd (grind_qf e)
+marked (r ∷ h) live x e = go (marked h live x) r (or_either _ _ e)
+  where
+    deeper : (q : Hold) → (o : ℕ) × In (edge o x) h × (live o ≡ true) → (o : ℕ) × In (edge o x) (q ∷ h) × (live o ≡ true)
+    deeper q (o, i, l) = (o, later i, l)
+    go : (any_of (marks live x) h ≡ true → (o : ℕ) × In (edge o x) h × (live o ≡ true)) → (q : Hold) → (marks live x q ≡ true) ⊎ (any_of (marks live x) h ≡ true)
+        → (o : ℕ) × In (edge o x) (q ∷ h) × (live o ≡ true)
+    go m q (inr t) = deeper q (m t)
+    go m (outside y) (inl t) = absurd (grind_qf t)
+    go m (hidden o y) (inl t) = absurd (grind_qf t)
+    go m (edge o y) (inl t) =
+        (o, subst (λ z. In (edge o x) (edge o z ∷ h)) (sym ((eqb-eq-true_iff y x).0 (both t).0)) first, (both t).1)
+
+mod _ (n : ℕ) (h : List Hold) (unread : Set) where
+  Sound : Set → Type 0
+  Sound live = (x : ℕ) → live x ≡ true → Reached h unread x
+
+  spread_sound : (live : Set) → Sound live → Sound (spread n h live)
+  unfolding Sound spread
+  spread_sound live s x e = go (or_either _ _ (from_table n _ x e))
+    where
+      go : (live x ≡ true) ⊎ (any_of (marks live x) h ≡ true) → Reached h unread x
+      go (inl q) = s x q
+      go (inr q) = let m = marked h live x q in through (s m.0 m.2) m.1
+
+  rounds_sound : (k : ℕ) (live : Set) → Sound live → Sound (rounds k live (spread n h))
+  unfolding rounds
+  rounds_sound zero live s = s
+  rounds_sound (suc k) live s = rounds_sound k (spread n h live) (spread_sound live s)
+
+  -- Nothing is missed: a collection keeps only what the program can get at, or what could not be read.
+  pub unreached_is_freed : (x : ℕ) → ¬ Reached h unread x → live_in n h unread x ≡ false
+  unfolding live_in Sound
+  unreached_is_freed x away = go (either (live_in n h unread x))
+    where
+      go : (live_in n h unread x ≡ true) ⊎ (live_in n h unread x ≡ false) → live_in n h unread x ≡ false
+      go (inr e) = e
+      go (inl e) = absurd (away (rounds_sound n _ (λ y q. root_reached h unread y (from_table n _ y q)) x e))
+
+-- The registry. `entry` says which object a slot has, `slot` is the number each object keeps, and `listed` are the
+-- objects whose making is done.
+unfoldable pub put : {A : Type 0} → (ℕ → A) → ℕ → A → ℕ → A
+put f a v k = cond (eqb a k) v (f k)
+
+-- An object reports its references, and is led to by one, only once it is listed. Until then the frame that makes it
+-- has it, and its references are hidden.
+abbrev pub Reports : Set → List Hold → Type 0
+Reports listed h = (o x : ℕ) → In (edge o x) h → (listed o ≡ true) × (listed x ≡ true)
+
+pub data Run : (ℕ → Option ℕ) → (ℕ → ℕ) → Set → List Hold → Type 0 where
+  start : Run (λ a. none) (λ x. zero) (λ x. false) []
+  -- an object is made: it takes any slot that is free, a new one or one given back
+  make : {entry : ℕ → Option ℕ} {slot : ℕ → ℕ} {listed : Set} {h : List Hold} (x a : ℕ)
+      → Run entry slot listed h → listed x ≡ false → entry a ≡ none
+      → Run (put entry a (some x)) (put slot x a) (put listed x true) (outside x ∷ h)
+  -- links, unlinks, copies and drops of handles, and the start of an object that is not listed yet
+  refer : {entry : ℕ → Option ℕ} {slot : ℕ → ℕ} {listed : Set} {h : List Hold} (k : List Hold)
+      → Run entry slot listed h → Reports listed k → Run entry slot listed k
+  -- an object dies, by its count or in a collection: it gives its slot back, and keeps the number
+  die : {entry : ℕ → Option ℕ} {slot : ℕ → ℕ} {listed : Set} {h : List Hold} (x : ℕ) (k : List Hold)
+      → Run entry slot listed h → listed x ≡ true → Reports (put listed x false) k
+      → Run (put entry (slot x) none) slot (put listed x false) k
+
+-- each listed object is at its slot, and a slot has nothing else
+abbrev Kept : (ℕ → Option ℕ) → (ℕ → ℕ) → Set → Type 0
+Kept entry slot listed = ((x : ℕ) → listed x ≡ true → entry (slot x) ≡ some x)
+    × ((a x : ℕ) → entry a ≡ some x → (listed x ≡ true) × (slot x ≡ a))
+
+at_put : {A : Type 0} (f : ℕ → A) (a : ℕ) (v : A) → put f a v a ≡ v
+unfolding put
+at_put f a v = ap (λ b. cond b v (f a)) (same a)
+
+off_put : {A : Type 0} (f : ℕ → A) (a : ℕ) (v : A) (k : ℕ) → eqb a k ≡ false → put f a v k ≡ f k
+unfolding put
+off_put f a v k e = ap (λ b. cond b v (f k)) e
+
+is : {a b : ℕ} → eqb a b ≡ true → a ≡ b
+is {a = a} {b = b} e = (eqb-eq-true_iff a b).0 e
+
+some_is : {x y : ℕ} → some x ≡ some y → x ≡ y
+some_is e = grind_qf e
+
+not_none : {x : ℕ} → ¬ (none ≡ some x)
+not_none e = grind_qf e
+
+after_make : (entry : ℕ → Option ℕ) (slot : ℕ → ℕ) (listed : Set) (x a : ℕ) → Kept entry slot listed
+    → listed x ≡ false → entry a ≡ none → Kept (put entry a (some x)) (put slot x a) (put listed x true)
+after_make entry slot listed x a old new free = (at, back)
+  where
+    at : (y : ℕ) → put listed x true y ≡ true → put entry a (some x) (put slot x a y) ≡ some y
+    at y l = go (either (eqb x y))
+      where
+        go : (eqb x y ≡ true) ⊎ (eqb x y ≡ false) → put entry a (some x) (put slot x a y) ≡ some y
+        go (inl e) = subst (λ z. put entry a (some x) (put slot x a z) ≡ some z) (is e)
+            (ap (put entry a (some x)) (at_put slot x a) ∙ at_put entry a (some x))
+        go (inr e) = ap (put entry a (some x)) (off_put slot x a y e) ∙ there (either (eqb a (slot y)))
+          where
+            here : entry (slot y) ≡ some y
+            here = old.0 y (sym (off_put listed x true y e) ∙ l)
+            there : (eqb a (slot y) ≡ true) ⊎ (eqb a (slot y) ≡ false) → put entry a (some x) (slot y) ≡ some y
+            there (inr q) = off_put entry a (some x) (slot y) q ∙ here
+            there (inl q) = absurd (not_none (sym free ∙ (ap entry (is q) ∙ here)))
+    back : (b y : ℕ) → put entry a (some x) b ≡ some y → (put listed x true y ≡ true) × (put slot x a y ≡ b)
+    back b y e = go (either (eqb a b))
+      where
+        go : (eqb a b ≡ true) ⊎ (eqb a b ≡ false) → (put listed x true y ≡ true) × (put slot x a y ≡ b)
+        go (inl q) = subst (λ z. (put listed x true z ≡ true) × (put slot x a z ≡ b)) named
+            (at_put listed x true, at_put slot x a ∙ is q)
+          where
+            named : x ≡ y
+            named = some_is (sym (at_put entry a (some x)) ∙ (ap (put entry a (some x)) (is q) ∙ e))
+        go (inr q) = (off_put listed x true y other ∙ was.0, off_put slot x a y other ∙ was.1)
+          where
+            was : (listed y ≡ true) × (slot y ≡ b)
+            was = old.1 b y (sym (off_put entry a (some x) b q) ∙ e)
+            other : eqb x y ≡ false
+            other = other_if (either (eqb x y))
+              where
+                other_if : (eqb x y ≡ true) ⊎ (eqb x y ≡ false) → eqb x y ≡ false
+                other_if (inr p) = p
+                other_if (inl p) = absurd (grind_qf (sym new ∙ (ap listed (is p) ∙ was.0)))
+
+after_death : (entry : ℕ → Option ℕ) (slot : ℕ → ℕ) (listed : Set) (x : ℕ) → Kept entry slot listed
+    → listed x ≡ true → Kept (put entry (slot x) none) slot (put listed x false)
+after_death entry slot listed x old was_listed = (at, back)
+  where
+    at : (y : ℕ) → put listed x false y ≡ true → put entry (slot x) none (slot y) ≡ some y
+    at y l = go (either (eqb x y))
+      where
+        go : (eqb x y ≡ true) ⊎ (eqb x y ≡ false) → put entry (slot x) none (slot y) ≡ some y
+        go (inl e) = absurd (grind_qf (sym (at_put listed x false) ∙ (ap (put listed x false) (is e) ∙ l)))
+        go (inr e) = there (either (eqb (slot x) (slot y)))
+          where
+            here : entry (slot y) ≡ some y
+            here = old.0 y (sym (off_put listed x false y e) ∙ l)
+            there : (eqb (slot x) (slot y) ≡ true) ⊎ (eqb (slot x) (slot y) ≡ false)
+                → put entry (slot x) none (slot y) ≡ some y
+            there (inr q) = off_put entry (slot x) none (slot y) q ∙ here
+            there (inl q) = absurd (grind_qf (sym e ∙ subst (λ z. eqb x z ≡ true)
+              (some_is (sym (old.0 x was_listed) ∙ (ap entry (is q) ∙ here))) (same x)))
+    back : (b y : ℕ) → put entry (slot x) none b ≡ some y → (put listed x false y ≡ true) × (slot y ≡ b)
+    back b y e = go (either (eqb (slot x) b))
+      where
+        go : (eqb (slot x) b ≡ true) ⊎ (eqb (slot x) b ≡ false) → (put listed x false y ≡ true) × (slot y ≡ b)
+        go (inl q) = absurd (not_none (sym (at_put entry (slot x) none) ∙ (ap (put entry (slot x) none) (is q) ∙ e)))
+        go (inr q) = (off_put listed x false y other ∙ was.0, was.1)
+          where
+            was : (listed y ≡ true) × (slot y ≡ b)
+            was = old.1 b y (sym (off_put entry (slot x) none b q) ∙ e)
+            other : eqb x y ≡ false
+            other = other_if (either (eqb x y))
+              where
+                other_if : (eqb x y ≡ true) ⊎ (eqb x y ≡ false) → eqb x y ≡ false
+                other_if (inr p) = p
+                other_if (inl p) = absurd (grind_qf (sym q ∙ ((eqb-eq-true_iff (slot x) b).1 (ap slot (is p) ∙ was.1))))
+
+kept_in : {entry : ℕ → Option ℕ} {slot : ℕ → ℕ} {listed : Set} {h : List Hold} → Run entry slot listed h
+    → Kept entry slot listed
+kept_in start = (λ x e. absurd (grind_qf e), λ a x e. absurd (not_none e))
+kept_in (make x a r new free) = after_make _ _ _ x a (kept_in r) new free
+kept_in (refer k r p) = kept_in r
+kept_in (die x k r was_listed p) = after_death _ _ _ x (kept_in r) was_listed
+
+-- Every object whose making is done is in the registry, whatever the program did before.
+pub every_object_is_listed : {entry : ℕ → Option ℕ} {slot : ℕ → ℕ} {listed : Set} {h : List Hold}
+    → Run entry slot listed h → (x : ℕ) → listed x ≡ true → entry (slot x) ≡ some x
+every_object_is_listed r = (kept_in r).0
+
+-- A slot given back and used again never names two live objects.
+pub slots_name_one : {entry : ℕ → Option ℕ} {slot : ℕ → ℕ} {listed : Set} {h : List Hold}
+    → Run entry slot listed h → (x y : ℕ) → listed x ≡ true → listed y ≡ true → slot x ≡ slot y → x ≡ y
+slots_name_one {entry = entry} r x y a b e =
+    some_is (sym ((kept_in r).0 x a) ∙ (ap entry e ∙ (kept_in r).0 y b))
+
+-- So an object that a run leaves without any way to it, a cycle included, is found and freed by the next collection.
+pub garbage_is_found : {entry : ℕ → Option ℕ} {slot : ℕ → ℕ} {listed : Set} {h : List Hold}
+    → Run entry slot listed h → (n : ℕ) (unread : Set) (x : ℕ) → listed x ≡ true → ¬ Reached h unread x
+    → (entry (slot x) ≡ some x) × (live_in n h unread x ≡ false)
+garbage_is_found {h = h} r n unread x l away = (every_object_is_listed r x l, unreached_is_freed n h unread x away)

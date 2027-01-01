@@ -4,52 +4,53 @@
 // (`docs/design/memory.md`). Counting frees a value when its count reaches
 // zero, which never happens for values that hold each other (`child.parent =
 // this; this.children.push(child)`). JavaScript frees them together once
-// nothing outside the cycle reaches them. This module is the synchronous
-// trial-deletion collector of Bacon and Rajan ("Concurrent Cycle Collection in
-// Reference Counted Systems", 2001), the algorithm CPython and the
-// `bacon-rajan-cc` crate use, run over the program's own `std::rc::Rc`
-// allocations rather than a handle type of its own. That keeps every
-// representation the rest of the program relies on (`Rc<dyn View>` unsizing,
-// `Weak` back-edges, `Rc::new_cyclic`, `Rc<dyn Any>` downcasts, identity by
-// address) exactly as it is, and only the types the emitter proves may sit on a
-// cycle pay anything.
+// nothing outside the cycle reaches them. This module finds them by trial
+// deletion (Bacon and Rajan, "Concurrent Cycle Collection in Reference Counted
+// Systems", 2001; CPython's collector): a count that the references between
+// the objects themselves do not explain is a reference from outside. It runs
+// over the program's own `std::rc::Rc` allocations rather than a handle type
+// of its own, which keeps every representation the rest of the program relies
+// on (`Rc<dyn View>` unsizing, `Weak` back-edges, `Rc::new_cyclic`, `Rc<dyn
+// Any>` downcasts, identity by address) exactly as it is.
 //
-// # The pieces
+// # The registry
 //
-// * `SmeltCcTrace`: a value reports the strong `Rc` edges it OWNS
-//   (`smelt_cc_edges`) and, on a value found to be garbage, moves those edges
-//   out (`smelt_cc_clear`). The emitter derives it for every collected record
-//   and class from the field types it already knows; the runtime implements it
-//   for its containers.
-// * `SmeltCcCell`: the pointee of a traced `Rc` (a `RefCell<T>`, an erased
-//   object's store): a *node* of the graph.
-// * Closures: a `Rc<dyn Fn>` cannot report its captures, so a closure the
-//   emitter proves may sit on a cycle is *registered* where it is created, with
-//   the edges its captures own (`smelt_cc_capture` / `smelt_cc_closure`).
-// * Candidate roots: a collected handle whose count is decremented to a
-//   non-zero value (`smelt_cc_release`, from the handle's `Drop`) and every
-//   registered closure. Bacon and Rajan's rule: only such a value can be the
-//   last external entry into a garbage cycle. A node that owns no traced edge
-//   when it is released is skipped (their "acyclic" nodes, CPython's untracked
-//   containers): a cycle through it needs an outgoing edge, and the drop that
-//   strands such a cycle happens once the cycle exists, so it is a release of
-//   a node that has one. A value cloned out of a shared, edge-free record or
-//   array (a sort comparing records, a flatten copying shared rows) therefore
-//   costs one bounded scan, not a candidate and a share of a collection.
+// Every object of a record type that may sit on a cycle is in the registry of
+// its thread from the moment it is made (`smelt_cc_new`): one `Weak` handle, at
+// a slot whose number the object keeps BESIDE its `RefCell` (`SmeltCcSlot`).
+// The slot is given back when the object dies, so a dead object holds no memory
+// and the number never names two live ones. Copying, dropping or following a
+// handle does nothing: only making and freeing an object costs anything, a
+// push and a pop.
 //
-// # Collection (`smelt_cc_collect`)
+// What has no room for a slot is found by its address:
 //
-// From the candidates, the collector discovers every node reachable through
-// traced edges, holding one strong handle on each so nothing moves while it
-// looks. A node's *external* count is its strong count minus the collector's
-// own handle minus the traced edges into it from discovered nodes. A node with
-// an external count, or one it cannot read (a cell mutably borrowed right now),
-// is live, and so is everything it reaches. The rest is garbage: nothing
-// outside the set reaches it. Each garbage node is cleared (its traced edges
-// moved into a sink), which breaks every cycle, and the sink and the handles
-// are dropped: ordinary `Rc` counting then frees the lot.
+// * a closure: an `Rc<dyn Fn>` cannot report its captures either, so one the
+//   emitter proves may sit on a cycle is registered where it is created, with
+//   the edges its captures own (`smelt_cc_capture` / `smelt_cc_closure`);
+// * an erased object or array, in a program where those alone can form a
+//   cycle: it becomes a candidate when a handle on it is dropped while others
+//   remain (`smelt_cc_release`), Bacon and Rajan's rule for what can be the
+//   last way into a garbage cycle.
 //
-// # Why this is sound
+// # The nodes of a collection (`smelt_cc_collect`)
+//
+// The registered objects by slot number, then the closures, then the shared
+// cells met on the way. A cell without a slot (the buffer of a list, the store
+// of a map) that one handle holds is part of the value that owns the handle:
+// its edges are its owner's. Only one that several handles hold is a node, and
+// only those, the cells that closures capture (a closure cannot be cleared, so they have
+// to be) and the closures are looked up by address, so a graph of records
+// and the lists they own is collected with plain vectors.
+//
+// For each node the collector takes its strong count and subtracts the edges
+// into it from the nodes. What is left are references from outside. A node with
+// one, or one that cannot be read (a cell mutably borrowed right now), is live,
+// and so is everything it reaches. The rest is garbage: each garbage cell is
+// cleared (its edges moved into a sink), which breaks every cycle, and ordinary
+// `Rc` counting frees the lot.
+//
+// # Why this is sound (`proofs/src/Registry.antt`)
 //
 // * A traced edge is only ever an `Rc` the value owns, each reported once.
 //   An edge a value does not report (an untyped capture, a view, an origin, a
@@ -67,20 +68,16 @@
 //
 // # When it runs (safe points)
 //
-// A collection starts when the candidate work since the last one exceeds a
-// threshold that grows with the live set (twice what survived, at least
-// `SMELT_CC_MIN_THRESHOLD`), so its cost is amortized like the side-table
-// sweeps (`SmeltAddressTable`). Only a release that adds a candidate is work:
-// a cell already queued (every survivor stays queued) is skipped, as Bacon and
-// Rajan's "buffered" flag does, so a loop that clones and drops handles on live
-// values pays a set lookup instead of a scan of the live heap. It is started from `smelt_cc_release` and
-// closure registration, never re-entered: the drops that free garbage run with
-// `collecting` set, so a handle released during that cascade only queues a
-// candidate. Every step tolerates the moment it runs in: the discovery only
-// `try_borrow`s (a cell borrowed by a running frame is live and unread), the
-// clear only touches garbage, and the cascade runs only `Drop` impls of
-// generated values and runtime containers, none of which takes a thread-local
-// borrow other than this collector's, which is released first.
+// A collection starts when the objects made since the last one, less those that
+// died, reach a threshold that grows with the live set, so its cost is amortized
+// and a program whose objects die by counting never collects. It is started only
+// where an object is made or a closure registered (and, for erased values, where a
+// handle is released), never re-entered: the drops that free garbage run with
+// `collecting` set. Every step tolerates the moment it runs in: the object being
+// made is held by the frame that makes it, reading only `try_borrow`s, the clear
+// only touches garbage, and the cascade runs only `Drop` impls of generated values
+// and runtime containers, none of which takes a thread-local borrow other than this
+// collector's, which is released first.
 
 // @smelt:item SmeltCcTrace when cycle_collection
 //~ A value that may own strong `Rc` edges into the cycle collector's graph.
@@ -89,19 +86,6 @@ trait SmeltCcTrace {
     fn smelt_cc_edges(&self, edges: &mut SmeltCcEdges);
     //~ Move the traced edges out into `sink`; only called on garbage.
     fn smelt_cc_clear(&mut self, sink: &mut SmeltCcSink) { let _ = sink; }
-    //~ Whether this value may own a traced edge right now. `false` only when
-    //~ it certainly owns none; the default answers `true`.
-    fn smelt_cc_has_edges(&self) -> bool { true }
-}
-
-//~ The most elements a release scans to prove a container edge-free; a
-//~ longer container stays a candidate, so a drop never costs O(n).
-const SMELT_CC_LEAF_SCAN: usize = 64;
-
-//~ Whether `values` may hold a traced edge: `false` only for a short run of
-//~ values each of which owns none.
-fn smelt_cc_any_edges<T: SmeltCcTrace>(values: &[T]) -> bool {
-    values.len() > SMELT_CC_LEAF_SCAN || values.iter().any(SmeltCcTrace::smelt_cc_has_edges)
 }
 
 //~ The pointee of a traced `Rc`: one node of the collector's graph.
@@ -111,9 +95,9 @@ trait SmeltCcCell {
     fn smelt_cc_cell_edges(&self, edges: &mut SmeltCcEdges) -> bool;
     //~ Move this garbage node's edges into `sink`.
     fn smelt_cc_cell_clear(&self, sink: &mut SmeltCcSink);
-    //~ Whether this node may own a traced edge right now (an unreadable one
-    //~ may). A node with none cannot sit on a cycle (see the module docs).
-    fn smelt_cc_cell_may_have_edges(&self) -> bool { true }
+    //~ Where the object keeps its place in the registry, if it has one. It is
+    //~ beside the `RefCell`, so an edge is read while its target is borrowed.
+    fn smelt_cc_slot(&self) -> Option<&SmeltCcSlot> { None }
 }
 
 impl<T: SmeltCcTrace> SmeltCcCell for ::std::cell::RefCell<T> {
@@ -125,7 +109,36 @@ impl<T: SmeltCcTrace> SmeltCcCell for ::std::cell::RefCell<T> {
     fn smelt_cc_cell_clear(&self, sink: &mut SmeltCcSink) {
         if let Ok(mut value) = self.try_borrow_mut() { value.smelt_cc_clear(sink); }
     }
-    fn smelt_cc_cell_may_have_edges(&self) -> bool { self.try_borrow().map_or(true, |value| value.smelt_cc_has_edges()) }
+}
+
+//~ The slot number of an object that has none.
+const SMELT_CC_NO_SLOT: u32 = u32::MAX;
+
+//~ An object's place in the registry, given back when the object dies.
+struct SmeltCcSlot(::std::cell::Cell<u32>);
+
+impl Default for SmeltCcSlot { fn default() -> Self { Self(::std::cell::Cell::new(SMELT_CC_NO_SLOT)) } }
+
+impl Drop for SmeltCcSlot {
+    fn drop(&mut self) {
+        let at = self.0.get();
+        if at == SMELT_CC_NO_SLOT { return; }
+        let _ = SMELT_CC.try_with(|state| {
+            let Ok(mut state) = state.try_borrow_mut() else { return };
+            let next = state.free;
+            let Some(entry) = state.slots.get_mut(at as usize) else { return };
+            *entry = SmeltCcEntry::Free(next);
+            state.free = at;
+            state.made = state.made.saturating_sub(1);
+        });
+    }
+}
+
+//~ One slot of the registry.
+enum SmeltCcEntry {
+    Object(::std::rc::Weak<dyn SmeltCcCell>),
+    //~ Given back; the next free slot, or `SMELT_CC_NO_SLOT`.
+    Free(u32),
 }
 
 //~ Values moved out of garbage nodes, dropped once every node is cleared.
@@ -136,29 +149,19 @@ impl SmeltCcSink {
     fn keep<T: 'static>(&mut self, value: T) { self.0.push(Box::new(value)); }
 }
 
-//~ A strong or weak handle on a closure, by its count alone.
+//~ A weak handle on a closure, by its count alone.
 trait SmeltCcCount {
     //~ The closure's strong count.
     fn smelt_cc_strong(&self) -> usize;
-    //~ A strong handle on the closure, while it is alive.
-    fn smelt_cc_hold(&self) -> Option<Box<dyn SmeltCcCount>>;
-}
-
-impl<F: ?Sized + 'static> SmeltCcCount for ::std::rc::Rc<F> {
-    fn smelt_cc_strong(&self) -> usize { Self::strong_count(self) }
-    fn smelt_cc_hold(&self) -> Option<Box<dyn SmeltCcCount>> { Some(Box::new(Self::clone(self))) }
 }
 
 impl<F: ?Sized + 'static> SmeltCcCount for ::std::rc::Weak<F> {
     fn smelt_cc_strong(&self) -> usize { Self::strong_count(self) }
-    fn smelt_cc_hold(&self) -> Option<Box<dyn SmeltCcCount>> { self.upgrade().map(|strong| Box::new(strong) as Box<dyn SmeltCcCount>) }
 }
 
-//~ A node a traced edge points at, by allocation address.
+//~ What a capture of a registered closure points at.
 enum SmeltCcTarget {
-    //~ A cell, held strongly (discovery) or weakly (a closure's record).
-    Cell(::std::rc::Rc<dyn SmeltCcCell>),
-    WeakCell(::std::rc::Weak<dyn SmeltCcCell>),
+    Cell(::std::rc::Weak<dyn SmeltCcCell>),
     //~ A closure; only a registered one is a node.
     Closure(Box<dyn SmeltCcCount>),
 }
@@ -167,41 +170,75 @@ impl SmeltCcTarget {
     //~ The target's strong count, as the program sees it.
     fn strong(&self) -> usize {
         match self {
-            Self::Cell(cell) => ::std::rc::Rc::strong_count(cell),
-            Self::WeakCell(cell) => cell.strong_count(),
+            Self::Cell(cell) => cell.strong_count(),
             Self::Closure(closure) => closure.smelt_cc_strong(),
         }
     }
 }
 
-//~ The edges a traced value reports, in the order it reports them.
+//~ How many cells held by one handle are read inside each other. A deeper one is a node,
+//~ so that no nesting exhausts the stack.
+const SMELT_CC_NESTING: usize = 64;
+
+//~ The edges traced values report.
+#[derive(Default)]
 struct SmeltCcEdges {
-    //~ `true` while recording a closure's captures (weak handles), `false`
-    //~ while discovering the graph (strong handles).
+    //~ `true` while a closure's captures are recorded, `false` in a collection.
     recording: bool,
-    found: Vec<(usize, SmeltCcTarget)>,
+    //~ The captures recorded, by address.
+    captures: Vec<(usize, SmeltCcTarget)>,
+    //~ The nodes the edges lead to, those of one node after those of another.
+    to: Vec<u32>,
+    //~ The number of the first shared cell.
+    first_shared: usize,
+    //~ The cells met that have no slot and more than one handle.
+    shared: Vec<::std::rc::Rc<dyn SmeltCcCell>>,
+    shared_at: ::std::collections::HashMap<usize, usize, SmeltCcAddressHash>,
+    nesting: usize,
+    //~ Whether a cell that is part of the node being read was borrowed.
+    unread: bool,
 }
 
 #[allow(dead_code)]
 impl SmeltCcEdges {
-    const fn new(recording: bool) -> Self { Self { recording, found: Vec::new() } }
     //~ An owned edge to the cell `cell` points at.
     fn cell<C: SmeltCcCell + 'static>(&mut self, cell: &::std::rc::Rc<C>) {
-        let address = ::std::rc::Rc::as_ptr(cell).cast::<()>() as usize;
-        let target = if self.recording {
+        if self.recording {
             let weak: ::std::rc::Weak<dyn SmeltCcCell> = ::std::rc::Rc::downgrade(cell) as ::std::rc::Weak<C>;
-            SmeltCcTarget::WeakCell(weak)
+            self.captures.push((::std::rc::Rc::as_ptr(cell).cast::<()>() as usize, SmeltCcTarget::Cell(weak)));
+        } else if ::std::rc::Rc::strong_count(cell) == 1 && self.nesting < SMELT_CC_NESTING && cell.smelt_cc_slot().is_none() {
+            // This edge is the only reference to the cell: what it owns, its owner owns.
+            self.nesting += 1;
+            if !cell.smelt_cc_cell_edges(self) { self.unread = true; }
+            self.nesting -= 1;
         } else {
-            let strong: ::std::rc::Rc<dyn SmeltCcCell> = cell.clone();
-            SmeltCcTarget::Cell(strong)
-        };
-        self.found.push((address, target));
+            self.reach(&**cell, || cell.clone());
+        }
     }
-    //~ An owned edge to the closure `closure`.
+    //~ An owned edge to `cell`, a node of its own.
+    fn reach<C: SmeltCcCell + ?Sized>(&mut self, cell: &C, hold: impl FnOnce() -> ::std::rc::Rc<dyn SmeltCcCell>) {
+        if let Some(at) = cell.smelt_cc_slot().map(|slot| slot.0.get()).filter(|at| *at != SMELT_CC_NO_SLOT) {
+            self.to.push(at);
+        } else {
+            let at = self.share(::std::ptr::from_ref(cell).cast::<()>() as usize, hold);
+            self.node(at);
+        }
+    }
+    //~ The number of the shared cell at `address`, held for the rest of the collection.
+    fn share(&mut self, address: usize, hold: impl FnOnce() -> ::std::rc::Rc<dyn SmeltCcCell>) -> usize {
+        *self.shared_at.entry(address).or_insert_with(|| { self.shared.push(hold()); self.first_shared + self.shared.len() - 1 })
+    }
+    //~ An edge to the node numbered `at`. One past the numbers is not reported, which
+    //~ keeps its target live.
+    fn node(&mut self, at: usize) { if let Ok(at) = u32::try_from(at) { self.to.push(at); } }
+    //~ An owned edge to the closure `closure`. Only a registered one is a
+    //~ node: what another captures is unknown, so it is an external holder.
     fn closure<F: ?Sized + 'static>(&mut self, closure: &::std::rc::Rc<F>) {
         let address = ::std::rc::Rc::as_ptr(closure).cast::<()>() as usize;
-        let target: Box<dyn SmeltCcCount> = if self.recording { Box::new(::std::rc::Rc::downgrade(closure)) } else { Box::new(closure.clone()) };
-        self.found.push((address, SmeltCcTarget::Closure(target)));
+        if self.recording { self.captures.push((address, SmeltCcTarget::Closure(Box::new(::std::rc::Rc::downgrade(closure))))); } else { self.closure_at(address); }
+    }
+    fn closure_at(&mut self, address: usize) {
+        if let Some(at) = SMELT_CC.with(|state| state.borrow().closures.get(&address).map(|closure| closure.node)) { self.node(at); }
     }
 }
 
@@ -209,33 +246,37 @@ impl SmeltCcEdges {
 struct SmeltCcClosure {
     this: Box<dyn SmeltCcCount>,
     captures: Vec<(usize, SmeltCcTarget)>,
+    //~ Its number in the collection that is running.
+    node: usize,
 }
 
-//~ A closure's capture edges, recorded before it is created.
+//~ A closure's capture edges, recorded before it is created, each with its
+//~ target's strong count then.
 struct SmeltCcCaptures(Vec<(usize, SmeltCcTarget, usize)>);
 
-//~ The fewest candidate events between two collections.
+//~ The fewest objects made between two collections.
 const SMELT_CC_MIN_THRESHOLD: usize = 4096;
 
 //~ The collector's state, one per thread.
 struct SmeltCcState {
-    //~ Cells released to a non-zero count since they were last examined.
-    candidates: Vec<::std::rc::Weak<dyn SmeltCcCell>>,
+    //~ The registry: every live object of a collected record type.
+    slots: Vec<SmeltCcEntry>,
+    //~ The first free slot, or `SMELT_CC_NO_SLOT`.
+    free: u32,
     //~ Registered closures by allocation address; each entry's weak handle
     //~ keeps the address from being reused while the entry exists.
     closures: ::std::collections::HashMap<usize, SmeltCcClosure, SmeltCcAddressHash>,
+// @smelt:if erased_cycles
+    //~ Erased objects and arrays released to a non-zero count, by address,
+    //~ which the weak handle reserves too. One that is here is not queued
+    //~ again: reading the elements of a live list in a loop releases the same
+    //~ survivors again and again.
+    candidates: ::std::collections::HashMap<usize, ::std::rc::Weak<dyn SmeltCcCell>, SmeltCcAddressHash>,
     //~ The cell of the last release, which a repeat release skips.
     last_released: usize,
-    //~ The address of every cell in `candidates` (Bacon and Rajan's
-    //~ "buffered" flag). Releasing a cell that is already a candidate adds
-    //~ nothing to examine, so it is not work: without this, reading the
-    //~ elements of a live list in a loop (each read clones a handle and drops
-    //~ it) queued the same survivors again and again and re-scanned the whole
-    //~ live heap every `threshold` reads. A candidate's `Weak` keeps its
-    //~ allocation, so an address here is never reused by another cell.
-    queued: ::std::collections::HashSet<usize, SmeltCcAddressHash>,
-    //~ Candidate events (releases, registrations) since the last collection.
-    work: usize,
+// @smelt:end
+    //~ What was registered since the last collection, less what died.
+    made: usize,
     threshold: usize,
     collecting: bool,
     //~ Nodes freed so far, for the tests that probe the collector.
@@ -245,11 +286,14 @@ struct SmeltCcState {
 
 thread_local! {
     static SMELT_CC: ::std::cell::RefCell<SmeltCcState> = ::std::cell::RefCell::new(SmeltCcState {
-        candidates: Vec::new(),
+        slots: Vec::new(),
+        free: SMELT_CC_NO_SLOT,
         closures: ::std::collections::HashMap::default(),
+// @smelt:if erased_cycles
+        candidates: ::std::collections::HashMap::default(),
         last_released: 0,
-        queued: ::std::collections::HashSet::with_hasher(SmeltCcAddressHash),
-        work: 0,
+// @smelt:end
+        made: 0,
         threshold: SMELT_CC_MIN_THRESHOLD,
         collecting: false,
         freed: 0,
@@ -257,44 +301,114 @@ thread_local! {
     });
 }
 
-//~ Count one candidate event and collect when the threshold is reached.
-fn smelt_cc_work(queue: impl FnOnce(&mut SmeltCcState)) {
+impl SmeltCcState {
+    //~ Count one registration; whether a collection is due.
+    const fn count(&mut self) -> bool { self.made += 1; !self.collecting && self.made >= self.threshold }
+    //~ Forget what died without saying so: an entry found by its address.
+    fn sweep(&mut self) {
+        let before = self.addressed();
+        self.closures.retain(|_, closure| closure.this.smelt_cc_strong() > 0);
+// @smelt:if erased_cycles
+        self.candidates.retain(|_, cell| cell.strong_count() > 0);
+        self.last_released = 0;
+// @smelt:end
+        self.made = self.made.saturating_sub(before - self.addressed());
+    }
+    //~ How many entries are found by their address.
+    fn addressed(&self) -> usize { self.closures.len()/*@if erased_cycles*/ + self.candidates.len()/*@end*/ }
+    //~ Chain the free slots anew, the lowest first, without those at the end; the
+    //~ number of objects.
+    fn compact(&mut self) -> usize {
+        while matches!(self.slots.last(), Some(SmeltCcEntry::Free(_))) { self.slots.pop(); }
+        self.slots.shrink_to(self.slots.len().saturating_mul(2));
+        self.free = SMELT_CC_NO_SLOT;
+        let mut objects = 0;
+        for (at, entry) in self.slots.iter_mut().enumerate().rev() {
+            if let SmeltCcEntry::Free(next) = entry {
+                *next = self.free;
+                self.free = u32::try_from(at).unwrap_or(SMELT_CC_NO_SLOT);
+            } else { objects += 1; }
+        }
+        objects
+    }
+}
+
+//~ A new object in the registry. This is where collections start: the object is
+//~ complete, and the handle the frame holds keeps it and what it owns live.
+#[allow(dead_code)]
+fn smelt_cc_new<C: SmeltCcCell + 'static>(cell: C) -> ::std::rc::Rc<C> {
+    let cell = ::std::rc::Rc::new(cell);
+    let weak: ::std::rc::Weak<dyn SmeltCcCell> = ::std::rc::Rc::downgrade(&cell) as ::std::rc::Weak<C>;
     let due = SMELT_CC.try_with(|state| {
         let Ok(mut state) = state.try_borrow_mut() else { return false };
-        queue(&mut state);
-        state.work += 1;
-        !state.collecting && state.work >= state.threshold
+        let state = &mut *state;
+        let mut at = state.free;
+        if let Some(entry) = state.slots.get_mut(at as usize) {
+            if let SmeltCcEntry::Free(next) = *entry { state.free = next; }
+            *entry = SmeltCcEntry::Object(weak);
+        } else {
+            at = u32::try_from(state.slots.len()).unwrap_or(SMELT_CC_NO_SLOT);
+            // With every number taken, the object is left to its counts.
+            if at == SMELT_CC_NO_SLOT { return false; }
+            state.slots.push(SmeltCcEntry::Object(weak));
+        }
+        if let Some(slot) = cell.smelt_cc_slot() { slot.0.set(at); }
+        state.count()
+    });
+    if due == Ok(true) { smelt_cc_due(); }
+    cell
+}
+
+//~ The threshold is reached: collect, unless the count was mostly of closures and
+//~ erased values that have died since.
+#[cold]
+fn smelt_cc_due() {
+    let due = SMELT_CC.try_with(|state| {
+        let Ok(mut state) = state.try_borrow_mut() else { return false };
+        state.sweep();
+        state.made >= state.threshold / 2
     });
     if due == Ok(true) { smelt_cc_collect(); }
 }
 
-//~ A traced handle is being dropped: when others still hold its cell, the
-//~ cell may now be the last way into a garbage cycle (a candidate root).
-#[allow(dead_code)]
-fn smelt_cc_release<C: SmeltCcCell + 'static>(cell: &::std::rc::Rc<C>) {
-    if ::std::rc::Rc::strong_count(cell) <= 1 || !cell.smelt_cc_cell_may_have_edges() { return; }
+// @smelt:if erased_cycles
+//~ A handle on an erased object or array is being dropped: when others still
+//~ hold its cell, the cell may now be the last way into a garbage cycle (a
+//~ candidate). A cell that `owns` no traced edge is skipped (Bacon and Rajan's
+//~ "acyclic" nodes, CPython's untracked containers): a cycle through it needs an
+//~ outgoing edge, and the drop that strands such a cycle happens once the cycle
+//~ exists, so it is a release of a node that has one.
+fn smelt_cc_release<C: SmeltCcCell + 'static>(cell: &::std::rc::Rc<C>, owns: impl FnOnce(&C) -> bool) {
+    if ::std::rc::Rc::strong_count(cell) <= 1 || !owns(cell) { return; }
     let address = ::std::rc::Rc::as_ptr(cell).cast::<()>() as usize;
     let due = SMELT_CC.try_with(|state| {
         let Ok(mut state) = state.try_borrow_mut() else { return false };
-        //~ A handle cloned and dropped in a loop releases the same cell again
-        //~ and again; one candidate entry is enough.
         if state.last_released == address { return false; }
         state.last_released = address;
-        if !state.queued.insert(address) { return false; }
+        let ::std::collections::hash_map::Entry::Vacant(entry) = state.candidates.entry(address) else { return false };
         let weak: ::std::rc::Weak<dyn SmeltCcCell> = ::std::rc::Rc::downgrade(cell) as ::std::rc::Weak<C>;
-        state.candidates.push(weak);
-        state.work += 1;
-        !state.collecting && state.work >= state.threshold
+        entry.insert(weak);
+        state.count()
     });
-    if due == Ok(true) { smelt_cc_collect(); }
+    if due == Ok(true) { smelt_cc_due(); }
 }
+
+//~ The most elements a release scans to prove a container edge-free; a
+//~ longer container stays a candidate, so a drop never costs O(n).
+const SMELT_CC_LEAF_SCAN: usize = 64;
+
+//~ Whether some of the `count` erased `values` may own a traced edge.
+fn smelt_cc_any_edges<'values>(count: usize, mut values: impl Iterator<Item = &'values SmeltUnknown>) -> bool {
+    count > SMELT_CC_LEAF_SCAN || values.any(|value| matches!(value, SmeltUnknown::Object(_) | SmeltUnknown::Array(_) | SmeltUnknown::Function(_)))
+}
+// @smelt:end
 
 //~ Record the edges a closure's captures will own, before it is created.
 #[allow(dead_code)]
 fn smelt_cc_capture(record: impl FnOnce(&mut SmeltCcEdges)) -> SmeltCcCaptures {
-    let mut edges = SmeltCcEdges::new(true);
+    let mut edges = SmeltCcEdges { recording: true, ..SmeltCcEdges::default() };
     record(&mut edges);
-    SmeltCcCaptures(edges.found.into_iter().map(|(address, target)| { let before = target.strong(); (address, target, before) }).collect())
+    SmeltCcCaptures(edges.captures.into_iter().map(|(address, target)| { let before = target.strong(); (address, target, before) }).collect())
 }
 
 //~ Register `closure`, just created, with the capture edges recorded for it.
@@ -311,13 +425,18 @@ fn smelt_cc_closure<F: ?Sized + 'static>(captures: SmeltCcCaptures, closure: ::s
     let kept: Vec<(usize, SmeltCcTarget)> = captures.0.into_iter().filter(|(address, target, _)| !rejected.contains(address) && (!matches!(target, SmeltCcTarget::Closure(_)) || registered(*address))).map(|(address, target, _)| (address, target)).collect();
     if kept.is_empty() { return closure; }
     let address = ::std::rc::Rc::as_ptr(&closure).cast::<()>() as usize;
-    let entry = SmeltCcClosure { this: Box::new(::std::rc::Rc::downgrade(&closure)), captures: kept };
-    smelt_cc_work(move |state| { state.closures.insert(address, entry); });
+    let entry = SmeltCcClosure { this: Box::new(::std::rc::Rc::downgrade(&closure)), captures: kept, node: 0 };
+    let due = SMELT_CC.try_with(|state| {
+        let Ok(mut state) = state.try_borrow_mut() else { return false };
+        state.closures.insert(address, entry);
+        state.count()
+    });
+    if due == Ok(true) { smelt_cc_due(); }
     closure
 }
 
 //~ A hasher for allocation addresses: they are distinct and aligned, so a
-//~ multiply spreads them well, and the collector hashes one per edge.
+//~ multiply spreads them well.
 #[derive(Default, Clone, Copy)]
 struct SmeltCcAddressHash;
 
@@ -334,165 +453,128 @@ impl ::std::hash::Hasher for SmeltCcAddressHasher {
     fn write_usize(&mut self, value: usize) { self.0 = (value as u64 >> 3).wrapping_mul(0x9E37_79B9_7F4A_7C15).rotate_left(26); }
 }
 
-//~ One node the collection discovered; its edges are `edges[first..last]`
-//~ of the graph.
-struct SmeltCcNode {
-    address: usize,
-    held: SmeltCcHeld,
-    first: usize,
-    last: usize,
-    internal: usize,
-    live: bool,
-}
-
-//~ The collector's strong handle on a node.
-enum SmeltCcHeld {
-    Cell(::std::rc::Rc<dyn SmeltCcCell>),
-    Closure(Box<dyn SmeltCcCount>),
-}
-
-impl SmeltCcHeld {
-    fn strong(&self) -> usize {
-        match self {
-            Self::Cell(cell) => ::std::rc::Rc::strong_count(cell),
-            Self::Closure(closure) => closure.smelt_cc_strong(),
-        }
-    }
-}
-
-//~ The nodes one collection discovered, by allocation address.
+//~ The nodes of one collection: the slots, the closures, the shared cells.
+#[derive(Default)]
 struct SmeltCcGraph {
-    nodes: Vec<SmeltCcNode>,
-    edges: Vec<usize>,
-    index: ::std::collections::HashMap<usize, usize, SmeltCcAddressHash>,
-    pending: Vec<usize>,
+    edges: SmeltCcEdges,
+    //~ Where the edges of each node start in `edges.to`.
+    first: Vec<usize>,
+    //~ The references to each node that no edge explains.
+    outside: Vec<usize>,
+    live: Vec<bool>,
 }
 
 impl SmeltCcGraph {
-    //~ The node at `address`, added (and queued for discovery) when new.
-    fn intern(&mut self, address: usize, held: impl FnOnce() -> Option<SmeltCcHeld>) -> Option<usize> {
-        if let Some(at) = self.index.get(&address) { return Some(*at); }
-        let held = held()?;
-        let at = self.nodes.len();
-        self.nodes.push(SmeltCcNode { address, held, first: 0, last: 0, internal: 0, live: false });
-        self.index.insert(address, at);
-        self.pending.push(at);
-        Some(at)
+    //~ The next node, which `handles` references hold, with the edges `report` reads;
+    //~ it answers whether it could.
+    fn read(&mut self, handles: usize, report: impl FnOnce(&mut SmeltCcEdges) -> bool) {
+        self.first.push(self.edges.to.len());
+        self.outside.push(handles);
+        self.edges.unread = false;
+        let readable = report(&mut self.edges) && !self.edges.unread;
+        self.live.push(!readable);
     }
-    //~ Read the edges of node `at` into `found`; `false` when unreadable.
-    fn edges_of(&self, at: usize, found: &mut SmeltCcEdges) -> bool {
-        match &self.nodes[at].held {
-            SmeltCcHeld::Cell(cell) => cell.smelt_cc_cell_edges(found),
-            SmeltCcHeld::Closure(_) => {
-                SMELT_CC.with(|state| {
-                    let state = state.borrow();
-                    let Some(closure) = state.closures.get(&self.nodes[at].address) else { return };
-                    for (address, target) in &closure.captures {
-                        let held = match target {
-                            SmeltCcTarget::WeakCell(cell) => cell.upgrade().map(SmeltCcTarget::Cell),
-                            SmeltCcTarget::Closure(closure) => closure.smelt_cc_hold().map(SmeltCcTarget::Closure),
-                            SmeltCcTarget::Cell(cell) => Some(SmeltCcTarget::Cell(cell.clone())),
-                        };
-                        if let Some(held) = held { found.found.push((*address, held)); }
+    //~ Every node, with its edges.
+    fn discover(&mut self, state: &SmeltCcState) {
+        self.edges.first_shared = state.slots.len() + state.closures.len();
+// @smelt:if erased_cycles
+        for (address, cell) in &state.candidates { if let Some(cell) = cell.upgrade() { self.edges.share(*address, || cell); } }
+// @smelt:end
+        for entry in &state.slots {
+            let object = if let SmeltCcEntry::Object(object) = entry { object.upgrade() } else { None };
+            if let Some(object) = object {
+                self.read(::std::rc::Rc::strong_count(&object) - 1, |edges| object.smelt_cc_cell_edges(edges));
+            } else { self.read(0, |_| true); }
+        }
+        for (address, closure) in &state.closures {
+            self.read(closure.this.smelt_cc_strong(), |edges| {
+                for (target, capture) in &closure.captures {
+                    match capture {
+                        SmeltCcTarget::Cell(cell) => if let Some(held) = cell.upgrade() { edges.reach(&*held, || held.clone()); },
+                        SmeltCcTarget::Closure(_) => edges.closure_at(*target),
                     }
-                });
-                // @smelt:if unknown
-                smelt_cc_identity_edge(self.nodes[at].address, found);
-                // @smelt:end
+                }
+// @smelt:if unknown
+                smelt_cc_identity_edge(*address, edges);
+// @smelt:else
+//=                 let _ = address;
+// @smelt:end
                 true
-            }
+            });
         }
-    }
-}
-
-impl SmeltCcGraph {
-    //~ Discovery: every node reachable through traced edges, with its edges.
-    fn discover(&mut self) {
-        let mut found = SmeltCcEdges::new(false);
-        while let Some(at) = self.pending.pop() {
-            found.found.clear();
-            let readable = self.edges_of(at, &mut found);
-            let first = self.edges.len();
-            if !readable { self.nodes[at].live = true; }
-            for (address, target) in found.found.drain(..) {
-                let target = match target {
-                    SmeltCcTarget::Cell(cell) => self.intern(address, || Some(SmeltCcHeld::Cell(cell))),
-                    SmeltCcTarget::WeakCell(cell) => self.intern(address, || cell.upgrade().map(SmeltCcHeld::Cell)),
-                    // Only a registered closure is a node: an unregistered one's
-                    // captures are unknown, so it is an external holder.
-                    SmeltCcTarget::Closure(closure) => self.intern(address, || SMELT_CC.with(|state| state.borrow().closures.contains_key(&address)).then(|| SmeltCcHeld::Closure(closure))),
-                };
-                if let Some(target) = target { self.edges.push(target); }
-            }
-            self.nodes[at].first = first;
-            self.nodes[at].last = self.edges.len();
+        let mut at = 0;
+        while let Some(cell) = self.edges.shared.get(at).cloned() {
+            self.read(0, |edges| cell.smelt_cc_cell_edges(edges));
+            at += 1;
         }
+        // Counted last, when only the collector's own handle is left over.
+        for (outside, cell) in self.outside.iter_mut().skip(self.edges.first_shared).zip(&self.edges.shared) { *outside = ::std::rc::Rc::strong_count(cell) - 1; }
+        self.first.push(self.edges.to.len());
     }
-    //~ Trial deletion: subtract the internal edges from every count; a node
-    //~ with an external reference, and everything it reaches, is live.
+    //~ Trial deletion: take the edges off every count; a node with a reference
+    //~ left, or one that could not be read, is live with everything it reaches.
     fn mark_live(&mut self) {
-        for target in &self.edges { self.nodes[*target].internal += 1; }
-        let mut live: Vec<usize> = Vec::new();
-        for (at, node) in self.nodes.iter_mut().enumerate() {
-            // The collector's own handle is one of the strong references.
-            let external = node.held.strong().saturating_sub(1).saturating_sub(node.internal);
-            if external > 0 || node.live { node.live = true; live.push(at); }
-        }
-        while let Some(at) = live.pop() {
-            for edge in self.nodes[at].first..self.nodes[at].last {
-                let target = self.edges[edge];
-                if !self.nodes[target].live { self.nodes[target].live = true; live.push(target); }
+        // An edge too many would wrap to a large count, which keeps the node.
+        for to in &self.edges.to { self.outside[*to as usize] = self.outside[*to as usize].wrapping_sub(1); }
+        let mut reached: Vec<usize> = Vec::new();
+        for root in 0..self.live.len() {
+            if self.outside[root] == 0 && !self.live[root] { continue; }
+            self.live[root] = true;
+            self.outside[root] = 0;
+            reached.push(root);
+            while let Some(at) = reached.pop() {
+                for to in &self.edges.to[self.first[at]..self.first[at + 1]] {
+                    let to = *to as usize;
+                    if !self.live[to] { self.live[to] = true; reached.push(to); }
+                }
             }
         }
+    }
+    //~ The garbage cells, and how many nodes are garbage.
+    fn garbage(self, state: &SmeltCcState) -> (Vec<::std::rc::Rc<dyn SmeltCcCell>>, usize) {
+        let mut cells = Vec::new();
+        for (entry, live) in state.slots.iter().zip(&self.live) {
+            if !live && let SmeltCcEntry::Object(object) = entry { cells.extend(object.upgrade()); }
+        }
+        let closures = self.live[state.slots.len()..self.edges.first_shared].iter().filter(|live| !**live).count();
+        cells.extend(self.edges.shared.into_iter().zip(&self.live[self.edges.first_shared..]).filter(|(_, live)| !**live).map(|(cell, _)| cell));
+        let freed = cells.len() + closures;
+        (cells, freed)
     }
 }
 
 //~ Run one collection now (unless one is running), and answer how many nodes
 //~ it freed.
 #[allow(dead_code)]
+#[cold]
 fn smelt_cc_collect() -> usize {
-    let Ok(Some((candidates, closures))) = SMELT_CC.try_with(|state| {
-        let Ok(mut state) = state.try_borrow_mut() else { return None };
-        if state.collecting { return None; }
-        state.collecting = true;
-        state.work = 0;
-        state.last_released = 0;
-        state.queued.clear();
-        state.closures.retain(|_, closure| closure.this.smelt_cc_strong() > 0);
-        let closures: Vec<(usize, Box<dyn SmeltCcCount>)> = state.closures.iter().filter_map(|(address, closure)| closure.this.smelt_cc_hold().map(|held| (*address, held))).collect();
-        Some((::std::mem::take(&mut state.candidates), closures))
-    }) else { return 0 };
-    let mut graph = SmeltCcGraph { nodes: Vec::new(), edges: Vec::new(), index: ::std::collections::HashMap::default(), pending: Vec::new() };
-    for candidate in candidates {
-        let address = candidate.as_ptr().cast::<()>() as usize;
-        graph.intern(address, || candidate.upgrade().map(SmeltCcHeld::Cell));
-    }
-    for (address, held) in closures { graph.intern(address, || Some(SmeltCcHeld::Closure(held))); }
-    graph.discover();
-    graph.mark_live();
-    let SmeltCcGraph { nodes, .. } = graph;
-    // Clear every garbage cell; dropping the sink and the handles frees them.
-    let mut sink = SmeltCcSink(Vec::new());
-    let mut freed = 0;
-    let mut survivors: Vec<::std::rc::Weak<dyn SmeltCcCell>> = Vec::new();
-    for node in &nodes {
-        match &node.held {
-            SmeltCcHeld::Cell(cell) if node.live => survivors.push(::std::rc::Rc::downgrade(cell)),
-            SmeltCcHeld::Closure(_) if node.live => {}
-            SmeltCcHeld::Cell(cell) => { freed += 1; cell.smelt_cc_cell_clear(&mut sink); }
-            SmeltCcHeld::Closure(_) => freed += 1,
+    let Ok(Some((cells, freed))) = SMELT_CC.try_with(|state| {
+        {
+            let Ok(mut state) = state.try_borrow_mut() else { return None };
+            if state.collecting { return None; }
+            state.collecting = true;
+            state.sweep();
+            let first = state.slots.len();
+            for (at, closure) in state.closures.values_mut().enumerate() { closure.node = first + at; }
         }
-    }
-    let live_count = survivors.len();
-    drop(nodes);
+        let state = state.borrow();
+        let mut graph = SmeltCcGraph::default();
+        graph.discover(&state);
+        graph.mark_live();
+        Some(graph.garbage(&state))
+    }) else { return 0 };
+    // Clear every garbage cell; dropping the handles and the sink frees them.
+    let mut sink = SmeltCcSink(Vec::new());
+    for cell in &cells { cell.smelt_cc_cell_clear(&mut sink); }
+    drop(cells);
     drop(sink);
     let _ = SMELT_CC.try_with(|state| {
         let mut state = state.borrow_mut();
-        state.queued.extend(survivors.iter().map(|cell| cell.as_ptr().cast::<()>() as usize));
-        state.candidates.extend(survivors);
-        state.closures.retain(|_, closure| closure.this.smelt_cc_strong() > 0);
-        let live_closures = state.closures.len();
-        state.threshold = SMELT_CC_MIN_THRESHOLD.max(live_count.saturating_add(live_closures).saturating_mul(2));
+        state.sweep();
+        let survivors = state.compact() + state.addressed();
+        // The next collection reads every slot, the free ones included.
+        state.threshold = SMELT_CC_MIN_THRESHOLD.max(survivors).max(state.slots.len() / 2);
+        state.made = 0;
         state.freed += freed;
         state.collections += 1;
         state.collecting = false;
@@ -505,28 +587,26 @@ fn smelt_cc_collect() -> usize {
 #[allow(dead_code)]
 fn smelt_cc_stats() -> (usize, usize) { SMELT_CC.with(|state| { let state = state.borrow(); (state.freed, state.collections) }) }
 
-impl SmeltCcTrace for String { fn smelt_cc_edges(&self, _edges: &mut SmeltCcEdges) {} fn smelt_cc_has_edges(&self) -> bool { false } }
-impl SmeltCcTrace for f64 { fn smelt_cc_edges(&self, _edges: &mut SmeltCcEdges) {} fn smelt_cc_has_edges(&self) -> bool { false } }
-impl SmeltCcTrace for i64 { fn smelt_cc_edges(&self, _edges: &mut SmeltCcEdges) {} fn smelt_cc_has_edges(&self) -> bool { false } }
-impl SmeltCcTrace for i32 { fn smelt_cc_edges(&self, _edges: &mut SmeltCcEdges) {} fn smelt_cc_has_edges(&self) -> bool { false } }
-impl SmeltCcTrace for u32 { fn smelt_cc_edges(&self, _edges: &mut SmeltCcEdges) {} fn smelt_cc_has_edges(&self) -> bool { false } }
-impl SmeltCcTrace for usize { fn smelt_cc_edges(&self, _edges: &mut SmeltCcEdges) {} fn smelt_cc_has_edges(&self) -> bool { false } }
-impl SmeltCcTrace for bool { fn smelt_cc_edges(&self, _edges: &mut SmeltCcEdges) {} fn smelt_cc_has_edges(&self) -> bool { false } }
-impl SmeltCcTrace for () { fn smelt_cc_edges(&self, _edges: &mut SmeltCcEdges) {} fn smelt_cc_has_edges(&self) -> bool { false } }
+impl SmeltCcTrace for String { fn smelt_cc_edges(&self, _edges: &mut SmeltCcEdges) {} }
+impl SmeltCcTrace for f64 { fn smelt_cc_edges(&self, _edges: &mut SmeltCcEdges) {} }
+impl SmeltCcTrace for i64 { fn smelt_cc_edges(&self, _edges: &mut SmeltCcEdges) {} }
+impl SmeltCcTrace for i32 { fn smelt_cc_edges(&self, _edges: &mut SmeltCcEdges) {} }
+impl SmeltCcTrace for u32 { fn smelt_cc_edges(&self, _edges: &mut SmeltCcEdges) {} }
+impl SmeltCcTrace for usize { fn smelt_cc_edges(&self, _edges: &mut SmeltCcEdges) {} }
+impl SmeltCcTrace for bool { fn smelt_cc_edges(&self, _edges: &mut SmeltCcEdges) {} }
+impl SmeltCcTrace for () { fn smelt_cc_edges(&self, _edges: &mut SmeltCcEdges) {} }
 // @smelt:if py_tuple_keys
-impl SmeltCcTrace for [(); 0] { fn smelt_cc_edges(&self, _edges: &mut SmeltCcEdges) {} fn smelt_cc_has_edges(&self) -> bool { false } }
+impl SmeltCcTrace for [(); 0] { fn smelt_cc_edges(&self, _edges: &mut SmeltCcEdges) {} }
 // @smelt:end
 
 impl<T: SmeltCcTrace + 'static> SmeltCcTrace for Option<T> {
     fn smelt_cc_edges(&self, edges: &mut SmeltCcEdges) { if let Some(value) = self { value.smelt_cc_edges(edges); } }
     fn smelt_cc_clear(&mut self, sink: &mut SmeltCcSink) { if let Some(value) = self.take() { sink.keep(value); } }
-    fn smelt_cc_has_edges(&self) -> bool { self.as_ref().is_some_and(SmeltCcTrace::smelt_cc_has_edges) }
 }
 
 impl<T: SmeltCcTrace + 'static> SmeltCcTrace for Vec<T> {
     fn smelt_cc_edges(&self, edges: &mut SmeltCcEdges) { for value in self { value.smelt_cc_edges(edges); } }
     fn smelt_cc_clear(&mut self, sink: &mut SmeltCcSink) { sink.keep(::std::mem::take(self)); }
-    fn smelt_cc_has_edges(&self) -> bool { smelt_cc_any_edges(self) }
 }
 
 //~ A function value (`Rc<dyn Fn(..)>`, any signature, references included):
@@ -541,7 +621,7 @@ impl<F: ?Sized + 'static> SmeltCcTrace for ::std::rc::Rc<F> {
 // @smelt:item-end
 
 // @smelt:item impl_SmeltCcTrace_for_JsString when cycle_collection & js_string
-impl SmeltCcTrace for JsString { fn smelt_cc_edges(&self, _edges: &mut SmeltCcEdges) {} fn smelt_cc_has_edges(&self) -> bool { false } }
+impl SmeltCcTrace for JsString { fn smelt_cc_edges(&self, _edges: &mut SmeltCcEdges) {} }
 
 // @smelt:item-end
 
@@ -557,7 +637,6 @@ impl<T: SmeltCcTrace + 'static> SmeltCcTrace for SmeltList<T> {
 impl<T: SmeltCcTrace + 'static> SmeltCcTrace for SmeltBinding<T> {
     fn smelt_cc_edges(&self, edges: &mut SmeltCcEdges) { self.0.smelt_cc_edges(edges); }
     fn smelt_cc_clear(&mut self, sink: &mut SmeltCcSink) { self.0.smelt_cc_clear(sink); }
-    fn smelt_cc_has_edges(&self) -> bool { self.0.smelt_cc_has_edges() }
 }
 
 // @smelt:item-end
@@ -571,7 +650,6 @@ impl<K: SmeltCcTrace + 'static, V: SmeltCcTrace + 'static> SmeltCcTrace for Smel
 impl<K: SmeltCcTrace + 'static, V: SmeltCcTrace + 'static> SmeltCcTrace for SmeltJsMapStore<K, V> {
     fn smelt_cc_edges(&self, edges: &mut SmeltCcEdges) { for (key, value) in self.entries.iter() { key.smelt_cc_edges(edges); value.smelt_cc_edges(edges); } }
     fn smelt_cc_clear(&mut self, sink: &mut SmeltCcSink) { sink.keep(::std::mem::take(&mut self.entries).into_vec()); self.index = SmeltMapIndex::General(SmeltJsSlotIndex::new()); }
-    fn smelt_cc_has_edges(&self) -> bool { self.entries.len() > SMELT_CC_LEAF_SCAN || self.entries.iter().any(|(key, value)| key.smelt_cc_has_edges() || value.smelt_cc_has_edges()) }
 }
 
 //~ An erased object or array owns an edge to its store; a function or a
@@ -590,13 +668,11 @@ impl SmeltCcTrace for SmeltUnknown {
     fn smelt_cc_clear(&mut self, sink: &mut SmeltCcSink) {
         if matches!(self, Self::Object(_) | Self::Array(_) | Self::Function(_)) { sink.keep(::std::mem::replace(self, Self::Undefined)); }
     }
-    fn smelt_cc_has_edges(&self) -> bool { matches!(self, Self::Object(_) | Self::Array(_) | Self::Function(_)) }
 }
 
 impl<K: SmeltCcTrace + 'static, V: SmeltCcTrace + 'static> SmeltCcTrace for SmeltFieldStore<K, V> {
     fn smelt_cc_edges(&self, edges: &mut SmeltCcEdges) { for entry in self.entries.iter() { entry.key.smelt_cc_edges(edges); entry.value.smelt_cc_edges(edges); } }
     fn smelt_cc_clear(&mut self, sink: &mut SmeltCcSink) { sink.keep(::std::mem::take(&mut self.entries).into_vec()); self.index = None; self.internal = 0; self.internal_prints = 0; }
-    fn smelt_cc_has_edges(&self) -> bool { self.entries.len() > SMELT_CC_LEAF_SCAN || self.entries.iter().any(|entry| entry.key.smelt_cc_has_edges() || entry.value.smelt_cc_has_edges()) }
 }
 
 // @smelt:if reference_origins
@@ -606,7 +682,6 @@ impl<K: SmeltCcTrace + 'static, V: SmeltCcTrace + 'static> SmeltCcTrace for Smel
 impl<K: SmeltCcTrace + 'static, V: SmeltCcTrace + 'static> SmeltCcCell for SmeltStoreCell<K, V> {
     fn smelt_cc_cell_edges(&self, edges: &mut SmeltCcEdges) -> bool { self.cell.smelt_cc_cell_edges(edges) }
     fn smelt_cc_cell_clear(&self, sink: &mut SmeltCcSink) { self.cell.smelt_cc_cell_clear(sink); }
-    fn smelt_cc_cell_may_have_edges(&self) -> bool { self.cell.smelt_cc_cell_may_have_edges() }
 }
 // @smelt:end
 
@@ -682,16 +757,23 @@ mod cycle_collector_tests {
 
     /// A hand-written collected class: `parent` and `children`, as the emitter
     /// derives them for `class Node { parent; children: Node[] }`.
-    struct Node(Rc<RefCell<NodeInner>>);
+    struct Node(Rc<NodeShared>);
+    struct NodeShared { slot: SmeltCcSlot, rest: RefCell<NodeInner> }
     struct NodeInner { parent: Option<Node>, children: SmeltList<Node>, payload: Vec<f64> }
     impl Clone for Node { fn clone(&self) -> Self { Self(Rc::clone(&self.0)) } }
-    impl Drop for Node { fn drop(&mut self) { smelt_cc_release(&self.0); } }
+    impl ::std::ops::Deref for NodeShared { type Target = RefCell<NodeInner>; fn deref(&self) -> &Self::Target { &self.rest } }
+    impl SmeltCcCell for NodeShared {
+        fn smelt_cc_cell_edges(&self, edges: &mut SmeltCcEdges) -> bool { self.rest.smelt_cc_cell_edges(edges) }
+        fn smelt_cc_cell_clear(&self, sink: &mut SmeltCcSink) { self.rest.smelt_cc_cell_clear(sink); }
+        fn smelt_cc_slot(&self) -> Option<&SmeltCcSlot> { Some(&self.slot) }
+    }
     impl SmeltCcTrace for Node { fn smelt_cc_edges(&self, edges: &mut SmeltCcEdges) { edges.cell(&self.0); } }
     impl SmeltCcTrace for NodeInner {
         fn smelt_cc_edges(&self, edges: &mut SmeltCcEdges) { self.parent.smelt_cc_edges(edges); self.children.smelt_cc_edges(edges); }
         fn smelt_cc_clear(&mut self, sink: &mut SmeltCcSink) { self.parent.smelt_cc_clear(sink); self.children.smelt_cc_clear(sink); }
     }
-    fn node() -> Node { Node(Rc::new(RefCell::new(NodeInner { parent: None, children: SmeltList::new(Vec::new()), payload: vec![0.0; 8] }))) }
+    fn node_of(children: SmeltList<Node>) -> Node { Node(smelt_cc_new(NodeShared { slot: SmeltCcSlot::default(), rest: RefCell::new(NodeInner { parent: None, children, payload: vec![0.0; 8] }) })) }
+    fn node() -> Node { node_of(SmeltList::new(Vec::new())) }
     fn adopt(parent: &Node, child: Node) { child.0.borrow_mut().parent = Some(parent.clone()); parent.0.borrow().children.borrow_mut().push(child); }
 
     /// An erased constructor function registered as a closure (it captures a
@@ -741,7 +823,7 @@ mod cycle_collector_tests {
     #[test]
     fn a_dropped_parent_child_cycle_is_freed() {
         let root = node();
-        let probe: Weak<RefCell<NodeInner>> = Rc::downgrade(&root.0);
+        let probe: Weak<NodeShared> = Rc::downgrade(&root.0);
         for _ in 0..3 { adopt(&root, node()); }
         drop(root);
         assert!(probe.upgrade().is_some(), "counting alone keeps the cycle");
@@ -842,37 +924,172 @@ mod cycle_collector_tests {
         assert!(probe.upgrade().is_none());
     }
 
-    /// Releasing cells that are already candidates is not work: a loop that
+    /// What the collector has counted towards its next collection.
+    fn made() -> usize { SMELT_CC.with(|state| state.borrow().made) }
+
+    /// The slot `node` has.
+    fn slot(node: &Node) -> u32 { node.0.slot.0.get() }
+
+    /// Following and copying handles is no work for the collector: it neither counts
+    /// nor collects, however many live objects a loop passes.
+    #[test]
+    fn walking_live_objects_is_no_work() {
+        let root = node();
+        for _ in 0..8 { adopt(&root, node()); }
+        let before = (made(), smelt_cc_stats());
+        for _ in 0..(2 * SMELT_CC_MIN_THRESHOLD) {
+            let child = root.0.borrow().children.borrow()[3].clone();
+            let parent = child.0.borrow().parent.clone();
+            drop((child, parent));
+        }
+        assert_eq!((made(), smelt_cc_stats()), before);
+    }
+
+    /// Objects that die by counting give their slot back at once: any number of them
+    /// beside a large live set takes one slot and starts no collection.
+    #[test]
+    fn short_lived_objects_beside_a_large_live_set_start_no_collection() {
+        let live: Vec<Node> = (0..3 * SMELT_CC_MIN_THRESHOLD).map(|_| node()).collect();
+        let slots = || SMELT_CC.with(|state| state.borrow().slots.len());
+        let before = (slots(), smelt_cc_stats());
+        for _ in 0..(8 * live.len()) { drop(node()); }
+        assert_eq!((slots(), smelt_cc_stats()), (before.0 + 1, before.1));
+        assert!(live.iter().enumerate().all(|(at, object)| slot(object) as usize == at), "every live object keeps its slot");
+    }
+
+    /// A slot used again names the new object alone: the collection that follows frees
+    /// the new one's cycle and no other object.
+    #[test]
+    fn a_slot_used_again_names_the_new_object() {
+        let kept = node();
+        let first = node();
+        let given = slot(&first);
+        drop(first);
+        let second = node();
+        assert_eq!(slot(&second), given);
+        assert_ne!(slot(&second), slot(&kept));
+        adopt(&second, kept.clone());
+        adopt(&second, node());
+        let probe = Rc::downgrade(&second.0);
+        drop(second);
+        smelt_cc_collect();
+        assert!(probe.upgrade().is_some(), "`kept` still reaches its parent");
+        kept.0.borrow_mut().parent = None;
+        smelt_cc_collect();
+        assert!(probe.upgrade().is_none());
+        assert_eq!(Rc::strong_count(&kept.0), 1, "only the frame is left");
+        let third = node();
+        assert_ne!(slot(&third), slot(&kept));
+    }
+
+    /// A collection that starts while an object is being made keeps it, and keeps what the frame
+    /// holds for it.
+    #[test]
+    fn a_collection_while_an_object_is_made_keeps_it() {
+        let mut parents = Vec::new();
+        for _ in 0..SMELT_CC_MIN_THRESHOLD - 1 { let root = node(); root.0.borrow_mut().parent = Some(root.clone()); parents.push(Rc::downgrade(&root.0)); }
+        let argument = SmeltList::new(Vec::new());
+        let (_, before) = smelt_cc_stats();
+        let made = node_of(argument);
+        let (_, after) = smelt_cc_stats();
+        assert_eq!(after, before + 1, "making the object started the collection");
+        assert!(parents.iter().all(|parent| parent.upgrade().is_none()), "the waiting cycles are freed");
+        adopt(&made, node());
+        smelt_cc_collect();
+        assert_eq!(made.0.borrow().children.len(), 1);
+    }
+
+    /// An edge to an object that is mutably borrowed is still an edge: the borrowed
+    /// object is live, and so is what only it reaches.
+    #[test]
+    fn what_a_borrowed_object_reaches_is_kept() {
+        let root = node();
+        adopt(&root, node());
+        let child = Rc::downgrade(&root.0.borrow().children.borrow()[0].0);
+        let inner = root.0.borrow_mut();
+        smelt_cc_collect();
+        drop(inner);
+        assert!(child.upgrade().is_some_and(|child| child.borrow().parent.is_some()), "the child is whole");
+        drop(root);
+        smelt_cc_collect();
+        assert!(child.upgrade().is_none());
+    }
+
+    /// A borrowed buffer is part of its owner, which is then live.
+    #[test]
+    fn the_owner_of_a_borrowed_list_is_kept() {
+        let root = node();
+        adopt(&root, node());
+        let held = root.clone();
+        let inner = held.0.borrow();
+        let children = inner.children.borrow_mut();
+        smelt_cc_collect();
+        assert_eq!(children.len(), 1);
+        drop(children);
+        drop(inner);
+        assert_eq!(root.0.borrow().children.len(), 1);
+    }
+
+    /// A list that two objects hold belongs to neither: both can be garbage with it, and one
+    /// handle on it from outside keeps its elements.
+    #[test]
+    fn a_list_two_objects_share_is_freed_with_both() {
+        let shared = SmeltList::new(Vec::new());
+        let (left, right) = (node_of(shared.clone()), node_of(shared.clone()));
+        shared.borrow_mut().extend([left.clone(), right.clone()]);
+        let probes = [Rc::downgrade(&left.0), Rc::downgrade(&right.0)];
+        drop((left, right));
+        smelt_cc_collect();
+        assert!(probes.iter().all(|probe| probe.upgrade().is_some()), "the list is held here");
+        assert_eq!(shared.len(), 2);
+        drop(shared);
+        smelt_cc_collect();
+        assert!(probes.iter().all(|probe| probe.upgrade().is_none()));
+    }
+
+    /// Registered closures that died by counting do not start a collection.
+    #[test]
+    fn dead_closures_start_no_collection() {
+        let captured = node();
+        let (_, before) = smelt_cc_stats();
+        for _ in 0..(3 * SMELT_CC_MIN_THRESHOLD) {
+            let captures = smelt_cc_capture(|edges| edges.cell(&captured.0));
+            let closure: Rc<dyn Fn() -> usize> = smelt_cc_closure(captures, Rc::new({ let held = captured.clone(); move || Rc::strong_count(&held.0) }));
+            assert_eq!(closure(), 2);
+        }
+        assert_eq!(smelt_cc_stats().1, before);
+        assert!(SMELT_CC.with(|state| state.borrow().closures.len()) <= SMELT_CC_MIN_THRESHOLD, "dead entries are swept");
+    }
+
+    /// Releasing erased objects that are already candidates is not work: a loop that
     /// clones and drops handles on live values must not start collections,
     /// each of which re-scans every survivor. `last_released` alone only
-    /// skipped a repeat of the SAME cell, so two alternating cells defeated it.
+    /// skips a repeat of the SAME cell, so two alternating cells defeat it.
     #[test]
     fn releasing_queued_survivors_starts_no_collection() {
-        let first = node();
-        let second = node();
-        let (first_alias, second_alias) = (first.clone(), second.clone());
-        drop(first_alias);
-        drop(second_alias);
+        let object = || SmeltUnknown::Object(SmeltObject::new(vec![(JsString::from("list"), SmeltUnknown::Array(SmeltArray::new(Vec::new())))]));
+        let (first, second) = (object(), object());
+        drop((first.clone(), second.clone()));
         smelt_cc_collect();
-        let (_, before) = smelt_cc_stats();
+        let before = (made(), smelt_cc_stats());
         for _ in 0..(4 * SMELT_CC_MIN_THRESHOLD) {
             drop(first.clone());
             drop(second.clone());
         }
-        let (_, after) = smelt_cc_stats();
-        assert_eq!(after, before, "re-releasing two queued survivors must not reach the threshold");
+        assert_eq!((made(), smelt_cc_stats()), before, "re-releasing two queued survivors must not count");
     }
 
     /// Garbage whose root is a queued survivor is still freed: its last
     /// release adds no work, but the next collection examines it.
     #[test]
     fn a_queued_survivor_that_becomes_garbage_is_freed_by_the_next_collection() {
-        let root = node();
-        adopt(&root, node());
-        let probe = Rc::downgrade(&root.0);
-        drop(root.clone());
+        let object = SmeltUnknown::Object(SmeltObject::new(Vec::<(JsString, SmeltUnknown)>::new()));
+        let SmeltUnknown::Object(store) = &object else { unreachable!() };
+        let probe = Rc::downgrade(&store.store);
+        smelt_object_put(store, "own", object.clone());
+        drop(object.clone());
         smelt_cc_collect();
-        drop(root);
+        drop(object);
         assert!(probe.upgrade().is_some(), "counting alone keeps the cycle");
         smelt_cc_collect();
         assert!(probe.upgrade().is_none(), "the queued root is examined and freed");
