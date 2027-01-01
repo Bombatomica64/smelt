@@ -56,7 +56,8 @@ fn records_in_a_list_of_a_given_record_are_the_callers() -> TestResult {
 fn records_in_a_map_are_not_copied_without_a_word() -> TestResult {
     let program = generated_program("records_in_a_map_of_a_given_record")?;
     ensure(
-        !program.contains("Page::<SmeltUnknown>::smelt_retarget"),
-        format!("the page is wrapped in:\n{program}"),
+        program.contains("reset(&page,")
+            && !program.contains("Page::<SmeltUnknown>::smelt_retarget"),
+        format!("the page is not given as it is in:\n{program}"),
     )
 }
