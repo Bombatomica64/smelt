@@ -131,11 +131,7 @@ impl FunctionEmitter<'_> {
                     dest_ty,
                     &self.render_scope(),
                 )
-            } // The one callback member on this surface. It walks the same
-              // insertion-ordered entry list `entries()` answers and calls back
-              // with the spec's `(value, name, form)`, forwarding as many of the
-              // three as the callback declares — a one-parameter callback is
-              // called with one argument, exactly as JavaScript does.
+            }
         }
     }
 

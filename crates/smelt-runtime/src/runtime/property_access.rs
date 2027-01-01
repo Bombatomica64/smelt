@@ -133,6 +133,8 @@ fn smelt_deleted(is_deleted: bool, value: &SmeltUnknown, key: &JsString) -> bool
     if is_deleted { return true; }
     let key = key.to_string_lossy();
     /*@if construct*/if smelt_proxy_parts(value).is_some() { smelt_throw_builtin_error("TypeError", format!("'deleteProperty' on proxy: trap returned falsish for property '{key}'")); }/*@end*/
+    //~ Besides a proxy only these two refuse: an array its `length`, a String object
+    //~ its `length` and its characters. Another kind that does needs its name here.
     let holder = if matches!(value, SmeltUnknown::Array(_)) { "Array" } else { "String" };
     smelt_throw_builtin_error("TypeError", format!("Cannot delete property '{key}' of [object {holder}]"))
 }
