@@ -1052,10 +1052,7 @@ impl ModuleBuilder<'_> {
 
     /// The constructor of the class named `class`, when it has one.
     pub(super) fn constructor_of(&self, class: Symbol) -> Option<ItemId> {
-        self.ctx.krate.items.iter().find_map(|item| match item {
-            Item::Class(candidate) if candidate.name == class => candidate.constructor,
-            _ => None,
-        })
+        self.class_item_named(class)?.constructor
     }
 
     /// Whether one argument list does not do for `method` of every class of the
@@ -1138,10 +1135,7 @@ impl ModuleBuilder<'_> {
         let (FunctionOwner::ClassMethod { class, .. } | FunctionOwner::ClassStaticMethod { class, .. } | FunctionOwner::Constructor { class }) = function.owner else {
             return own.collect();
         };
-        let of_class = self.ctx.krate.items.iter().find_map(|item| match item {
-            Item::Class(candidate) if candidate.name == class => Some(&candidate.type_params),
-            _ => None,
-        });
+        let of_class = self.class_item_named(class).map(|found| &found.type_params);
         own.chain(of_class.into_iter().flatten().map(|param| param.name)).collect()
     }
 
