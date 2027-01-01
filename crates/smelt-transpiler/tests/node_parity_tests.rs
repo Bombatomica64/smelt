@@ -7005,8 +7005,8 @@ fn inferred_results() -> TestResult {
 }
 
 /// The keys of an object a function without a written result type returns: their order,
-/// those written or deleted later, those that may be `undefined`, and those its type
-/// does not know.
+/// whatever is spread into it, those written or deleted later, those that may be
+/// `undefined`, and those its type does not know.
 #[test]
 fn inferred_result_keys() -> TestResult {
     verify_node_parity_with(
@@ -7019,6 +7019,11 @@ fn inferred_result_keys() -> TestResult {
             "absent.ts",
             "spreads.ts",
             "wider.ts",
+            "intersections.ts",
+            "parameters.ts",
+            "numbers.ts",
+            "inherited.ts",
+            "signatures.ts",
         ],
     )
 }
@@ -7035,6 +7040,8 @@ fn inferred_result_identity() -> TestResult {
             "placed.ts",
             "called.ts",
             "flows.ts",
+            "declared.ts",
+            "handed.ts",
         ],
     )
 }
@@ -7045,6 +7052,6 @@ fn inferred_result_identity() -> TestResult {
 fn inferred_result_members() -> TestResult {
     verify_node_parity_with(
         "inferred_result_members",
-        &["unknown.ts", "this.ts", "generic.ts"],
+        &["unknown.ts", "this.ts", "generic.ts", "copied.ts"],
     )
 }

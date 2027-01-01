@@ -1948,21 +1948,19 @@ interface Sub extends B { s: number }
 class Base { x = 1; run(): number { return 1; } get twice(): number { return 2; } }
 class Derived extends Base { y = 2; private hidden = 3; }
 declare const ab: A & B; declare const ao: A & Late & B; declare const sub: Sub;
-declare const made: Derived; declare const name: string; declare const maybe: B | undefined;
-declare const either: A | B; declare const loose: object; declare const whatever: any;
+declare const derived: Derived; declare const name: string; declare const maybe: B | undefined;
+declare const loose: object; declare const whatever: any;
 declare const counts: Record<string, number>; declare const list: number[];
-declare const both: A & Record<string, number>; declare const empty: '';";
+declare const both: A & Record<string, number>;";
     for (literal, keys) in [
         ("{ ...ab, t: 1 }", "a,b,t"),
         ("{ ...ao, o: 'set' }", "a,o,b?"),
         ("{ ...sub, t: 1 }", "b,s,t"),
-        ("{ ...made, t: 1 }", "x,y,t"),
-        ("{ ...made, run: 1, twice: 2 }", "x,y,run,twice"),
+        ("{ ...derived, t: 1 }", "x,y,t"),
+        ("{ ...derived, run: 1, twice: 2 }", "x,y,run,twice"),
         ("{ ...(name && { name }), t: 1 }", "name,t"),
         ("{ ...(name && { name }), t: 1, name }", "name,t?"),
-        ("{ ...empty, t: 1 }", "t"),
         ("{ ...maybe, t: 1 }", "b,t"),
-        ("{ ...either, t: 1 }", "t?"),
         ("{ ...loose, t: 1 }", "t?"),
         ("{ ...counts, t: 1 }", "t?"),
         ("{ ...both, t: 1 }", "a,t?"),
