@@ -359,6 +359,14 @@ impl TypeCollector<'_, '_> {
             Expr::List(list) if list.ctx == ExprContext::Load => list.elts.iter().collect(),
             Expr::Tuple(tuple) if tuple.ctx == ExprContext::Load => tuple.elts.iter().collect(),
             Expr::Set(set) => set.elts.iter().collect(),
+            Expr::ListComp(made) => vec![&*made.elt],
+            Expr::SetComp(made) => vec![&*made.elt],
+            Expr::DictComp(made) => made
+                .key
+                .as_deref()
+                .into_iter()
+                .chain([&*made.value])
+                .collect(),
             Expr::Dict(dict) => dict
                 .items
                 .iter()
@@ -408,9 +416,14 @@ impl TypeCollector<'_, '_> {
                         self.record_item(&keyword.value);
                     }
                 }
+                // `Row(given)`, and `dict.fromkeys(given)`.
+                let called = match call.func.as_ref() {
+                    Expr::Attribute(method) => &method.value,
+                    class => class,
+                };
                 if !call.arguments.args.is_empty()
                     && matches!(
-                        call.func.inferred_type(self.model),
+                        called.inferred_type(self.model),
                         Some(Type::ClassLiteral(_) | Type::GenericAlias(_))
                     )
                 {

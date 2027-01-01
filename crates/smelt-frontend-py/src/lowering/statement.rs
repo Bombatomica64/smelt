@@ -106,7 +106,7 @@ impl ModuleBuilder<'_> {
                 {
                     let puts = self.scope.puts.get(target_name.id.as_str()).cloned();
                     let placed = self.placed_container_type(&s.value, puts.as_ref(), body);
-                    let filled = placed.or_else(|| self.empty_container_type(&s.value, puts.as_ref())).or_else(|| self.refilled_display_type(&s.value, puts.as_ref()));
+                    let filled = placed.or_else(|| self.empty_container_type(&s.value, puts.as_ref())).or_else(|| self.refilled_display_type(&s.value, puts.as_deref()));
                     let given = self.expression_with_hint(&s.value, body, filled)?;
                     let value = self.whole_tuple(given, body);
                     let kept = self.kept_binding(target_name.range, Self::expr_ty(body, value))?;

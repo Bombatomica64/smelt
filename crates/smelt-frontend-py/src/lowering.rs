@@ -1251,4 +1251,5 @@ include!("lowering/type_helpers.rs");
 // Validation and module visibility helpers.
 include!("lowering/validate.rs");
 // `functools`: `reduce`, `partial`, `lru_cache` / `cache`.
+include!("lowering/from_keys.rs");
 include!("lowering/functools.rs");

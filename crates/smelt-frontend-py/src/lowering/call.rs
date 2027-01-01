@@ -78,6 +78,9 @@ impl ModuleBuilder<'_> {
         if let Some(expr) = self.functools_reduce_call(call, body)? {
             return Ok(expr);
         }
+        if let Some(made) = self.keyed_alike(call) {
+            return self.keyed_alike_expression(&made, call.range(), type_hint, body);
+        }
         if let Some(expr) = self.generator_send_call_expression(call, body)? {
             return Ok(expr);
         }

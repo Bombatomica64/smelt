@@ -93,6 +93,7 @@ impl ModuleBuilder<'_> {
             Stmt::FunctionDef(function) => Some(function),
             _ => None,
         });
+        let puts = puts_of_attributes(class);
         // Each attribute's types, `None` for a store of an unknown one.
         let mut stored: Vec<(&str, TextRange, Vec<Option<TypeId>>)> = Vec::new();
         let mut declared: HashMap<&str, TypeId> = HashMap::new();
@@ -103,7 +104,10 @@ impl ModuleBuilder<'_> {
             }
             let parameters = self.annotated_parameter_types(function);
             for store in of_function {
-                let ty = self.store_type(&store, &parameters);
+                let ty = self.store_type(&store, &parameters).or_else(|| {
+                    let put = puts.get(store.name).map_or(&[][..], Vec::as_slice);
+                    store.value.and_then(|value| self.refilled_display_type(value, Some(put)).or_else(|| self.repeated_type(value, put, self.span(value.range()))))
+                });
                 if let Some(found) = ty.filter(|_| store.annotation.is_some()) {
                     declared.entry(store.name).or_insert(found);
                 }

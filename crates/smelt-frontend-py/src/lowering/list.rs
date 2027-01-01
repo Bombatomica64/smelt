@@ -784,7 +784,7 @@ impl ModuleBuilder<'_> {
         let ty = Self::expr_ty(body, value);
         let wider = slot.filter(|declared| match self.ctx.krate.types.get(*declared) {
             Some(Type::Union(members)) => members.contains(&ty),
-            Some(Type::Optional(inner, _)) => *inner == ty,
+            Some(Type::Optional(inner, _)) => *inner == ty || self.ctx.krate.types.get(ty) == Some(&Type::UNDEFINED),
             _ => false,
         });
         Ok(wider.map_or(value, |declared| {

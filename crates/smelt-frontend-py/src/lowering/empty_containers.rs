@@ -58,13 +58,18 @@ struct PutCollector {
     own: Vec<HashSet<String>>,
     /// Each name that is given the value of another, with that other.
     others: Vec<(String, String)>,
+    /// The method's name for its instance, when the containers are its attributes.
+    receiver: Option<String>,
 }
 
 impl PutCollector {
     /// Record `put` of the container that `place` reads.
     fn record(&mut self, place: &Expr, put: Put) {
         match place {
-            Expr::Name(name) if !self.own.iter().any(|names| names.contains(name.id.as_str())) => {
+            Expr::Attribute(attribute) if self.receiver.is_some() && expr_simple_name(&attribute.value) == self.receiver.as_deref() => {
+                self.found.entry(attribute.attr.to_string()).or_default().push(put);
+            }
+            Expr::Name(name) if self.receiver.is_none() && !self.own.iter().any(|names| names.contains(name.id.as_str())) => {
                 self.found.entry(name.id.to_string()).or_default().push(put);
             }
             Expr::Subscript(sub) if !sub.slice.is_slice_expr() => self.record(&sub.value, Put::Inside(sub.slice.as_ref().clone(), Box::new(put))),
@@ -146,6 +151,16 @@ impl<'ast> ruff_python_ast::visitor::Visitor<'ast> for PutCollector {
     }
 }
 
+/// What the methods of `class` put in each attribute of their instance.
+fn puts_of_attributes(class: &StmtClassDef) -> Puts {
+    let mut collector = PutCollector::default();
+    for function in class.body.iter().filter_map(Stmt::as_function_def_stmt) {
+        collector.receiver = function.parameters.iter_non_variadic_params().next().map(|first| first.parameter.name.to_string());
+        ruff_python_ast::visitor::Visitor::visit_body(&mut collector, &function.body);
+    }
+    collector.found
+}
+
 /// What `stmts` put in each name.
 fn puts_of(stmts: &[Stmt]) -> Puts {
     let mut collector = PutCollector::default();
@@ -207,16 +222,17 @@ impl ModuleBuilder<'_> {
 
     /// The type of `value`, a display that is given to a name without an annotation and
     /// that `later` adds values of other types to. `None` where its own items say all.
-    fn refilled_display_type(&mut self, value: &Expr, later: Option<&Vec<Put>>) -> Option<TypeId> {
+    fn refilled_display_type(&mut self, value: &Expr, later: Option<&[Put]>) -> Option<TypeId> {
         let puts = later?;
-        let given = self.literal_value_type(value)?;
         let span = self.span(value.range());
+        let given = self.literal_value_type(value).or_else(|| self.repeated_type(value, puts, span))?;
         let (mut keys, mut items) = match self.ctx.krate.types.get(given) {
             Some(&(Type::List(item) | Type::Set(item))) => (Vec::new(), vec![item]),
             Some(&Type::Dict(key, item)) => (vec![key], vec![item]),
             _ => return None,
         };
         let is_dict = !keys.is_empty();
+        let none = self.intern_type(Type::UNDEFINED);
         for put in puts {
             let (key, item) = match put {
                 Put::Item(item) => (None, self.display_item_type(item)),
@@ -229,6 +245,11 @@ impl ModuleBuilder<'_> {
                 // The value under the key keeps its type, and what is in it is its own.
                 Put::Combined(..) | Put::Inside(..) | Put::Whole(_) | Put::Into(_) | Put::Among(_) => (None, None),
             };
+            // A value of no known type is checked where it goes into a known one;
+            // `None` alone is none.
+            if item.is_none() && items == [none] && matches!(put, Put::Item(_) | Put::Entry(..)) {
+                items.push(self.put_unknown(span));
+            }
             self.add_put(&mut items, item);
             if is_dict {
                 self.add_put(&mut keys, key);
@@ -244,6 +265,20 @@ impl ModuleBuilder<'_> {
             _ => Type::Dict(self.put_union(keys, span)?, item),
         };
         Some(self.intern_type(ty))
+    }
+
+    /// The type of `value`, a comprehension or a `fromkeys`, by what it says itself:
+    /// each item of the first, and the keys and the one value of the other.
+    fn repeated_type(&mut self, value: &Expr, puts: &[Put], span: Span) -> Option<TypeId> {
+        let Some(made) = value.as_call_expr().and_then(|call| self.keyed_alike(call)) else {
+            return self.comprehension_type(value, span);
+        };
+        let key = self.put_items(made.keys, span);
+        let item = match made.value {
+            Some(given) => self.stored_display_type(given, puts, span)?,
+            None => self.intern_type(Type::UNDEFINED),
+        };
+        Some(self.intern_type(Type::Dict(key, item)))
     }
 
     /// The type of a variable without an annotation that is first given `value`, of type
