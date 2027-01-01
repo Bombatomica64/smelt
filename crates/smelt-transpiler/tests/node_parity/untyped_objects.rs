@@ -1,6 +1,6 @@
 //! Objects that code without a type made or changed, read as records.
 
-use crate::common::{TestResult, ensure};
+use crate::common::{TestResult, ensure, ensure_stores};
 use crate::verified_program;
 
 /// Rule: a record read from such an object and seen as one with a property more is
@@ -17,10 +17,7 @@ use crate::verified_program;
 fn an_untyped_object_seen_with_a_property_more_is_one_object() -> TestResult {
     let program = verified_program("untyped_object_seen_with_more", &[])?;
     for use_ in 1_i32..=9_i32 {
-        ensure(
-            program.contains(&format!("struct Bare{use_}Inner {{\n    a: f64,\n}}")),
-            format!("`Bare{use_}` stores what it declares"),
-        )?;
+        ensure_stores(&program, &format!("Bare{use_}"), "a: f64,")?;
         ensure(
             program.contains(&format!("struct View{use_}(View{use_}SmeltView)")),
             format!("`View{use_}` holds the object of `Bare{use_}`"),
@@ -53,10 +50,7 @@ fn a_function_field_of_an_untyped_object_is_the_objects() -> TestResult {
 #[test]
 fn a_record_from_a_frozen_object_is_frozen() -> TestResult {
     let program = verified_program("frozen_object_as_another_record", &[])?;
-    ensure(
-        program.contains("struct BareInner {\n    a: f64,\n}"),
-        "`Bare` stores its one property",
-    )
+    ensure_stores(&program, "Bare", "a: f64,")
 }
 
 /// Rule: a callback that a class inherits from a generic base is called with what
@@ -103,10 +97,7 @@ fn a_base_takes_a_type_made_of_the_class_parameter() -> TestResult {
 fn a_function_kept_beside_an_object_is_one_function() -> TestResult {
     let program = verified_program("stray_functions", &[])?;
     for bare in ["Plain", "List", "Set", "Map", "Dict", "Record", "Later"] {
-        ensure(
-            program.contains(&format!("struct {bare}BareInner {{\n    a: f64,\n}}")),
-            format!("`{bare}Bare` stores what it declares"),
-        )?;
+        ensure_stores(&program, &format!("{bare}Bare"), "a: f64,")?;
     }
     for held in [
         "Option<::std::rc::Rc<dyn Fn(f64) -> f64>>",

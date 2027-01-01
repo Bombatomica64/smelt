@@ -18,7 +18,7 @@ classifying each into one of three categories:
   (`// @smelt:prelude-end — generated program below`) between this prelude and
   the program body; the scanner treats everything above it as prelude
   authoritatively. A module file of a multi-file crate carries no prelude at
-  all and opens with a `// source: <file>` header (`MODULE_SOURCE_HEADER`);
+  all and opens with a `// source: <file>` header (`MODULE_SOURCE_HEADER`, relative to `Smelt.toml`);
   every line of such a file is program code, so a program item whose name the
   emitter minted (a module global's `smelt_global_init__x__0`) is measured like
   any other. Only output that carries neither sentinel falls back to the

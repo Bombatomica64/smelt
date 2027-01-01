@@ -495,6 +495,13 @@ impl FunctionEmitter<'_> {
         (has_properties && !self.is_erased_class_type(other)).then_some(Conversion::ThroughErased)
     }
 
+    /// Whether `source` is a handle on an object that may also be a value of `target`, a
+    /// class, an object type or a dictionary.
+    pub(in crate::emitter) fn object_may_be(&self, source: TypeId, target: TypeId) -> bool {
+        self.is_object_handle_type(source)
+            && self.error_step(source, target) == Some(Conversion::ThroughErased)
+    }
+
     /// Whether `source` and `target` are two sets or two maps of one Rust type,
     /// as those of an erased `T` and of `unknown` are: one is the other, and
     /// building it again would make a second object.

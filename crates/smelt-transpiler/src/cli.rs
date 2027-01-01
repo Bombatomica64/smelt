@@ -276,9 +276,11 @@ fn run_command(args: Args) -> CliResult<()> {
             define,
             erasure,
             allow_type_errors,
+            source_comments,
         } => {
             let mut config = load_config(&manifest_path)?;
             config.extend_defines(define.values);
+            config.override_source_comments(source_comments);
             let type_errors = TypeErrorPolicy::resolve(config.type_errors(), allow_type_errors);
             if let Some(mode) = hir.mode() {
                 let lowered = ManifestLowering::for_manifest(&config, &manifest_path)?

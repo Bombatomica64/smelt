@@ -37,6 +37,7 @@ use smelt_mir::{
     Terminator,
 };
 
+use super::local_binding::PlaceTarget;
 use super::{EmitContext, EmitError, FunctionEmitter};
 use crate::runtime_demand::Need;
 use crate::rust::{Lending, RustExpr};
@@ -56,14 +57,21 @@ pub(super) struct NamedArms {
 
 impl NamedArms {
     /// Add the property `key`, whose value is `held` and is stored at `place`.
-    pub(super) fn push(&mut self, key: &str, held: &RustExpr, place: &str) {
+    pub(super) fn push(&mut self, key: &str, held: &RustExpr, place: &PlaceTarget) {
         self.get.push_str(&format!(
             "if key == {key:?} {{ return SmeltNamed::Field({}); }} ",
             held.delimited()
         ));
-        // What it held is dropped after the borrow.
+        let store = match place {
+            PlaceTarget::OwnCell { .. } => place.assign(&RustExpr::path("value")),
+            // What it held is dropped after the borrow.
+            PlaceTarget::Direct(text) | PlaceTarget::SharedCell { text, .. } => format!(
+                "let smelt_held = ::std::mem::replace(&mut {}, value); drop(smelt_held)",
+                text.delimited()
+            ),
+        };
         self.set.push_str(&format!(
-            "if key == {key:?} {{ let smelt_held = ::std::mem::replace(&mut {place}, value); drop(smelt_held); return SmeltNamed::Field(()); }} "
+            "if key == {key:?} {{ {store}; return SmeltNamed::Field(()); }} "
         ));
         self.keys.insert(key.to_owned());
     }
@@ -390,9 +398,12 @@ impl FunctionEmitter<'_> {
             || self.context.is_polymorphic_class(name)
         {
             format!(
-                "    fn smelt_is_seen(&self) -> bool {{ !{}.smelt_any().is::<::std::cell::RefCell<{rust_name}Inner{}>>() }}\n",
+                "    fn smelt_is_seen(&self) -> bool {{ !{}.smelt_any().is::<{}>() }}\n",
                 crate::structural_views::cases::cloned_handle(self.context, name),
-                crate::structural_views::own_generics_text(self.mir, self.context, name)?
+                crate::record_cell::cell_type(
+                    rust_name,
+                    &crate::structural_views::own_generics_text(self.mir, self.context, name)?
+                )
             )
         } else {
             String::new()

@@ -2,7 +2,7 @@
 //! with fixed or spread arguments, and `this` binding.
 
 use super::*;
-use crate::rust::RustExpr;
+use crate::rust::{FieldInit, RustExpr};
 use smelt_hir::{FunctionType, Symbol};
 use smelt_mir::FunctionKind;
 
@@ -26,11 +26,23 @@ impl FunctionEmitter<'_> {
         let mut members = Vec::new();
         for field in &fields {
             let member = self.context.names().field_text(self.mir, field.name);
-            members.push(if self.symbol_name(field.name)? == SMELT_CALL {
-                format!("{member}: {slot}")
+            let value = if self.symbol_name(field.name)? == SMELT_CALL {
+                slot.to_owned()
             } else {
-                format!("{member}: smelt_bound_object.0.borrow().{member}.clone()")
-            });
+                let held = RustExpr::chain(crate::record_cell::read_place(
+                    self.mir,
+                    self.context,
+                    *name,
+                    "smelt_bound_object.0",
+                    field.name,
+                ));
+                if self.context.cell_fields().holds(*name, field.name) {
+                    held.into_string()
+                } else {
+                    held.cloned_value().into_string()
+                }
+            };
+            members.push(FieldInit::new(member, value));
         }
         Ok(self
             .callable_record_literal(members, *name, args.len())?

@@ -135,7 +135,7 @@ impl FunctionEmitter<'_> {
         if self.field_goes_through_accessors(base, base_ty) {
             format!(".{}()", read_accessor(&field_name))
         } else {
-            format!(".0.borrow().{field_name}")
+            self.stored_field_read(base_ty, ".0", field)
         }
     }
 

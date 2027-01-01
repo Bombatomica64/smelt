@@ -1,6 +1,6 @@
 //! `null` and `undefined` where a value crosses between types.
 
-use crate::common::{TestResult, ensure, generated_fn};
+use crate::common::{TestResult, ensure, ensure_stores, generated_fn};
 use crate::verified_program;
 
 /// Behaviour, against Node: a `number | null` given to a `T | undefined`, a
@@ -167,10 +167,7 @@ fn optional_collection_keys() -> TestResult {
 #[test]
 fn a_record_from_any_keeps_its_undeclared_properties() -> TestResult {
     let program = verified_program("record_from_any_keeps_properties", &[])?;
-    ensure(
-        program.contains("struct PlainInner {\n    size: f64,\n}"),
-        "`Plain` stores its one property",
-    )
+    ensure_stores(&program, "Plain", "size: f64,")
 }
 
 /// Behaviour, against Node: an erased object read at a type parameter is the one
@@ -182,15 +179,12 @@ fn a_record_from_any_keeps_its_undeclared_properties() -> TestResult {
 #[test]
 fn a_record_from_any_at_a_type_parameter() -> TestResult {
     let program = verified_program("record_from_any_at_a_type_parameter", &[])?;
-    for fields in [
-        "struct CutInner {\n    a: f64,\n    gone: Option<()>,\n}",
-        "struct EmptyInner {\n    a: f64,\n    gone: JsNull,\n}",
-        "struct PlainInner {\n    size: f64,\n}",
+    for (record, fields) in [
+        ("Cut", "a: f64, gone: Option<()>,"),
+        ("Empty", "a: f64, gone: JsNull,"),
+        ("Plain", "size: f64,"),
     ] {
-        ensure(
-            program.contains(fields),
-            format!("the program lacks\n{fields}"),
-        )?;
+        ensure_stores(&program, record, fields)?;
     }
     Ok(())
 }

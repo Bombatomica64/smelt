@@ -106,9 +106,7 @@ fn verify_fixture(name: &str, typing: &Typing) -> TestResult {
             format!("{name}: `{binding}` must be declared at the record struct `{record}`"),
         )?;
         ensure(
-            rust.contains(&format!(
-                "struct {record}(::std::rc::Rc<::std::cell::RefCell<{record}Inner>>);"
-            )),
+            rust.contains(&format!("struct {record}(::std::rc::Rc<{record}Shared>);")),
             format!("{name}: `{record}` must be a shared-cell record struct"),
         )?;
     }

@@ -1,4 +1,4 @@
-class HTTPException fields [Public name: String, Public message: String, Public stack: Optional<String>, Public cause: Unknown, Public status: Float] constructor Some(FuncId(0)) methods []
+class HTTPException fields [Public name: String, Public message: String, Public stack: Optional<String>, Public cause: Optional<Unknown>, Public status: Float] constructor Some(FuncId(0)) methods []
 class GatewayError fields [] constructor Some(FuncId(1)) methods []
 interface HTTPExceptionOptions
 

@@ -26,7 +26,8 @@ use crate::common;
 use std::{fs, path::Path};
 
 use common::{
-    TempProject, TestResult, ensure, ensure_node_agrees, ensure_program_prints, smelt_in,
+    TempProject, TestResult, builds_shared, ensure, ensure_node_agrees, ensure_program_prints,
+    smelt_in, some_record_stores,
 };
 
 /// Writes a one-file project at `root` around `source`.
@@ -135,7 +136,7 @@ fn a_record_seen_at_a_wider_property_type_is_the_same_object() -> TestResult {
             .split_once(&format!("enum {view}SmeltView {{"))
             .and_then(|(_, rest)| rest.split_once("\n}"))
             .map_or("", |(cases, _)| cases);
-        has(cases, "Rc<::std::cell::RefCell<Box_Inner>>", what)?;
+        has(cases, "Rc<Box_Shared>", what)?;
     }
     // The wide property is answered through converting guards at the slot's
     // own type; `Box` keeps `n: f64`.
@@ -150,11 +151,11 @@ fn a_record_seen_at_a_wider_property_type_is_the_same_object() -> TestResult {
         "fn n(&self) -> SmeltFieldRead<'_, Option<f64>>",
         what,
     )?;
-    has(&rust, "    n: f64,", what)?;
+    ensure(some_record_stores(&rust, "n: f64,"), "`Box` keeps `n: f64`")?;
     // No slot record is built from the `Box`: no copy.
-    lacks(&rust, "RefCell::new(LooseInner {", what)?;
-    lacks(&rust, "RefCell::new(OpenInner {", what)?;
-    lacks(&rust, "RefCell::new(MaybeInner {", what)?;
+    ensure(!builds_shared(&rust, "Loose"), "a `Loose` is a copy")?;
+    ensure(!builds_shared(&rust, "Open"), "a `Open` is a copy")?;
+    ensure(!builds_shared(&rust, "Maybe"), "a `Maybe` is a copy")?;
     Ok(())
 }
 
@@ -192,9 +193,9 @@ console.log(report(b), kept.n);
 fn a_write_the_stored_type_cannot_hold_is_kept_beside_it() -> TestResult {
     let what = "unsound write through a wide view";
     let rust = generated_output(UNSOUND_TS, UNSOUND_OUTPUT, what)?;
-    has(&rust, "    n: f64,", what)?;
+    ensure(some_record_stores(&rust, "n: f64,"), "`Box` keeps `n: f64`")?;
     lacks(&rust, "smelt_view_store::<f64>(", what)?;
-    lacks(&rust, "RefCell::new(LooseInner {", what)?;
+    ensure(!builds_shared(&rust, "Loose"), "a `Loose` is a copy")?;
     Ok(())
 }
 
@@ -267,8 +268,8 @@ fn a_literal_converted_to_two_record_types_is_one_object() -> TestResult {
     has(&rust, "struct A(ASmeltView)", what)?;
     has(&rust, "struct B(BSmeltView)", what)?;
     // Neither `A` nor `B` is ever built from the literal: no copy.
-    lacks(&rust, "RefCell::new(AInner {", what)?;
-    lacks(&rust, "RefCell::new(BInner {", what)?;
+    ensure(!builds_shared(&rust, "A"), "a `A` is a copy")?;
+    ensure(!builds_shared(&rust, "B"), "a `B` is a copy")?;
     Ok(())
 }
 

@@ -267,7 +267,7 @@ impl FunctionEmitter<'_> {
                 converted
             };
             arms.push_str(&format!(
-                "            {key:?} => {{ let smelt_field_value = {stored}; {pin}self.0.borrow_mut().{field_name} = smelt_field_value; }}\n",
+                "            {key:?} => {{ let smelt_field_value = {stored}; {pin}{store} }}\n",
                 // Overwriting a weak-receiver closure someone else still holds
                 // (see `emitter::weak_receiver`) keeps the instance alive for it.
                 pin = if self.weak_receiver_field(field.name) {
@@ -277,7 +277,18 @@ impl FunctionEmitter<'_> {
                     )
                 } else {
                     String::new()
-                }, stored = stored.delimited()
+                },
+                store = match owner {
+                    Some(name) => crate::record_cell::store(
+                        self.mir,
+                        self.context,
+                        name,
+                        "self.0",
+                        (field.name, "smelt_field_value"),
+                    ),
+                    None => format!("self.0.borrow_mut().{field_name} = smelt_field_value;"),
+                },
+                stored = stored.delimited()
             ));
         }
         let removal = if removals.is_empty() {

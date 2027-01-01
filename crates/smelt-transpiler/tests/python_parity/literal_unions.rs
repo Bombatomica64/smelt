@@ -1,18 +1,18 @@
 //! Unions of string literals that are Rust enums.
 
-use crate::common::{TestResult, ensure};
+use crate::common::{TestResult, ensure, ensure_stores_among, some_record_stores};
 use crate::verified_program;
 
 /// Asserts that fixture `name` prints what `CPython` does and has each of `lines`.
-fn verified_layout(name: &str, lines: &[&str]) -> TestResult {
+fn verified_layout(name: &str, lines: &[&str]) -> TestResult<String> {
     let program = verified_program(name)?;
     for line in lines {
         ensure(
-            program.contains(line),
+            program.contains(line) || some_record_stores(&program, line),
             format!("the program lacks `{line}`"),
         )?;
     }
-    Ok(())
+    Ok(program)
 }
 
 /// Behaviour, against `CPython`: variables, parameters, results and attributes of a
@@ -23,11 +23,9 @@ fn verified_layout(name: &str, lines: &[&str]) -> TestResult {
 /// what `# type: ignore` or an `Any` can put any text into is a string.
 #[test]
 fn literal_unions() -> TestResult {
-    verified_layout(
+    let program = verified_layout(
         "literal_unions",
         &[
-            "struct CarInner {\n    mode: Mode,",
-            "struct SpilledInner {\n    mode: String,",
             "fn swap(mode: Mode) -> Mode {",
             "fn widen(mode: Mode) -> Wider {",
             "fn maybe(n: &SmeltPyInt) -> Option<Mode> {",
@@ -35,7 +33,9 @@ fn literal_unions() -> TestResult {
             // It is called through a variable of type `Callable`.
             "fn held(mode: Mode) -> Mode {",
         ],
-    )
+    )?;
+    ensure_stores_among(&program, "Car", &["mode: Mode,"])?;
+    ensure_stores_among(&program, "Spilled", &["mode: String,"])
 }
 
 /// Behaviour, against `CPython`: an attribute declared by its first store, in a derived
@@ -43,17 +43,17 @@ fn literal_unions() -> TestResult {
 /// parameter, a dictionary key, a list item, and in `json.dumps`.
 #[test]
 fn literal_union_values() -> TestResult {
-    verified_layout(
+    let program = verified_layout(
         "literal_union_values",
         &[
             // `self.spare = spare`.
             "spare: Option<Mode>,",
             "level: Level,",
             "struct Pair {\n    mode: Mode,",
-            // One of it is an `Any`.
-            "struct ToldInner {\n    mode: String,",
         ],
-    )
+    )?;
+    // One of it is an `Any`.
+    ensure_stores_among(&program, "Told", &["mode: String,"])
 }
 
 /// Behaviour, against `CPython`: literal unions inside lists, dictionaries, sets, tuples,
@@ -63,7 +63,7 @@ fn literal_union_values() -> TestResult {
 /// added to and a pair that is ordered against one with another text.
 #[test]
 fn literal_unions_inside() -> TestResult {
-    verified_layout(
+    let program = verified_layout(
         "literal_unions_inside",
         &[
             "    modes: SmeltList<Mode>,\n    by: SmeltRecord<String, Mode>,\n    pair: (Mode, String),",
@@ -71,8 +71,8 @@ fn literal_unions_inside() -> TestResult {
             "fn kind(&self, key: Key) -> Mode {",
             "fn both(&self, key: Key) -> Result<SmeltList<Mode>, ",
             "::std::rc::Rc<dyn Fn(Mode) -> Mode>",
-            // One of them is an `Any`.
-            "struct ToldInner {\n    modes: SmeltList<String>,",
         ],
-    )
+    )?;
+    // One of them is an `Any`.
+    ensure_stores_among(&program, "Told", &["modes: SmeltList<String>,"])
 }
