@@ -140,14 +140,14 @@ fn error_cause_slot_is_a_boundary() {
         Category::AvoidableErasure,
         "an erased parameter whose name merely contains `cause` must stay avoidable"
     );
-    for slot in [
+    for optional in [
         "    cause: Option<SmeltUnknown>,",
         "    cause: SmeltPresence<SmeltUnknown>,",
     ] {
         assert_eq!(
-            line_category(slot, false),
+            line_category(optional, false),
             Category::LegitimateBoundary,
-            "the slot of an error that may have no cause is the same slot: {slot}"
+            "the slot of an error that may have no cause is the same slot: {optional}"
         );
     }
     for other in [
