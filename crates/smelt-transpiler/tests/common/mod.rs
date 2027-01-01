@@ -1571,6 +1571,8 @@ pub(crate) fn verify_end_to_end_example(name: &str) -> TestResult {
         project_path.join("src/main.ts"),
         fs::read_to_string(&input)?,
     )?;
+    // The allocator and the AVX2 check are the same text in every program:
+    // `build_profile_cli_tests` covers them, and the goldens show the example.
     fs::write(
         project_path.join("Smelt.toml"),
         format!(
@@ -1585,6 +1587,10 @@ entries = ["src/main.ts"]
 target = "./dist"
 crate-name = "e2e_{name}"
 build = false
+
+[rust]
+allocator = "system"
+avx2 = false
 "#
         ),
     )?;
