@@ -44,3 +44,12 @@ try { throw new H("t"); } catch (x) { if (x instanceof Error) console.log(x.name
   class Under extends Drops {}
   console.log(new Asks("a").at, new Drops("d").stack, new Under("u").stack);
 }
+// Options that are no object are none.
+{
+  class Implicit extends Error {}
+  class Passes extends Error { constructor(m: string, o?: any) { super(m, o); } }
+  const make: new (...given: any[]) => Error = Implicit;
+  for (const o of [1, "cause", null, undefined, true, [], { cause: null }]) {
+    console.log("cause" in new make("m", o), "cause" in new Passes("m", o), "cause" in new Error("m", o as ErrorOptions));
+  }
+}

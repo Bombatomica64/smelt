@@ -34,7 +34,8 @@ use crate::lowering::ModuleBuilder;
 use crate::lowering::body_arena::BodyArena;
 use oxc::ast::ast::{Expression, Statement};
 use smelt_hir::{
-    Body, ErasureReason, Expr, ExprKind, Field, Literal, PropertyLookup, Span, Stmt, Type,
+    Body, ErasureReason, Expr, ExprKind, Field, Literal, PropertyLookup, Span, Stmt, Type, UnaryOp,
+    UnknownKind,
 };
 
 /// The instance slots every JavaScript `Error` subclass inherits from its base,
@@ -367,7 +368,8 @@ impl ModuleBuilder<'_> {
     /// The `cause` of the `options` given to an error's base constructor.
     ///
     /// Options written in place say whether they hold one. Others are asked when the
-    /// program runs: first whether there are any.
+    /// program runs: first whether they are an object, which a caller that knows the
+    /// class by a wider constructor type need not give.
     fn cause_of_options(
         &mut self,
         options: smelt_hir::ExprId,
@@ -423,9 +425,26 @@ impl ModuleBuilder<'_> {
             ty: bool_ty,
             span,
         });
-        let is_given = self.is_present_test(given, span, body);
+        let mut is_kind = |kind| {
+            body.push_expr(Expr {
+                kind: ExprKind::UnknownIs { value: given, kind },
+                ty: bool_ty,
+                span,
+            })
+        };
+        // `null` passes the first test, as it does in `typeof`.
+        let is_object = is_kind(UnknownKind::Object);
+        let is_null = is_kind(UnknownKind::Null);
+        let is_held = body.push_expr(Expr {
+            kind: ExprKind::UnaryOp {
+                op: UnaryOp::Not,
+                operand: is_null,
+            },
+            ty: bool_ty,
+            span,
+        });
         let mut block = outside;
-        for cond in [is_given, holds_cause] {
+        for cond in [is_object, is_held, holds_cause] {
             let then_block = body.push_block(span);
             body.push_stmt_to_block(
                 block,

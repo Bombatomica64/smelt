@@ -18,5 +18,12 @@ Gotten
 W W: w name 0
 Gotten t true
 string undefined undefined
+false false false
+false false false
+false false false
+false false false
+false false false
+false false false
+true true true
 Sub: async false
 AggregateError: All promises were rejected 1
