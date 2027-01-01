@@ -145,6 +145,14 @@ smelt_py_json_decode_tuple!(3; A, B, C);
 smelt_py_json_decode_tuple!(4; A, B, C, D);
 smelt_py_json_decode_tuple!(5; A, B, C, D, E);
 smelt_py_json_decode_tuple!(6; A, B, C, D, E, F);
+// @smelt:if long_tuple
+smelt_py_json_decode_tuple!(7; A, B, C, D, E, F, G);
+smelt_py_json_decode_tuple!(8; A, B, C, D, E, F, G, H);
+smelt_py_json_decode_tuple!(9; A, B, C, D, E, F, G, H, I);
+smelt_py_json_decode_tuple!(10; A, B, C, D, E, F, G, H, I, J);
+smelt_py_json_decode_tuple!(11; A, B, C, D, E, F, G, H, I, J, K);
+smelt_py_json_decode_tuple!(12; A, B, C, D, E, F, G, H, I, J, K, L);
+// @smelt:end
 
 /// `json.loads(text)` at the destination type `T`.
 #[allow(dead_code)]

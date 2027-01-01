@@ -471,6 +471,17 @@ impl TypeCollector<'_, '_> {
         }
     }
 
+    /// Record the type of each name in `target`, which is given a part of a value.
+    fn record_parts(&mut self, target: &Expr) {
+        match target {
+            Expr::Name(_) => self.record_item(target),
+            Expr::Tuple(tuple) => tuple.elts.iter().for_each(|each| self.record_parts(each)),
+            Expr::List(list) => list.elts.iter().for_each(|each| self.record_parts(each)),
+            Expr::Starred(rest) => self.record_parts(&rest.value),
+            _ => {}
+        }
+    }
+
     /// Record the type of `expr`, a dict display, or of each dictionary that `expr`,
     /// a call, spreads or makes an instance of a class from (`Row(given, **more)`).
     fn record_dictionaries(&mut self, expr: &Expr) {
@@ -645,6 +656,22 @@ impl<'ast> Visitor<'ast> for TypeCollector<'_, '_> {
                 self.record_item(&place.slice);
             }
             self.record_owner(target);
+            if !target.is_name_expr() {
+                self.record_parts(target);
+            }
+        }
+        match stmt {
+            Stmt::For(each) => self.record_parts(&each.target),
+            Stmt::With(with) => {
+                for target in with
+                    .items
+                    .iter()
+                    .filter_map(|item| item.optional_vars.as_deref())
+                {
+                    self.record_parts(target);
+                }
+            }
+            _ => {}
         }
         if let Some(stored) = value {
             self.record_item(stored);
@@ -675,6 +702,9 @@ impl<'ast> Visitor<'ast> for TypeCollector<'_, '_> {
         self.record_untyped_attribute(expr);
         self.record_comparison(expr);
         self.record_open_answer(expr);
+        if let Expr::Named(named) = expr {
+            self.record_parts(&named.target);
+        }
         if let Expr::Call(call) = expr
             && let Expr::Attribute(called) = call.func.as_ref()
         {

@@ -1,0 +1,72 @@
+item TypeError expected str, got int
+changed KeyError 1
+appended KeyError 1
+display TypeError expected str, got int
+default TypeError expected str, got int
+default_dict TypeError expected str, got int
+counter TypeError expected str, got int
+added TypeError expected str, got int
+updated TypeError expected str, got int
+item TypeError expected str, got float
+changed KeyError 2.5
+appended KeyError 2.5
+display TypeError expected str, got float
+default TypeError expected str, got float
+default_dict TypeError expected str, got float
+counter TypeError expected str, got float
+added TypeError expected str, got float
+updated TypeError expected str, got float
+item TypeError expected str, got bool
+changed KeyError True
+appended KeyError True
+display TypeError expected str, got bool
+default TypeError expected str, got bool
+default_dict TypeError expected str, got bool
+counter TypeError expected str, got bool
+added TypeError expected str, got bool
+updated TypeError expected str, got bool
+item TypeError expected str, got NoneType
+changed KeyError None
+appended KeyError None
+display TypeError expected str, got NoneType
+default TypeError expected str, got NoneType
+default_dict TypeError expected str, got NoneType
+counter TypeError expected str, got NoneType
+added TypeError expected str, got NoneType
+updated TypeError expected str, got NoneType
+item TypeError expected str, got tuple
+changed KeyError ('a', 1)
+appended KeyError ('a', 1)
+display TypeError expected str, got tuple
+default TypeError expected str, got tuple
+default_dict TypeError expected str, got tuple
+counter TypeError expected str, got tuple
+added TypeError expected str, got tuple
+updated TypeError expected str, got tuple
+item TypeError expected str, got list
+changed TypeError cannot use 'list' as a dict key (unhashable type: 'list')
+appended TypeError cannot use 'list' as a dict key (unhashable type: 'list')
+display TypeError expected str, got list
+default TypeError expected str, got list
+default_dict TypeError expected str, got list
+counter TypeError expected str, got list
+added TypeError expected str, got list
+updated TypeError expected str, got list
+item TypeError expected str, got dict
+changed TypeError cannot use 'dict' as a dict key (unhashable type: 'dict')
+appended TypeError cannot use 'dict' as a dict key (unhashable type: 'dict')
+display TypeError expected str, got dict
+default TypeError expected str, got dict
+default_dict TypeError expected str, got dict
+counter TypeError expected str, got dict
+added TypeError expected str, got dict
+updated TypeError expected str, got dict
+item TypeError expected str, got set
+changed TypeError cannot use 'set' as a dict key (unhashable type: 'set')
+appended TypeError cannot use 'set' as a dict key (unhashable type: 'set')
+display TypeError expected str, got set
+default TypeError expected str, got set
+default_dict TypeError expected str, got set
+counter TypeError expected str, got set
+added TypeError expected str, got set
+updated TypeError expected str, got set

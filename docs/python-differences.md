@@ -88,6 +88,23 @@ read at the type is the same object, as in CPython, but what does not fit raises
   key and `clear()` raise `TypeError` through any other name. The dictionary is left as it was;
 - a dictionary that one name holds as a `Row` cannot be read as a second `TypedDict`: that raises `TypeError`, which names both.
 
+### A key of another type in a typed dictionary
+
+Listed on 2027-01-01. Fixture: `untyped_keys_of_another_type`.
+
+```python
+def index(key: Any) -> dict[str, int]:
+    out: dict[str, int] = {}
+    out[key] = 1   # TypeError: expected str, got int
+    return out
+
+index(5)           # CPython: {5: 1}
+```
+
+A `dict[str, int]` has `str` keys only, and a `set[str]` `str` items only, so storing another value through an `Any`
+raises, as in every typed slot. Looking for one is as in CPython: `in` is `False`, `get` and `pop` give the default, and
+`d[key]` and `del d[key]` raise `KeyError`.
+
 ### An attribute stored on a value of type `Any`
 
 Listed on 2026-12-31. Fixture: `untyped_attributes_of_another_type`.

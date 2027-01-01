@@ -29,9 +29,19 @@ enum Put {
     Among(Expr),
     /// Another value for the name itself: `names = None`.
     Whole(Expr),
+    /// A value for the name itself that no expression writes: the target `name` of
+    /// `for name, size in rows`, of `name, size = row` or of a `with`.
+    Part(Expr),
     /// Something in the container: under a key (`groups[key].append(line)`), or under any
     /// of them (`for group in groups.values(): group.append(line)`).
     Inside(Option<Expr>, Box<Self>),
+}
+
+impl Put {
+    /// Whether the name itself gets another value, not the container it has.
+    const fn is_for_name(&self) -> bool {
+        matches!(self, Self::Whole(_) | Self::Part(_))
+    }
 }
 
 /// The puts of a scope, by the name of the container.
@@ -108,6 +118,17 @@ fn looped_containers(each: &StmtFor) -> Option<(&Expr, &str)> {
     Some((place, expr_simple_name(target)?))
 }
 
+/// Record in `sink` that each name in `target` is given a part of a value.
+fn put_parts(sink: &mut impl PutSink, target: &Expr) {
+    match target {
+        Expr::Name(_) => put_in(sink, target, Put::Part(target.clone())),
+        Expr::Tuple(tuple) => tuple.elts.iter().for_each(|each| put_parts(sink, each)),
+        Expr::List(list) => list.elts.iter().for_each(|each| put_parts(sink, each)),
+        Expr::Starred(rest) => put_parts(sink, &rest.value),
+        _ => {}
+    }
+}
+
 /// Record in `sink` what `value` puts in a container when `target` is given it.
 fn put_by_target(sink: &mut impl PutSink, target: &Expr, value: &Expr) {
     match (target, value) {
@@ -118,6 +139,7 @@ fn put_by_target(sink: &mut impl PutSink, target: &Expr, value: &Expr) {
                 put_by_target(sink, each, given);
             }
         }
+        (Expr::Tuple(_) | Expr::List(_), _) => put_parts(sink, target),
         _ => {
             if value.is_name_expr() {
                 put_in(sink, value, Put::Into(target.clone()));
@@ -144,12 +166,17 @@ fn put_by_statement(sink: &mut impl PutSink, stmt: &Stmt) {
             place if matches!(aug.op, Operator::Add | Operator::BitOr) => put_in(sink, place, Put::Items(aug.value.as_ref().clone())),
             _ => {}
         },
+        Stmt::For(each) => put_parts(sink, &each.target),
+        Stmt::With(with) => with.items.iter().filter_map(|item| item.optional_vars.as_deref()).for_each(|target| put_parts(sink, target)),
         _ => {}
     }
 }
 
 /// Record in `sink` what the method call `expr` puts in a container.
 fn put_by_expression(sink: &mut impl PutSink, expr: &Expr) {
+    if let Expr::Named(named) = expr {
+        put_parts(sink, &named.target);
+    }
     let Expr::Call(call) = expr else { return };
     let Expr::Attribute(method) = call.func.as_ref() else { return };
     if method.attr.as_str() == "update" {
@@ -232,7 +259,7 @@ fn puts_of(stmts: &[Stmt]) -> Puts {
         if counts.get(other.as_str()) == Some(&1)
             && let Some(puts) = collector.found.get(&other).cloned()
         {
-            for put in puts.into_iter().filter(|put| !matches!(put, Put::Whole(_))) {
+            for put in puts.into_iter().filter(|put| !put.is_for_name()) {
                 put_in(&mut collector, &place, if is_each { Put::Inside(None, Box::new(put)) } else { put });
             }
         }
@@ -424,7 +451,7 @@ impl ModuleBuilder<'_> {
                 Put::Items(all) => (None, Some(self.put_items(all, span))),
                 Put::Entry(key, item) => (self.display_item_type(key), self.stored_display_type(item, puts, span)),
                 // The value under the key keeps its type, and what is in it is its own.
-                Put::Combined(..) | Put::Inside(..) | Put::Whole(_) | Put::Into(_) | Put::Among(_) => (None, None),
+                Put::Combined(..) | Put::Inside(..) | Put::Whole(_) | Put::Part(_) | Put::Into(_) | Put::Among(_) => (None, None),
             };
             StoredTypes { key, item, is_unknown: item.is_none() && matches!(put, Put::Item(_) | Put::Entry(..)) }
         });
@@ -447,18 +474,29 @@ impl ModuleBuilder<'_> {
 
     /// The type of a variable without an annotation that is first given `value`, of type
     /// `first`, from the values that `puts` give it later: with `size = 1` in one branch
-    /// and `size = "all"` in another it holds either.
-    fn rebound_type(&mut self, (value, first): (&Expr, TypeId), puts: Option<&Vec<Put>>) -> TypeId {
-        let span = self.span(value.range());
-        let written = self.display_item_type(value);
+    /// and `size = "all"` in another it holds either. After `best = None`, which says
+    /// nothing of what comes later, a value that `ty` has no type for makes it an `Any`.
+    fn rebound_type(&mut self, (value, first): (Option<&Expr>, TypeId), puts: Option<&Vec<Put>>, span: Span) -> TypeId {
+        let Some(puts) = puts else { return first };
+        let written = value.and_then(|value| self.display_item_type(value));
+        let is_none = matches!(self.ctx.krate.types.get(first), Some(Type::None(_)));
         let mut held = vec![first];
-        for put in puts.into_iter().flatten() {
-            let Put::Whole(later) = put else {
+        for put in puts {
+            let later = match put {
+                Put::Whole(later) => later,
+                Put::Part(later) if is_none => later,
+                _ => continue,
+            };
+            if value.is_some_and(|value| later.range() == value.range()) {
+                continue;
+            }
+            let known = self.display_item_type(later).or_else(|| self.comprehension_type(later, span)).or_else(|| is_none.then(|| self.put_unknown(span)));
+            let Some(ty) = known.filter(|ty| written != Some(*ty)) else {
                 continue;
             };
-            let Some(ty) = self.display_item_type(later).or_else(|| self.comprehension_type(later, span)).filter(|ty| later.range() != value.range() && written != Some(*ty)) else {
-                continue;
-            };
+            if is_none && self.is_python_value(ty) {
+                return ty;
+            }
             // Beside a list of any values, one of `str`s is a list of any values too.
             let is_wider = |this: &Self, known: TypeId| !this.is_python_value(ty) && this.holds_python_value(ty) && !this.holds_python_value(known) && this.is_shared_at(known, ty);
             if let Some(narrower) = held.iter_mut().find(|known| is_wider(self, **known)) {
@@ -469,8 +507,28 @@ impl ModuleBuilder<'_> {
         }
         match held.as_slice() {
             [only] => *only,
-            _ => self.union_from_types(held, span).unwrap_or(first),
+            _ => self.put_union(held, span).unwrap_or(first),
         }
+    }
+
+    /// The type of `value`, of type `given`, with the items that `target` takes apart at
+    /// the types their names have ([`Self::rebound_type`]): `size, end = 0, None`.
+    fn rebound_items(&mut self, target: &Expr, (value, given): (Option<&Expr>, TypeId)) -> TypeId {
+        let targets = match target {
+            Expr::Name(name) => {
+                let puts = self.scope.puts.get(name.id.as_str()).cloned();
+                return self.rebound_type((value, given), puts.as_ref(), self.span(name.range));
+            }
+            Expr::Tuple(tuple) => &tuple.elts,
+            Expr::List(list) => &list.elts,
+            _ => return given,
+        };
+        let Some(Type::Tuple(items)) = self.ctx.krate.types.get(given).cloned().filter(|ty| matches!(ty, Type::Tuple(items) if items.len() == targets.len())) else {
+            return given;
+        };
+        let written = value.and_then(Expr::as_tuple_expr).filter(|tuple| tuple.elts.len() == targets.len());
+        let rebound = targets.iter().zip(&items).enumerate().map(|(index, (each, item))| self.rebound_items(each, (written.map(|tuple| &tuple.elts[index]), *item))).collect::<Vec<_>>();
+        if rebound == items { given } else { self.intern_type(Type::Tuple(rebound)) }
     }
 
     /// The type of a comprehension with items that `ty` has no type for.
@@ -585,7 +643,7 @@ impl ModuleBuilder<'_> {
                     keys.extend(key.as_ref().map(|written| self.put_type(written, span)));
                     inside.push(inner.as_ref());
                 }
-                Put::Whole(_) | Put::Into(_) | Put::Among(_) => {}
+                Put::Whole(_) | Put::Part(_) | Put::Into(_) | Put::Among(_) => {}
             }
         }
         let ty = match kind {

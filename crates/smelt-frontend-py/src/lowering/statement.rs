@@ -78,11 +78,13 @@ impl ModuleBuilder<'_> {
                 }
                 if Self::is_destructuring_target(target_expr) {
                     let written = self.expression(&s.value, body)?;
-                    let value = self.named_tuple_as_tuple(written, body)?.unwrap_or(written);
-                    let value_ty = Self::expr_ty(body, value);
-                    if self.destructuring_stores(target_expr) || !self.unpacks_by_pattern(target_expr, value_ty) {
-                        return self.destructuring_assign(target_expr, value, body, block);
+                    let given = self.named_tuple_as_tuple(written, body)?.unwrap_or(written);
+                    let given_ty = Self::expr_ty(body, given);
+                    if self.destructuring_stores(target_expr) || !self.unpacks_by_pattern(target_expr, given_ty) {
+                        return self.destructuring_assign(target_expr, given, body, block);
                     }
+                    let value_ty = self.rebound_items(target_expr, (Some(&s.value), given_ty));
+                    let value = if value_ty == given_ty { given } else { self.tuple_at_type(given, value_ty, body)? };
                     let pat =
                         self.binding_pattern_from_target(target_expr, body, Some(value_ty))?;
                     body.push_stmt_to_block(
@@ -110,7 +112,7 @@ impl ModuleBuilder<'_> {
                     let given = self.expression_with_hint(&s.value, body, filled)?;
                     let value = self.whole_tuple(given, body);
                     let kept = self.kept_binding(target_name.range, Self::expr_ty(body, value))?;
-                    let value_ty = self.rebound_type((&s.value, kept), puts.as_ref());
+                    let value_ty = self.rebound_type((Some(&s.value), kept), puts.as_ref(), self.span(s.value.range()));
                     let pat =
                         self.binding_pattern_from_target(target_expr, body, Some(value_ty))?;
                     body.push_stmt_to_block(

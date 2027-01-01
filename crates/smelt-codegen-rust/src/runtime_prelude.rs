@@ -549,6 +549,7 @@ fn need_of_flag(name: &str) -> Option<Need> {
         "py_list_sort" => Need::PyListSort,
         "bigint" => Need::BigInt,
         "wide_tuple" => Need::WideTuple,
+        "long_tuple" => Need::LongTuple,
         "symbol" => Need::Symbol,
         "generator" => Need::Generator,
         "iterator_result" => Need::IteratorResult,

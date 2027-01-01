@@ -263,7 +263,7 @@ fn writes_type_param_text(mir: &Mir, locals: &[LocalDecl], blocks: &[BasicBlock]
 }
 
 /// The longest tuple that the runtime writes.
-const WRITTEN_TUPLE: usize = 6;
+const WRITTEN_TUPLE: usize = 12;
 
 /// Whether the values of type `ty` have a text where those it holds do.
 #[expect(

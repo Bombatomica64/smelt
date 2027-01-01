@@ -43,13 +43,7 @@ impl FunctionEmitter<'_> {
         };
         let entry_key_ty = *key_ty;
         let entry_ty = *value_ty;
-        let entry_key = if self.mir.types.get(entry_key_ty).is_some_and(Type::is_text) {
-            let source_key = self.operand_ty(index.as_ref())?;
-            let index_text = self.operand_expr(index.as_ref())?;
-            self.property_key_to_string_expr(&index_text, source_key)?
-        } else {
-            self.value_at_type(index.as_ref(), entry_key_ty)?
-        };
+        let entry_key = self.stored_key_expr(index, entry_key_ty)?;
         let default_value = match absent {
             Some(message) => RustExpr::atom(format!("smelt_throw_absent({message:?})")),
             None => self.default_value(entry_ty)?,
