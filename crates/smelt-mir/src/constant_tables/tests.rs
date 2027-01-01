@@ -80,6 +80,25 @@ fn negative_numbers_are_constants() {
     assert_eq!(tables(source), ["signs"]);
 }
 
+/// A local that is one table or the other keeps the container of both.
+#[test]
+fn a_local_of_two_tables_keeps_both() {
+    for other in ["{ a: 2 }", "{ a: Math.random() }"] {
+        for (first, second) in [("LOW", "HIGH"), ("HIGH", "LOW")] {
+            let source = format!(
+                "const LOW: Record<string, number> = {{ a: 1 }};\n\
+                 const HIGH: Record<string, number> = {other};\n\
+                 export function f(high: boolean, key: string): number {{\n\
+                   let table = {first};\n\
+                   if (high) {{ table = {second}; }}\n\
+                   return table[key] ?? 0;\n\
+                 }}\n"
+            );
+            assert_eq!(tables(&source), Vec::<String>::new(), "{source}");
+        }
+    }
+}
+
 /// A use that is no lookup keeps the container.
 #[test]
 fn any_other_use_keeps_the_container() {

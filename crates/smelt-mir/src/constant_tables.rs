@@ -104,20 +104,23 @@ fn listed(mir: &Mir, global: &MirGlobal) -> Option<ConstantTable> {
         return None;
     };
     let function = mir.function(initializer)?;
-    let (value, constants) = returned_literal(function)?;
+    let literal = returned_literal(function)?;
     let types = &mir.types;
-    let (key_ty, value_ty) = match types.get(global.ty)? {
-        Type::Dict(key, value) | Type::JsMap(key, value) => (*key, Some(*value)),
-        Type::Set(key) => (*key, None),
-        _ => return None,
+    let ty = types.get(global.ty)?;
+    let (key_ty, entry_ty) = if let Type::Dict(key, value) | Type::JsMap(key, value) = ty {
+        (*key, Some(*value))
+    } else if let Type::Set(key) = ty {
+        (*key, None)
+    } else {
+        return None;
     };
     let constant = |operand: &Operand| match operand {
         Operand::Const(constant) => Some(constant.clone()),
-        Operand::Copy(_) | Operand::Move(_) => constants.get(&operand.local()?).cloned(),
+        Operand::Copy(_) | Operand::Move(_) => literal.named.get(&operand.local()?).cloned(),
     };
     let key_of = |operand: &Operand| table_key(types.get(key_ty)?, &constant(operand)?);
     let mut entries = BTreeMap::new();
-    match (value, value_ty) {
+    match (literal.value, entry_ty) {
         (Rvalue::Dict(items), Some(value_ty)) => {
             for (key, item) in items {
                 // The last value of a key is the one it has.
@@ -142,40 +145,55 @@ fn listed(mir: &Mir, global: &MirGlobal) -> Option<ConstantTable> {
         })
 }
 
-/// The value that `function` makes and returns, when that is all it does, and the constants
-/// it first gives a name (`%0 = -1`).
-fn returned_literal(function: &MirFunction) -> Option<(&Rvalue, HashMap<LocalId, Constant>)> {
+/// What an initializer makes, when that is all it does.
+struct Literal<'a> {
+    /// The value it returns.
+    value: &'a Rvalue,
+    /// The constants it first gives a name (`%0 = -1`).
+    named: HashMap<LocalId, Constant>,
+}
+
+/// The value that `function` makes and returns, when it does nothing else.
+fn returned_literal(function: &MirFunction) -> Option<Literal<'_>> {
     let [block] = function.blocks.as_slice() else {
         return None;
     };
-    let [named @ .., Statement::Assign { dest, value }] = block.statements.as_slice() else {
+    let (last, before) = block.statements.split_last()?;
+    let (Statement::Assign { dest: made, value }, Some(Terminator::Return(returned))) =
+        (last, &block.terminator)
+    else {
         return None;
     };
-    let Some(Terminator::Return(returned)) = &block.terminator else {
-        return None;
-    };
-    let mut constants = HashMap::new();
-    for statement in named {
-        let Statement::Assign { dest, value } = statement else {
-            return None;
-        };
-        let constant = match value {
-            Rvalue::Use(Operand::Const(constant)) => constant.clone(),
-            Rvalue::Unary {
-                op: UnaryOp::Neg,
-                operand: Operand::Const(Constant::Float(number)),
-            } => Constant::Float(-number),
-            _ => return None,
-        };
-        if constants.insert(*dest, constant).is_some() {
+    let mut named = HashMap::new();
+    for statement in before {
+        let (dest, constant) = named_constant(statement)?;
+        if named.insert(dest, constant).is_some() {
             return None;
         }
     }
     (function.language == Language::TypeScript
         && !function.can_throw
         && !function.is_async
-        && returned.local() == Some(*dest))
-    .then_some((value, constants))
+        && returned.local() == Some(*made))
+    .then_some(Literal { value, named })
+}
+
+/// The local that `statement` gives a constant, or the opposite of a constant number.
+fn named_constant(statement: &Statement) -> Option<(LocalId, Constant)> {
+    let Statement::Assign { dest, value } = statement else {
+        return None;
+    };
+    if let Rvalue::Use(Operand::Const(constant)) = value {
+        Some((*dest, constant.clone()))
+    } else if let Rvalue::Unary {
+        op: UnaryOp::Neg,
+        operand: Operand::Const(Constant::Float(number)),
+    } = value
+    {
+        Some((*dest, Constant::Float(-number)))
+    } else {
+        None
+    }
 }
 
 /// `constant` as a key of the type `ty`.
@@ -189,6 +207,7 @@ fn table_key(ty: &Type, constant: &Constant) -> Option<TableKey> {
             if number.fract() == 0.0 && number.abs() <= LARGEST_EXACT =>
         {
             #[expect(
+                clippy::as_conversions,
                 clippy::cast_possible_truncation,
                 reason = "a whole number that an i64 holds exactly"
             )]
@@ -217,19 +236,15 @@ fn keep_looked_up(mir: &Mir, body: MirBody<'_>, tables: &mut BTreeMap<u32, Const
         if let Some(Rvalue::GlobalGet { global }) = statement.value()
             && tables.contains_key(global)
         {
-            match statement {
-                Statement::Assign { dest, .. } if is_touch(mir, body, *dest) => {}
-                Statement::Assign { dest, .. } if holds_global(mir, body, *dest, *global) => {
-                    if holders
-                        .insert(*dest, *global)
-                        .is_some_and(|other| other != *global)
-                    {
-                        tables.remove(global);
-                    }
-                }
-                _ => {
-                    tables.remove(global);
-                }
+            let held = if let Statement::Assign { dest, .. } = statement {
+                is_touch(mir, body, *dest)
+                    || (holds_global(mir, body, *dest, *global)
+                        && holders.entry(*dest).or_insert(*global) == global)
+            } else {
+                false
+            };
+            if !held {
+                tables.remove(global);
             }
         }
         if let Some(Rvalue::GlobalSet { global, .. } | Rvalue::GlobalTextPush { global, .. }) =
@@ -254,7 +269,7 @@ fn keep_looked_up(mir: &Mir, body: MirBody<'_>, tables: &mut BTreeMap<u32, Const
         });
     }
     for block in body.blocks {
-        if let Some(crate::Terminator::Call {
+        if let Some(Terminator::Call {
             callee: crate::Callee::Op(value, _),
             ..
         }) = &block.terminator
@@ -268,24 +283,31 @@ fn keep_looked_up(mir: &Mir, body: MirBody<'_>, tables: &mut BTreeMap<u32, Const
     if holders.is_empty() {
         return;
     }
+    // A holder that is ever given another value, another global among them, is no name of
+    // the table alone.
+    for block in body.blocks {
+        for statement in &block.statements {
+            if let Some(dest) = statement.defs()
+                && let Some(held) = holders.get(&dest)
+                && !matches!(statement.value(), Some(Rvalue::GlobalGet { global }) if global == held)
+            {
+                tables.remove(held);
+            }
+        }
+        if let Some(held) = block
+            .terminator
+            .as_ref()
+            .and_then(Terminator::defs)
+            .and_then(|dest| holders.get(&dest))
+        {
+            tables.remove(held);
+        }
+    }
     let mut drop_holder = |local: LocalId| {
         if let Some(global) = holders.get(&local) {
             tables.remove(global);
         }
     };
-    // A holder given another value is no name of the table alone.
-    for block in body.blocks {
-        for statement in &block.statements {
-            if let Some(dest) = statement.defs()
-                && !matches!(statement.value(), Some(Rvalue::GlobalGet { .. }))
-            {
-                drop_holder(dest);
-            }
-        }
-        if let Some(dest) = block.terminator.as_ref().and_then(Terminator::defs) {
-            drop_holder(dest);
-        }
-    }
     // Every read that is no lookup.
     for block in body.blocks {
         for statement in &block.statements {
@@ -329,7 +351,7 @@ fn holds_global(mir: &Mir, body: MirBody<'_>, local: LocalId, global: u32) -> bo
     let slot = usize::try_from(global)
         .ok()
         .and_then(|index| mir.globals.get(index));
-    body.local_decl(local).map(|decl| decl.ty) == slot.map(|slot| slot.ty)
+    body.local_decl(local).map(|decl| decl.ty) == slot.map(|held| held.ty)
 }
 
 /// Visits every local that `value` reads other than as the table of a lookup.
@@ -339,17 +361,21 @@ fn reads_past_lookups(
     value: &Rvalue,
     visit: &mut impl FnMut(LocalId),
 ) {
-    let table = match value {
-        Rvalue::DictGet { dict, key, .. } | Rvalue::DictContainsKey { dict, key, .. } => {
-            Some((dict, key))
-        }
-        Rvalue::SetContains { set, item } => Some((set, item)),
-        Rvalue::OptionalIndex {
-            receiver, index, ..
-        } => Some((receiver, index)),
-        _ => None,
+    let lookup = if let Rvalue::DictGet { dict, key, .. }
+    | Rvalue::DictContainsKey { dict, key, .. } = value
+    {
+        Some((dict, key))
+    } else if let Rvalue::SetContains { set, item } = value {
+        Some((set, item))
+    } else if let Rvalue::OptionalIndex {
+        receiver, index, ..
+    } = value
+    {
+        Some((receiver, index))
+    } else {
+        None
     };
-    let looked_in = table
+    let looked_in = lookup
         .filter(|(table, key)| is_looked_up_by(mir, body, table, key))
         .map(|(table, _)| std::ptr::from_ref(table));
     value.reads(|operand| {
@@ -386,8 +412,8 @@ fn is_key(mir: &Mir, body: MirBody<'_>, table: LocalId, key: &Operand) -> bool {
         return false;
     };
     let (wanted, is_property) = match mir.types.get(decl.ty) {
-        Some(Type::Dict(key, _)) => (*key, true),
-        Some(Type::JsMap(key, _) | Type::Set(key)) => (*key, false),
+        Some(Type::Dict(wanted, _)) => (*wanted, true),
+        Some(Type::JsMap(wanted, _) | Type::Set(wanted)) => (*wanted, false),
         _ => return false,
     };
     let wanted_ty = mir.types.get(wanted);

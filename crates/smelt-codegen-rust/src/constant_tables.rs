@@ -60,13 +60,13 @@ fn emit_table(
     };
     let key = FunctionEmitter::type_text_for_with_context(mir, context, key_ty)?;
     let mut arms = Vec::new();
-    for (key, value) in &table.entries {
-        let pattern = match key {
+    for (entry, value) in &table.entries {
+        let pattern = match entry {
             TableKey::Text(units) => {
                 // The text, for whoever reads the code.
                 let text = String::from_utf16_lossy(units);
-                let units: Vec<String> = units.iter().map(ToString::to_string).collect();
-                (format!("[{}]", units.join(", ")), format!(" // {text:?}"))
+                let codes: Vec<String> = units.iter().map(ToString::to_string).collect();
+                (format!("[{}]", codes.join(", ")), format!(" // {text:?}"))
             }
             TableKey::Whole(number) => (number.to_string(), String::new()),
         };
@@ -84,8 +84,8 @@ fn emit_table(
     writer.line("#[allow(dead_code)]");
     writer.line(format!("impl {name} {{"));
     let (signature, missing) = match value_ty {
-        Some(value_ty) => {
-            let value = FunctionEmitter::type_text_for_with_context(mir, context, value_ty)?;
+        Some(entry_ty) => {
+            let value = FunctionEmitter::type_text_for_with_context(mir, context, entry_ty)?;
             (format!("get(self, key: &{key}) -> Option<{value}>"), "None")
         }
         None => (format!("contains(self, key: &{key}) -> bool"), "false"),
@@ -99,7 +99,7 @@ fn emit_table(
     writer.line(format!("        match {matched} {{"));
     for ((pattern, comment), value) in arms {
         let answer = match value {
-            Some(value) => format!("Some({})", value_text(value, context)?),
+            Some(constant) => format!("Some({})", value_text(constant, context)?),
             None => "true".to_owned(),
         };
         writer.line(format!("            {pattern} => {answer},{comment}"));
@@ -120,5 +120,5 @@ fn emit_table(
 fn value_text(value: &Constant, context: &EmitContext) -> Result<String, EmitError> {
     Ok(emitter::literals::constant_expr(value, true, context)?
         .delimited()
-        .to_string())
+        .to_owned())
 }
