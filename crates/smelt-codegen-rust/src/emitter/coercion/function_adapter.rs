@@ -321,9 +321,7 @@ impl FunctionEmitter<'_> {
             return Ok(None);
         }
         let is_untyped = |ty: &TypeId| crate::generic_lifting::type_mentions_unknown(self.mir, *ty);
-        if !wanted.params.iter().any(is_untyped)
-            || crate::deep_equality::mentions_type_param(self.mir, target, 0)
-        {
+        if !wanted.params.iter().any(is_untyped) || self.mir.types.mentions_type_param(target) {
             return Ok(None);
         }
         let Some((_, value)) = self.declared_item(operand) else {

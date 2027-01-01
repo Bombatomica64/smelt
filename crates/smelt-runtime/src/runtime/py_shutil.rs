@@ -5,6 +5,9 @@
 #[allow(dead_code)]
 struct SmeltPyShutil;
 
+//~ A path given as a literal is a `str`.
+impl SmeltPyRepr for str { fn py_repr(&self) -> String { smelt_py_str_repr(self) } fn py_str(&self) -> String { self.to_owned() } }
+
 /// The names a call of `copytree` leaves out of a folder.
 #[allow(dead_code)]
 trait SmeltPyIgnored { fn ignored(self) -> Result<Vec<String>, Box<dyn ::std::error::Error>>; }

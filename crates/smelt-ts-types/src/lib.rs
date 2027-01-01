@@ -42,6 +42,7 @@ mod shared_tuples;
 mod unchecked_unions;
 mod unchecked_values;
 mod undefined_members;
+mod void_results;
 mod walk;
 
 use std::collections::{HashMap, HashSet};
@@ -260,6 +261,25 @@ fn unchecked_parameters(
             Some((((*paths.get(&file)?).to_owned(), start), absences))
         })
         .collect())
+}
+
+/// Whether `inputs` read what a call of a `() => void` answers.
+fn reads_void_results(
+    converter: &mut Converter<'_>,
+    program: &tsrs_compiler::Program,
+    inputs: &[SourceInput],
+) -> Result<bool, TsTypesError> {
+    let own_files = inputs.iter().map(SourceInput::program_path).collect();
+    for input in inputs {
+        let program_path = input.program_path();
+        let file = program
+            .get_source_file(&program_path)
+            .ok_or(TsTypesError::MissingFile(program_path))?;
+        if void_results::reads_void_results(converter, file, &own_files) {
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }
 
 /// The members of `inputs` a value can lack although its type requires them, by
@@ -510,6 +530,7 @@ fn collect_facts(
     let (shared_tuples, tuple_reads) = shared_tuples(&mut converter, program, inputs)?;
     let (prototype_owners, built_in_signatures) =
         prototype_owners(&mut converter, program, inputs)?;
+    let reads_void_results = reads_void_results(&mut converter, program, inputs)?;
     let types = converter.finish();
     drop(checker);
     Ok(TsTypeFacts::new(types, diagnostics, by_span, type_nodes)
@@ -524,7 +545,8 @@ fn collect_facts(
         .with_missing_members(missing_members)
         .with_prototype_owners(prototype_owners)
         .with_built_in_signatures(built_in_signatures)
-        .with_shared_tuples(shared_tuples, tuple_reads))
+        .with_shared_tuples(shared_tuples, tuple_reads)
+        .with_void_results(reads_void_results))
 }
 
 /// Best-effort text of a thread panic payload.

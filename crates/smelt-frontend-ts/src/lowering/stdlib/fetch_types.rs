@@ -91,6 +91,8 @@ impl InitFields {
 const fn modeled_class_global(class: smelt_stdlib::StdlibClass) -> Option<&'static str> {
     use smelt_stdlib::StdlibClass;
     match class {
+        StdlibClass::AbortController => Some("AbortController"),
+        StdlibClass::AbortSignal => Some("AbortSignal"),
         StdlibClass::ArrayBuffer => Some("ArrayBuffer"),
         StdlibClass::DataView => Some("DataView"),
         StdlibClass::FormData => Some("FormData"),
@@ -512,6 +514,10 @@ impl ModuleBuilder<'_> {
             smelt_stdlib::HostPrimitive::Number => Type::Float,
             smelt_stdlib::HostPrimitive::Bool => Type::Bool,
             smelt_stdlib::HostPrimitive::String => Type::String,
+            smelt_stdlib::HostPrimitive::Class(held) => Type::Class {
+                name: self.intern_type_name(held),
+                args: Vec::new(),
+            },
             // A primitive this frontend does not know keeps the generic path.
             _ => return None,
         };
@@ -1138,12 +1144,8 @@ impl ModuleBuilder<'_> {
             RequestOp::Headers => self.headers_type(),
             RequestOp::Body => self.body_handle_type(),
             RequestOp::Clone => self.request_type(),
-            // The signal is the erased abort record, the same value
-            // `new AbortController().signal` is — so `request.signal.aborted`
-            // and `request.signal.addEventListener(..)` resolve through the
-            // one abort member path rather than a second one. It is never
-            // `null` in the spec, so the type is not optional.
-            RequestOp::Signal => self.erase_with(ErasureReason::UntypedBuiltin, "Request.signal"),
+            // Never `null` in the spec, so the type is not optional.
+            RequestOp::Signal => self.abort_signal_type(),
             // Every stored init member is a WebIDL enumeration surfaced as a
             // `string`, except `keepalive`, which is a `boolean`.
             RequestOp::Init(member) => {

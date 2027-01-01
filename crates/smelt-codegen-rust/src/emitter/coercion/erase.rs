@@ -147,18 +147,33 @@ impl FunctionEmitter<'_> {
         self.fresh_dict_entries(operand).is_none() && self.dict_erases_live(item)
     }
 
-    /// How many entries the dictionary literal `operand` is was written with,
-    /// when that literal is built for this one use; `None` for any other operand.
-    pub(super) fn fresh_dict_entries(&self, operand: &Operand) -> Option<usize> {
+    /// The value `operand` is, when it is a temporary made for this one use: no other name
+    /// can reach it.
+    fn fresh_value(&self, operand: &Operand) -> Option<&Rvalue> {
         let (Operand::Copy(Place::Local(local)) | Operand::Move(Place::Local(local))) = operand
         else {
             return None;
         };
-        match self.single_assigned_temp_value(*local) {
-            Some(Rvalue::Dict(entries)) if self.function.is_single_use_temp(*local) => {
-                Some(entries.len())
-            }
+        self.single_assigned_temp_value(*local)
+            .filter(|_| self.function.is_single_use_temp(*local))
+    }
+
+    /// How many entries the dictionary literal `operand` is was written with,
+    /// when that literal is built for this one use; `None` for any other operand.
+    pub(super) fn fresh_dict_entries(&self, operand: &Operand) -> Option<usize> {
+        match self.fresh_value(operand) {
+            Some(Rvalue::Dict(entries)) => Some(entries.len()),
             _ => None,
+        }
+    }
+
+    /// Whether `operand` is a record literal built for this one use, or a list literal of
+    /// such records: a copy of it at another type is the one object.
+    pub(in crate::emitter) fn is_fresh_record(&self, operand: &Operand) -> bool {
+        match self.fresh_value(operand) {
+            Some(Rvalue::Dict(_) | Rvalue::Struct { .. }) => true,
+            Some(Rvalue::List(items)) => items.iter().all(|item| self.is_fresh_record(item)),
+            _ => false,
         }
     }
 
@@ -622,6 +637,12 @@ impl FunctionEmitter<'_> {
                 ))))
             }
             Some(Type::List(item)) => {
+                if let Some(method) = self.callback_list_erasure(*item)? {
+                    return Ok(RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
+                        "SmeltList::clone({}){method}",
+                        value_text.looked_at().delimited()
+                    ))));
+                }
                 let value_wrap = self.erase_rendered(&RustExpr::bound("smelt_value"), *item)?;
                 // The list's adapter carries its own JS reference id across
                 // erasure (so an erase/extract round-trip stays identity-stable,

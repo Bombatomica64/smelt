@@ -1,0 +1,7 @@
+AbortSignal { aborted: false }
+AbortController { signal: AbortSignal { aborted: false } }
+[ AbortSignal { aborted: true } ]
+true true
+true
+true
+a true

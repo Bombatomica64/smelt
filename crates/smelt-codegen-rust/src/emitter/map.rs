@@ -875,17 +875,23 @@ impl FunctionEmitter<'_> {
                 } else {
                     ""
                 };
+                // A `String` object keeps its characters and its `length`.
+                let kept_characters = if self.context.demand().has(Need::BoxedPrimitives) {
+                    "SmeltUnknown::Object(smelt_map) if smelt_boxed_string_own_property(smelt_map, &smelt_delete_key.to_string_lossy()) => false, "
+                } else {
+                    ""
+                };
                 // A proxy can be behind any erased receiver: its
                 // `deleteProperty` trap decides.
                 if self.context.demand().has(Need::Construct) {
                     return Ok(RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
-                        "{{ let smelt_delete_from = {receiver}; let smelt_delete_key = {key_text}; match smelt_proxy_delete(smelt_delete_from, &smelt_delete_key) {{ Some(smelt_answer) => smelt_answer, None => match smelt_delete_from {{ SmeltUnknown::Object(smelt_map) => {{ {through_named}smelt_map.remove(&smelt_delete_key); true }}, SmeltUnknown::Undefined | SmeltUnknown::Null => smelt_throw_absent_object(), smelt_other => smelt_delete_item(smelt_other, &smelt_delete_key) }} }} }}",
+                        "{{ let smelt_delete_from = {receiver}; let smelt_delete_key = {key_text}; match smelt_proxy_delete(smelt_delete_from, &smelt_delete_key) {{ Some(smelt_answer) => smelt_answer, None => match smelt_delete_from {{ {kept_characters}SmeltUnknown::Object(smelt_map) => {{ {through_named}smelt_map.remove(&smelt_delete_key); true }}, SmeltUnknown::Undefined | SmeltUnknown::Null => smelt_throw_absent_object(), smelt_other => smelt_delete_item(smelt_other, &smelt_delete_key) }} }} }}",
                         receiver = receiver.delimited(),
                         key_text = key_text.tight()
                     ))));
                 }
                 return Ok(RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
-                    "{{ let smelt_delete_from = {receiver}; let smelt_delete_key = {key_text}; match smelt_delete_from {{ SmeltUnknown::Object(smelt_map) => {{ {through_named}smelt_map.remove(&smelt_delete_key); true }}, SmeltUnknown::Undefined | SmeltUnknown::Null => smelt_throw_absent_object(), smelt_other => smelt_delete_item(smelt_other, &smelt_delete_key) }} }}",
+                    "{{ let smelt_delete_from = {receiver}; let smelt_delete_key = {key_text}; match smelt_delete_from {{ {kept_characters}SmeltUnknown::Object(smelt_map) => {{ {through_named}smelt_map.remove(&smelt_delete_key); true }}, SmeltUnknown::Undefined | SmeltUnknown::Null => smelt_throw_absent_object(), smelt_other => smelt_delete_item(smelt_other, &smelt_delete_key) }} }}",
                     receiver = receiver.delimited(),
                         key_text = key_text.tight()
                 ))));

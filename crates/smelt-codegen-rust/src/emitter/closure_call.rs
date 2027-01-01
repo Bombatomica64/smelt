@@ -344,7 +344,7 @@ impl FunctionEmitter<'_> {
             return Ok(value);
         };
         let closure = self.mir_closure(id)?;
-        if self.captures_borrowed_callback(closure)? {
+        if self.captures_borrowed_parameter(closure)? {
             return Ok(value);
         }
         let length = self.static_length_of(closure)?;
@@ -391,15 +391,19 @@ impl FunctionEmitter<'_> {
         )))
     }
 
-    /// Whether `closure` holds a callback its function only borrows
-    /// (`compare: &dyn Fn`).
+    /// Whether `closure` holds a parameter its function only borrows: a callback
+    /// (`compare: &dyn Fn`) or a list (`xs: &mut SmeltList<f64>`).
     ///
     /// Such a closure is not `'static`, so its allocation cannot carry a length
-    /// or a name. Nothing reads them: the callback is owned wherever a closure
+    /// or a name. Nothing reads them: the parameter is owned wherever a closure
     /// over it is read (`compute_owned_callback_params`).
-    fn captures_borrowed_callback(&self, closure: &MirClosure) -> Result<bool, EmitError> {
+    fn captures_borrowed_parameter(&self, closure: &MirClosure) -> Result<bool, EmitError> {
         for capture in &closure.captures {
-            if self.capture_is_borrowed_callback_param(capture.source_local)? {
+            let local = capture.source_local;
+            if self.capture_is_borrowed_callback_param(local)?
+                || self.parameter_needs_mutable_reference(local)
+                || self.context.is_lent(self.function.id, local)
+            {
                 return Ok(true);
             }
         }
@@ -423,7 +427,7 @@ impl FunctionEmitter<'_> {
             return Ok(made);
         }
         let closure = self.mir_closure(id)?;
-        if self.captures_borrowed_callback(closure)? {
+        if self.captures_borrowed_parameter(closure)? {
             return Ok(made);
         }
         let value = if closure.kind == FunctionKind::Plain {
@@ -461,7 +465,7 @@ impl FunctionEmitter<'_> {
         callback: String,
     ) -> Result<String, EmitError> {
         if !self.context.demand().has(Need::FunctionNames)
-            || self.captures_borrowed_callback(closure)?
+            || self.captures_borrowed_parameter(closure)?
         {
             return Ok(callback);
         }

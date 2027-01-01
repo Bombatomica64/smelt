@@ -4,10 +4,11 @@
 
 use crate::SmeltError;
 use crate::context::QualifiedExport;
+use crate::lowering::checker_types::iterator_shape::returned_expression_spans;
 use crate::lowering::resolve::TypeBinding;
 use crate::lowering::{ModuleBuilder, SHARED_TUPLE, TypeOrigin};
 use oxc::ast::ast::TSTypeName;
-use smelt_hir::{ErasureReason, Item, Type};
+use smelt_hir::{ErasureReason, Item, Step, Type};
 use std::collections::HashMap;
 
 impl ModuleBuilder<'_> {
@@ -75,7 +76,8 @@ impl ModuleBuilder<'_> {
                 next_ty,
             }));
         }
-        let annotated = self.ts_type_to_hir(annotation)?;
+        let annotated =
+            self.body_answer_type(annotation, || returned_expression_spans(function))?;
         Ok(self.open_step_return_type(function, annotation, annotated))
     }
 
@@ -911,11 +913,8 @@ impl ModuleBuilder<'_> {
         ty: smelt_hir::TypeId,
         declared: &[smelt_hir::Symbol],
     ) -> bool {
-        self.ctx.krate.types.get(ty).is_some_and(|kind| match kind {
-            Type::TypeParam { name } => !declared.contains(name),
-            _ => kind
-                .children()
-                .any(|child| self.names_other_type_param(child, declared)),
+        self.ctx.krate.types.holds(ty, |kind| {
+            kind.param().is_some_and(|name| !declared.contains(&name))
         })
     }
 
@@ -927,38 +926,35 @@ impl ModuleBuilder<'_> {
         name: smelt_hir::Symbol,
         seen: &mut Vec<smelt_hir::Symbol>,
     ) -> bool {
-        let Some(kind) = self.ctx.krate.types.get(ty) else {
-            return false;
-        };
-        if let Type::Class {
-            name: mentioned, ..
-        } = kind
-        {
+        self.ctx.krate.types.search(ty, |_, kind| {
+            let Type::Class {
+                name: mentioned, ..
+            } = kind
+            else {
+                return Step::Into;
+            };
             if *mentioned == name {
-                return true;
+                return Step::Found;
             }
-            if !seen.contains(mentioned) {
-                seen.push(*mentioned);
-                let leads = self
-                    .interfaces
-                    .call_signatures(*mentioned)
-                    .into_iter()
-                    .flatten()
-                    .flat_map(|signature| {
-                        signature
-                            .params
-                            .iter()
-                            .copied()
-                            .chain([signature.return_ty])
-                    })
-                    .any(|part| self.call_signatures_lead_to(part, name, seen));
-                if leads {
-                    return true;
-                }
+            if seen.contains(mentioned) {
+                return Step::Into;
             }
-        }
-        kind.children()
-            .any(|child| self.call_signatures_lead_to(child, name, seen))
+            seen.push(*mentioned);
+            let leads = self
+                .interfaces
+                .call_signatures(*mentioned)
+                .into_iter()
+                .flatten()
+                .flat_map(|signature| {
+                    signature
+                        .params
+                        .iter()
+                        .copied()
+                        .chain([signature.return_ty])
+                })
+                .any(|part| self.call_signatures_lead_to(part, name, seen));
+            Step::found_or_into(leads)
+        })
     }
 
     /// Return the full source path for a qualified type name.

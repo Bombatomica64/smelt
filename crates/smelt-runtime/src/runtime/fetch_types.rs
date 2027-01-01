@@ -74,6 +74,9 @@ pub struct SmeltHeaders {
     id: usize,
     //~ Lower-cased name and normalized value, in insertion order.
     entries: ::std::rc::Rc<::std::cell::RefCell<Vec<(String, String)>>>,
+    //~ Each name that was not written in lower case, with what was written. The
+    //~ console shows it, and nothing else does.
+    written: ::std::rc::Rc<::std::cell::RefCell<Vec<(String, String)>>>,
 }
 
 //~ Structural equality, not identity: `expect(a).toEqual(b)` on two header
@@ -87,7 +90,7 @@ impl Default for SmeltHeaders { fn default() -> Self { Self::new() } }
 #[allow(dead_code)]
 impl SmeltHeaders {
     //~ An empty header list with a fresh JS reference identity.
-    pub fn new() -> Self { Self { id: smelt_next_object_id(), entries: ::std::rc::Rc::new(::std::cell::RefCell::new(Vec::new())) } }
+    pub fn new() -> Self { Self { id: smelt_next_object_id(), entries: ::std::rc::Rc::default(), written: ::std::rc::Rc::default() } }
     //~ JS reference identity of this header list.
     pub fn id(&self) -> usize { self.id }
     //~ Build a header list from name/value pairs, appending in order.
@@ -108,7 +111,38 @@ impl SmeltHeaders {
     //~ `has(name)`.
     pub fn has(&self, name: &(impl SmeltHostText + ?Sized)) -> bool { let name = name.host_text(); let name: &str = &name; let key = Self::normalize_name(name); self.entries.borrow().iter().any(|(entry_name, _)| *entry_name == key) }
     //~ `append(name, value)`: add a pair, keeping existing ones.
-    pub fn append(&self, name: &(impl SmeltHostText + ?Sized), value: &(impl SmeltHostText + ?Sized)) { let name = name.host_text(); let name: &str = &name; let value = value.host_text(); let value: &str = &value; self.entries.borrow_mut().push((Self::normalize_name(name), Self::normalize_value(value))); }
+    pub fn append(&self, name: &(impl SmeltHostText + ?Sized), value: &(impl SmeltHostText + ?Sized)) { let name = name.host_text(); let name: &str = &name; let value = value.host_text(); let value: &str = &value;
+        let key = Self::normalize_name(name);
+        let is_new = !self.entries.borrow().iter().any(|(known, _)| *known == key);
+        if is_new { self.note_written(&key, name.trim()); }
+        self.entries.borrow_mut().push((key, Self::normalize_value(value)));
+    }
+    //~ A list of its own with the same pairs.
+    pub fn copied(&self) -> Self {
+        let copy = Self::new();
+        copy.entries.borrow_mut().clone_from(&self.entries.borrow());
+        copy.written.borrow_mut().clone_from(&self.written.borrow());
+        copy
+    }
+    //~ Remember how the name `key` is written.
+    fn note_written(&self, key: &str, name: &str) {
+        let mut written = self.written.borrow_mut();
+        written.retain(|(known, _)| known != key);
+        if key != name { written.push((key.to_owned(), name.to_owned())); }
+    }
+    //~ Each name as it was written with its values joined, in insertion order.
+    fn entries_as_written(&self) -> Vec<(String, String)> {
+        let written = self.written.borrow();
+        let mut listed: Vec<(String, String)> = Vec::new();
+        for (key, value) in self.entries.borrow().iter() {
+            let shown = written.iter().find(|(known, _)| known == key).map_or(key, |(_, name)| name);
+            match listed.iter_mut().find(|(known, _)| known == shown) {
+                Some((_, joined)) => { joined.push_str(if key == "cookie" { "; " } else { ", " }); joined.push_str(value); }
+                None => listed.push((shown.clone(), value.clone())),
+            }
+        }
+        listed
+    }
     //~ `set(name, value)`: replace every value for the name.
     //~
     //~ The first existing pair's position is kept, matching the spec's
@@ -116,6 +150,7 @@ impl SmeltHeaders {
     pub fn set(&self, name: &(impl SmeltHostText + ?Sized), value: &(impl SmeltHostText + ?Sized)) { let name = name.host_text(); let name: &str = &name; let value = value.host_text(); let value: &str = &value;
         let key = Self::normalize_name(name);
         let normalized = Self::normalize_value(value);
+        self.note_written(&key, name.trim());
         let mut entries = self.entries.borrow_mut();
         let position = entries.iter().position(|(entry_name, _)| *entry_name == key);
         let Some(index) = position else { entries.push((key, normalized)); return; };
@@ -525,7 +560,7 @@ impl SmeltBody {
     pub fn take_bytes(&self) -> Result<Vec<u8>, Box<dyn ::std::error::Error>> {
         if self.used.get() {
 // @smelt:if unknown
-            return Err(smelt_throw(SmeltUnknown::Object(SmeltObject::new(Vec::from([("__smelt_error".to_owned(), SmeltUnknown::String("TypeError".into())), ("message".to_owned(), SmeltUnknown::String("Body is unusable: Body has already been read".into())), ("stack".to_owned(), SmeltUnknown::Undefined), ("cause".to_owned(), SmeltUnknown::Undefined)])))));
+            return Err(smelt_throw(smelt_error_object("TypeError", "Body is unusable: Body has already been read")));
 // @smelt:else
 //=             return Err(Box::<dyn ::std::error::Error>::from("TypeError: Body is unusable: Body has already been read"));
 // @smelt:end
@@ -656,7 +691,7 @@ impl SmeltResponse {
     //~ response to a second variable does, and both spellings are needed.
     //~
     //~ The header list is copied too: the clone's headers are its own.
-    pub fn tee(&self) -> Self { Self::from_parts(self.status, self.status_text.clone(), SmeltHeaders::from_pairs(self.headers.entries_in_insertion_order()), self.body.tee()) }
+    pub fn tee(&self) -> Self { Self::from_parts(self.status, self.status_text.clone(), self.headers.copied(), self.body.tee()) }
 }
 
 // @smelt:item-end
@@ -905,7 +940,15 @@ impl SmeltRequest {
     //~
     //~ The url is already serialized, so it is passed through `from_parts`
     //~ unchanged; re-parsing a serialization is a no-op.
-    pub fn tee(&self) -> Self { Self::from_parts_with_init(&self.url, self.method.clone(), SmeltHeaders::from_pairs(self.headers.entries_in_insertion_order()), self.body.tee(), (*self.init).clone()) }
+    pub fn tee(&self) -> Self { Self::from_parts_with_init(&self.url, self.method.clone(), self.headers.copied(), self.body.tee(), (*self.init).clone()) }
+    //~ Whether its signal is aborted.
+    fn is_aborted(&self) -> bool {
+// @smelt:if unknown
+        return self.signal.get().is_some_and(|signal| matches!(signal.get("aborted"), Some(SmeltUnknown::Bool(true))));
+// @smelt:else
+//=         false
+// @smelt:end
+    }
     //~ The stored `RequestInit` members, as a copy.
     pub fn init(&self) -> SmeltRequestInit { (*self.init).clone() }
     //~ `cache`: a stored `RequestInit` member.

@@ -487,7 +487,7 @@ impl ModuleBuilder<'_> {
             return None;
         };
         let (literal, ty) = (literal.clone(), entry.value_ty);
-        if self.mutable_global_ref(name).is_some() && self.type_holds_erasure(ty, 0) {
+        if self.mutable_global_ref(name).is_some() && self.type_holds_erasure(ty) {
             return None;
         }
         Some(body.push_expr(Expr {

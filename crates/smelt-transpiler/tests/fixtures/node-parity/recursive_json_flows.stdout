@@ -1,0 +1,9 @@
+deep 1 undefined undefined undefined
+[ true ] [ null, { a: [ 1, [Object] ] } ]
+[ 1, null, 'x' ]
+{ x: 1, y: { z: 1, w: [ 2 ] }, v: null }
+1 { b: [ 2 ], c: null } { b: [ 2 ], c: null, d: [ 2, 3 ] }
+SyntaxError
+{"list":2,"n":null}
+number,string,object,object,object { q: [ 1, [ 2 ] ] }
+[ 1, { k: [] } ] 2

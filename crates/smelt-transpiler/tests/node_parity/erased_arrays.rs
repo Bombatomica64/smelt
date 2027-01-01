@@ -48,6 +48,29 @@ fn a_tuple_of_an_erased_array_is_the_same_array() -> TestResult {
     verify_node_parity("erased_array_tuples")
 }
 
+/// Behaviour, against Node: so is an array in an erased part of a value that typed code
+/// reads as a list, once the whole value goes to a slot of another type: a record, a
+/// `Map`, a tuple, a union of records, and what a function takes or answers.
+#[test]
+fn an_array_in_a_part_of_a_value_is_the_same_array() -> TestResult {
+    verify_node_parity("erased_array_in_a_part")
+}
+
+/// Every operation on an array through an `any`, an `unknown` or a type parameter is
+/// one on the typed list: `Object.assign`, `delete`, the methods that change it, a write
+/// past its end, a list of functions, and a walk of one that grows.
+#[test]
+fn arrays_changed_through_untyped_values() -> TestResult {
+    verify_node_parity("arrays_changed_through_untyped_values")
+}
+
+/// Behaviour: a walk of an array through an `unknown` reads the array itself, also in a
+/// program that links no list.
+#[test]
+fn array_grown_while_walked_untyped() -> TestResult {
+    verify_node_parity("array_grown_while_walked_untyped")
+}
+
 /// Behaviour, against Node: the list a library function hands its callback for
 /// every element is one array on both sides. What the function, a callback or
 /// an earlier turn wrote is read by the next callback, also where two lists take

@@ -1,0 +1,46 @@
+values
+  answers 6 n 6 None None
+[1, 2, 3, 4, 4, 7] n
+[1, 2] 5
+[1, 2] 5
+  done 5
+[1, 2] None
+close
+1
+  over closed
+[]
+1
+  guarded closed
+  over closed
+[]
+1
+  over closed
+[]
+a
+  over closed
+[]
+1
+[]
+throw
+1
+  held x
+9
+  over closed
+[] -1
+1
+  held x
+9
+  over closed
+[] -1
+1
+  guarded closed
+  over closed
+out 'k'
+[] -1
+1
+out 'k'
+[] -1
+send
+0 2 5 0 9
+  sums 5 9
+stopped None

@@ -108,8 +108,7 @@ impl ModuleBuilder<'_> {
                 "array reverse requires no arguments",
             ));
         }
-        let list = self.expression(&member.object, body)?;
-        let list = self.narrowed_receiver(list, body);
+        let list = self.present_list_receiver(&member.object, body)?;
         let list_ty = Self::expr_ty(body, list);
         if !matches!(self.ctx.krate.types.get(list_ty), Some(Type::List(_))) {
             return Ok(None);
@@ -277,6 +276,7 @@ impl ModuleBuilder<'_> {
     ) -> Result<smelt_hir::ExprId, SmeltError> {
         let list = self.expression(object, body)?;
         let list = self.narrowed_receiver(list, body);
+        let list = self.proved_array(list, body);
         let list_ty = Self::expr_ty(body, list);
         // Only an array that is itself declared optional: a member read whose
         // optionality comes from an optional BASE (`child.#values` with

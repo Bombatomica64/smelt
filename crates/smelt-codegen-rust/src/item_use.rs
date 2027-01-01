@@ -184,8 +184,7 @@ impl<'mir> ItemUse<'mir> {
             Rvalue::GeneratorNext { generator, .. }
             | Rvalue::GeneratorCollect { generator, .. }
             | Rvalue::GeneratorTake { generator, .. }
-            | Rvalue::GeneratorStarted { generator }
-            | Rvalue::GeneratorDelegate { generator } => moves(generator),
+            | Rvalue::GeneratorStarted { generator } => moves(generator),
             Rvalue::GeneratorDone { result } | Rvalue::GeneratorValue { result } => moves(result),
 
             // Lists.
@@ -424,9 +423,10 @@ impl<'mir> ItemUse<'mir> {
             | Rvalue::TypedArrayNew { .. }
             | Rvalue::ByteArrayOp { .. }
             | Rvalue::UrlSearchParamsOp { .. }
-            | Rvalue::AbortSignalOp { .. }
+            | Rvalue::AbortOp { .. }
             | Rvalue::CryptoOp { .. }
             | Rvalue::FormDataNew
+            | Rvalue::ErrorNew { .. }
             | Rvalue::FormDataOp { .. }
             | Rvalue::ResponseNew { .. }
             | Rvalue::EventEmitterNew

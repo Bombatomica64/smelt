@@ -45,12 +45,9 @@ impl FunctionEmitter<'_> {
     ) -> Result<RustExpr, EmitError> {
         match self.mir.types.get(init_ty) {
             // Another `Headers`: copy its pairs into a fresh list.
-            Some(Type::Class { .. }) if self.is_headers_class_type(init_ty)? => {
-                Ok(RustExpr::atom(format!(
-                    "SmeltHeaders::from_pairs({init_text}.entries_sorted())",
-                    init_text = init_text.tight()
-                )))
-            }
+            Some(Type::Class { .. }) if self.is_headers_class_type(init_ty)? => Ok(RustExpr::atom(
+                format!("{init_text}.copied()", init_text = init_text.tight()),
+            )),
             // `Record<string, string>`: each own entry is one header.
             Some(&Type::Dict(key, value))
                 if matches!(self.mir.types.get(key), Some(Type::String | Type::PyStr))
@@ -732,7 +729,7 @@ impl FunctionEmitter<'_> {
                 "{{ let smelt_body = {receiver}.body(); if smelt_body.is_empty() {{ None }} else {{ Some(smelt_body) }} }}", receiver = receiver.tight()
             )),
             smelt_hir::RequestOp::Clone => receiver.postfix(".tee()"),
-            smelt_hir::RequestOp::Signal => RustExpr::chain(format!("smelt_request_signal(&{receiver})", receiver = receiver.tight())),
+            smelt_hir::RequestOp::Signal => RustExpr::chain(format!("SmeltAbortSignal::smelt_from_unknown(smelt_request_signal(&{receiver}))", receiver = receiver.tight())),
             // A stored `RequestInit` member: a read-only getter over the value
             // the constructor kept, named after the member itself.
             smelt_hir::RequestOp::Init(member) => {

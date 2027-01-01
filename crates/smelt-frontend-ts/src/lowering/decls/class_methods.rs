@@ -287,6 +287,23 @@ impl ModuleBuilder<'_> {
         })
     }
 
+    /// The type of what `method`, annotated `annotation`, answers. A `void` method can
+    /// be overridden by one that answers a value, which a call of it then gives
+    /// ([`Self::answered_type`]).
+    fn method_return_annotation_type(
+        &mut self,
+        method: &oxc::ast::ast::MethodDefinition<'_>,
+        annotation: &oxc::ast::ast::TSType<'_>,
+    ) -> Result<smelt_hir::TypeId, SmeltError> {
+        if matches!(annotation, oxc::ast::ast::TSType::TSVoidKeyword(_))
+            && method.kind == MethodDefinitionKind::Method
+            && !method.r#static
+        {
+            return self.answered_type(annotation);
+        }
+        self.function_return_annotation_type(&method.value, annotation)
+    }
+
     /// The declared or inferred return type of a class method's signature.
     fn method_signature_return_type(
         &mut self,
@@ -297,7 +314,7 @@ impl ModuleBuilder<'_> {
             .return_type
             .as_ref()
             .map(|annotation| {
-                self.function_return_annotation_type(&method.value, &annotation.type_annotation)
+                self.method_return_annotation_type(method, &annotation.type_annotation)
             })
             .transpose()?;
         Ok(declared
@@ -1001,10 +1018,7 @@ impl ModuleBuilder<'_> {
                         .return_type
                         .as_ref()
                         .map(|annotation| {
-                            this.function_return_annotation_type(
-                                &method.value,
-                                &annotation.type_annotation,
-                            )
+                            this.method_return_annotation_type(method, &annotation.type_annotation)
                         })
                         .transpose()?
                         .or_else(|| this.checker_method_return_type(method))

@@ -134,252 +134,254 @@ impl ModuleBuilder<'_> {
             .ok_or_else(|| {
                 SmeltError::unsupported(span, "yield* is only valid inside a generator")
             })?;
-        let (generator, return_ty) = if let Some(Type::Generator {
-            is_async,
-            yield_ty,
-            return_ty,
-            ..
-        }) = self.ctx.krate.types.get(value_ty).cloned()
-        {
-            if is_async && !outer_is_async {
-                return Err(SmeltError::unsupported(
-                    span,
-                    "a synchronous generator cannot delegate to an AsyncGenerator",
-                ));
-            }
-            // `yield* xs.keys()` in a generator of numbers: an index is one.
-            let index_as_number = matches!(
-                (
-                    self.ctx.krate.types.get(yield_ty),
-                    self.ctx.krate.types.get(outer_yield_ty)
-                ),
-                (Some(Type::Int), Some(Type::Float))
-            );
-            if !index_as_number && !self.type_assignable_to(yield_ty, outer_yield_ty) {
-                return Err(SmeltError::unsupported(
-                    span,
-                    "yield* item type is not assignable to the outer yield type",
-                ));
-            }
-            (value, return_ty)
-        } else if self.ctx.krate.types.get(value_ty) == Some(&Type::Unknown) {
-            // An untyped value is asked for its iterator when it runs. What
-            // that is sent and answers is untyped too.
-            let types = (outer_yield_ty, value_ty);
-            let iterator = self.untyped_iterator(value, types, outer_is_async, span, body);
-            (iterator, value_ty)
-        } else if let Some(iterator) = self.delegated_union(value, span, body)? {
-            let item_ty = match self.ctx.krate.types.get(Self::expr_ty(body, iterator)) {
-                Some(Type::Generator { yield_ty, .. }) => *yield_ty,
-                _ => outer_yield_ty,
-            };
-            if !self.type_assignable_to(item_ty, outer_yield_ty) {
-                return Err(SmeltError::unsupported(
-                    span,
-                    "yield* union item type is not assignable to the outer yield type",
-                ));
-            }
-            (iterator, self.ctx.krate.types.intern(Type::UNDEFINED))
-        } else if let Some(members) = match self.ctx.krate.types.get(value_ty).cloned() {
-            Some(Type::Union(members)) => Some(members),
-            _ => None,
-        } {
-            let mut return_types = Vec::with_capacity(members.len());
-            for member in members {
-                let (is_async, item_ty, return_ty) = match self.ctx.krate.types.get(member) {
-                    Some(Type::Generator {
+        let generator =
+            if let Some(&Type::Generator { is_async, .. }) = self.ctx.krate.types.get(value_ty) {
+                if is_async && !outer_is_async {
+                    return Err(SmeltError::unsupported(
+                        span,
+                        "a synchronous generator cannot delegate to an AsyncGenerator",
+                    ));
+                }
+                value
+            } else if self.ctx.krate.types.get(value_ty) == Some(&Type::Unknown) {
+                // An untyped value is asked for its iterator when it runs. What
+                // that is sent and answers is untyped too.
+                let types = (outer_yield_ty, value_ty);
+                self.untyped_iterator(value, types, outer_is_async, span, body)
+            } else if let Some(iterator) = self.delegated_union(value, span, body)? {
+                iterator
+            } else if let Some(Type::Union(arms)) = self.ctx.krate.types.get(value_ty).cloned() {
+                return self.delegated_arms(value, &arms, outer_yield_ty, span, body);
+            } else if matches!(
+                self.ctx.krate.types.get(value_ty),
+                Some(Type::List(_) | Type::Set(_) | Type::String | Type::Tuple(_))
+            ) {
+                self.delegated_collection(value, outer_yield_ty, span, body)?
+            } else if let Some(iterator) = self.iterable_thunk_call(value, span, body) {
+                // An `Iterable<T>` value delegates to the iterator its thunk
+                // answers (module `iterable_values`); its completion is
+                // `undefined`.
+                iterator
+            } else {
+                // TypeScript's iterable protocol delegates through the
+                // well-known `Symbol.iterator` member. Computed-key lowering
+                // gives that member a stable synthetic name, so resolve it
+                // through the same general class/interface member lookup used
+                // by ordinary method calls rather than recognizing a source
+                // library or concrete class.
+                let mut candidates = Vec::new();
+                if outer_is_async {
+                    candidates.push(self.intern_symbol_key("__smelt_symbol_async_iterator"));
+                }
+                candidates.push(self.intern_symbol_key("__smelt_symbol_iterator"));
+                let mut resolved = None;
+                for iterator in candidates {
+                    let Ok(iterator_ty) = self.class_field_type(value_ty, iterator) else {
+                        continue;
+                    };
+                    let Some(Type::Function(iterator_fn)) =
+                        self.ctx.krate.types.get(iterator_ty).cloned()
+                    else {
+                        continue;
+                    };
+                    let generator_ty = iterator_fn.return_ty;
+                    let Some(Type::Generator {
                         is_async,
                         yield_ty,
                         return_ty,
                         ..
-                    }) => (*is_async, *yield_ty, *return_ty),
-                    Some(Type::List(item_ty) | Type::Set(item_ty)) => (
-                        false,
-                        *item_ty,
-                        self.ctx.krate.types.intern(Type::UNDEFINED),
-                    ),
-                    Some(Type::String) => {
-                        let string_ty = self.ctx.krate.types.intern(Type::String);
-                        (
-                            false,
-                            string_ty,
-                            self.ctx.krate.types.intern(Type::UNDEFINED),
-                        )
+                    }) = self.ctx.krate.types.get(generator_ty).cloned()
+                    else {
+                        continue;
+                    };
+                    if !is_async || outer_is_async {
+                        resolved = Some((iterator, generator_ty, (yield_ty, return_ty)));
+                        break;
                     }
-                    _ => {
-                        return Err(SmeltError::unsupported(
-                            span,
-                            "yield* union member is not a typed iterable carrier",
-                        ));
-                    }
+                }
+                // An `[Symbol.iterator]()` that answers a hand-written iterator
+                // (a class instance, `return this`) is driven through the
+                // carrier over its protocol methods, which forwards what the
+                // outer generator receives (`next(v)`, `throw(e)`, `return(v)`).
+                if resolved.is_none()
+                    && let Some(generator) = self.iteration_generator(value, span, body)?
+                {
+                    return self.delegated_generator(generator, outer_yield_ty, span, body);
+                }
+                let Some((iterator, generator_ty, types)) = resolved else {
+                    return Err(SmeltError::unsupported(
+                        span,
+                        format!(
+                            "yield* requires a typed sync or async iterator method (received {:?})",
+                            self.ctx.krate.types.get(value_ty),
+                        ),
+                    ));
                 };
-                if is_async && !outer_is_async {
-                    return Err(SmeltError::unsupported(
-                        span,
-                        "a synchronous generator cannot delegate to an async union member",
-                    ));
-                }
-                if !self.type_assignable_to(item_ty, outer_yield_ty) {
-                    return Err(SmeltError::unsupported(
-                        span,
-                        "yield* union item type is not assignable to the outer yield type",
-                    ));
-                }
-                if !return_types.contains(&return_ty) {
-                    return_types.push(return_ty);
-                }
-            }
-            (value, self.joined_inferred_type(return_types))
-        } else if let Some(item_ty) = match self.ctx.krate.types.get(value_ty) {
-            Some(Type::List(item_ty) | Type::Set(item_ty)) => Some(*item_ty),
-            Some(Type::String) => Some(self.ctx.krate.types.intern(Type::String)),
-            Some(Type::Tuple(items))
-                if items
-                    .iter()
-                    .all(|item| self.type_assignable_to(*item, outer_yield_ty)) =>
-            {
-                Some(outer_yield_ty)
-            }
-            _ => None,
-        } {
-            if !self.type_assignable_to(item_ty, outer_yield_ty) {
-                return Err(SmeltError::unsupported(
+                let generator = body.push_expr(Expr {
+                    kind: ExprKind::Method {
+                        receiver: value,
+                        method: iterator,
+                        args: Vec::new(),
+                        type_args: smelt_hir::TypeArguments::SYNTHESIZED_USE,
+                    },
+                    ty: generator_ty,
                     span,
-                    "yield* iterable item type is not assignable to the outer yield type",
-                ));
-            }
-            // Built-in iterable completion is JavaScript `undefined`, which
-            // is represented by the frontend's void/none result type. The
-            // operand remains a collection rather than masquerading as a
-            // generator carrier; MIR/codegen adapt its concrete protocol.
-            (value, self.ctx.krate.types.intern(Type::UNDEFINED))
-        } else if let Some(iterator) = self.iterable_thunk_call(value, span, body) {
-            // An `Iterable<T>` value delegates to the iterator its thunk
-            // answers (module `iterable_values`); its completion is
-            // `undefined`.
-            let item_ty = match self.ctx.krate.types.get(Self::expr_ty(body, iterator)) {
-                Some(Type::Generator { yield_ty, .. }) => *yield_ty,
-                _ => outer_yield_ty,
+                });
+                return Ok(self.delegation_steps(generator, types, outer_yield_ty, span, body));
             };
-            if !self.type_assignable_to(item_ty, outer_yield_ty) {
-                return Err(SmeltError::unsupported(
-                    span,
-                    "yield* iterable item type is not assignable to the outer yield type",
-                ));
-            }
-            (iterator, self.ctx.krate.types.intern(Type::UNDEFINED))
-        } else {
-            // TypeScript's iterable protocol delegates through the
-            // well-known `Symbol.iterator` member. Computed-key lowering
-            // gives that member a stable synthetic name, so resolve it
-            // through the same general class/interface member lookup used
-            // by ordinary method calls rather than recognizing a source
-            // library or concrete class.
-            let mut candidates = Vec::new();
-            if outer_is_async {
-                candidates.push(self.intern_symbol_key("__smelt_symbol_async_iterator"));
-            }
-            candidates.push(self.intern_symbol_key("__smelt_symbol_iterator"));
-            let mut resolved = None;
-            for iterator in candidates {
-                let Ok(iterator_ty) = self.class_field_type(value_ty, iterator) else {
-                    continue;
-                };
-                let Some(Type::Function(iterator_fn)) =
-                    self.ctx.krate.types.get(iterator_ty).cloned()
-                else {
-                    continue;
-                };
-                let generator_ty = iterator_fn.return_ty;
-                let Some(Type::Generator {
-                    is_async,
-                    return_ty,
-                    ..
-                }) = self.ctx.krate.types.get(generator_ty).cloned()
-                else {
-                    continue;
-                };
-                if !is_async || outer_is_async {
-                    resolved = Some((iterator, generator_ty, return_ty));
-                    break;
-                }
-            }
-            // An `[Symbol.iterator]()` that answers a hand-written iterator
-            // (a class instance, `return this`) is driven through the
-            // carrier over its protocol methods, which forwards what the
-            // outer generator receives (`next(v)`, `throw(e)`, `return(v)`).
-            if resolved.is_none()
-                && let Some(generator) = self.iteration_generator(value, span, body)?
-                && let Some(Type::Generator {
-                    yield_ty,
-                    return_ty,
-                    ..
-                }) = self
-                    .ctx
-                    .krate
-                    .types
-                    .get(Self::expr_ty(body, generator))
-                    .cloned()
-            {
-                if !self.type_assignable_to(yield_ty, outer_yield_ty) {
+        self.delegated_generator(generator, outer_yield_ty, span, body)
+    }
+
+    /// `yield*` of `generator`, a value of a generator type.
+    fn delegated_generator(
+        &mut self,
+        generator: smelt_hir::ExprId,
+        outer_yield_ty: smelt_hir::TypeId,
+        span: smelt_hir::Span,
+        body: &mut Body,
+    ) -> Result<smelt_hir::ExprId, SmeltError> {
+        let Some(&Type::Generator {
+            yield_ty,
+            return_ty,
+            ..
+        }) = self.ctx.krate.types.get(Self::expr_ty(body, generator))
+        else {
+            return Err(SmeltError::unsupported(
+                span,
+                "yield* requires a typed iterable",
+            ));
+        };
+        // `yield* xs.keys()` in a generator of numbers: an index is one.
+        let index_as_number = matches!(
+            (
+                self.ctx.krate.types.get(yield_ty),
+                self.ctx.krate.types.get(outer_yield_ty)
+            ),
+            (Some(Type::Int), Some(Type::Float))
+        );
+        if !index_as_number && !self.type_assignable_to(yield_ty, outer_yield_ty) {
+            return Err(SmeltError::unsupported(
+                span,
+                "yield* item type is not assignable to the outer yield type",
+            ));
+        }
+        let types = (yield_ty, return_ty);
+        Ok(self.delegation_steps(generator, types, outer_yield_ty, span, body))
+    }
+
+    /// The built-in iterator `yield*` delegates to for an array, a tuple, a set
+    /// or a string. A tuple's is the one of its items in an array.
+    fn delegated_collection(
+        &mut self,
+        value: smelt_hir::ExprId,
+        outer_yield_ty: smelt_hir::TypeId,
+        span: smelt_hir::Span,
+        body: &mut Body,
+    ) -> Result<smelt_hir::ExprId, SmeltError> {
+        let value_ty = Self::expr_ty(body, value);
+        let iterated = if let Some(Type::Tuple(items)) = self.ctx.krate.types.get(value_ty).cloned()
+        {
+            let mut listed = Vec::with_capacity(items.len());
+            for (index, item_ty) in items.into_iter().enumerate() {
+                if !self.type_assignable_to(item_ty, outer_yield_ty) {
                     return Err(SmeltError::unsupported(
                         span,
                         "yield* item type is not assignable to the outer yield type",
                     ));
                 }
-                return Ok(self.delegation_steps(
-                    generator,
-                    (yield_ty, return_ty),
-                    outer_yield_ty,
+                let item = body.push_expr(Expr {
+                    kind: ExprKind::TupleIndex {
+                        tuple: value,
+                        index,
+                    },
+                    ty: item_ty,
                     span,
-                    body,
-                ));
+                });
+                listed.push(body.push_expr(Expr {
+                    kind: ExprKind::TypeAssert { value: item },
+                    ty: outer_yield_ty,
+                    span,
+                }));
             }
-            let Some((iterator, generator_ty, return_ty)) = resolved else {
-                return Err(SmeltError::unsupported(
-                    span,
-                    format!(
-                        "yield* requires a typed sync or async iterator method (received {:?})",
-                        self.ctx.krate.types.get(value_ty),
-                    ),
-                ));
-            };
-            let generator = body.push_expr(Expr {
-                kind: ExprKind::Method {
-                    receiver: value,
-                    method: iterator,
-                    args: Vec::new(),
-                    type_args: smelt_hir::TypeArguments::SYNTHESIZED_USE,
+            let ty = self.ctx.krate.types.intern(Type::List(outer_yield_ty));
+            body.push_expr(Expr {
+                kind: ExprKind::ListLit(listed),
+                ty,
+                span,
+            })
+        } else {
+            value
+        };
+        self.fresh_iterator(iterated, span, body)?
+            .ok_or_else(|| SmeltError::unsupported(span, "yield* requires a typed iterable"))
+    }
+
+    /// `yield*` of the union `value`, some arm of which is a generator that
+    /// returns a value: the delegation to the arm that `value` holds, which
+    /// answers what that arm does.
+    fn delegated_arms(
+        &mut self,
+        value: smelt_hir::ExprId,
+        arms: &[smelt_hir::TypeId],
+        outer_yield_ty: smelt_hir::TypeId,
+        span: smelt_hir::Span,
+        body: &mut Body,
+    ) -> Result<smelt_hir::ExprId, SmeltError> {
+        let bool_ty = self.ctx.krate.types.intern(Type::Bool);
+        let mut delegations = Vec::with_capacity(arms.len());
+        for arm in arms {
+            let held = body.push_expr(Expr {
+                kind: ExprKind::UnknownCast {
+                    value,
+                    target: *arm,
                 },
-                ty: generator_ty,
+                ty: *arm,
                 span,
             });
-            (generator, return_ty)
-        };
-        if let Some(Type::Generator {
-            yield_ty,
-            return_ty: delegate_return_ty,
-            ..
-        }) = self
-            .ctx
-            .krate
-            .types
-            .get(Self::expr_ty(body, generator))
-            .cloned()
-        {
-            return Ok(self.delegation_steps(
-                generator,
-                (yield_ty, delegate_return_ty),
-                outer_yield_ty,
-                span,
-                body,
+            let is_generator =
+                matches!(self.ctx.krate.types.get(*arm), Some(Type::Generator { .. }));
+            let iterator = if is_generator {
+                held
+            } else {
+                self.delegated_collection(held, outer_yield_ty, span, body)?
+            };
+            delegations.push((
+                *arm,
+                self.delegated_generator(iterator, outer_yield_ty, span, body)?,
             ));
         }
-        Ok(body.push_expr(Expr {
-            kind: ExprKind::GeneratorDelegate { generator },
-            ty: return_ty,
-            span,
-        }))
+        let returned = delegations
+            .iter()
+            .map(|(_, delegation)| Self::expr_ty(body, *delegation))
+            .collect();
+        let return_ty = self.joined_inferred_type(returned);
+        // The last arm is what is left when no test before it passed.
+        let last = delegations.pop().map(|(_, delegation)| delegation);
+        let chosen = delegations
+            .into_iter()
+            .rev()
+            .fold(last, |otherwise, (arm, delegation)| {
+                let holds_arm = body.push_expr(Expr {
+                    kind: ExprKind::UnionArmTest {
+                        value,
+                        arms: vec![arm],
+                    },
+                    ty: bool_ty,
+                    span,
+                });
+                otherwise.map(|else_expr| {
+                    body.push_expr(Expr {
+                        kind: ExprKind::Conditional {
+                            cond: holds_arm,
+                            then_expr: delegation,
+                            else_expr,
+                        },
+                        ty: return_ty,
+                        span,
+                    })
+                })
+            });
+        chosen.ok_or_else(|| SmeltError::unsupported(span, "yield* requires a typed iterable"))
     }
 
     /// `yield* generator`, as ECMA-262 states it (each step of an asynchronous

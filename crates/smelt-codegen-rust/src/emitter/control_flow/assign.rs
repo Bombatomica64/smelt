@@ -455,6 +455,19 @@ impl FunctionEmitter<'_> {
             ));
             return Ok(true);
         }
+        if self.is_object_handle_type(base_ty) {
+            let erased = self.rvalue_expr_for_dest(value, self.type_id(Type::Unknown)?)?;
+            let object = self.local_value(base)?;
+            let written = erased.delimited();
+            out.push_str(&match self.symbol_source_name(field)? {
+                "onabort" => format!("    {}.set_onabort({written});\n", object.tight()),
+                name => format!(
+                    "    {}.set_property({name:?}, {written});\n",
+                    object.tight()
+                ),
+            });
+            return Ok(true);
+        }
         // A JavaScript `RegExp.lastIndex` write stores into a
         // `RefCell<usize>`, so the numeric right-hand side (typed
         // `f64`) is narrowed back to `usize` at the write seam. The
@@ -899,6 +912,27 @@ impl FunctionEmitter<'_> {
                 out.push_str("    ");
                 out.push_str(statement.as_str());
                 out.push('\n');
+            }
+            // An erased value that may be missing: the handle it holds is the
+            // object written to, and a missing one throws as `undefined` does.
+            Some(Type::Optional(..))
+                if self
+                    .mir
+                    .types
+                    .get(smelt_hir::type_normalize::peel_optional(&self.mir.types, base_ty).0)
+                    == Some(&Type::Unknown) =>
+            {
+                let rendered_value =
+                    self.rvalue_expr_for_dest(value, self.type_id(Type::Unknown)?)?;
+                let key_text = self.property_key_to_string_expr(
+                    &self.operand_expr(index)?,
+                    self.operand_ty(index)?,
+                )?;
+                let held = self.erase_rendered(&self.local_value(base)?.cloned_value(), base_ty)?;
+                out.push_str(&format!(
+                    "    {{ let smelt_key = {}; let smelt_value = {}; smelt_index_assign(&mut {}, smelt_key, smelt_value); }}\n",
+                    key_text.delimited(), rendered_value.delimited(), held.tight()
+                ));
             }
             _ => {
                 let rendered_value = self.rvalue_expr(value)?;

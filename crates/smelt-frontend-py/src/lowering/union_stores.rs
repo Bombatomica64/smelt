@@ -39,15 +39,21 @@ impl ModuleBuilder<'_> {
         }
     }
 
+    /// The type a test before it proved `value` to be of, a local or a module variable
+    /// that no code may have stored to since.
+    fn proved_type(&self, value: smelt_hir::ExprId, body: &Body) -> Option<TypeId> {
+        let read = usize::try_from(value.0).ok().and_then(|index| body.exprs.get(index))?;
+        let key = match read.kind {
+            ExprKind::Local(local) => NarrowKey::Local(local),
+            ExprKind::GlobalGet { item } => NarrowKey::Global(item),
+            _ => return None,
+        };
+        self.scope.narrowed.sure(key)
+    }
+
     /// Those of `members`, a union's, that `value` may hold after the tests before it.
     fn held_members(&self, value: smelt_hir::ExprId, members: Vec<TypeId>, body: &Body) -> Vec<TypeId> {
-        let read = usize::try_from(value.0).ok().and_then(|index| body.exprs.get(index)).map(|expr| &expr.kind);
-        let key = match read {
-            Some(&ExprKind::Local(local)) => NarrowKey::Local(local),
-            Some(&ExprKind::GlobalGet { item }) => NarrowKey::Global(item),
-            _ => return members,
-        };
-        match self.scope.narrowed.sure(key).and_then(|proved| self.ctx.krate.types.get(proved)) {
+        match self.proved_type(value, body).and_then(|proved| self.ctx.krate.types.get(proved)) {
             Some(Type::Union(left)) if left.iter().all(|member| members.contains(member)) => left.clone(),
             _ => members,
         }

@@ -22,8 +22,7 @@
 )]
 
 use smelt_mir::Mir;
-use smelt_runtime::order::Entry;
-use smelt_runtime::order::ORDER;
+use smelt_runtime::order::{CONSOLE_INSPECT, CONSOLE_QUOTE, Entry, ORDER};
 use smelt_runtime::source::{RenderedPart, holds, item_enabled, render_item};
 
 use crate::crate_builder::CRATE_HEADER;
@@ -73,16 +72,51 @@ pub(crate) fn emit_entries(
     Ok(())
 }
 
-/// Renders the runtime under `flags`, for tests that read its text.
-#[cfg(test)]
+/// The items a program with `demand` prints values with, when it `prints` one that
+/// `util.inspect` lays out.
+pub(crate) fn inspect_entries(demand: &RuntimeDemand, prints: bool) -> &'static [Entry] {
+    if prints || demand.has(Need::InspectStyles) {
+        CONSOLE_INSPECT
+    } else if demand.has(Need::ConsoleFormat) {
+        CONSOLE_QUOTE
+    } else {
+        &[]
+    }
+}
+
+/// The runtime each [`Need`] brings when a program needs nothing else.
+///
+/// The names start with the need. Each comes with no fact of a program and with every one,
+/// and for a program that prints values and one that does not. `REQUIRES` is complete when
+/// each compiles (`scripts/check_runtime_needs.py`).
+#[must_use]
+pub fn runtimes_by_need() -> Vec<(String, String)> {
+    let mut runtimes = Vec::new();
+    for need in Need::ALL {
+        let demand = RuntimeDemand::closed_over(&[*need]);
+        for (facts, known) in [(ProgramFacts::default(), ""), (ProgramFacts::ALL, "-facts")] {
+            let flags = |flag: &str| flag_for(&demand, facts, flag).unwrap_or(false);
+            let text = rendered_text(&flags);
+            for (prints, how) in [(false, ""), (true, "-prints")] {
+                let printing = rendered_entries(inspect_entries(&demand, prints), &flags);
+                runtimes.push((
+                    format!("{need:?}{known}{how}"),
+                    [text.as_str(), &printing].concat(),
+                ));
+            }
+        }
+    }
+    runtimes
+}
+
+/// Renders the runtime under `flags`, for code that reads its text.
 pub(crate) fn rendered_text(flags: &dyn Fn(&str) -> bool) -> String {
     rendered_entries(ORDER, flags)
 }
 
-/// Renders `entries` under `flags`, for tests that read their text.
+/// Renders `entries` under `flags`, for code that reads their text.
 ///
 /// Slots hold program text, so they render as nothing here.
-#[cfg(test)]
 #[expect(
     clippy::wildcard_enum_match_arm,
     reason = "`Entry` is `#[non_exhaustive]` in `smelt-runtime`, so a catch-all is mandatory; a disabled item or blank line is skipped"
@@ -248,6 +282,25 @@ pub(crate) struct ProgramFacts {
 }
 
 impl ProgramFacts {
+    /// Every fact holds.
+    const ALL: Self = Self {
+        reference_classes: true,
+        erased_view_write_through: true,
+        reads_this: true,
+        callback_containers: true,
+        live_records: true,
+        keyed_records: true,
+        widened_classes: true,
+        converted_views: true,
+        function_tokens: true,
+        cycle_collection: true,
+        erased_cycles: true,
+        self_holding_records: true,
+        stand_ins: true,
+        shared_class_names: true,
+        python: true,
+    };
+
     /// The facts of the program `context` emits.
     pub(crate) fn of(context: &EmitContext) -> Self {
         // An accessor may answer a stand-in, which is not lent either.
@@ -300,10 +353,12 @@ pub(crate) fn flag_for(demand: &RuntimeDemand, facts: ProgramFacts, name: &str) 
         // An erased `RegExp` is a view of the regex it was made from.
         // A live dictionary view (`SmeltLiveDict`) links an erased object's store.
         // A Python exception kept as a thrown value remembers the exception.
+        // A class value remembers the side an interface asks for.
         "reference_origins" => Some(
             facts.reference_classes
                 || demand.has(Need::RecordViews)
                 || demand.has(Need::HostOrigins)
+                || demand.has(Need::ClassSides)
                 || has_regexp_origins(demand)
                 || (demand.has(Need::PyException) && demand.has(Need::Unknown))
                 || ((demand.has(Need::LiveDicts) || demand.has(Need::Strays))
@@ -471,6 +526,7 @@ fn need_of_flag(name: &str) -> Option<Need> {
         "panic_route" => Need::PanicRoute,
         "panic_raise" => Need::PanicRaise,
         "absent_read" => Need::AbsentRead,
+        "error_stack" => Need::ErrorStack,
         "method_check" => Need::MethodCheck,
         "argument_aliases" => Need::ArgumentAliases,
         "union_arm_excluded" => Need::UnionArmExcluded,
@@ -519,6 +575,8 @@ fn need_of_flag(name: &str) -> Option<Need> {
         "py_nested_exception" => Need::PyNestedException,
         "py_qualified_name" => Need::PyQualifiedName,
         "py_int_enum" => Need::PyIntEnum,
+        "py_named_tuple" => Need::PyNamedTuple,
+        "py_builtin_unequal" => Need::PyBuiltinUnequal,
         "erased_pattern_call" => Need::ErasedPatternCall,
         "held_regexp" => Need::HeldRegexp,
         "global_regexp" => Need::GlobalRegexp,
@@ -536,10 +594,13 @@ fn need_of_flag(name: &str) -> Option<Need> {
         "request" => Need::Request,
         "body" => Need::Body,
         "body_host_method" => Need::BodyHostMethod,
+        "abort" => Need::Abort,
         "form_data" => Need::FormData,
         "blob" => Need::Blob,
+        "listed_host" => Need::ListedHost,
         "url_search_params" => Need::UrlSearchParams,
         "url" => Need::Url,
+        "error" => Need::Error,
         "url_throwing" => Need::UrlThrowing,
         "guarded_write" => Need::GuardedWrite,
         "class_sides" => Need::ClassSides,
@@ -654,6 +715,7 @@ fn need_of_flag(name: &str) -> Option<Need> {
         "untyped_text" => Need::UntypedText,
         "untyped_list" => Need::UntypedList,
         "untyped_items" => Need::UntypedItems,
+        "callback_list_views" => Need::CallbackListViews,
         "untyped_dictionary" => Need::UntypedDictionary,
         "untyped_entries" => Need::UntypedEntries,
         "callable_handle_read" => Need::CallableHandleRead,

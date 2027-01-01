@@ -297,7 +297,7 @@ fn smelt_form_data_from_body(content_type: Option<String>, bytes: Vec<u8>) -> Re
         let boundary = smelt_multipart_parameter(&content_type, "boundary").unwrap_or_default();
         if boundary.is_empty() {
 // @smelt:if unknown
-            return Err(smelt_throw(SmeltUnknown::Object(SmeltObject::new(Vec::from([("__smelt_error".to_owned(), SmeltUnknown::String("TypeError".into())), ("message".to_owned(), SmeltUnknown::String("Content-Type was not one of \"multipart/form-data\" or \"application/x-www-form-urlencoded\".".into())), ("stack".to_owned(), SmeltUnknown::Undefined), ("cause".to_owned(), SmeltUnknown::Undefined)])))));
+            return Err(smelt_throw(smelt_error_object("TypeError", "Content-Type was not one of \"multipart/form-data\" or \"application/x-www-form-urlencoded\".")));
 // @smelt:else
 //=             return Err(Box::<dyn ::std::error::Error>::from("TypeError: Content-Type was not one of \"multipart/form-data\" or \"application/x-www-form-urlencoded\"."));
 // @smelt:end
@@ -308,7 +308,7 @@ fn smelt_form_data_from_body(content_type: Option<String>, bytes: Vec<u8>) -> Re
         return Ok(SmeltFormData::from_urlencoded(&bytes));
     }
 // @smelt:if unknown
-    return Err(smelt_throw(SmeltUnknown::Object(SmeltObject::new(Vec::from([("__smelt_error".to_owned(), SmeltUnknown::String("TypeError".into())), ("message".to_owned(), SmeltUnknown::String("Content-Type was not one of \"multipart/form-data\" or \"application/x-www-form-urlencoded\".".into())), ("stack".to_owned(), SmeltUnknown::Undefined), ("cause".to_owned(), SmeltUnknown::Undefined)])))));
+    return Err(smelt_throw(smelt_error_object("TypeError", "Content-Type was not one of \"multipart/form-data\" or \"application/x-www-form-urlencoded\".")));
 // @smelt:else
 //=     return Err(Box::<dyn ::std::error::Error>::from("TypeError: Content-Type was not one of \"multipart/form-data\" or \"application/x-www-form-urlencoded\"."));
 // @smelt:end

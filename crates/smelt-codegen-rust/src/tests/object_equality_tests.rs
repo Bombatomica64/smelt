@@ -11,7 +11,19 @@ fn case_program(case: &serde_json::Value) -> String {
     let mut program = "from dataclasses import dataclass\nfrom enum import IntEnum\nfrom typing import NamedTuple, TypedDict\n".to_owned();
     for (name, bases) in case["classes"].as_object().into_iter().flatten() {
         let named = bases.as_array().into_iter().flatten();
-        let written: Vec<&str> = named.filter_map(serde_json::Value::as_str).collect();
+        let written: Vec<&str> = named
+            .filter_map(serde_json::Value::as_str)
+            .map(|base| match base {
+                "tuple" => "NamedTuple",
+                "int" => "IntEnum",
+                class => class,
+            })
+            .collect();
+        let member = match written.as_slice() {
+            ["NamedTuple"] => "n: int\n\n    ",
+            ["IntEnum"] => "N = 1\n\n    ",
+            _ => "",
+        };
         let says = case
             .pointer(&format!("/says/{name}"))
             .and_then(serde_json::Value::as_str);
@@ -29,7 +41,7 @@ fn case_program(case: &serde_json::Value) -> String {
                 "",
                 written,
                 format!(
-                    "def __eq__(self, other: object) -> bool:\n        return isinstance(other, {name})"
+                    "{member}def __eq__(self, other: object) -> bool:\n        return isinstance(other, {name})"
                 ),
             ),
             _ => ("", written, "pass".to_owned()),

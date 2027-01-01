@@ -56,7 +56,7 @@ pub(crate) fn undefined_runtime_symbols<'a>(
             }
             let mut ahead = tokens.clone();
             let next = ahead.next();
-            if binds_a_name(previous, next, ahead.next()) {
+            if binds_a_name(name, previous, next, ahead.next()) {
                 defined.insert(name);
             } else if is_a_use(name, previous, next) {
                 used.insert(name);
@@ -106,8 +106,14 @@ fn is_runtime_symbol(name: &str) -> bool {
 /// The runtime types whose names carry no emitter prefix.
 const UNPREFIXED_RUNTIME_TYPES: &[&str] = &["JsString", "JsStr", "JsNull"];
 
+/// Whether `name` is written as a runtime type is.
+fn is_a_type(name: &str) -> bool {
+    name.starts_with("Smelt") || UNPREFIXED_RUNTIME_TYPES.contains(&name)
+}
+
 /// Whether an identifier in this position introduces a name.
 fn binds_a_name(
+    name: &str,
     previous: Option<Token<'_>>,
     next: Option<Token<'_>>,
     after_next: Option<Token<'_>>,
@@ -127,8 +133,10 @@ fn binds_a_name(
     if next == Some(Token::Punct(':')) && after_next != Some(Token::Punct(':')) {
         return true;
     }
-    // A closure parameter or a name bound inside a pattern.
-    matches!(previous, Some(Token::Punct('|' | '(' | ',' | '<')))
+    // A closure parameter or a name bound inside a pattern. A type there is an argument
+    // of a type or of a macro.
+    !is_a_type(name)
+        && matches!(previous, Some(Token::Punct('|' | '(' | ',' | '<')))
         && matches!(next, Some(Token::Punct('|' | ')' | ',' | '>')))
 }
 
@@ -143,9 +151,7 @@ fn is_a_use(name: &str, previous: Option<Token<'_>>, next: Option<Token<'_>>) ->
     if matches!(previous, Some(Token::Punct('.' | ':'))) {
         return false;
     }
-    name.starts_with("Smelt")
-        || UNPREFIXED_RUNTIME_TYPES.contains(&name)
-        || next == Some(Token::Punct('('))
+    is_a_type(name) || next == Some(Token::Punct('('))
 }
 
 /// The identifiers and punctuation of Rust text, without its comments and its
@@ -353,6 +359,15 @@ mod tests {
             ["SmeltGenerator"],
             "the undefined type must be named"
         );
+    }
+
+    /// Between commas a type is an argument, not the parameter of a pattern.
+    #[test]
+    fn a_type_among_arguments_is_a_use() {
+        let missing = undefined_runtime_symbols([
+            "smelt_clone_by_value!(f64, JsString, String); impl<V> T for Held<SmeltKey, V> {}",
+        ]);
+        assert_eq!(missing, ["JsString", "SmeltKey"]);
     }
 
     /// A definition in another source of the crate satisfies the use.
