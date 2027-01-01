@@ -74,25 +74,64 @@ fn counter(statements: &str) -> Result<String, String> {
 fn counters_that_their_loops_bound_are_integers() -> Result<(), String> {
     for (statements, ty) in [
         // One step a turn, on some turns.
-        ("let c = 0; for (const x of xs) if (x > 1) c++; return c;", "usize"),
-        ("let c = 0; for (let i = 0; i < xs.length; i++) if (xs[i] > 1) c++; return c;", "usize"),
-        ("let c = 0; xs.forEach((x) => { if (x > 1) c++; }); return c;", "usize"),
+        (
+            "let c = 0; for (const x of xs) if (x > 1) c++; return c;",
+            "usize",
+        ),
+        (
+            "let c = 0; for (let i = 0; i < xs.length; i++) if (xs[i] > 1) c++; return c;",
+            "usize",
+        ),
+        (
+            "let c = 0; xs.forEach((x) => { if (x > 1) c++; }); return c;",
+            "usize",
+        ),
         // The list grows while it is walked. No list is longer than 2^32 - 1.
-        ("let c = 0; for (const x of xs) { c++; if (x > 0) xs.push(x - 1); } return c;", "usize"),
+        (
+            "let c = 0; for (const x of xs) { c++; if (x > 0) xs.push(x - 1); } return c;",
+            "usize",
+        ),
         // Several places, larger steps, and a `continue` past one of them.
-        ("let c = 0; for (const x of xs) { c += 2; if (x > 1) continue; c += 3; } return c;", "usize"),
-        ("let c = 0; for (const x of xs) c += x > 1 ? 4 : 0; return c;", "usize"),
-        ("let c = 9; for (const x of xs) if (x > 1) c--; return c;", "i64"),
+        (
+            "let c = 0; for (const x of xs) { c += 2; if (x > 1) continue; c += 3; } return c;",
+            "usize",
+        ),
+        (
+            "let c = 0; for (const x of xs) c += x > 1 ? 4 : 0; return c;",
+            "usize",
+        ),
+        (
+            "let c = 9; for (const x of xs) if (x > 1) c--; return c;",
+            "i64",
+        ),
         // One loop after the other.
-        ("let c = 0; for (const x of xs) c++; for (const x of xs) c++; return c;", "usize"),
+        (
+            "let c = 0; for (const x of xs) c++; for (const x of xs) c++; return c;",
+            "usize",
+        ),
         // A loop in a loop, with few turns, and one that starts again.
-        ("let c = 0; for (const r of rows) for (let k = 0; k < 9; k++) if (r[k] > 1) c++; return c;", "usize"),
-        ("let t = 0; for (const r of rows) { let c = 0; for (const x of r) if (x > 1) c++; t += c / 2; } return t;", "usize"),
-        ("let t = 0.5; while (t < n) { let c = 0; for (const x of xs) if (x > t) c++; t += c + 1; } return t;", "usize"),
+        (
+            "let c = 0; for (const r of rows) for (let k = 0; k < 9; k++) if (r[k] > 1) c++; return c;",
+            "usize",
+        ),
+        (
+            "let t = 0; for (const r of rows) { let c = 0; for (const x of r) if (x > 1) c++; t += c / 2; } return t;",
+            "usize",
+        ),
+        (
+            "let t = 0.5; while (t < n) { let c = 0; for (const x of xs) if (x > t) c++; t += c + 1; } return t;",
+            "usize",
+        ),
         // A clock that goes down, or by more than one.
-        ("let c = 0; for (let i = xs.length - 1; i >= 0; i -= 2) if (xs[i] > 1) c++; return c;", "usize"),
+        (
+            "let c = 0; for (let i = xs.length - 1; i >= 0; i -= 2) if (xs[i] > 1) c++; return c;",
+            "usize",
+        ),
         // A handler that comes back into the loop after the step of the clock.
-        ("let c = 0; for (const x of xs) { try { risky(x); } catch { c++; } } return c;", "usize"),
+        (
+            "let c = 0; for (const x of xs) { try { risky(x); } catch { c++; } } return c;",
+            "usize",
+        ),
     ] {
         assert_eq!(counter(statements)?, ty, "{statements}");
     }

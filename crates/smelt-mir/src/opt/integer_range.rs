@@ -825,8 +825,7 @@ impl Plan {
         let depths = loops::depths(blocks, &graph.predecessors(), &graph.reverse_post_order());
         let stepped = stepped_locals(blocks, definitions, &depths);
         let related = if related::is_wanted(&indexed, prepared, &accepted)
-            && let Some(settled) =
-                related::settle(body, types, prepared, &analysis, states)
+            && let Some(settled) = related::settle(body, types, prepared, &analysis, states)
             && settled.accepted.len() > accepted.len()
         {
             (hulls, forms, accepted) = (settled.hulls, settled.forms, settled.accepted);

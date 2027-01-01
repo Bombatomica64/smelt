@@ -34,8 +34,8 @@ use smelt_hir::{BinOp, IntWidth, Type, TypeInterner};
 
 use super::arithmetic::Range;
 use super::{
-    Analysis, BodyMut, Definition, Hulls, Interval, MAX_LENGTH, Prepared, State,
-    Value, defined_value, integral_constant,
+    Analysis, BodyMut, Definition, Hulls, Interval, MAX_LENGTH, Prepared, State, Value,
+    defined_value, integral_constant,
 };
 use crate::flow_graph::{Dominators, FlowGraph};
 use crate::{BasicBlock, Constant, LocalId, Operand, Place, Rvalue, Statement, Terminator};
@@ -160,12 +160,7 @@ impl Caps {
 }
 
 /// Notes in `values` that `local` is a whole number in `range`, if it has a value.
-fn restrict(
-    analysis: &Analysis<'_>,
-    values: &mut [Option<Value>],
-    local: LocalId,
-    range: Range,
-) {
+fn restrict(analysis: &Analysis<'_>, values: &mut [Option<Value>], local: LocalId, range: Range) {
     let slot = analysis
         .candidates
         .index
@@ -423,9 +418,7 @@ impl Counted<'_> {
                 others.extend(unwind.and_then(|handler| handler.exception_local));
             }
         }
-        clocks.retain(|local, _| {
-            !others.contains(local) && !self.escaping.contains(local)
-        });
+        clocks.retain(|local, _| !others.contains(local) && !self.escaping.contains(local));
         clocks
     }
 
@@ -541,7 +534,13 @@ impl Counted<'_> {
         let mut start_at = |range: Range| {
             starts = Some(starts.map_or(range, |found: Range| found.join(range)));
         };
-        if let Some(value) = self.analysis.initial_state().get(position).copied().flatten() {
+        if let Some(value) = self
+            .analysis
+            .initial_state()
+            .get(position)
+            .copied()
+            .flatten()
+        {
             start_at(value.whole_range()?);
         }
         let mut set: Vec<Definition> = Vec::new();
