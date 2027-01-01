@@ -63,6 +63,9 @@ pub trait SmeltPyObject {
     // @smelt:if py_value_methods
     //~ What the object's own method answers; `None` when it has none so called.
     fn object_method(&self, _call: &SmeltPyArguments<'_>) -> SmeltPyAnswer { Ok(None) }
+    //~ The item of a `list` or a `dict` under `key`; `None` when it has none, and
+    //~ for any other object, whose methods say.
+    fn object_item(&self, _key: &SmeltPyValue) -> Option<SmeltPyValue> { None }
     // @smelt:end
     // @smelt:if py_wide
     //~ The container of dynamic values that holds this one's content, made when
@@ -213,6 +216,9 @@ struct SmeltPyContainer<T> {
     // @smelt:if py_value_methods
     //~ Its methods; `None` for a container without any of its own.
     methods: Option<SmeltPyMethods<T>>,
+    //~ The item a key names, without a call by name; `None` for a container that
+    //~ leaves every read to its methods.
+    item: Option<fn(&T, &SmeltPyValue) -> Option<SmeltPyValue>>,
     // @smelt:end
     // @smelt:if py_wide
     //~ The container of dynamic values that holds its content (`py_wide.rs`),
@@ -254,6 +260,12 @@ impl<T: 'static> SmeltPyObject for SmeltPyContainer<T> {
         if matches!(&answer, Err(error) if error.is::<SmeltPyMisfit>()) && let Some(wide) = self.widened(SmeltPyWiden::Moved) { return wide.answered(call); }
         // @smelt:end
         answer
+    }
+    fn object_item(&self, key: &SmeltPyValue) -> Option<SmeltPyValue> {
+        // @smelt:if py_wide
+        if let Some(SmeltPyValue::Object(wide)) = self.widened(SmeltPyWiden::Held) { return wide.object_item(key); }
+        // @smelt:end
+        self.item.and_then(|item| item(&self.value, key))
     }
     // @smelt:end
     // @smelt:if py_wide
@@ -939,6 +951,7 @@ impl<T: SmeltPyTyped> SmeltPyTyped for SmeltList<T> {
             // @smelt:end
             // @smelt:if py_value_methods
             methods: Some(smelt_py_list_method),
+            item: Some(smelt_py_list_entry),
             // @smelt:end
             // @smelt:if py_wide
             wide: Some(|list: &Self, how| if how == SmeltPyWiden::Held { smelt_py_ahead(&list.values).map(SmeltPyTyped::into_py_value) } else { Some(list.clone().into_wide_list().into_py_value()) }),
@@ -974,6 +987,7 @@ impl<T: SmeltPyTyped + Eq + ::std::hash::Hash> SmeltPyTyped for SmeltPrimSet<T> 
             // @smelt:end
             // @smelt:if py_value_methods
             methods: Some(smelt_py_set_method),
+            item: None,
             // @smelt:end
             // @smelt:if py_wide
             wide: Some(|set: &Self, how| set.widen_set(how)),
@@ -1000,6 +1014,7 @@ impl<K: SmeltPyTyped + Eq + ::std::hash::Hash + SmeltPropertyKey, V: SmeltPyType
             // @smelt:end
             // @smelt:if py_value_methods
             methods: Some(|dict, call| smelt_py_dict_method(dict, call, |_| None, || dict.iter().collect::<Self>().into_py_value())),
+            item: Some(smelt_py_dict_entry),
             // @smelt:end
             // @smelt:if py_wide
             wide: Some(|dict: &Self, how| dict.widen_dict(how)),
@@ -1058,6 +1073,7 @@ fn smelt_py_typed_dict_value<T: SmeltPyTypedDict>(dict: T) -> SmeltPyValue {
         identity: T::place,
         change: None,
         methods: Some(smelt_py_typed_dict_method),
+        item: None,
         // @smelt:if py_wide
         //~ A name of a dictionary's type works on the struct.
         wide: Some(|dict: &T, how| if how == SmeltPyWiden::Held { None } else { Some(smelt_py_dict_over(dict.clone(), dict.place().unwrap_or_else(smelt_next_object_id)).into_py_value()) }),
@@ -1118,6 +1134,7 @@ impl<K: SmeltPyTyped + Eq + ::std::hash::Hash, V: SmeltPyTyped> SmeltPyTyped for
             // @smelt:end
             // @smelt:if py_value_methods
             methods: None,
+            item: None,
             // @smelt:end
             // @smelt:if py_wide
             wide: None,
@@ -1146,6 +1163,7 @@ impl<T: SmeltPyTyped + SmeltKey> SmeltPyTyped for SmeltJsSet<T> {
             // @smelt:end
             // @smelt:if py_value_methods
             methods: Some(smelt_py_set_method),
+            item: None,
             // @smelt:end
             // @smelt:if py_wide
             wide: Some(|set: &Self, how| set.widen_set(how)),
@@ -1170,6 +1188,7 @@ impl<K: SmeltPyTyped + SmeltKey, V: SmeltPyTyped> SmeltPyTyped for SmeltJsMap<K,
             // @smelt:end
             // @smelt:if py_value_methods
             methods: Some(|dict, call| smelt_py_dict_method(dict, call, |_| None, || dict.iter().collect::<Self>().into_py_value())),
+            item: Some(smelt_py_dict_entry),
             // @smelt:end
             // @smelt:if py_wide
             wide: Some(|dict: &Self, how| dict.widen_dict(how)),
@@ -1200,6 +1219,7 @@ impl<T: SmeltPyTyped> SmeltPyTyped for SmeltPyTuple<T> {
             // @smelt:end
             // @smelt:if py_value_methods
             methods: None,
+            item: None,
             // @smelt:end
             // @smelt:if py_wide
             wide: None,
@@ -1233,6 +1253,7 @@ impl SmeltPyTyped for SmeltPyRangeObject {
             // @smelt:end
             // @smelt:if py_value_methods
             methods: Some(smelt_py_range_method),
+            item: None,
             // @smelt:end
             // @smelt:if py_wide
             wide: None,
@@ -1260,6 +1281,7 @@ impl<T: SmeltPyTyped + PartialEq> SmeltPyTyped for SmeltPyDeque<T> {
             // @smelt:end
             // @smelt:if py_value_methods
             methods: Some(smelt_py_deque_method),
+            item: None,
             // @smelt:end
             // @smelt:if py_wide
             wide: None,
@@ -1297,6 +1319,7 @@ impl<K: SmeltPyTyped + SmeltKey> SmeltPyTyped for SmeltPyCounter<K> {
             // @smelt:end
             // @smelt:if py_value_methods
             methods: Some(smelt_py_counter_method),
+            item: None,
             // @smelt:end
             // @smelt:if py_wide
             wide: None,
@@ -1321,6 +1344,7 @@ impl<K: SmeltPyTyped + SmeltKey, V: SmeltPyTyped> SmeltPyTyped for SmeltPyDefaul
             // @smelt:end
             // @smelt:if py_value_methods
             methods: Some(|dict, call| smelt_py_dict_method(&dict.store, call, |key| Some(smelt_py_stored_item(key, "defaultdict").map(|key| dict.get_or_insert(key).into_py_value())), || dict.copy().into_py_value())),
+            item: None,
             // @smelt:end
             // @smelt:if py_wide
             wide: None,
@@ -1343,6 +1367,7 @@ impl<K: SmeltPyTyped + SmeltKey, V: SmeltPyTyped> SmeltPyTyped for SmeltPyOrdere
             // @smelt:end
             // @smelt:if py_value_methods
             methods: Some(smelt_py_ordered_method),
+            item: None,
             // @smelt:end
             // @smelt:if py_wide
             wide: None,
@@ -1517,6 +1542,7 @@ macro_rules! smelt_py_typed_tuple {
                     // @smelt:end
                     // @smelt:if py_value_methods
                     methods: None,
+                    item: None,
                     // @smelt:end
                     // @smelt:if py_wide
                     wide: None,
@@ -1563,6 +1589,7 @@ impl SmeltPyTyped for [(); 0] {
             // @smelt:end
             // @smelt:if py_value_methods
             methods: None,
+            item: None,
             // @smelt:end
             // @smelt:if py_wide
             wide: None,
