@@ -1,28 +1,22 @@
 //! Which program code an operation may run, by what it is given.
 //!
 //! The match names every operation. There is no `_` arm: one added later does not
-//! compile until it says what it may run. An operation taken for one that runs
-//! nothing leaves an element lent while the code writes its list, and the program
-//! stops with "already borrowed".
+//! compile until it says what it may run.
 //!
-//! What an operation writes itself is [`Rvalue::mutated_receiver`]'s to say, and
-//! what it converts or compares [`super::rvalue_converted_operands`]'s and
-//! [`rvalue_compared_operands`]'s.
+//! What an operation writes itself is [`Rvalue::mutated_receiver`]'s to say.
 
 use smelt_hir::{BinOp, Symbol};
 
 use crate::list_escape::rvalue_called_operands;
 use crate::{Operand, Rvalue};
 
-/// The program code an operation may run.
+/// Program code an operation may run.
 #[expect(
     clippy::redundant_pub_crate,
     reason = "`unreachable_pub` asks for the visibility this lint calls redundant"
 )]
 #[derive(Debug)]
 pub(crate) enum Runs<'v> {
-    /// None.
-    Nothing,
     /// This function, with these arguments when they are listed.
     Invokes(&'v Operand, Option<&'v [Operand]>),
     /// Those of these values that are functions, with arguments of its own.
@@ -37,21 +31,29 @@ pub(crate) enum Runs<'v> {
     Member(&'v Operand, Symbol),
     /// A getter that the second value names.
     Element(&'v Operand, &'v Operand),
+    /// What one of these values, or one it holds, makes itself a primitive with
+    /// (`String(x)`, `xs.join()`, `JSON.stringify(x)`, `a + b`, `f"{x}"`).
+    Converts(Vec<&'v Operand>),
+    /// The `__eq__`, `__hash__` or `__lt__` of one of these values, or of one it holds
+    /// (`item in items`, `d[k]`, `sorted(items)`).
+    Compares(Vec<&'v Operand>),
+    /// What the second value makes itself a property key of the first with.
+    Names(&'v Operand, &'v Operand),
     /// Code that cannot be named here.
     Anything,
 }
 
 impl<'v> Runs<'v> {
-    /// What `operation` may run.
+    /// What `operation` may run; empty where it runs no program code.
     #[expect(
         clippy::too_many_lines,
         reason = "one arm for each answer; every operation is named in one"
     )]
-    pub(crate) fn by(operation: &'v Rvalue) -> Self {
+    pub(crate) fn by(operation: &'v Rvalue) -> Vec<Self> {
         match operation {
-            Rvalue::ClosureCall { callee, args } => Self::Invokes(callee, Some(args)),
+            Rvalue::ClosureCall { callee, args } => vec![Self::Invokes(callee, Some(args))],
             Rvalue::ClosureCallSpread { callee, .. } | Rvalue::ClosureCallRest { callee, .. } => {
-                Self::Invokes(callee, None)
+                vec![Self::Invokes(callee, None)]
             }
 
             // A method or a constructor picked at run time, a setter, an iterator
@@ -90,34 +92,127 @@ impl<'v> Runs<'v> {
             | Rvalue::PyValueContains { .. }
             | Rvalue::PyValueUnpack { .. }
             | Rvalue::PyValueIterate { .. }
-            | Rvalue::PyValueMethod { .. } => Self::Anything,
+            | Rvalue::PyValueMethod { .. } => vec![Self::Anything],
             // An iterator of the language's own runs no program code.
             Rvalue::GeneratorNext { builtin, .. }
             | Rvalue::GeneratorCollect { builtin, .. }
             | Rvalue::GeneratorTake { builtin, .. } => Self::anything_if(!*builtin),
-            Rvalue::PyCollectionOp { method, .. } => Self::anything_if(method.has_effect()),
+            Rvalue::PyCollectionOp {
+                method,
+                receiver,
+                args,
+                ..
+            } => {
+                let mut runs = Self::anything_if(method.has_effect());
+                runs.push(Self::Compares(
+                    std::iter::once(receiver).chain(args).collect(),
+                ));
+                runs
+            }
             Rvalue::PyLibraryCall { function, .. } => Self::anything_if(function.has_effect()),
-            Rvalue::AsyncOp { args, .. } if args.is_empty() => Self::Anything,
-            Rvalue::JsonStringify {
-                replacer: Some(_), ..
-            } => Self::Anything,
+            Rvalue::AsyncOp { args, .. } if args.is_empty() => vec![Self::Anything],
 
-            Rvalue::RegexReplaceCallback { callback, .. } => Self::Calls([callback].into()),
+            Rvalue::RegexReplaceCallback { callback, .. } => vec![Self::Calls(vec![callback])],
             Rvalue::HostModuleCall { args, .. }
             | Rvalue::SqliteOp { args, .. }
-            | Rvalue::ServerResponseOp { args, .. } => Self::Calls(args.iter().collect()),
+            | Rvalue::ServerResponseOp { args, .. } => vec![Self::Calls(args.iter().collect())],
             Rvalue::AsyncOp { .. }
             | Rvalue::HostConstruct { .. }
             | Rvalue::ErasedFunctionMethodCall { .. }
             | Rvalue::ListCallback { .. }
             | Rvalue::ListReduce { .. }
-            | Rvalue::ListFromLengthMap { .. }
-            | Rvalue::ListSort { .. }
-            | Rvalue::ListSorted { .. }
-            | Rvalue::PySorted { .. }
-            | Rvalue::PyListSort { .. }
-            | Rvalue::PyExtremum { .. }
-            | Rvalue::PythonListExtrema { .. } => Self::Calls(rvalue_called_operands(operation)),
+            | Rvalue::ListFromLengthMap { .. } => {
+                vec![Self::Calls(rvalue_called_operands(operation))]
+            }
+            // Without a function to compare by, JavaScript compares the texts.
+            Rvalue::ListSort {
+                list,
+                comparator: None,
+                key: None,
+                ..
+            }
+            | Rvalue::ListSorted {
+                list, key: None, ..
+            } => vec![
+                Self::Calls(rvalue_called_operands(operation)),
+                Self::Compares(vec![list]),
+                Self::Converts(vec![list]),
+            ],
+            Rvalue::ListSort { list, .. }
+            | Rvalue::ListSorted { list, .. }
+            | Rvalue::PySorted { list, .. }
+            | Rvalue::PyListSort { list, .. }
+            | Rvalue::PyExtremum { list, .. }
+            | Rvalue::PythonListExtrema { list, .. } => vec![
+                Self::Calls(rvalue_called_operands(operation)),
+                Self::Compares(vec![list]),
+            ],
+
+            Rvalue::JsonStringify {
+                value,
+                replacer: Some(_),
+                ..
+            } => vec![Self::Anything, Self::Converts(vec![value])],
+            Rvalue::JsonStringify { value, .. } => {
+                vec![Self::OwnGetters(vec![value]), Self::Converts(vec![value])]
+            }
+            Rvalue::PrimitiveCast { operand: value, .. }
+            | Rvalue::StringJoin { items: value, .. }
+            | Rvalue::GlobalTextPush { piece: value, .. }
+            | Rvalue::ConsoleText { value, .. }
+            | Rvalue::PyStr { value }
+            | Rvalue::PyRepr { value }
+            | Rvalue::PyFormat { value, .. }
+            | Rvalue::PyFormatDynamic { value, .. } => vec![Self::Converts(vec![value])],
+            Rvalue::Binary { op, .. } if matches!(op, BinOp::And | BinOp::Or) => Vec::new(),
+            Rvalue::Binary { op, lhs, rhs } => {
+                let is_equality = matches!(
+                    op,
+                    BinOp::Eq
+                        | BinOp::NotEq
+                        | BinOp::StrictEq
+                        | BinOp::StrictNotEq
+                        | BinOp::JsStrictEq
+                        | BinOp::JsStrictNotEq
+                );
+                let mut runs = vec![Self::Compares(vec![lhs, rhs])];
+                if !is_equality {
+                    runs.push(Self::Converts(vec![lhs, rhs]));
+                }
+                runs
+            }
+
+            Rvalue::Set(items) => vec![Self::Compares(items.iter().collect())],
+            Rvalue::Dict(entries) => {
+                vec![Self::Compares(entries.iter().map(|(key, _)| key).collect())]
+            }
+            Rvalue::ListContains { list: held, .. }
+            | Rvalue::ListSearch { list: held, .. }
+            | Rvalue::ListIndex { list: held, .. }
+            | Rvalue::ListCount { list: held, .. }
+            | Rvalue::ListRemove { list: held, .. }
+            | Rvalue::ListToSet { list: held }
+            | Rvalue::ListPairsToDict { list: held }
+            | Rvalue::TupleContains { tuple: held, .. }
+            | Rvalue::TupleToSet { tuple: held }
+            | Rvalue::SetContains { set: held, .. }
+            | Rvalue::SetAdd { set: held, .. }
+            | Rvalue::SetRemove { set: held, .. }
+            | Rvalue::SetUpdate { set: held, .. }
+            | Rvalue::SetDisjoint { left: held, .. }
+            | Rvalue::SetRelation { left: held, .. }
+            | Rvalue::SetBinary { left: held, .. }
+            | Rvalue::DictSetDefault { key: held, .. }
+            | Rvalue::DictPop { key: held, .. }
+            | Rvalue::PythonDictRead { key: held, .. } => vec![Self::Compares(vec![held])],
+            Rvalue::DictContainsKey { dict, key, .. }
+            | Rvalue::DictGet { dict, key, .. }
+            | Rvalue::DictSet { dict, key, .. }
+            | Rvalue::DictRemoveKey { dict, key, .. } => {
+                vec![Self::Names(dict, key), Self::Compares(vec![key])]
+            }
+            Rvalue::ReflectDefine { target, key, .. }
+            | Rvalue::PropertyDescriptor { target, key, .. } => vec![Self::Names(target, key)],
 
             Rvalue::ConcatSpread { value }
             | Rvalue::UnknownCast { value, .. }
@@ -125,51 +220,62 @@ impl<'v> Runs<'v> {
             | Rvalue::PropertyReadAt { read: value, .. }
             | Rvalue::DictCopy { dict: value }
             | Rvalue::DictProjection { dict: value, .. }
-            | Rvalue::StructuredClone { operand: value, .. }
-            | Rvalue::DictUpdate { other: value, .. }
-            | Rvalue::JsonStringify { value, .. } => Self::OwnGetters([value].into()),
-            Rvalue::RecordSpread { sources, .. } => Self::Spreads(sources),
+            | Rvalue::StructuredClone { operand: value, .. } => vec![Self::OwnGetters(vec![value])],
+            Rvalue::DictUpdate { dict, other, .. } => {
+                vec![Self::OwnGetters(vec![other]), Self::Compares(vec![dict])]
+            }
+            Rvalue::RecordSpread { sources, .. } => vec![Self::Spreads(sources)],
             Rvalue::UrlSearchParamsNew { init } | Rvalue::HeadersNew { init } => {
-                Self::OwnGetters(init.iter().collect())
+                vec![Self::OwnGetters(init.iter().collect())]
             }
             Rvalue::ResponseNew {
                 body,
                 headers: given,
                 ..
-            } => Self::OwnGetters(body.iter().chain(given).collect()),
-            Rvalue::RequestNew { input, headers, .. } => {
-                Self::OwnGetters(std::iter::once(input).chain(headers).collect())
-            }
+            } => vec![Self::OwnGetters(body.iter().chain(given).collect())],
+            Rvalue::RequestNew { input, headers, .. } => vec![Self::OwnGetters(
+                std::iter::once(input).chain(headers).collect(),
+            )],
 
             Rvalue::DictAssign {
                 target, sources, ..
-            } => Self::Accessors(std::iter::once(target).chain(sources).collect()),
+            } => vec![Self::Accessors(
+                std::iter::once(target).chain(sources).collect(),
+            )],
             Rvalue::ReflectGet {
-                target, receiver, ..
-            } => Self::Accessors([target, receiver].into()),
+                target,
+                receiver,
+                key,
+                ..
+            } => vec![
+                Self::Names(target, key),
+                Self::Accessors(vec![target, receiver]),
+            ],
             Rvalue::ReflectSet {
-                target, receiver, ..
-            } => Self::Accessors(std::iter::once(target).chain(receiver).collect()),
-            Rvalue::OptionalField { receiver, field } => Self::Member(receiver, *field),
+                target,
+                receiver,
+                key,
+                ..
+            } => vec![
+                Self::Names(target, key),
+                Self::Accessors(std::iter::once(target).chain(receiver).collect()),
+            ],
+            Rvalue::OptionalField { receiver, field } => vec![Self::Member(receiver, *field)],
             Rvalue::OptionalIndex {
                 receiver, index, ..
-            } => Self::Element(receiver, index),
+            } => vec![Self::Element(receiver, index)],
 
             // It makes a value or reads what it is given.
             Rvalue::Use(_)
             | Rvalue::StoreBack(_)
             | Rvalue::DictEntryPush { .. }
             | Rvalue::List(_)
-            | Rvalue::Set(_)
-            | Rvalue::Dict(_)
             | Rvalue::Tuple(_)
-            | Rvalue::Binary { .. }
             | Rvalue::Unary { .. }
             | Rvalue::Struct { .. }
             | Rvalue::Closure { .. }
             | Rvalue::GlobalGet { .. }
             | Rvalue::GlobalSet { .. }
-            | Rvalue::GlobalTextPush { .. }
             | Rvalue::GeneratorFromProtocol { .. }
             | Rvalue::GeneratorDone { .. }
             | Rvalue::GeneratorStarted { .. }
@@ -199,7 +305,6 @@ impl<'v> Runs<'v> {
             | Rvalue::NumericToStringRadix { .. }
             | Rvalue::NumericFormat { .. }
             | Rvalue::ParseIntRadix { .. }
-            | Rvalue::PrimitiveCast { .. }
             | Rvalue::StringCase { .. }
             | Rvalue::StringIsWellFormed { .. }
             | Rvalue::StringToWellFormed { .. }
@@ -236,16 +341,8 @@ impl<'v> Runs<'v> {
             | Rvalue::StringCodePointAt { .. }
             | Rvalue::StringContains { .. }
             | Rvalue::StringSlice { .. }
-            | Rvalue::ListContains { .. }
-            | Rvalue::SetContains { .. }
-            | Rvalue::SetDisjoint { .. }
-            | Rvalue::SetRelation { .. }
-            | Rvalue::SetAdd { .. }
-            | Rvalue::SetRemove { .. }
             | Rvalue::SetClear { .. }
-            | Rvalue::SetUpdate { .. }
             | Rvalue::SetCopy { .. }
-            | Rvalue::SetBinary { .. }
             | Rvalue::SetProjection { .. }
             | Rvalue::TextEncoderNew
             | Rvalue::TextDecoderNew { .. }
@@ -275,7 +372,6 @@ impl<'v> Runs<'v> {
             | Rvalue::HeadersOp { .. }
             | Rvalue::ListConcat { .. }
             | Rvalue::ListRepeat { .. }
-            | Rvalue::ListSearch { .. }
             | Rvalue::ListFromLength { .. }
             | Rvalue::ListWithCapacity { .. }
             | Rvalue::ArrayLength { .. }
@@ -287,7 +383,6 @@ impl<'v> Runs<'v> {
             | Rvalue::ListFlat { .. }
             | Rvalue::ListProjection { .. }
             | Rvalue::ListCopy { .. }
-            | Rvalue::ListCount { .. }
             | Rvalue::ListSum { .. }
             | Rvalue::ListBoolFold { .. }
             | Rvalue::ListReversed { .. }
@@ -295,15 +390,7 @@ impl<'v> Runs<'v> {
             | Rvalue::ListZip { .. }
             | Rvalue::ListRange { .. }
             | Rvalue::ListRandomChoice { .. }
-            | Rvalue::ListIndex { .. }
-            | Rvalue::TupleContains { .. }
-            | Rvalue::DictContainsKey { .. }
-            | Rvalue::DictSet { .. }
-            | Rvalue::DictRemoveKey { .. }
-            | Rvalue::DictGet { .. }
-            | Rvalue::DictSetDefault { .. }
             | Rvalue::DictClear { .. }
-            | Rvalue::DictPop { .. }
             | Rvalue::DictPopItem { .. }
             | Rvalue::RemovalCount { .. }
             | Rvalue::EnumeratedKeyKept { .. }
@@ -318,9 +405,7 @@ impl<'v> Runs<'v> {
             | Rvalue::PyStrByteLen { .. }
             | Rvalue::PyStrCharAt { .. }
             | Rvalue::PyStrSlice { .. }
-            | Rvalue::StringJoin { .. }
             | Rvalue::JsonIndent { .. }
-            | Rvalue::ConsoleText { .. }
             | Rvalue::HttpGetText { .. }
             | Rvalue::DateNow
             | Rvalue::DateSetNow { .. }
@@ -368,14 +453,9 @@ impl<'v> Runs<'v> {
             | Rvalue::BoxPrimitive { .. }
             | Rvalue::ObjectFromPrototype { .. }
             | Rvalue::DefineProperties { .. }
-            | Rvalue::ReflectDefine { .. }
-            | Rvalue::PropertyDescriptor { .. }
             | Rvalue::SetPrototypeOf { .. }
-            | Rvalue::ListToSet { .. }
-            | Rvalue::ListPairsToDict { .. }
             | Rvalue::TupleToList { .. }
             | Rvalue::ListToTuple { .. }
-            | Rvalue::TupleToSet { .. }
             | Rvalue::TupleIndex { .. }
             | Rvalue::TupleSlice { .. }
             | Rvalue::UriTranscode { .. }
@@ -387,7 +467,6 @@ impl<'v> Runs<'v> {
             | Rvalue::PropertyReadCheck { .. }
             | Rvalue::PropertyKept { .. }
             | Rvalue::MethodCheck { .. }
-            | Rvalue::PythonDictRead { .. }
             | Rvalue::PyValueRead { .. }
             | Rvalue::BoundValue { .. }
             | Rvalue::PyValueTypeName { .. }
@@ -395,8 +474,6 @@ impl<'v> Runs<'v> {
             | Rvalue::PythonListRead { .. }
             | Rvalue::PythonUnpack { .. }
             | Rvalue::PyExceptionNew { .. }
-            | Rvalue::PyStr { .. }
-            | Rvalue::PyRepr { .. }
             | Rvalue::PyJsonDumps { .. }
             | Rvalue::PyJsonLoads { .. }
             | Rvalue::PyExceptionArgs { .. }
@@ -439,110 +516,19 @@ impl<'v> Runs<'v> {
             | Rvalue::PythonSliceDelete { .. }
             | Rvalue::PythonSliceAssign { .. }
             | Rvalue::ListClear { .. }
-            | Rvalue::ListRemove { .. }
             | Rvalue::ListPop { .. }
-            | Rvalue::PyFormat { .. }
-            | Rvalue::PyFormatDynamic { .. }
             | Rvalue::PyListPopAt { .. }
             | Rvalue::PyListDeleteAt { .. }
-            | Rvalue::ListShift { .. } => Self::Nothing,
+            | Rvalue::ListShift { .. } => Vec::new(),
         }
     }
 
     /// [`Self::Anything`] where `runs`.
-    const fn anything_if(runs: bool) -> Self {
-        if runs { Self::Anything } else { Self::Nothing }
-    }
-}
-
-/// The object and the key, for an operation that finds a property by a value that
-/// is made a key first.
-#[expect(
-    clippy::wildcard_enum_match_arm,
-    reason = "the operations with a key are listed"
-)]
-pub(super) const fn rvalue_property_key(value: &Rvalue) -> Option<(&Operand, &Operand)> {
-    match value {
-        Rvalue::DictContainsKey {
-            dict: object, key, ..
+    fn anything_if(runs: bool) -> Vec<Self> {
+        if runs {
+            vec![Self::Anything]
+        } else {
+            Vec::new()
         }
-        | Rvalue::DictGet {
-            dict: object, key, ..
-        }
-        | Rvalue::DictSet {
-            dict: object, key, ..
-        }
-        | Rvalue::DictRemoveKey {
-            dict: object, key, ..
-        }
-        | Rvalue::ReflectGet {
-            target: object,
-            key,
-            ..
-        }
-        | Rvalue::ReflectSet {
-            target: object,
-            key,
-            ..
-        }
-        | Rvalue::ReflectDefine {
-            target: object,
-            key,
-            ..
-        }
-        | Rvalue::PropertyDescriptor {
-            target: object,
-            key,
-            ..
-        } => Some((object, key)),
-        _ => None,
-    }
-}
-
-/// The operands that `value` compares, or looks up by what they are equal to
-/// (`item in items`, `d[k]`, `sorted(items)`): what they hold answers with its own
-/// `__eq__`, `__hash__` or `__lt__`.
-#[expect(
-    clippy::wildcard_enum_match_arm,
-    reason = "the values that compare are listed; the others compare nothing"
-)]
-pub(super) fn rvalue_compared_operands(value: &Rvalue) -> Vec<&Operand> {
-    match value {
-        Rvalue::Binary { op, lhs, rhs } if !matches!(op, BinOp::And | BinOp::Or) => vec![lhs, rhs],
-        Rvalue::Set(items) => items.iter().collect(),
-        Rvalue::Dict(entries) => entries.iter().map(|(key, _)| key).collect(),
-        Rvalue::ListContains { list, .. }
-        | Rvalue::ListSearch { list, .. }
-        | Rvalue::ListIndex { list, .. }
-        | Rvalue::ListCount { list, .. }
-        | Rvalue::ListRemove { list, .. }
-        | Rvalue::ListSort { list, .. }
-        | Rvalue::ListSorted { list, .. }
-        | Rvalue::PySorted { list, .. }
-        | Rvalue::PyListSort { list, .. }
-        | Rvalue::PyExtremum { list, .. }
-        | Rvalue::PythonListExtrema { list, .. }
-        | Rvalue::ListToSet { list }
-        | Rvalue::ListPairsToDict { list } => vec![list],
-        Rvalue::TupleContains { tuple, .. } | Rvalue::TupleToSet { tuple } => vec![tuple],
-        Rvalue::SetContains { set, .. }
-        | Rvalue::SetAdd { set, .. }
-        | Rvalue::SetRemove { set, .. }
-        | Rvalue::SetUpdate { set, .. } => vec![set],
-        Rvalue::SetDisjoint { left, .. }
-        | Rvalue::SetRelation { left, .. }
-        | Rvalue::SetBinary { left, .. } => vec![left],
-        Rvalue::DictContainsKey { key, .. }
-        | Rvalue::DictGet { key, .. }
-        | Rvalue::DictSet { key, .. }
-        | Rvalue::DictSetDefault { key, .. }
-        | Rvalue::DictRemoveKey { key, .. }
-        | Rvalue::DictPop { key, .. }
-        | Rvalue::PythonDictRead { key, .. } => vec![key],
-        Rvalue::DictUpdate { dict, .. } => vec![dict],
-        Rvalue::PyCollectionOp { receiver, args, .. } => {
-            std::iter::once(receiver).chain(args).collect()
-        }
-        _ => Vec::new(),
     }
 }

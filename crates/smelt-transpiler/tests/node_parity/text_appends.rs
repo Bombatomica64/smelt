@@ -54,7 +54,7 @@ fn text_from_codes_needs_no_list() -> TestResult {
 /// by index, by item, inside a template and by `join`.
 ///
 /// Rule: the list is not borrowed while the append converts the piece
-/// (`rvalue_converted_operands` in `list_borrow.rs`).
+/// (`Runs::Converts` in `program_code`).
 #[test]
 fn an_appended_piece_may_change_the_list_it_is_read_from() -> TestResult {
     verify_node_parity("text_append_changes_the_list")

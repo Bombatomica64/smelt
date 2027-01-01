@@ -1188,6 +1188,13 @@ fn computed_key_setter() -> TestResult {
     verify_node_parity("computed_key_setter")
 }
 
+/// An operand, and the object of a spread, are read before a later operand runs code
+/// that writes them: a method of a union, a setter, a getter, a conversion.
+#[test]
+fn operand_before_running_code() -> TestResult {
+    verify_node_parity("operand_before_running_code")
+}
+
 /// A spread fills a rest parameter element by element through a function value.
 #[test]
 fn spread_into_rest() -> TestResult {

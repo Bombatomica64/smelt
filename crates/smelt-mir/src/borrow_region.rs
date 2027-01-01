@@ -45,8 +45,8 @@ use std::collections::HashMap;
 
 use smelt_hir::{Symbol, Type, TypeId};
 
-use crate::getters::Getters;
 use crate::int_bools::operand_ty;
+use crate::program_code::ProgramCode;
 use crate::{
     BodyOwner, LocalId, Mir, MirBody, Operand, Place, Read, Rvalue, Statement, Terminator,
 };
@@ -68,14 +68,14 @@ impl FieldNames {
     /// Find them in every function and closure of `mir`.
     #[must_use]
     pub fn compute(mir: &Mir) -> Self {
-        let getters = Getters::of_mir(mir);
+        let code = ProgramCode::of(mir);
         let names = mir
             .bodies()
             .filter_map(|body| {
                 let found = Names {
                     mir,
                     body,
-                    getters: &getters,
+                    code: &code,
                 }
                 .collect();
                 (!found.is_empty()).then_some((body.owner, found))
@@ -106,8 +106,8 @@ struct Names<'a> {
     mir: &'a Mir,
     /// The body.
     body: MirBody<'a>,
-    /// The members a read of which runs code.
-    getters: &'a Getters,
+    /// What an operation can run without naming it.
+    code: &'a ProgramCode,
 }
 
 impl Names<'_> {
@@ -303,8 +303,8 @@ impl Names<'_> {
     /// Whether reading `operand` runs no code.
     fn operand_is_quiet(&self, operand: &Operand) -> bool {
         !self
-            .getters
-            .operand_may_run(&self.mir.types, self.body.view(), operand)
+            .code
+            .read_may_run(self.body.scope(&self.mir.types), operand)
             && operand.place().is_none_or(|place| match place {
                 Place::Index { index, .. } => self.is_plain(index),
                 Place::Local(_) | Place::Field { .. } | Place::Global { .. } => true,

@@ -40,7 +40,7 @@
 //!   receiver of an in-place collection operation. Including the consumer keeps
 //!   `xs.push(xs)` from reading its receiver through a live mutable borrow.
 //! * When `s` is [shared](super::shared_locals), no statement in between can run
-//!   source code, a getter included: it would be free to run a closure that
+//!   source code ([`ProgramCode`]): it would be free to run a closure that
 //!   writes `s`. Nor can the consumer read a getter beside `t`.
 //! * The consumer does not mutate `t` and is not a closure construction, which
 //!   snapshots `t` where forwarding would capture the cell of `s`.
@@ -53,12 +53,12 @@
 
 use std::collections::HashSet;
 
-use smelt_hir::{Type, TypeInterner};
+use smelt_hir::{Language, Type, TypeInterner};
 
 use super::Pass;
 use super::shared_locals::SharedLocals;
 use super::{move_to_copy, statement_moves_to_copies};
-use crate::getters::Getters;
+use crate::program_code::{ProgramCode, Scope};
 use crate::{
     BasicBlock, Body, LocalDecl, LocalId, Mir, Operand, Place, Read, ReadMut, Rvalue, Statement,
     Terminator,
@@ -73,7 +73,7 @@ impl Pass for TempCopyForwarding {
     /// true if it was modified.
     fn run(&self, mir: &mut Mir) -> bool {
         let facts = SharedLocals::of(mir);
-        let getters = Getters::of_mir(mir);
+        let code = ProgramCode::of(mir);
         let empty = HashSet::new();
         let mut changed = false;
         for (index, function) in mir.functions.iter_mut().enumerate() {
@@ -82,7 +82,7 @@ impl Pass for TempCopyForwarding {
                 &function.locals,
                 &mut function.blocks,
                 shared,
-                &getters,
+                (&code, function.language),
                 &mir.types,
             );
         }
@@ -92,7 +92,7 @@ impl Pass for TempCopyForwarding {
                 &closure.locals,
                 &mut closure.blocks,
                 shared,
-                &getters,
+                (&code, closure.language),
                 &mir.types,
             );
         }
@@ -114,7 +114,7 @@ fn forward_body(
     locals: &[LocalDecl],
     blocks: &mut [BasicBlock],
     shared: &HashSet<LocalId>,
-    getters: &Getters,
+    (code, language): (&ProgramCode, Language),
     types: &TypeInterner,
 ) -> bool {
     // Counted once: a forwarding only removes a temporary that is dropped from
@@ -124,7 +124,8 @@ fn forward_body(
     let facts = BodyFacts {
         shared,
         single_use: &single_use,
-        getters,
+        code,
+        language,
         types,
     };
     let mut changed = false;
@@ -148,8 +149,10 @@ struct BodyFacts<'a> {
     shared: &'a HashSet<LocalId>,
     /// Temporaries assigned once and read once.
     single_use: &'a HashSet<LocalId>,
-    /// The members whose read runs a getter.
-    getters: &'a Getters,
+    /// What an operation can run without naming it.
+    code: &'a ProgramCode,
+    /// The language of the body.
+    language: Language,
     /// The crate's types.
     types: &'a TypeInterner,
 }
@@ -188,7 +191,8 @@ fn forwardable(
     let BodyFacts {
         shared,
         single_use,
-        getters,
+        code,
+        language,
         types,
     } = *facts;
     let Statement::Assign {
@@ -230,34 +234,31 @@ fn forwardable(
     };
     let between = block.statements.get(after..end)?;
     let is_shared = shared.contains(&from);
-    let runs_getter = |operand: &Operand| getters.operand_may_run(types, body, operand);
+    let scope = Scope {
+        types,
+        locals: body.locals,
+        language,
+    };
     let quiet = |statement: &Statement| {
-        let mut runs_code = is_shared && may_run_code(statement, body, types);
-        if is_shared {
-            statement.reads(|read| {
-                runs_code |= matches!(read, Read::Operand(operand) if runs_getter(operand));
-            });
-        }
-        !writes(statement, from) && !runs_code
+        !writes(statement, from) && !(is_shared && code.statement_may_run(scope, statement))
     };
     if !between.iter().all(quiet) {
         return None;
     }
+    let beside_getter = |operand: &Operand| is_shared && code.read_may_run(scope, operand);
+    let mut overtakes = false;
     if let Consumer::Statement(index) = consumer {
         let statement = block.statements.get(index)?;
-        let mut beside_getter = false;
         statement.reads(|read| {
-            beside_getter |= matches!(read, Read::Operand(operand) if runs_getter(operand));
+            overtakes |= matches!(read, Read::Operand(operand) if beside_getter(operand));
         });
-        let overtakes = writes(statement, from) || is_shared && beside_getter;
-        if overtakes || !accepts_forwarded_read(statement, temp) {
+        if overtakes || writes(statement, from) || !accepts_forwarded_read(statement, temp) {
             return None;
         }
     } else {
         let terminator = block.terminator.as_ref()?;
-        let mut beside_getter = false;
-        terminator.reads(|operand| beside_getter |= runs_getter(operand));
-        if !terminator_reads_bare(terminator, temp) || is_shared && beside_getter {
+        terminator.reads(|operand| overtakes |= beside_getter(operand));
+        if overtakes || !terminator_reads_bare(terminator, temp) {
             return None;
         }
     }
@@ -324,39 +325,6 @@ fn writes(statement: &Statement, local: LocalId) -> bool {
         Statement::DictEntryUpdate { base, value, .. } => *base == local || mutates(value),
         Statement::StorageLive(_) => false,
     }
-}
-
-/// Whether `statement` can run source code: it calls, constructs or suspends, or
-/// it is handed a function it can call.
-fn may_run_code(statement: &Statement, body: Body<'_>, types: &TypeInterner) -> bool {
-    let Some(value) = statement.value() else {
-        return false;
-    };
-    if matches!(value, Rvalue::Closure { .. }) {
-        return false;
-    }
-    if matches!(
-        value,
-        Rvalue::ClosureCall { .. }
-            | Rvalue::ClosureCallSpread { .. }
-            | Rvalue::ClosureCallRest { .. }
-            | Rvalue::ErasedFunctionMethodCall { .. }
-            | Rvalue::Construct { .. }
-            | Rvalue::ConstructSpread { .. }
-            | Rvalue::ConstructLike { .. }
-            | Rvalue::Await { .. }
-            | Rvalue::GeneratorYield { .. }
-    ) {
-        return true;
-    }
-    let mut takes_function = false;
-    value.reads(|operand| {
-        takes_function |= operand
-            .local()
-            .and_then(|local| body.local_decl(local))
-            .is_some_and(|decl| matches!(types.get(decl.ty), Some(Type::Function(_))));
-    });
-    takes_function
 }
 
 /// Whether `statement` reads `temp` as a bare operand it does not mutate, in a

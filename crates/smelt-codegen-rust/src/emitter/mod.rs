@@ -1233,6 +1233,11 @@ impl EmitContext {
         self.body_analyses.read_only_arguments(mir)
     }
 
+    /// Which program code an operation may run, looked up once per crate.
+    pub(crate) fn program_code(&self, mir: &Mir) -> &smelt_mir::program_code::ProgramCode {
+        self.body_analyses.program_code(mir)
+    }
+
     /// The list locals of function `id` that its own frame owns: classified
     /// `LocalImmutable`, `LocalMutated` or `HandedOff` by
     /// [`smelt_mir::analyze_list_escapes`], which runs once per crate.

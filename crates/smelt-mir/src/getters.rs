@@ -23,7 +23,7 @@ use crate::getter_names::{GetterNames, ReadKey, STATIC_GETTER, STATIC_SETTER};
 use crate::json_extras::decode_targets;
 use crate::stray_properties::{PropertyKey, property_writes};
 use crate::{
-    BasicBlock, Body, Callee, Constant, HirOrigin, Mir, Operand, Place, Read, Rvalue, Terminator,
+    BasicBlock, Callee, Constant, HirOrigin, Mir, MirDescriptor, Operand, Read, Rvalue, Terminator,
 };
 
 /// The getters of one program.
@@ -41,8 +41,9 @@ pub(crate) struct Getters {
     stored: GetterNames,
     /// These and those the classes declare: what an erased value can have.
     declared: GetterNames,
-    /// Whether a record may keep properties that its type does not declare.
-    keeps_undeclared: bool,
+    /// Each interface whose type declares all that its records keep, and whether one
+    /// of its fields can be a getter an object stores.
+    in_spreads: HashMap<Symbol, bool>,
 }
 
 /// What a type says about the values it admits, as far as it can rule out that
@@ -258,11 +259,26 @@ impl Getters {
 
     /// Those of `mir`.
     pub(crate) fn of_mir(mir: &Mir) -> Self {
-        Self::of_mir_with(mir, &|_| false)
+        Self::of_mir_with(mir, &|member| member.getter.is_some(), &|_| false)
     }
 
-    /// Those of `mir`, where an object may have been given each property `added` admits.
-    fn of_mir_with(mir: &Mir, added: &dyn Fn(Symbol) -> bool) -> Self {
+    /// The accessors of `mir` as a store finds them: it runs the setter, or throws
+    /// where there is only a getter.
+    pub(crate) fn for_stores(mir: &Mir) -> Self {
+        Self {
+            stored: mir.accessor_names.clone(),
+            declared: mir.accessor_names.clone(),
+            ..Self::of_mir_with(mir, &|_| true, &|_| false)
+        }
+    }
+
+    /// Those of `mir` whose class member `counts`, where an object may have been given
+    /// each property `added` admits.
+    fn of_mir_with(
+        mir: &Mir,
+        counts: &dyn Fn(&MirDescriptor) -> bool,
+        added: &dyn Fn(Symbol) -> bool,
+    ) -> Self {
         let mut classes = Classes::new();
         for class in &mir.classes {
             let shape = classes.entry(class.name).or_default();
@@ -279,7 +295,7 @@ impl Getters {
                 class
                     .descriptors
                     .iter()
-                    .filter(|member| member.getter.is_some() && !member.is_static)
+                    .filter(|member| counts(member) && !member.is_static)
                     .map(|member| (member.name, member.read_ty)),
             );
         }
@@ -323,10 +339,19 @@ impl Getters {
             fields,
             functions,
         );
+        let mut in_spreads = HashMap::new();
+        // A record decoded from JSON may keep properties that its type does not declare.
+        if decode_targets(mir).is_empty() {
+            for interface in &mir.interfaces {
+                let mut names = interface.fields.iter().map(|field| field.name);
+                let is_told = names.any(|name| mir.stored_getters.may_be(name));
+                in_spreads.insert(interface.name, is_told);
+            }
+        }
         Self {
             stored: mir.stored_getters.clone(),
             declared: mir.declared_getters.clone(),
-            keeps_undeclared: !decode_targets(mir).is_empty(),
+            in_spreads,
             ..Self::of(&classes, &sides, &interfaces, &mir.accessor_fields)
                 .bounded(&mir.types, &params)
         }
@@ -381,7 +406,7 @@ impl Getters {
             members,
             stored: GetterNames::default(),
             declared: GetterNames::default(),
-            keeps_undeclared: false,
+            in_spreads: HashMap::new(),
         }
     }
 
@@ -412,9 +437,12 @@ impl Getters {
         if let Some(Type::Class { name: owner, .. } | Type::TypeParam { name: owner }) =
             types.get(present)
         {
-            return key
-                .name()
-                .is_some_and(|name| self.members.contains(&(*owner, name)));
+            return match key {
+                ReadKey::Named(name) => self.members.contains(&(*owner, name)),
+                ReadKey::Number | ReadKey::Computed => {
+                    self.members.iter().any(|(class, _)| class == owner)
+                }
+            };
         }
         if let Some(Type::Union(members)) = types.get(present) {
             return members
@@ -483,19 +511,13 @@ impl Getters {
     /// Whether spreading an object of type `source` into a literal can run a getter.
     /// It reads the properties the type declares, and any other the object was parsed
     /// with, but none of a class: those are the prototype's.
-    pub(crate) fn spread_may_run(&self, mir: &Mir, source: TypeId) -> bool {
-        let present = smelt_hir::type_normalize::peel_optional(&mir.types, source).0;
-        let declared = match mir.types.get(present) {
-            Some(Type::Class { name, .. }) => mir.interface_named(*name),
+    pub(crate) fn spread_may_run(&self, types: &TypeInterner, source: TypeId) -> bool {
+        let present = smelt_hir::type_normalize::peel_optional(types, source).0;
+        let told = match types.get(present) {
+            Some(Type::Class { name, .. }) => self.in_spreads.get(name).copied(),
             _ => None,
         };
-        match declared {
-            Some(record) if !self.keeps_undeclared => record
-                .fields
-                .iter()
-                .any(|field| self.stored.may_be(field.name)),
-            _ => self.are_stored(),
-        }
+        told.unwrap_or_else(|| self.are_stored())
     }
 
     /// Whether `member` of a class instance or a record of type `receiver` can be
@@ -508,30 +530,6 @@ impl Getters {
     ) -> bool {
         let present = smelt_hir::type_normalize::peel_optional(types, receiver).0;
         matches!(types.get(present), Some(Type::Class { name, .. }) if self.members.contains(&(*name, member)))
-    }
-
-    /// Whether reading `operand` in `body` can run a getter.
-    pub(crate) fn operand_may_run(
-        &self,
-        types: &TypeInterner,
-        body: Body<'_>,
-        operand: &Operand,
-    ) -> bool {
-        let (Operand::Copy(place) | Operand::Move(place)) = operand else {
-            return false;
-        };
-        let (base, key) = match place {
-            Place::Field { base, field } => (*base, ReadKey::Named(*field)),
-            Place::Index { base, index, .. } => (
-                *base,
-                ReadKey::of_operand(types, index, |local| {
-                    body.local_decl(local).map(|decl| decl.ty)
-                }),
-            ),
-            Place::Local(_) | Place::Global { .. } => return false,
-        };
-        body.local_decl(base)
-            .is_some_and(|decl| self.read_may_run(types, decl.ty, key))
     }
 }
 
@@ -585,7 +583,7 @@ pub fn untyped_getters(mir: &Mir) -> impl Fn(Symbol, Symbol) -> bool {
         }
     }
     let added = |name| is_any || spelled(name).is_none_or(|text| names.contains(text));
-    let found = Getters::of_mir_with(mir, &added);
+    let found = Getters::of_mir_with(mir, &|member| member.getter.is_some(), &added);
     move |record, name| found.stored.may_be(name) || found.members.contains(&(record, name))
 }
 
