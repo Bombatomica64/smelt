@@ -4,7 +4,7 @@ import shutil
 
 shutil.rmtree("no such folder", ignore_errors=True)
 try:
-    shutil.copy("no such file", "a copy")
+    shutil.copyfile("no such file", "a copy")
 except FileNotFoundError as error:
     print(error)
 try:
