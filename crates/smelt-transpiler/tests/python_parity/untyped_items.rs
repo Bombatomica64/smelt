@@ -30,3 +30,10 @@ fn a_set_is_asked_for_an_unhashable_item() -> TestResult {
 fn extra_keywords_are_a_dictionary() -> TestResult {
     verified_program("method_with_extra_keywords").map(drop)
 }
+
+/// Behaviour, against `CPython`: items read by a key, by a place, in a loop and unpacked,
+/// with the errors of each, and `is None`, of values that change under the read.
+#[test]
+fn any_items_read_directly() -> TestResult {
+    verified_program("any_items_read_directly").map(drop)
+}
