@@ -1,0 +1,36 @@
+shortened in the loop NaN
+pop NaN
+a callee pops NaN
+another name pops NaN
+a store through another list undefined
+a closure empties NaN
+the name gets another list NaN
+the name gets an answer NaN
+the index moves on NaN
+the index is doubled NaN
+the index gets an answer NaN
+a store past the new end 3
+emptied at a yield 0
+emptied at a yield 100
+assigned undefined 3 gone1 1
+a closure clears 3 gone
+asserted after a write 3 undefined
+another value 3abc2de
+a closure gives another record 14
+absent the next time round 33
+the source is written 1 2 2 9 9 9 
+a closure writes the source 2 3  1 2 3
+a conversion writes the source 11 21 21 31 12 31 
+an untyped conversion writes the source 1 11 11 42 21 21 
+a getter writes the source 1 101 201 201 
+a field through another name 1 5 5 5 
+halved 13.5
+a closure halves 1.5
+past the integers 1.1805916207174113e+21
+a closure moves by a half 0 0.5 1 1.5 2 2.5 2 1.5
+tested again a
+assigned in the branch aab
+a closure changes the test open 
+written while it is walked 3,1,2,4 1,2,3,9
+spread, then written 5
+emptied in an await NaN

@@ -5,18 +5,27 @@ function log(label: string, value: unknown): void {
   console.log(label, value);
 }
 
-// The length of a list, after the list got shorter.
+// The length of a list, after the list got shorter. What is read past the end is no number.
 function shorterByItself(n: number): number {
   const xs: number[] = [];
   for (let i = 0; i < n; i++) xs.push(i + 1);
   let sum = 0;
   for (let i = 0; i < xs.length; i++) {
-    if (i === 1) xs.pop();
-    sum += xs[i] ?? 100;
+    if (i === 1) xs.length = 1;
+    sum += xs[i];
   }
   return sum;
 }
-log("pop in the loop", shorterByItself(3));
+log("shortened in the loop", shorterByItself(3));
+
+function shorterByAPop(xs: number[], i: number): number {
+  if (i >= 0 && i < xs.length) {
+    const gone = xs.pop();
+    return xs[i] + (gone ?? 0);
+  }
+  return 0;
+}
+log("pop", shorterByAPop([1, 2], 1) + shorterByAPop([1, 2], 0));
 
 function shrink(xs: number[]): void {
   xs.pop();
@@ -25,7 +34,7 @@ function shorterByACall(xs: number[]): number {
   let sum = 0;
   for (let i = 0; i < xs.length; i++) {
     if (i === 1) shrink(xs);
-    sum += xs[i] ?? 100;
+    sum += xs[i];
   }
   return sum;
 }
@@ -35,12 +44,22 @@ function shorterByAnotherName(xs: number[], ys: number[]): number {
   let sum = 0;
   for (let i = 0; i < xs.length; i++) {
     if (i === 1) ys.pop();
-    sum += xs[i] ?? 100;
+    sum += xs[i];
   }
   return sum;
 }
 const both = [1, 2];
 log("another name pops", shorterByAnotherName(both, both));
+
+function shorterByAStore(rows: number[][], i: number): number {
+  const row = rows[0];
+  if (i >= 0 && i < row.length) {
+    rows[0].length = 0;
+    return row[i];
+  }
+  return 0;
+}
+log("a store through another list", shorterByAStore([[1, 2]], 1));
 
 function shorterByAClosure(): number {
   const xs = [1, 2];
@@ -50,7 +69,7 @@ function shorterByAClosure(): number {
   let sum = 0;
   for (let i = 0; i < xs.length; i++) {
     if (i === 1) drop();
-    sum += xs[i] ?? 100;
+    sum += xs[i];
   }
   return sum;
 }
@@ -60,27 +79,70 @@ function anotherList(xs: number[], ys: number[]): number {
   let sum = 0;
   for (let i = 0; i < xs.length; i++) {
     if (i === 1) xs = ys;
-    sum += xs[i] ?? 100;
+    sum += xs[i];
   }
   return sum;
 }
 log("the name gets another list", anotherList([1, 2], [7]));
 
+function emptyList(): number[] {
+  return [];
+}
+function answeredList(xs: number[]): number {
+  let sum = 0;
+  for (let i = 0; i < xs.length; i++) {
+    if (i === 1) xs = emptyList();
+    sum += xs[i];
+  }
+  return sum;
+}
+log("the name gets an answer", answeredList([1, 2]));
+
 function indexMoved(xs: number[]): number {
   let sum = 0;
   for (let i = 0; i < xs.length; i++) {
     i = i * 2 + 1;
-    sum += xs[i] ?? 100;
+    sum += xs[i];
   }
   return sum;
 }
 log("the index moves on", indexMoved([1, 2, 3]));
 
+function indexDoubled(xs: number[]): number {
+  let sum = 0;
+  for (let i = 0; i < xs.length; i++) {
+    i = i * 2;
+    sum += xs[i];
+  }
+  return sum;
+}
+log("the index is doubled", indexDoubled([1, 2, 3, 4]));
+
+function indexAnswered(xs: number[]): number {
+  let sum = 0;
+  for (let i = 0; i < xs.length; i++) {
+    if (i === 1) i = emptyList().length + xs.length * 2;
+    sum += xs[i];
+  }
+  return sum;
+}
+log("the index gets an answer", indexAnswered([1, 2, 3]));
+
+function storedPastTheEnd(xs: number[], i: number): string {
+  if (i >= 0 && i < xs.length) {
+    xs.length = i;
+    xs[i + 1] = 7;
+    return `${xs.length}`;
+  }
+  return "";
+}
+log("a store past the new end", storedPastTheEnd([1, 2, 3], 1));
+
 async function shorterInAnAwait(xs: number[]): Promise<number> {
   let sum = 0;
   for (let i = 0; i < xs.length; i++) {
     if (i === 1) await Promise.resolve();
-    sum += xs[i] ?? 100;
+    sum += xs[i];
   }
   return sum;
 }
@@ -119,6 +181,45 @@ function absentByAClosure(text: string | undefined): string {
 }
 log("a closure clears", absentByAClosure("abc"));
 
+function absentAfterAll(text: string | undefined, next: string | undefined): string {
+  let kept = text;
+  if (kept === undefined) return "none";
+  const first = kept.length;
+  kept = next;
+  return `${first} ${String(kept!)}`;
+}
+log("asserted after a write", absentAfterAll("abc", undefined));
+
+function anotherText(text: string | undefined, next: string | undefined): string {
+  let out = "";
+  let kept = text;
+  if (kept !== undefined) {
+    out += kept.length;
+    out += kept;
+    kept = next;
+    if (kept !== undefined) {
+      out += kept.length;
+      out += kept;
+    }
+  }
+  return out;
+}
+log("another value", anotherText("abc", "de"));
+
+interface Part {
+  a: number;
+  b: number;
+}
+function anotherPart(part: Part | undefined, next: Part): number {
+  const replace = (): void => {
+    part = next;
+  };
+  const first = part!.a;
+  replace();
+  return first * 10 + part!.b;
+}
+log("a closure gives another record", anotherPart({ a: 1, b: 2 }, { a: 3, b: 4 }));
+
 function absentInALoop(items: (number | undefined)[]): number {
   let last: number | undefined = 1;
   let sum = 0;
@@ -132,8 +233,8 @@ function absentInALoop(items: (number | undefined)[]): number {
 log("absent the next time round", absentInALoop([3, undefined, 4]));
 
 // A copy, after the name it was made from is written.
-function pair(left: unknown, right: unknown): string {
-  return `${String(left)} ${String(right)}`;
+function pair(left: number, right: number): string {
+  return `${left} ${right} `;
 }
 function copyThenWrite(n: number): string {
   let count = n;
@@ -165,9 +266,34 @@ function copyThenConvert(): string {
   }
   const loud = new Loud();
   const sum = count + +loud;
-  return pair(count, `${loud.valueOf()} ${sum} ${count}`);
+  return pair(count, +loud) + pair(count, loud.valueOf()) + pair(sum, count);
 }
 log("a conversion writes the source", copyThenConvert());
+
+function copyThenUntyped(): string {
+  let count = 1;
+  const loud: any = {
+    valueOf(): number {
+      count += 10;
+      return count;
+    },
+  };
+  return pair(count, +loud) + pair(count, 2 * loud) + pair(count, count);
+}
+log("an untyped conversion writes the source", copyThenUntyped());
+
+function copyThenGetter(): string {
+  let count = 1;
+  class Counter {
+    get next(): number {
+      count += 100;
+      return count;
+    }
+  }
+  const counter = new Counter();
+  return pair(count, counter.next) + pair(counter.next, count);
+}
+log("a getter writes the source", copyThenGetter());
 
 function fieldThenWrite(box: { n: number }, same: { n: number }): string {
   return pair(box.n, (same.n = 5)) + pair(box.n, same.n++);
@@ -200,6 +326,23 @@ function beyondIntegers(): number {
 }
 log("past the integers", beyondIntegers());
 
+function indexByAClosure(xs: number[]): string {
+  let at = 0;
+  const move = (): void => {
+    at = at + 0.5;
+  };
+  let out = "";
+  while (at < xs.length && out.length < 20) {
+    out += `${at} `;
+    move();
+  }
+  at = 1;
+  const first = xs[at];
+  move();
+  return `${out}${first} ${at}`;
+}
+log("a closure moves by a half", indexByAClosure([1, 2, 3]));
+
 // The answer of a test, after what it tested changed.
 function testedTwice(xs: number[]): string {
   let out = "";
@@ -212,18 +355,31 @@ function testedTwice(xs: number[]): string {
 }
 log("tested again", testedTwice([1]));
 
-function testedByAClosure(): string {
-  let isOpen = true;
+function testedAgain(isFirst: boolean, isSecond: boolean): string {
+  let out = "";
+  let isKnown = isFirst;
+  if (isKnown) {
+    out += "a";
+    isKnown = isSecond;
+  }
+  if (isKnown) out += "b";
+  return out;
+}
+log("assigned in the branch", testedAgain(true, false) + testedAgain(true, true));
+
+function testedByAClosure(isOpen: boolean): string {
   const close = (): void => {
     isOpen = false;
   };
   let out = "";
-  if (isOpen) out += "open ";
-  close();
+  if (isOpen) {
+    out += "open ";
+    close();
+  }
   if (isOpen) out += "still open";
   return out;
 }
-log("a closure changes the test", testedByAClosure());
+log("a closure changes the test", testedByAClosure(true));
 
 // A list that is read while it is lent, and written from there.
 function writtenWhileWalked(): string {
