@@ -186,3 +186,16 @@ fn type_parameters_compared() -> TestResult {
 fn type_parameters_compared_by_identity_first() -> TestResult {
     verified_program("type_parameters_compared_by_identity_first").map(drop)
 }
+
+/// Behaviour, against `CPython`: tuples of seven to twelve items that hold a type
+/// parameter, written and compared.
+///
+/// Type preservation: they are as typed as the short ones.
+#[test]
+fn long_tuples_of_type_parameters() -> TestResult {
+    let program = verified_program("long_tuples_of_type_parameters")?;
+    ensure(
+        !program.contains("enum SmeltPyValue") && !program.contains("enum SmeltUnknown"),
+        "a long tuple of a type parameter takes the untyped runtime",
+    )
+}
