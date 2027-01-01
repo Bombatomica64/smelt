@@ -1,9 +1,10 @@
 # Large loops on several cores
 
-Status: measured on 1 January 2027, not built. Recommendation: do not build it. The project owner decides.
+Status: designed on 1 January 2027, not built. Decided by the project owner after the numbers below: only where the
+source has the mark `@parallel`, never by itself. A mark that does not hold is a warning and the ordinary loop.
 
-The idea: a large loop whose turns do not depend on each other runs on all cores, by itself, with the crate `rayon`,
-and nothing that can be seen changes.
+A marked loop whose turns do not depend on each other runs on several cores, with the crate `rayon`, and nothing that
+can be seen changes.
 
 ## Which loops there are
 
@@ -24,7 +25,7 @@ None has a body that is expensive. `median` and `percentile` of es-toolkit sort 
 If objects and texts could cross threads (`Arc` and a lock in place of `Rc` and `RefCell`, paid by every program), at
 most 2,907 would qualify. That count is an upper bound: it does not ask whether the objects are written elsewhere.
 
-The count reads the types of the source and is not the rule below. Python sources were not counted.
+Few programs have such loops, hence a mark and nothing automatic. The count reads the types of the source and is not the rule below. Python sources were not counted.
 
 ## What it gives
 
@@ -68,81 +69,201 @@ Microseconds for a request, elapsed and processor time, without a test of the si
 | 4 processes on 4 cores | 140, 139 to 154, 159 | 9, 9 to 46, 43 | 4,495, 4,494 to 4,256, 4,577 |
 | 1 process on 1 core, 4 threads | 132, 132 to 146, 146 | 9, 9 to 40, 40 | 4,525, 4,525 to 4,450, 4,450 |
 
-A full server gains nothing and pays 2 % on large loops and 14 % on small ones. With one processor there must be no pool.
-`rayon` asks `std` for the number of processors, which its documentation says follows affinity and the quota of a
-container; that was not tested here. A container with no quota sees every processor of the machine, so the pool needs a
-limit of its own. With a quota, a burst on several cores uses the quota up sooner (not measured).
+A full server gains nothing and pays 2 % on large loops and 14 % on small ones.
 
-## The rule, if it is built
+## The mark
 
-A loop may be split when all of this holds:
+```ts
+// @parallel
+for (const s of samples) if (score(s) > limit) hits++;
 
-1. **What it reads is plain**: lists of numbers and booleans, records of those, columns. They are borrowed once, for the
-   whole loop.
-2. **A turn writes only what is its own**: its locals, objects it makes and drops, its place in the result.
-3. **The result can be put together**: `map` and `filter` in order, a count, a sum proved whole and within 2^53 at
-   every step, `min` and `max`, `some`, `every`, `find`. Not a sum of floats. `min` and `max` go through `smelt_math_min` and
-   `smelt_math_max`, which decide NaN and -0. Not sorting.
-4. **A turn ends**, and calls nothing recursive. In order, `find` or an error stops before a later turn that never ends;
-   split, the program would hang. `ConnectedComponents.ts:59` has such a loop, `while (parents[root] !== root)`. A
-   worker's stack is also smaller than the main one.
-5. **No state of a thread is touched**, see below.
+/** @parallel */
+export function scores(xs: number[]): number[] { return xs.map((x) => score(x)); }
+```
 
-**Errors.** A turn that fails only notes its place. The earliest place wins, and that turn is run again on the main
-thread, which makes the error there: it holds `Rc` handles and may not cross. Pieces after a known failure stop. By hand,
-1,000 runs with many failing turns each gave the error of the loop in order.
+```python
+# @parallel
+out = [score(x) for x in samples]
+```
 
-**When to split.** The body's cost in the source decides first: a turn of a few operations is never split, and keeps
-the code it has today. Otherwise the first turns run in order with a clock; the rest is split only if it will take
-2 ms or more, in pieces of 50 us or more. This test costs at most 6 % of a small loop from 16 ns a turn on. On a cheap body it doubled the
-time, hence the first condition. The trial split from 0.4 ms on: 3.5 times as fast at 6.5 ms, 1.6 times at 0.5 ms.
+It is a word at the start of a line of the comment directly above, as `@columns`, so Node and Python run the source
+unchanged. It may stand above:
 
-### State that belongs to a thread
+- **a statement**: a `for` loop, or any statement with a call of an array method, or in Python a comprehension;
+- **a function or method**, also one written `const f = (..) => ..`.
 
-`Send` and `Sync` do not see this, so **the Rust compiler accepts a wrong program**. Every variable of a module that is
-not a constant is a `thread_local!`. Tried on generated code, with `let scale = 2` raised to 3 at the start: the main
-thread reads 3, a worker reads 2, without an error. A split loop has to read such values before it starts.
+It speaks of the outermost loops and calls in what it stands above, not of those inside them or in functions called. A
+mark inside an expression, such as between two calls of a chain, is not one: put the call in a statement of its own.
 
-The runtime has the same in about 50 places. What a body of numbers can reach:
+Each of them that stays on one core gives a warning at the mark, with the place that prevents it. So does a mark above
+something without any loop, and one that stands above no statement or function:
 
-| State | On a worker |
-| --- | --- |
-| Variables of a module, and modules loaded on demand | their starting value: wrong |
-| `SMELT_NEXT_OBJECT_ID` | counts from 1 again: two objects with one identity |
-| `SMELT_PANIC_CATCH_DEPTH`, `SMELT_PANIC_VALUE`, Python's handled and parked exceptions | a thrown value is lost |
-| The store of a Python function with a cache | calculated again, and never kept |
-| A faked `Date.now` or timer clock, `SMELT_THIS`, replaced host functions | the real one, or none |
-| Side tables by address: properties and prototypes of arrays, objects, functions; links between lists | empty |
-| Literals, compiled patterns, the collator | right, but built again for each thread |
-| `Math.random` | no state of its own, but the order of the numbers is seen: refused |
+```
+warning[parallel]: src/main.ts:8:1: the loop at 9:1 stays on one core: `total` adds numbers that may not be whole (10:3)
+warning[parallel]: src/main.ts:20:1: this mark stands above no loop
+```
 
-So the rule would list what a turn may do, and refuse the rest: a new operation of the op table is refused until
-somebody says it may run on a worker.
+A build passes either way, and a program whose marks all fail is, byte for byte, the program without marks.
 
-### The proof it needs (not written)
+### How it is read
 
-`proofs/src/Split.antt`, for a turn that is a function from what the loop reads and its index to a value or an error:
+`column_marks.rs` becomes `marks.rs`: `ends_with_mark(text, word)` is the one reader of both marks. A function is an item
+with a span, as a record type is, so it is found in the same way. A statement has no span in HIR: when a front end
+lowers one that holds a candidate, it asks the same reader about the text in front, and notes the loop in the body. MIR keeps that
+on the head of the loop, as it does `method_walk`. A callback needs no note: its closure has a span, and it is marked if
+that lies in a marked statement or function. A stray mark is found by looking at the comments the two parsers report,
+so that text in a string is not taken for one.
 
-- `split_sound`: for every way to cut the turns into pieces and every order the pieces run in, the result is that of the loop in order.
-- `fold_sound`: the same for a fold whose operation is associative and has a neutral element, with one instance for
-  each operation of condition 3. `float_sum_differs`: one cut of a sum of doubles is enough for the two to differ.
-- `earliest_sound`: the error is that of the first turn that fails, also where later pieces were stopped.
-- `first_match`: `find` and `some` answer as in order.
+## The rule
 
-That a turn is such a function is the decision itself: the model has a list of allowed operations, as `Calls` has of writes.
+A marked loop is split when all of this holds. Each line is one reason in the warning.
 
-### Where it would go
+1. **It walks a list or counts** from a start to an end that the loop does not change.
+2. **What it reads is plain**: numbers, booleans, and lists of them or of records stored without a handle; also
+   columns. A list is borrowed once for the whole loop. Not text, not an object, not a list linked to an erased one.
+3. **A turn writes only its own locals**, and the variables the loop folds into.
+4. **A fold can be cut**, and the turn does not read it otherwise:
 
-The fact in a pass of `smelt-mir`, next to `list_borrow.rs`, whose effects of calls it uses. The answer in
-`RepresentationPlan`. One function in `smelt-runtime` for the clock, the pieces and the errors, and `rayon` only in
-programs with such a loop.
-
-## Recommendation
-
-| | For | Against |
+| Fold | Where a piece starts | Condition |
 | --- | --- | --- |
-| On by itself | 2 to 3.5 times for a loop of numbers over 2 ms | none such in the sources counted; threads in production nobody asked for; a mistake in the list of allowed operations gives a wrong result without an error |
-| With a mark, as `@columns` | the author knows that the loop is large and the server has free cores | the same rule, proof and runtime work, for a user who does not exist yet |
-| **Not now** | no cost | a number-heavy program stays on one core |
+| `n++`, `n += whole` | -0 | the prover of whole numbers gives the term a range, and at run time the start is whole and start + turns x largest term <= 2^53 |
+| `Math.max`, `Math.min` | -Infinity, Infinity | |
+| `if (x > best) best = x`, and `<`, `>=`, `<=` | -Infinity, Infinity | only the value, not its place beside it |
+| `found = constant` | not set | one constant |
+| `out.push(x)`, `map`, `filter` | an empty list | `x` is plain, and `out` is made in this body and has one name |
+| `out[i] = x`, `i` the turn | an empty list | the same, and at run time `out` has room for every turn |
 
-Not now. If a program with such loops turns up, build it with the mark and not by itself.
+   A sum of floats is refused, and so is sorting (see the numbers above). A condition at run time that does not hold gives
+   the ordinary loop, without a word: it depends on the data.
+5. **A turn ends.** Loops inside it count to an end or walk a list; `while` is refused. Functions it calls do not
+   call themselves, by any way round. Later turns run that the ordinary loop would never reach.
+6. **It does only what may be done on another thread**, and so does all it calls.
+
+### What is allowed
+
+A new fact of an entry in `op_table.rs`, `any_thread(condition)`, beside `side_effect` and `fallible`:
+
+```text
+NumericPow { base: one, exponent: one } any_thread(true) => ..
+```
+
+`op_any_thread!` answers **false** for an entry without the fact, so a new operation is refused until somebody writes it.
+For the variants that MIR writes by hand, and for statements and terminators, the match has no `_`: a new one does
+not compile without an answer. The reason names the operation by the name `dump-mir` has for it.
+
+The first list has arithmetic and comparisons, `Math.*` but `random`, conversions between numbers, reads of an element, a
+length or a field, the loops and array methods on plain data, records without a handle, and direct calls of functions that
+pass the same rule. What makes the value of a `throw` is allowed on a way that only leads to it, since that value is
+thrown away on the worker. Everything else is refused: text, `Date.now`, random numbers, regular expressions, output,
+`await`, `any`, a call that is not known.
+
+Types are checked by the same pass and more strictly than `Send` and `Sync`, because a mark must never give a program
+that `rustc` refuses. Those two stay as a second check, and there is no `unsafe impl`.
+
+### Variables of a module
+
+They are `thread_local!`, and a worker sees their starting value without any error. Tried on generated code, with
+`let scale = 2` raised to 3 at the start: the main thread reads 3, a worker reads 2. A loop may read those that hold a
+number or a boolean, in the loop or in functions it calls; the pass collects them. The main thread reads each once
+before the loop, and **a worker stores those values into its own cells at the start of every piece**. So the code of
+the functions does not change. `LocalKey::set` does not run the starting expression on the worker, which could print or
+throw. A module list read in the loop itself is borrowed before it. Any other use is refused, and so is a write.
+
+Other state of a thread in the runtime, which `Send` and `Sync` do not see either:
+
+| State | On a worker | So |
+| --- | --- | --- |
+| `SMELT_NEXT_OBJECT_ID` | counts from 1 again | only in values that are thrown away |
+| `SMELT_PANIC_CATCH_DEPTH`, `SMELT_PANIC_VALUE`, Python's exceptions | a thrown value is lost | the piece is run again on the main thread |
+| The store of a Python function with a cache | never kept | refused |
+| A faked clock, `SMELT_THIS`, replaced host functions | the real one, or none | refused |
+| Side tables by address, links between lists | empty | refused |
+| Literals, compiled patterns, the collator | right, built again | refused with text |
+
+A test walks the runtime items that the allowed operations name, and fails if one of them reaches a `thread_local!` that
+is not in a list with its reason.
+
+## How a loop is split
+
+**A piece is the ordinary loop over a part of the list.** Its code is the code of today with its own fold variables, so a
+cheap body keeps its speed. Pieces give what they add, and the main thread puts that together in order.
+
+**A piece that does not reach its end is run again on the main thread**, as the ordinary loop on the real variables,
+after the pieces before it were put together. That one sentence covers `throw`, a panic, `break`, `return`, `find`,
+`some` and `every`: what the ordinary loop does at that turn happens on the main thread, with the folds as they are
+there, which a `catch` may look at. Turns have no effect of their own, so running some twice is not seen. Later pieces
+are dropped, and those not yet started do not start. (The trial above ran only the failing turn again, which
+would have lost the folds.)
+
+**The clock stays.** The marked loop starts on the main thread, in order, in parts of 64 turns, then 128 and so on, and
+the rest is split only if the time so far says it will take 2 ms or more, in pieces of 50 us or more. The author knows
+that a loop can be large, not that it is so this time; waking the workers costs 200 to 300 us. The clock decides only
+where a turn runs, and the proof holds for every cut. In the trial it doubled the time of a cheap body, because the trial
+made a `Result` for each turn; a piece as above should not. **To be measured first when it is built.**
+
+A marked loop reached inside a piece runs on its worker as an ordinary one.
+
+### How many threads
+
+(The test under a real limit is running.)
+
+The proposal:
+
+- A pool of our own, made when the first loop is split: a program that never has 2 ms of work starts no thread. `rayon`'s
+  shared pool panics if threads cannot be started; ours answers an error, and the loop then runs as an ordinary one.
+- The number is `available_parallelism`, but **at most 8**, since a container without a limit sees the whole
+  machine. With 1, there is no pool. `RAYON_NUM_THREADS`, which `rayon` reads itself, replaces both.
+- It is asked once. A limit that is changed while the program runs is not noticed.
+- Nothing here sees how busy the other processors are. That is for the author to know, and the reason for a mark.
+
+## The proof: `proofs/src/Split.antt`
+
+A turn is a function of what the loop reads, the place and the folds before it. It gives new folds and goes on, or it
+stops (`throw`, `break`, `return`). Nothing is said of the values: lists, lengths, starts and cuts are variables.
+
+- `Turn`, `Ordinary`: the run of a list of turns, one after the other, up to the first that stops.
+- `Cut`: any way to write the turns as pieces one after another. `cut_same`: running piece after piece on the real
+  folds is the ordinary loop.
+- `Fold`: an operation with a start `e`, where `e + x = x` and `(a + b) + c = a + (b + c)`. `piece_sound`: where no turn of a
+  piece stops, folding it from `e` and adding that is running it on the real folds.
+- `split_sound`: take the first piece that stops, add the pieces before it, run it on the real folds. The result is that
+  of the ordinary loop, for every cut, whatever the later pieces do. No order of the pieces is assumed, as a turn reads nothing that another writes.
+- One instance of `Fold` for each line of the table: `count_fold`, `extreme_fold` (with NaN, and with 0 above -0 as
+  `Math.max` has it), `first_best_fold` and `last_best_fold` (`>` keeps the first of equal values, `>=` the last), `flag_fold`, `append_fold`.
+- `whole_sound`: with terms in `[lo, hi]`, a whole start and the test at run time, no sum on the way leaves 2^53, so the
+  sum of doubles is the exact one. On top of `Integers`. `float_differs`: one sum of doubles that a cut changes.
+- `allowed_sound`: where a body and all it may call are made of allowed operations, a run of it writes only its own locals and
+  reads the same on a worker that got the module variables it reads. On top of `Calls`. `missed_differs`: one variable that
+  was not copied is enough for the two to differ.
+- `ends_sound`: a turn of counted loops and calls without a cycle has finitely many steps.
+
+`proofs/cases/split.json` has the shared cases: bodies with the answer and the reason, and cuts with their result.
+Tested and not proved: that the operations marked `any_thread` do what the model says, that the clock only chooses a
+cut, and `rayon` itself.
+
+## Where it goes
+
+| File | Change | Lines, about |
+| --- | --- | --- |
+| `smelt-hir/src/marks.rs` (was `column_marks.rs`), `krate.rs`, `body.rs` | both marks, notes on loops, stray marks | 150 |
+| `smelt-hir/src/op_table.rs` | the fact `any_thread` and its macro | 100 |
+| `smelt-frontend-ts`, `smelt-frontend-py`: lowering of statements | ask for the mark, hand over the comments | 80 |
+| `smelt-mir/src/split_loops.rs` and its tests; `types.rs`, `lower/stmt.rs`, `traversal.rs` | the rule and its reasons, the note on the head of a loop, the hand-written variants | 950 |
+| `smelt-codegen-rust`: `split_loops.rs`, `emitter/control_flow.rs`, `emitter/list_query.rs`, `emitter/plan.rs`, `runtime_demand.rs` | what holds no handle, the answer in `RepresentationPlan`, a piece, the demand | 450 |
+| `smelt-runtime/src/runtime/split.rs`, `source.rs`, `lib.rs`, `order.rs`; `Cargo.toml` | clock, pool, pieces | 180 |
+| `smelt-stdlib/src/deps.rs` | `rayon`, only with the demand | 10 |
+| `smelt-transpiler`: `lowering.rs`, `pipeline.rs` | read the marks, print the warnings | 50 |
+| Fixtures and tests for Node, Python and the command line | each fold, each way to stop, each reason | 600 |
+| `proofs/src/Split.antt`, `proofs/cases/split.json`, `docs/antt-proofs.md` | | 450 |
+
+About 3,000 lines, as many as `@columns`. It stands on the branch of that mark (#1102). `integer_range*`, `cycle_collector.rs`, `cycle_collection.rs`
+and the `Drop` of handles are not touched; the range of a term is only asked for.
+
+Without a mark the pass returns at once, nothing else of the output depends on it, and `rayon` is not in `Cargo.toml`. The
+job `corpus-identity` in CI checks that on the corpora, and a test on the command line checks it for marks that fail.
+
+## Open questions
+
+1. At most 8 threads where a container has no limit: is that the right number?
+2. Typed arrays are refused at first: they are views of a shared buffer. The two large loops found in the count use them.
+3. New objects with a handle as results (`map` to objects that are shared later) stay refused. They would have to be made on the main thread.
