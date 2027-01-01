@@ -205,7 +205,22 @@ A marked loop reached inside a piece runs on its worker as an ordinary one.
 
 ### How many threads
 
-(The test under a real limit is running.)
+`rayon` takes what `std::thread::available_parallelism` says, once, when the pool starts. Tested with real limits
+(`systemd-run --user` and Docker, control groups v2, 16 processors):
+
+| Limit | Threads |
+| --- | --- |
+| None | 16 |
+| Quota of 0.5, 1 or 1.5 processors | 1 |
+| Quota of 2 or 2.5 | 2 |
+| Quota of 3, 10 or 30 | 3, 10, 16 |
+| Quota of 2 on the group above only | 2 |
+| Quota of 4, tied to 2 processors | 2 |
+| A share only (`--cpu-shares`, a request without a limit in Kubernetes) | 16 |
+| `RAYON_NUM_THREADS=3` with a quota of 2 | 3 |
+| Quota of 3, and no more threads allowed (`--pids-limit`) | `rayon`'s shared pool panics |
+
+So a quota is followed, rounded down, and a container below 2 processors never splits. Control groups v1 were not tested.
 
 The proposal:
 
