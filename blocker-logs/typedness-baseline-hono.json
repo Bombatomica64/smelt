@@ -2,19 +2,19 @@
   "version": 1,
   "total": {
     "values": {
-      "concrete": 14659,
-      "generic": 352,
-      "erased": 3298
+      "concrete": 14719,
+      "generic": 355,
+      "erased": 3228
     },
     "reads": {
-      "concrete": 2209,
+      "concrete": 2215,
       "generic": 114,
-      "erased": 680
+      "erased": 677
     },
     "calls": {
-      "concrete": 2111,
-      "generic": 21,
-      "erased": 1451
+      "concrete": 2113,
+      "generic": 22,
+      "erased": 1448
     }
   },
   "test_files": [
@@ -47,12 +47,12 @@
   "programs": {
     "src/compose.test.ts": {
       "values": {
-        "concrete": 1017,
+        "concrete": 1036,
         "generic": 0,
-        "erased": 293
+        "erased": 277
       },
       "reads": {
-        "concrete": 126,
+        "concrete": 127,
         "generic": 0,
         "erased": 19
       },
@@ -64,9 +64,9 @@
     },
     "src/compose.ts": {
       "values": {
-        "concrete": 58,
-        "generic": 4,
-        "erased": 30
+        "concrete": 62,
+        "generic": 8,
+        "erased": 20
       },
       "reads": {
         "concrete": 7,
@@ -74,16 +74,16 @@
         "erased": 5
       },
       "calls": {
-        "concrete": 2,
-        "generic": 1,
-        "erased": 3
+        "concrete": 3,
+        "generic": 2,
+        "erased": 1
       }
     },
     "src/context.ts": {
       "values": {
-        "concrete": 278,
+        "concrete": 281,
         "generic": 48,
-        "erased": 35
+        "erased": 33
       },
       "reads": {
         "concrete": 56,
@@ -166,9 +166,9 @@
     },
     "src/helper/ssg/utils.ts": {
       "values": {
-        "concrete": 141,
+        "concrete": 142,
         "generic": 1,
-        "erased": 5
+        "erased": 3
       },
       "reads": {
         "concrete": 13,
@@ -183,19 +183,19 @@
     },
     "src/hono-base.ts": {
       "values": {
-        "concrete": 302,
+        "concrete": 309,
         "generic": 71,
-        "erased": 112
+        "erased": 104
       },
       "reads": {
-        "concrete": 62,
+        "concrete": 66,
         "generic": 7,
-        "erased": 67
+        "erased": 63
       },
       "calls": {
-        "concrete": 36,
+        "concrete": 37,
         "generic": 9,
-        "erased": 14
+        "erased": 13
       }
     },
     "src/hono.ts": {
@@ -217,14 +217,14 @@
     },
     "src/http-exception.test.ts": {
       "values": {
-        "concrete": 36,
+        "concrete": 38,
         "generic": 0,
         "erased": 2
       },
       "reads": {
         "concrete": 4,
         "generic": 0,
-        "erased": 1
+        "erased": 2
       },
       "calls": {
         "concrete": 6,
@@ -540,14 +540,14 @@
     },
     "src/request.ts": {
       "values": {
-        "concrete": 116,
+        "concrete": 118,
         "generic": 21,
-        "erased": 61
+        "erased": 60
       },
       "reads": {
-        "concrete": 42,
+        "concrete": 43,
         "generic": 2,
-        "erased": 31
+        "erased": 30
       },
       "calls": {
         "concrete": 9,
@@ -574,14 +574,14 @@
     },
     "src/router.ts": {
       "values": {
-        "concrete": 3,
+        "concrete": 7,
         "generic": 0,
-        "erased": 0
+        "erased": 2
       },
       "reads": {
         "concrete": 0,
         "generic": 0,
-        "erased": 0
+        "erased": 1
       },
       "calls": {
         "concrete": 0,
@@ -710,9 +710,9 @@
     },
     "src/router/reg-exp-router/prepared-router.ts": {
       "values": {
-        "concrete": 224,
+        "concrete": 226,
         "generic": 25,
-        "erased": 53
+        "erased": 51
       },
       "reads": {
         "concrete": 50,
@@ -744,9 +744,9 @@
     },
     "src/router/reg-exp-router/router.ts": {
       "values": {
-        "concrete": 168,
+        "concrete": 169,
         "generic": 80,
-        "erased": 32
+        "erased": 30
       },
       "reads": {
         "concrete": 31,
@@ -812,9 +812,9 @@
     },
     "src/router/smart-router/router.ts": {
       "values": {
-        "concrete": 27,
-        "generic": 20,
-        "erased": 20
+        "concrete": 32,
+        "generic": 19,
+        "erased": 11
       },
       "reads": {
         "concrete": 1,
@@ -965,9 +965,9 @@
     },
     "src/utils/body.ts": {
       "values": {
-        "concrete": 121,
+        "concrete": 122,
         "generic": 0,
-        "erased": 28
+        "erased": 26
       },
       "reads": {
         "concrete": 19,
@@ -1050,9 +1050,9 @@
     },
     "src/utils/cookie.ts": {
       "values": {
-        "concrete": 233,
+        "concrete": 242,
         "generic": 0,
-        "erased": 51
+        "erased": 33
       },
       "reads": {
         "concrete": 23,

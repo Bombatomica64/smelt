@@ -1,4 +1,4 @@
-class UnsupportedPathError fields [Public name: String, Public message: String, Public stack: Optional<String>, Public cause: Unknown] constructor Some(FuncId(6)) methods []
+class UnsupportedPathError fields [Public name: String, Public message: String, Public stack: Optional<String>, Public cause: Optional<Unknown>] constructor Some(FuncId(6)) methods []
 
 fn own_join (FuncId(0)) -> String
   locals
@@ -108,7 +108,7 @@ fn describe_compile (FuncId(4)) -> String
     return move %9
   bb3:
     %1 = move %3
-    %4 = "" + copy %1.field42
+    %4 = "" + copy %1.field43
     %5 = move %4 + " "
     %6 = regex_test move %1 "/7/8"
     %7 = move %5 + move %6
@@ -131,14 +131,39 @@ fn new (FuncId(6)) -> UnsupportedPathError
   locals
     %0 user this: UnsupportedPathError
     %1 param message: Optional<String>
-    %2 temp: String
+    %2 param options: Optional<Unknown>
+    %3 temp: Unknown
+    %4 temp: Unknown
+    %5 temp: Bool
+    %6 temp: Bool
+    %7 temp: Bool
+    %8 temp: Bool
+    %9 temp: String
   bb0:
     %0 = struct0 {}
-    %0.field37 = "Error"
-    %2 = move %1 ?? ""
-    %0.field36 = move %2
-    %0.field38 = ""
+    %3 = unknown_cast move %2 as t0
+    %5 = unknown_is Object copy %3
+    switch move %5 ? bb1 : bb2
+  bb1:
+    %6 = unknown_is Null copy %3
+    %7 = !move %6
+    switch move %7 ? bb3 : bb4
+  bb2:
+    %0.field39 = "Error"
+    %9 = move %1 ?? ""
+    %0.field36 = move %9
+    %0.field40 = ""
     return move %0
+  bb3:
+    %8 = dict_contains_key copy %3, "cause", chain
+    switch move %8 ? bb5 : bb6
+  bb4:
+    goto bb2
+  bb5:
+    %0.field38 = copy %3.field38
+    goto bb6
+  bb6:
+    goto bb4
 
 fn main (FuncId(7)) -> None throws
   locals
@@ -360,7 +385,7 @@ fn main (FuncId(7)) -> None throws
     %85 = call @console_log_format(move %82, move %83, move %84) -> bb44
   bb44:
     %1 = external_new16("x+", "g")
-    %87 = call @console_log_format(copy %1.field42, copy %1.field28) -> bb45
+    %87 = call @console_log_format(copy %1.field43, copy %1.field28) -> bb45
   bb45:
     return undefined
 

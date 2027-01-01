@@ -189,15 +189,13 @@ fn assert_raw (FuncId(8)) -> None throws
   locals
     %0 param r: Req | RawReq
     %1 temp: Bool
-    %2 temp: Dict<String, Unknown>
-    %3 temp: Unknown
+    %2 temp: Error
   bb0:
     %1 = copy %0.field0 != "raw"
     switch move %1 ? bb1 : bb2
   bb1:
-    %2 = {"__smelt_error": "Error", "message": "not raw", "stack": undefined, "cause": undefined}
-    %3 = unknown_cast move %2 as t17
-    throw move %3
+    %2 = error_new Error "not raw"
+    throw move %2
   bb2:
     return undefined
 

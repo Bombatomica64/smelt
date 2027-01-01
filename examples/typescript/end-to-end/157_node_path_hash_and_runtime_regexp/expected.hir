@@ -4,7 +4,7 @@ module examples/typescript/end-to-end/157_node_path_hash_and_runtime_regexp/inpu
     fn own_join owner Module
     fn hex_of owner Module
     fn digest_twice owner Module
-    class UnsupportedPathError fields [Public name: String, Public message: String, Public stack: Optional<String>, Public cause: Unknown] constructor Some(ItemId(6)) methods [] implements []
+    class UnsupportedPathError fields [Public name: String, Public message: String, Public stack: Optional<String>, Public cause: Optional<Unknown>] constructor Some(ItemId(6)) methods [] implements []
     fn compile_route owner Module
     fn describe_compile owner Module
     fn try_flags owner Module
@@ -248,10 +248,11 @@ interned types
   t9 = Float
   t10 = UnsupportedPathError
   t11 = Optional<String>
-  t12 = None
-  t13 = fn(String) -> RegExp
-  t14 = Bool
-  t15 = fn(String, String) -> String
-  t16 = Uint8Array
-  t17 = fn() -> String
-  t18 = fn(String) -> String
+  t12 = Optional<Unknown>
+  t13 = Bool
+  t14 = None
+  t15 = fn(String) -> RegExp
+  t16 = fn(String, String) -> String
+  t17 = Uint8Array
+  t18 = fn() -> String
+  t19 = fn(String) -> String

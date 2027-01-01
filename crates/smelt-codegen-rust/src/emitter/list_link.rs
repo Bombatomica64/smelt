@@ -2,7 +2,9 @@
 //! rather than copies.
 
 use super::*;
+use crate::runtime_prelude;
 use crate::rust::RustExpr;
+use crate::stored_shapes::keyed_erasure;
 
 /// The `SmeltFromUnknown` impls of the function types a linked list holds
 /// (`crate::list_links`, "Functions as elements"): the extraction every other
@@ -28,7 +30,7 @@ pub(crate) fn emit_linked_function_impls(
     } else {
         ""
     };
-    output.push_str(&context.stored_shapes().impls_text(kind));
+    output.push_str(&context.stored_shapes().impls_text(context, kind));
     // Two source signatures may share one Rust type, which takes one impl.
     let mut written = HashSet::new();
     let mut functions = context.linked_functions().iter().collect::<Vec<_>>();
@@ -53,7 +55,7 @@ pub(crate) fn emit_linked_function_impls(
             extracted = extracted.delimited(),
         ));
     }
-    if crate::runtime_prelude::flag(context, "shared_erasure") == Some(true) {
+    if runtime_prelude::flag(context, "shared_erasure") == Some(true) {
         let linked = context.linked_functions();
         let mut erased = HashSet::new();
         let held = held_types(mir);
@@ -79,7 +81,7 @@ pub(crate) fn emit_linked_function_impls(
             if crate::runtime_demand::can_hold_a_container(mir, ty) {
                 context.note_emitted_need(Need::SharedContainers);
             }
-            let value = match container_erasure(mir, ty) {
+            let value = match container_erasure(mir, context, ty) {
                 Some(composed) => composed,
                 None => host_emitter.erase_rendered(&RustExpr::path("self"), ty)?,
             };
@@ -107,19 +109,21 @@ impl Drop for ConversionGuard<'_> {
     }
 }
 
-/// The erased form of `self`, a container of type `ty`: a live view of it that
-/// shows what it holds in that value's own erased form. `None` for a function,
-/// a tuple and a dictionary whose keys are no JavaScript strings, which the
-/// emitter writes whole.
+/// The erased form of `self`, a container of type `ty`: a live view of it (for a `Map`
+/// and a `Set`, see [`keyed_erasure`]) that shows what it holds in that value's own erased
+/// form. `None` for a function, a tuple and a dictionary whose keys are no
+/// JavaScript strings, which the emitter writes whole.
 #[expect(
     clippy::wildcard_enum_match_arm,
     reason = "only the containers with a live view, and an optional one, are composed"
 )]
-fn container_erasure(mir: &Mir, ty: TypeId) -> Option<RustExpr> {
+fn container_erasure(mir: &Mir, context: &EmitContext, ty: TypeId) -> Option<RustExpr> {
     let shared = "SmeltSharedErasure::smelt_shared_erasure";
+    let has_live_keyed = runtime_prelude::has_live_containers(context.demand());
     Some(RustExpr::chain(match mir.types.get(ty)? {
-        Type::List(_) | Type::Set(_) => format!("self.into_live_smelt_unknown_with({shared})"),
-        Type::JsMap(..) => format!("self.into_live_smelt_unknown_with({shared}, {shared})"),
+        Type::List(_) => format!("self.into_live_smelt_unknown_with({shared})"),
+        Type::Set(_) => keyed_erasure("self", 1, has_live_keyed),
+        Type::JsMap(..) => keyed_erasure("self", 2, has_live_keyed),
         Type::Dict(key, _) if matches!(mir.types.get(*key), Some(Type::String)) => {
             "self.into_live_smelt_unknown_with(|value| value.clone().smelt_shared_erasure())"
                 .to_owned()
