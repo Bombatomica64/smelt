@@ -3819,10 +3819,10 @@ pub(crate) fn emit_union_definitions(
         let default_arm = mir.types.default_arm(type_id);
         let mut numbered = members.iter().copied().enumerate();
         let made = match numbered.find(|(_, arm)| Some(*arm) == default_arm) {
-            Some((index, chosen)) => {
-                let held = emitter.default_value(chosen)?;
-                let stored = crate::shared_arms::stored(mir, (type_id, chosen), held.delimited());
-                format!("Self::M{index}({stored})")
+            Some((number, filled)) => {
+                let held = emitter.default_value(filled)?;
+                let stored = crate::shared_arms::stored(mir, (type_id, filled), held.delimited());
+                format!("Self::M{number}({stored})")
             }
             None => default_value::NO_VALUE.to_owned(),
         };
