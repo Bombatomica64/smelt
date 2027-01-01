@@ -312,6 +312,10 @@ static EMBEDDED_MODULES: &[RuntimeModule] = &[
         source: include_str!("runtime/columns.rs"),
     },
     RuntimeModule {
+        name: "split",
+        source: include_str!("runtime/split.rs"),
+    },
+    RuntimeModule {
         name: "list",
         source: include_str!("runtime/list.rs"),
     },

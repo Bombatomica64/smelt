@@ -1,0 +1,362 @@
+//! A loop marked `@parallel`, whose turns run in pieces on several threads.
+//!
+//! The loop itself stays as it is. Before it stands a step that runs its turns in pieces
+//! (`smelt_split`) where there are many, and leaves the variables as the loop would:
+//!
+//! ```text
+//! if let Some(smelt_turns) = smelt_many_turns(i, xs.len(), 80000) {
+//!     let smelt_end = smelt_turns.end;
+//!     let smelt_parts = {
+//!         let smelt_list_xs = xs.borrow();
+//!         let xs: &[f64] = &smelt_list_xs;
+//!         smelt_split(smelt_turns, 80000, (), |smelt_turns, ()| {
+//!             let (mut sum, mut smelt_size_sum) = (-0.0_f64, 0.0_f64);
+//!             for i in smelt_turns { sum = sum + xs[i]; smelt_size_sum += xs[i].abs(); }
+//!             ((sum, smelt_size_sum),)
+//!         })
+//!     };
+//!     if let (Some(smelt_sum_sum),) = (smelt_whole_sum(sum, ..),) { sum = smelt_sum_sum; i = smelt_end; }
+//! }
+//! while i < xs.len() { .. }
+//! ```
+//!
+//! A piece has the turn of the source with variables of its own by the same names. What it
+//! reads is a slice or a copy, and the elements that it writes are its own part of the list.
+//! [`smelt_mir::split_loops`] decides which loops may be written so.
+
+use super::control_flow::RegionExit;
+use super::*;
+use crate::runtime_demand::Need;
+use smelt_hir::BinOp;
+use smelt_mir::BodyOwner;
+use smelt_mir::split_loops::{Fold, Piece, SplitLoop};
+
+/// What the emitter knows while it writes a piece.
+#[derive(Debug)]
+pub(super) struct Written {
+    /// The number of the turn, which the piece counts itself.
+    counter: LocalId,
+    /// The lists that are slices here.
+    slices: HashSet<LocalId>,
+    /// The sums.
+    sums: HashSet<LocalId>,
+    /// The lists that the turn writes an element of.
+    stores: HashSet<LocalId>,
+}
+
+impl FunctionEmitter<'_> {
+    /// Whether `local` is a slice in the piece that is being written.
+    pub(super) fn piece_has_slice(&self, local: LocalId) -> bool {
+        let piece = self.piece.borrow();
+        piece
+            .as_ref()
+            .is_some_and(|own| own.slices.contains(&local))
+    }
+
+    /// The loops of this body that run in pieces.
+    pub(super) fn split_pieces(&self) -> impl Iterator<Item = (&SplitLoop, &Piece)> {
+        let is_function = matches!(self.list_body, Some(smelt_mir::BodyKey::Function(_)));
+        let own = BodyOwner::Function(self.function.id);
+        let all = self.context.splits.split.iter();
+        all.filter(move |split| is_function && split.owner == own)
+            .filter_map(|split| Some((split, split.piece.as_ref()?)))
+    }
+
+    /// Writes the step before the loop that `block` heads, if it is split.
+    pub(super) fn emit_split_step(
+        &self,
+        block: &BasicBlock,
+        out: &mut String,
+    ) -> Result<(), EmitError> {
+        let found = self
+            .split_pieces()
+            .find(|(_, piece)| piece.head == block.id);
+        let Some((split, piece)) = found.filter(|_| self.piece.borrow().is_none()) else {
+            return Ok(());
+        };
+        self.context.note_emitted_need(Need::SplitLoops);
+        let (mut sums, mut stores) = (Vec::new(), Vec::new());
+        for fold in &split.folds {
+            match fold {
+                Fold::Sum(local) => sums.push(*local),
+                Fold::Store(local) => stores.push(*local),
+                Fold::Flag(..) | Fold::Best(..) | Fold::Push(_) => {
+                    return Err(EmitError::new("internal: a fold that no piece has yet"));
+                }
+            }
+        }
+        // The head works out the end, and would do so next in any case.
+        for statement in &block.statements {
+            self.emit_statement(statement, out)?;
+        }
+        let few = 2_000_000_u32 / piece.nanoseconds.max(1);
+        let counter = self.local_name(piece.counter)?.into_owned();
+        let end = self.operand_expr(&piece.end)?;
+        out.push_str(&format!(
+            "    if let Some(smelt_turns) = smelt_many_turns({counter}, {}, {few}){} {{\n    let smelt_end = smelt_turns.end;\n",
+            end.delimited(),
+            self.stores_apart(piece, &stores)?,
+        ));
+        out.push_str("    let smelt_parts = {\n");
+        let mut slices = HashSet::new();
+        for list in piece
+            .reads
+            .iter()
+            .filter(|local| self.list_item(**local).is_some())
+        {
+            self.emit_slice(*list, false, out)?;
+            slices.insert(*list);
+        }
+        let (mut writes, mut parts) = ("()".to_owned(), "()".to_owned());
+        for list in &stores {
+            let name = self.local_name(*list)?;
+            writes = format!("({writes}, smelt_out_{name})");
+            parts = format!("({parts}, smelt_out_{name})");
+        }
+        for list in &stores {
+            self.emit_slice(*list, true, out)?;
+            let name = self.local_name(*list)?;
+            out.push_str(&format!(
+                "    let smelt_out_{name} = &mut {name}[smelt_turns.clone()];\n"
+            ));
+        }
+        out.push_str(&format!(
+            "    smelt_split(smelt_turns, {few}, {writes}, |smelt_turns, {parts}| {{\n"
+        ));
+        self.emit_piece(piece, slices, &sums, &stores, out)?;
+        out.push_str("    })\n    };\n");
+        let end_value = if self.counts_whole(piece)? {
+            "smelt_end"
+        } else {
+            "smelt_end as f64"
+        };
+        let mut wholes = Vec::new();
+        let mut names = Vec::new();
+        let mut stored = Vec::new();
+        for (position, sum) in sums.iter().enumerate() {
+            let name = self.local_name(*sum)?;
+            wholes.push(if self.is_float(*sum)? {
+                format!("smelt_whole_sum({name}, smelt_parts.iter().map(|part| part.{position})),")
+            } else {
+                format!("Some(smelt_parts.iter().fold({name}, |sum, part| sum.wrapping_add(part.{position}.0))),")
+            });
+            names.push(format!("Some(smelt_sum_{position}),"));
+            stored.push(format!("{name} = smelt_sum_{position}; "));
+        }
+        if sums.is_empty() {
+            out.push_str(&format!(
+                "    drop(smelt_parts);\n    {counter} = {end_value};\n"
+            ));
+        } else {
+            out.push_str(&format!(
+                "    if let ({}) = ({}) {{ {}{counter} = {end_value}; }}\n",
+                names.join(" "),
+                wholes.join(" "),
+                stored.concat(),
+            ));
+        }
+        out.push_str("    }\n");
+        Ok(())
+    }
+
+    /// What must hold of the lists that are written: each has room for every turn, and is
+    /// none of the others.
+    fn stores_apart(&self, piece: &Piece, stores: &[LocalId]) -> Result<String, EmitError> {
+        let mut asked = String::new();
+        for (position, list) in stores.iter().enumerate() {
+            let name = self.local_name(*list)?;
+            asked.push_str(&format!(" && smelt_turns.end <= {name}.len()"));
+            let others = piece
+                .reads
+                .iter()
+                .chain(stores.iter().skip(position.saturating_add(1)));
+            for other in others {
+                if !self.local_is_vec_list(*list)
+                    && !self.local_is_vec_list(*other)
+                    && self.list_item(*other) == self.list_item(*list)
+                {
+                    asked.push_str(&format!(
+                        " && !::std::rc::Rc::ptr_eq(&{name}.storage(), &{}.storage())",
+                        self.local_name(*other)?
+                    ));
+                }
+            }
+        }
+        Ok(asked)
+    }
+
+    /// Names the elements of `list` by its own name.
+    fn emit_slice(
+        &self,
+        list: LocalId,
+        is_written: bool,
+        out: &mut String,
+    ) -> Result<(), EmitError> {
+        let name = self.local_name(list)?;
+        let item = self
+            .list_item(list)
+            .ok_or_else(|| EmitError::new("internal: a slice of no list"))?;
+        let item = self.rendered_type(item)?;
+        let (borrow, by) = if is_written {
+            ("borrow_mut", "&mut ")
+        } else {
+            ("borrow", "&")
+        };
+        if self.local_is_vec_list(list) {
+            out.push_str(&format!("    let {name}: {by}[{item}] = {by}{name};\n"));
+        } else {
+            let guard = if is_written { "mut " } else { "" };
+            out.push_str(&format!(
+                "    let {guard}smelt_list_{name} = {name}.{borrow}();\n    let {name}: {by}[{item}] = {by}smelt_list_{name};\n"
+            ));
+        }
+        Ok(())
+    }
+
+    /// Writes the piece: its own variables, its turns and what it gives.
+    fn emit_piece(
+        &self,
+        piece: &Piece,
+        slices: HashSet<LocalId>,
+        sums: &[LocalId],
+        stores: &[LocalId],
+        out: &mut String,
+    ) -> Result<(), EmitError> {
+        let scope = self.declared_scope();
+        for read in piece.reads.iter().filter(|local| !slices.contains(local)) {
+            let name = self.local_name(*read)?;
+            out.push_str(&format!("    let {name} = {name};\n"));
+        }
+        for own in &piece.own {
+            let ty = self.local_declaration_type(*own, self.local_decl(*own)?.ty)?;
+            out.push_str(&format!("    let mut {}: {ty};\n", self.local_name(*own)?));
+            self.mark_local_declared(*own);
+        }
+        let mut given = String::new();
+        for sum in sums {
+            let name = self.local_name(*sum)?;
+            let ty = self.rendered_type(self.local_decl(*sum)?.ty)?;
+            let start = if self.is_float(*sum)? { "-0.0" } else { "0" };
+            out.push_str(&format!("    let mut {name}: {ty} = {start};\n"));
+            out.push_str(&format!("    let mut smelt_size_{name} = 0.0_f64;\n"));
+            given.push_str(&format!("({name}, smelt_size_{name}), "));
+        }
+        let counter = self.local_name(piece.counter)?;
+        let mut turns = "smelt_turns".to_owned();
+        let mut turn = if self.counts_whole(piece)? {
+            counter.to_string()
+        } else {
+            "smelt_turn".to_owned()
+        };
+        for list in stores {
+            let name = self.local_name(*list)?;
+            turns = format!("{turns}.zip(smelt_out_{name})");
+            turn = format!("({turn}, smelt_at_{name})");
+        }
+        out.push_str(&format!("    for {turn} in {turns} {{\n"));
+        if !self.counts_whole(piece)? {
+            out.push_str(&format!("    let {counter} = smelt_turn as f64;\n"));
+        }
+        self.piece.replace(Some(Written {
+            counter: piece.counter,
+            slices,
+            sums: sums.iter().copied().collect(),
+            stores: stores.iter().copied().collect(),
+        }));
+        let open = self
+            .flow
+            .open_loop(piece.head, None, Some(piece.after), None, out.len());
+        let written = self.emit_block_until_goto(
+            self.block(piece.turn)?,
+            piece.head,
+            RegionExit::LoopBody {
+                break_block: Some(piece.after),
+            },
+            out,
+        );
+        let _ = open.close(out);
+        self.piece.replace(None);
+        written?;
+        out.push_str(&format!("    }}\n    ({given})\n"));
+        scope.close();
+        Ok(())
+    }
+
+    /// Writes `statement` where a piece has it other than the loop. The answer is whether it did.
+    pub(super) fn emit_in_piece(
+        &self,
+        statement: &Statement,
+        out: &mut String,
+    ) -> Result<bool, EmitError> {
+        let piece = self.piece.borrow();
+        let Some(piece) = piece.as_ref() else {
+            return Ok(false);
+        };
+        match statement {
+            Statement::Assign { dest, .. } if *dest == piece.counter => Ok(true),
+            Statement::Assign {
+                dest,
+                value: Rvalue::Binary { op, lhs, rhs },
+            } if piece.sums.contains(dest) => {
+                let term = if lhs.local() == Some(*dest) { rhs } else { lhs };
+                let name = self.local_name(*dest)?;
+                let term = self.value_at_type(term, self.local_decl(*dest)?.ty)?;
+                let is_less = *op == BinOp::Sub;
+                out.push_str(&if self.is_float(*dest)? {
+                    let sign = if is_less { "-" } else { "+" };
+                    format!(
+                        "    {name} {sign}= {}; smelt_size_{name} += {}.abs();\n",
+                        term.delimited(),
+                        term.tight()
+                    )
+                } else {
+                    let add = if is_less {
+                        "wrapping_sub"
+                    } else {
+                        "wrapping_add"
+                    };
+                    format!("    {name} = {name}.{add}({});\n", term.delimited())
+                });
+                Ok(true)
+            }
+            Statement::AssignPlace {
+                place: Place::Index { base, .. },
+                value,
+            } if piece.stores.contains(base) => {
+                let item = self
+                    .list_item(*base)
+                    .ok_or_else(|| EmitError::new("internal: a store in no list"))?;
+                let text = self.rvalue_expr_for_dest(value, item)?;
+                out.push_str(&format!(
+                    "    *smelt_at_{} = {};\n",
+                    self.local_name(*base)?,
+                    text.delimited()
+                ));
+                Ok(true)
+            }
+            Statement::Assign { .. }
+            | Statement::AssignPlace { .. }
+            | Statement::DictEntryUpdate { .. }
+            | Statement::StorageLive(_) => Ok(false),
+        }
+    }
+
+    /// The type of the elements of `local`, if it is a list.
+    fn list_item(&self, local: LocalId) -> Option<TypeId> {
+        match self.mir.types.get(self.local_decl(local).ok()?.ty) {
+            Some(Type::List(item)) => Some(*item),
+            _ => None,
+        }
+    }
+
+    /// Whether the counter of `piece` is an integer in Rust.
+    fn counts_whole(&self, piece: &Piece) -> Result<bool, EmitError> {
+        Ok(!self.is_float(piece.counter)?)
+    }
+
+    /// Whether `local` is a float in Rust.
+    fn is_float(&self, local: LocalId) -> Result<bool, EmitError> {
+        let ty = self.local_decl(local)?.ty;
+        Ok(matches!(self.mir.types.get(ty), Some(Type::Float)))
+    }
+}

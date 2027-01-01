@@ -30,7 +30,7 @@ impl FunctionEmitter<'_> {
     /// Whether a list local is emitted as a plain `Vec<T>`; see
     /// [`vec_list_locals`].
     pub(super) fn local_is_vec_list(&self, local: LocalId) -> bool {
-        self.vec_list_locals.contains(&local)
+        self.vec_list_locals.contains(&local) || self.piece_has_slice(local)
     }
 
     /// The Rust type a local's declaration spells.

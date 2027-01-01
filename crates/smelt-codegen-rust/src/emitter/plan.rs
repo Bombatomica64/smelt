@@ -363,6 +363,7 @@ impl PlannedContext {
         context.body_analyses = Rc::clone(&plan.body_analyses);
         context.references = Rc::clone(&plan.references);
         context.columns = Rc::clone(&plan.columns);
+        context.splits = Rc::clone(&plan.splits);
         context.demand = context.demand.union(plan.settled_needs());
         context
             .linked_functions

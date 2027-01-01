@@ -149,6 +149,7 @@ mod runtime {
     include!("runtime/json_serde.rs");
     include!("runtime/list.rs");
     include!("runtime/columns.rs");
+    include!("runtime/split.rs");
     include!("runtime/live_view.rs");
     include!("runtime/keyed_record.rs");
     include!("runtime/variants.rs");

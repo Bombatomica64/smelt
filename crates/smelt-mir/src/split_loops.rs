@@ -15,6 +15,7 @@
 //! told to the author with the first reason found.
 
 mod folds;
+mod piece;
 mod shape;
 mod turn;
 
@@ -25,6 +26,7 @@ use smelt_hir::marks::MarkedLoop;
 use smelt_hir::{Span, Symbol};
 
 pub use folds::{Better, Fold};
+pub use piece::Piece;
 pub use shape::Counting;
 
 use crate::{BodyOwner, LocalId, Mir, MirBody};
@@ -106,6 +108,8 @@ pub enum Why {
     Waits,
     /// A variable of the module holds something else than a number or a boolean.
     GlobalValue(String),
+    /// Nothing prevents it, but such loops are not split yet.
+    NotYet,
 }
 
 impl Why {
@@ -150,6 +154,7 @@ impl Why {
             ),
             Self::Operation(name) => format!("`{name}` is not known to work on several threads"),
             Self::UnknownCall => "it calls a function that is not known here".to_owned(),
+            Self::NotYet => "such a loop cannot be split yet".to_owned(),
             Self::Waits => "it waits for something".to_owned(),
             Self::GlobalValue(name) => format!(
                 "`{name}` is a variable of the module that holds more than a number or a boolean"
@@ -229,6 +234,8 @@ pub struct SplitLoop {
     pub globals: BTreeSet<u32>,
     /// Whether a turn can end the loop, by leaving it or by throwing.
     pub can_stop: bool,
+    /// What to write a piece from, for the loops that are split already.
+    pub piece: Option<Piece>,
 }
 
 /// The answer for every loop that the program marks `@parallel`.
@@ -238,6 +245,8 @@ pub struct SplitLoops {
     pub split: Vec<SplitLoop>,
     /// The marks and loops that have no effect.
     pub refused: Vec<Refused>,
+    /// Of `split`, those that the back end cannot write yet.
+    pub unbuilt: Vec<Refused>,
 }
 
 /// Why a loop is not split, before it is known which mark asks.
@@ -287,7 +296,20 @@ impl SplitLoops {
             }
             for marked in &mark.loops {
                 match decide(mir, is_direct, marked) {
-                    Ok(found) => answer.split.extend(found),
+                    Ok(found) => {
+                        if found.iter().any(|one| one.piece.is_none()) {
+                            answer.unbuilt.push(Refused {
+                                mark: mark.at,
+                                stays: Some(Stays {
+                                    at: marked.at,
+                                    why: Why::NotYet,
+                                    callee: None,
+                                    place: None,
+                                }),
+                            });
+                        }
+                        answer.split.extend(found);
+                    }
                     Err(stop) => answer.refused.push(Refused {
                         mark: mark.at,
                         stays: Some(Stays {

@@ -19,7 +19,9 @@ pub(crate) fn decide(mir: &Mir, context: &EmitContext) -> SplitLoops {
     if mir.parallel_marks.is_empty() {
         return SplitLoops::default();
     }
-    SplitLoops::of(mir, &|record| is_direct(mir, context, record))
+    let mut found = SplitLoops::of(mir, &|record| is_direct(mir, context, record));
+    found.refused.append(&mut found.unbuilt);
+    found
 }
 
 /// Whether a record of the type `record` is stored in the variable or list that has it,

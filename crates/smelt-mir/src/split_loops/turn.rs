@@ -5,9 +5,9 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 use smelt_hir::{ListCallbackOp, Span, Symbol, Type, TypeId};
 use smelt_stdlib::{StdlibClass, typescript_stdlib_class};
 
-use super::folds;
 use super::shape::{Act, Endless, Region, Step, naturals, steps};
-use super::{Fold, Kept, Shape, SplitLoop, Stop, Why};
+use super::{Fold, Kept, Piece, Shape, SplitLoop, Stop, Why};
+use super::{folds, piece};
 use crate::columns::fields_of;
 use crate::format::op_name;
 use crate::int_bools::{declared_field, place_ty};
@@ -230,7 +230,8 @@ impl<'mir, 'ask> Reading<'mir, 'ask> {
             blocks: region.natural.blocks.clone(),
             counting,
         };
-        self.finish(body.owner, shape, folds)
+        let piece = piece::of(self.mir, region, counting, &folds);
+        self.finish(body.owner, shape, folds, piece)
     }
 
     /// Whether the method of a list that gives `result` can be split.
@@ -280,21 +281,29 @@ impl<'mir, 'ask> Reading<'mir, 'ask> {
             }
         );
         self.does.can_stop |= is_sought;
-        self.finish(body.owner, Shape::Method(result), folds)
+        self.finish(body.owner, Shape::Method(result), folds, None)
     }
 
     /// The answer, once nothing in the turn prevents it.
-    fn finish(self, owner: BodyOwner, shape: Shape, folds: Vec<Fold>) -> Result<SplitLoop, Stop> {
+    fn finish(
+        self,
+        owner: BodyOwner,
+        shape: Shape,
+        folds: Vec<Fold>,
+        piece: Option<Piece>,
+    ) -> Result<SplitLoop, Stop> {
         let can_stop = self.does.can_stop;
         if let Some((callee, at)) = self.looping.filter(|_| can_stop) {
             return Err(Stop::new(Why::LoopInCall(callee), at));
         }
+        let piece = piece.filter(|_| !can_stop && self.globals.is_empty());
         Ok(SplitLoop {
             owner,
             shape,
             folds,
             globals: self.globals,
             can_stop,
+            piece,
         })
     }
 

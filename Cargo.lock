@@ -3201,6 +3201,7 @@ dependencies = [
  "num-traits",
  "proptest",
  "rand 0.9.5",
+ "rayon",
  "regress",
  "reqwest",
  "rusqlite",

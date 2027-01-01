@@ -112,6 +112,8 @@ pub enum BackendDependency {
     Lru,
     /// `soa-rs` for a list of records stored as one array per field.
     SoaRs,
+    /// `rayon` for a loop marked `@parallel`.
+    Rayon,
     /// `ryu-js` for the text of a number: the ECMA-262 `Number::toString` and
     /// `toFixed` rules, which Rust's own float formatting does not follow. The
     /// number helper is in every generated crate, so this one is too.
@@ -239,6 +241,7 @@ impl BackendDependency {
         Self::IcuCollator,
         Self::Lru,
         Self::SoaRs,
+        Self::Rayon,
         Self::RyuJs,
     ];
 
@@ -376,6 +379,10 @@ impl BackendDependency {
             }
             Self::SoaRs => {
                 const CRATES: &[CrateRequirement] = &[CrateRequirement::plain("soa-rs", "1")];
+                CRATES
+            }
+            Self::Rayon => {
+                const CRATES: &[CrateRequirement] = &[CrateRequirement::plain("rayon", "1")];
                 CRATES
             }
             Self::RyuJs => {

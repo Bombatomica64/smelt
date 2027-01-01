@@ -512,6 +512,7 @@ impl FunctionEmitter<'_> {
             return Ok(());
         }
         visited.insert(block.id);
+        self.emit_split_step(block, out)?;
         if self.emit_nested_loop_until_goto(block, stop, exit, out, visited)? {
             return Ok(());
         }

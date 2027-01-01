@@ -44,6 +44,7 @@ impl<'mir> FunctionEmitter<'mir> {
             predeclared_locals,
             static_typeof_str_locals: typeof_str_locals::static_typeof_str_locals(mir, function),
             code_unit_locals: code_unit_locals::code_unit_locals(mir, function),
+            piece: RefCell::new(None),
             vec_list_locals: context
                 .frame_owned_lists(mir, function.id)
                 .map_or_default(|owned| {
@@ -108,6 +109,7 @@ impl<'mir> FunctionEmitter<'mir> {
             static_typeof_str_locals: HashSet::new(),
             code_unit_locals: HashMap::new(),
             vec_list_locals: HashSet::new(),
+            piece: RefCell::new(None),
             keyed_locals: HashMap::new(),
             list_body: (function.id != FuncId::SYNTHETIC)
                 .then_some(smelt_mir::BodyKey::Function(function.id)),

@@ -120,6 +120,9 @@ declare_needs! {
     /// A list of records stored as one array per field (`SmeltColumns`), recorded by the
     /// emitter when it spells one ([`EMITTED_NEEDS`]).
     Columns,
+    /// A loop marked `@parallel` that runs in pieces (`smelt_split`), recorded by the
+    /// emitter when it writes one ([`EMITTED_NEEDS`]).
+    SplitLoops,
     /// The value of a key read where the `Map` has it (`SmeltJsMap::get_ref`), recorded
     /// by the emitter when it writes one ([`EMITTED_NEEDS`]).
     MapViews,
@@ -1565,6 +1568,7 @@ pub(crate) const EMITTED_NEEDS: &[Need] = &[
     Need::PanicRoute,
     Need::ListWalks,
     Need::Columns,
+    Need::SplitLoops,
     Need::MapViews,
     Need::NumberRemainder,
     Need::SharedContainers,
@@ -3336,6 +3340,7 @@ pub(crate) fn backend_dependencies(demand: &RuntimeDemand) -> Vec<BackendDepende
         (Need::DepIndexMap, BackendDependency::IndexMap),
         (Need::PyLruCache, BackendDependency::Lru),
         (Need::Columns, BackendDependency::SoaRs),
+        (Need::SplitLoops, BackendDependency::Rayon),
     ]
     .into_iter()
     .filter_map(|(need, dependency)| demand.has(need).then_some(dependency))

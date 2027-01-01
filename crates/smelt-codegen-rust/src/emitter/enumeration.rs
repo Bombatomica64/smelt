@@ -39,7 +39,9 @@ impl FunctionEmitter<'_> {
     /// Check the header, then prove that every back edge executes the step
     /// and that no outside use observes the index or any of the replaced locals.
     fn find_enumeration(&self) -> Option<Enumeration> {
-        if !matches!(self.list_body, Some(smelt_mir::BodyKey::Function(_))) {
+        if !matches!(self.list_body, Some(smelt_mir::BodyKey::Function(_)))
+            || self.split_pieces().next().is_some()
+        {
             return None;
         }
         let entry = self.block(self.function.entry).ok()?;

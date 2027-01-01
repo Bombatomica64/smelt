@@ -238,6 +238,7 @@ impl FunctionEmitter<'_> {
         if self.emit_catch_region(block, RegionStart::Block, &Continuation::Block, out)? {
             return Ok(());
         }
+        self.emit_split_step(block, out)?;
         if let Some(plan) = self.enumeration().filter(|plan| plan.header == block.id)
             && let Some(Terminator::Switch {
                 then_block,
@@ -441,6 +442,9 @@ impl FunctionEmitter<'_> {
             return Ok(());
         }
         let _reads = self.enter_statement(statement.defs());
+        if self.emit_in_piece(statement, out)? {
+            return Ok(());
+        }
         match statement {
             Statement::Assign { dest, value } => {
                 // A member read a later erased call invokes snapshots its

@@ -545,6 +545,7 @@ fn need_of_flag(name: &str) -> Option<Need> {
         "list_length" => Need::ListLength,
         "list_walks" => Need::ListWalks,
         "columns" => Need::Columns,
+        "split_loops" => Need::SplitLoops,
         "map_views" => Need::MapViews,
         "py_list_sort" => Need::PyListSort,
         "bigint" => Need::BigInt,

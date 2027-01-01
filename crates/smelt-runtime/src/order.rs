@@ -130,6 +130,7 @@ pub const ORDER: &[Entry] = &[
     Entry::Item("use_soars"),
     Entry::Item("SmeltColumns"),
     Entry::Item("impl_values_of_SmeltColumns"),
+    Entry::Item("smelt_split"),
     Entry::Item("impl_PartialOrd_for_SmeltList"),
     Entry::Item("SmeltSlots"),
     Entry::Item("SmeltPrimSetStore"),

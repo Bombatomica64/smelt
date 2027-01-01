@@ -266,6 +266,7 @@ mod rvalue;
 #[cfg(debug_assertions)]
 mod seam_assertions;
 mod set;
+mod split_loop;
 mod sqlite;
 mod static_call_args;
 mod static_dispatch;
@@ -450,6 +451,8 @@ pub(crate) struct EmitContext {
     /// How lists of records are stored ([`crate::columns`]); all as rows until the
     /// representation plan is made.
     columns: std::rc::Rc<crate::columns::ListStorage>,
+    /// Which loops marked `@parallel` are split.
+    splits: std::rc::Rc<smelt_mir::split_loops::SplitLoops>,
     /// What each call decided, once the representation plan is made
     /// ([`call_decision`]).
     call_decisions: Option<std::rc::Rc<CallDecisions>>,
@@ -846,6 +849,7 @@ impl EmitContext {
             body_analyses: std::rc::Rc::default(),
             references: std::rc::Rc::default(),
             columns: std::rc::Rc::default(),
+            splits: std::rc::Rc::default(),
             call_decisions: None,
             absences: std::rc::Rc::default(),
             weak_receivers,
@@ -2468,6 +2472,8 @@ pub(crate) struct FunctionEmitter<'mir> {
     /// List locals emitted as a plain `Vec<T>` rather than a `SmeltList<T>`;
     /// see [`vec_list_locals`].
     vec_list_locals: HashSet<LocalId>,
+    /// The piece of a loop marked `@parallel` that is being written; see [`split_loop`].
+    piece: RefCell<Option<split_loop::Written>>,
     /// The temporaries that hold a record in place of the dictionary of its
     /// properties; see [`keyed_record::keyed_locals`].
     keyed_locals: HashMap<LocalId, TypeId>,
