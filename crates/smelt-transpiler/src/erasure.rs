@@ -40,6 +40,7 @@ use std::{
 };
 
 use serde::{Deserialize, Serialize};
+use smelt_frontend_ts::project_relative;
 use smelt_hir::{ErasureReason, ErasureRecord, ErasureSeverity};
 
 use crate::config::{ErasureLayer, ErasureLevel};
@@ -47,7 +48,7 @@ use crate::erasure_sections::ErasureSections;
 use crate::file_sections::{SourceFiles, display_relative};
 use crate::lowering::LoweredSources;
 use crate::report::{Schema, SchemaVersion, push_fmt};
-use crate::source_files::{exclusion_base, manifest_relative_path, path_matches_glob};
+use crate::source_files::path_matches_glob;
 
 /// File name of the sidecar written next to the generated crate's `src/`.
 pub(crate) const SIDECAR_FILE_NAME: &str = "smelt-erasure.json";
@@ -258,15 +259,14 @@ impl<'run> SourceIndex<'run> {
     /// a typed version's file exists only in memory, and a file may have
     /// changed since it was lowered.
     fn new(krate: &smelt_hir::Crate, sources: &'run LoweredSources, manifest_dir: &Path) -> Self {
-        let base = exclusion_base(manifest_dir);
         let files = krate
             .modules
             .iter()
             .map(|module| {
-                let relative = manifest_relative_path(Path::new(&module.source.path), &base);
+                let relative = project_relative(manifest_dir, Path::new(&module.source.path));
                 (
                     module.source.file,
-                    (relative, sources.text(module.source.file)),
+                    (PathBuf::from(relative), sources.text(module.source.file)),
                 )
             })
             .collect();

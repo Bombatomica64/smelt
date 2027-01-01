@@ -18,13 +18,13 @@ use crate::{
     CliResult,
     call_attribution_report::package_path,
     config::Config,
-    file_sections::{FileKind, display_relative},
+    file_sections::FileKind,
     lowering::{
         CheckerTypes, LoweredCrate, ManifestDiagnostic, ManifestLowering, QuietPanics, TakenSource,
     },
     package_sources::ResolvedPackage,
     report::bump,
-    source_files::{discover_source_files, exclusion_base, manifest_relative_path},
+    source_files::{discover_source_files, exclusion_base},
 };
 
 /// A stage an input can stop at.
@@ -318,6 +318,6 @@ impl Names<'_> {
     fn shown(&self, path: &str) -> String {
         let file = Path::new(path);
         package_path(file, self.packages)
-            .unwrap_or_else(|| display_relative(&manifest_relative_path(file, &self.base)))
+            .unwrap_or_else(|| smelt_frontend_ts::project_relative(&self.base, file))
     }
 }

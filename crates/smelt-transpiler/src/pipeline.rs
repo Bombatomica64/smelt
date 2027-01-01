@@ -7,6 +7,7 @@ use std::{
     process::Command as ProcessCommand,
 };
 
+use smelt_frontend_ts::project_relative;
 use smelt_hir::format_compact;
 
 use crate::type_gate::TypeErrorPolicy;
@@ -124,10 +125,14 @@ pub(crate) fn build_rust_crate_with_erasure(
     );
     let output_dir = resolve_manifest_path(manifest_dir, config.output_target());
     let crate_name = config.generated_crate_name();
+    let named_modules = modules
+        .iter()
+        .map(|(path, module)| (project_relative(manifest_dir, Path::new(path)), *module))
+        .collect::<Vec<_>>();
     let mut backend_erasures = timing::measure("rust.emit_crate", || {
         program.emit_crate_with_modules(
             &krate,
-            &modules,
+            &named_modules,
             &output_dir,
             &smelt_codegen_rust::EmitOptions::new(crate_name)
                 .with_crate_kind(crate_kind)
