@@ -17,8 +17,10 @@ const MODE: &str = "type Mode = 'fast' | 'slow';\n";
 fn program(body: &str) -> Mir {
     const PATH: &str = "src/main.ts";
     let source = format!("{MODE}{body}");
-    let facts = analyze(vec![SourceInput::new(PATH, source.as_str())])
-        .unwrap_or_else(|error| fail(error.to_string()));
+    // Lowering knows a function of the module itself by where its file is.
+    let location = std::path::absolute(PATH).unwrap_or_else(|error| fail(error.to_string()));
+    let input = SourceInput::new(PATH, source.as_str()).located_at(location.display().to_string());
+    let facts = analyze(vec![input]).unwrap_or_else(|error| fail(error.to_string()));
     let mut ctx = HirCtx::new();
     let options = FrontendOptions {
         ts_facts: Some(&facts),
