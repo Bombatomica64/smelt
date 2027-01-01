@@ -174,7 +174,10 @@ console.log(root.children.length);
         source.contains("impl SmeltCcTrace for TreeNodeInner"),
         "{source}"
     );
-    assert!(source.contains("TreeNode(smelt_cc_new(TreeNodeShared {"), "{source}");
+    assert!(
+        source.contains("TreeNode(smelt_cc_new(TreeNodeShared {"),
+        "{source}"
+    );
     assert!(source.contains("smelt_slot: SmeltCcSlot,"), "{source}");
     assert!(!source.contains("impl Drop for TreeNode"), "{source}");
 }

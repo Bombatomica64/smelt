@@ -366,7 +366,9 @@ impl TypeGraph {
             match node {
                 Node::Ty(ty) => match mir.types.get(ty) {
                     Some(Type::Optional(inner, _)) => vec![Edge::early(Node::Ty(*inner))],
-                    Some(Type::List(inner) | Type::Set(inner)) => vec![Edge::late(Node::Ty(*inner))],
+                    Some(Type::List(inner) | Type::Set(inner)) => {
+                        vec![Edge::late(Node::Ty(*inner))]
+                    }
                     Some(Type::JsMap(key, value)) => {
                         vec![Edge::late(Node::Ty(*key)), Edge::late(Node::Ty(*value))]
                     }
@@ -501,7 +503,10 @@ fn traced_components(edges: &[TypeEdge]) -> Option<HashSet<usize>> {
 /// values needs one such value.
 fn is_mutable(mir: &Mir, node: Node) -> bool {
     match node {
-        Node::Ty(ty) => matches!(mir.types.get(ty), Some(Type::List(_) | Type::Set(_) | Type::JsMap(..))),
+        Node::Ty(ty) => matches!(
+            mir.types.get(ty),
+            Some(Type::List(_) | Type::Set(_) | Type::JsMap(..))
+        ),
         Node::Record(_) | Node::Cell(_) | Node::Erased => true,
         Node::Function => false,
     }

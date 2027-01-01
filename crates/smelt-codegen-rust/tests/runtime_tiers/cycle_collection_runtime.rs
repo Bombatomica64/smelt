@@ -642,11 +642,7 @@ fn generated_programs_collect_what_leads_back_to_its_container() {
 #[test]
 #[ignore = "slow: emits and runs a generated test crate; run in CI via --ignored"]
 fn generated_programs_collect_objects_that_exchanged_their_content() {
-    run_fixture(
-        SWAPPED,
-        "cycle_swapped_runtime",
-        &probe_of(SWAPPED_ROWS),
-    );
+    run_fixture(SWAPPED, "cycle_swapped_runtime", &probe_of(SWAPPED_ROWS));
 }
 
 #[test]
