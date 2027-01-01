@@ -28,8 +28,8 @@ pub(super) fn has_key_text(mir: &Mir, context: &EmitContext, ty: TypeId) -> bool
 
 /// `impl SmeltPyRepr` for the types of the functions that are in keys.
 pub(crate) fn emit_key_texts(mir: &Mir, context: &EmitContext) -> Result<String, EmitError> {
-    let functions = context.keyed.types.iter().copied();
-    let functions = functions.filter(|ty| has_key_text(mir, context, *ty));
+    let keyed = context.keyed.types.iter().copied();
+    let functions = keyed.filter(|ty| has_key_text(mir, context, *ty));
     let Some(host) = mir.functions.first() else {
         return Ok(String::new());
     };
@@ -41,12 +41,11 @@ pub(crate) fn emit_key_texts(mir: &Mir, context: &EmitContext) -> Result<String,
         let target = emitter.rust_type(function, false, &TypeSubstitution::erased())?;
         targets.insert(target.into_string());
     }
-    Ok(targets
-        .iter()
-        .map(|target| {
-            format!(
-                "impl SmeltPyRepr for {target} {{\n    fn py_repr(&self) -> String {{ format!(\"<function at {{:#x}}>\", smelt_canonical_function_identity(self).key()) }}\n}}\n"
-            )
-        })
-        .collect())
+    let mut texts = String::new();
+    for target in &targets {
+        texts.push_str(&format!(
+            "impl SmeltPyRepr for {target} {{\n    fn py_repr(&self) -> String {{ format!(\"<function at {{:#x}}>\", smelt_canonical_function_identity(self).key()) }}\n}}\n"
+        ));
+    }
+    Ok(texts)
 }

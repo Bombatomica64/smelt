@@ -210,11 +210,14 @@ impl FunctionEmitter<'_> {
     /// the items of a sequence, the values of a mapping.
     pub(super) fn compared_collection_item(&self, ty: TypeId) -> Option<TypeId> {
         let (class, args) = self.py_collection_class(ty).ok()?;
-        match class {
-            StdlibClass::PyDeque | StdlibClass::PyTuple => args.first().copied(),
-            StdlibClass::PyDefaultDict | StdlibClass::PyOrderedDict => args.get(1).copied(),
-            _ => None,
+        if matches!(class, StdlibClass::PyDeque | StdlibClass::PyTuple) {
+            return args.first().copied();
         }
+        let is_mapping = matches!(
+            class,
+            StdlibClass::PyDefaultDict | StdlibClass::PyOrderedDict
+        );
+        args.get(1).copied().filter(|_| is_mapping)
     }
 
     /// `receiver.method(other)`, a method that compares items of type `item`,
@@ -229,15 +232,15 @@ impl FunctionEmitter<'_> {
         let Some(test) = self.item_test(item, &left, &right)? else {
             return Ok(None);
         };
-        let other = self.operand_borrow_expr(other)?.looked_at();
-        let (other, name) = (other.delimited(), method.rust_name());
+        let compared = self.operand_borrow_expr(other)?.looked_at();
+        let (with, name) = (compared.delimited(), method.rust_name());
         Ok(Some(if method == PyCollectionMethod::Equals {
             receiver.postfix(format!(
-                ".{name}_by({other}, |smelt_item, smelt_other| {test})"
+                ".{name}_by({with}, |smelt_item, smelt_other| {test})"
             ))
         } else {
             RustExpr::atom(format!(
-                "{{ let smelt_other = {other}; {}.{name}_by(|smelt_item| {test}) }}",
+                "{{ let smelt_other = {with}; {}.{name}_by(|smelt_item| {test}) }}",
                 receiver.tight()
             ))
         }))

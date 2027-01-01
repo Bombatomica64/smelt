@@ -65,10 +65,14 @@ pub(crate) fn keyed(mir: &Mir) -> Keyed {
         .types
         .all()
         .iter()
-        .filter_map(|ty| match ty {
-            Type::Dict(key, _) | Type::Set(key) => Some(*key),
-            Type::Class { name, args } => crate::map_key_params::python_key(mir, *name, args),
-            _ => None,
+        .filter_map(|ty| {
+            if let Type::Dict(key, _) | Type::Set(key) = ty {
+                return Some(*key);
+            }
+            let Type::Class { name, args } = ty else {
+                return None;
+            };
+            crate::map_key_params::python_key(mir, *name, args)
         })
         .chain(crate::emitter::map_key_bounds::plan(mir).arguments)
         .collect();

@@ -35,7 +35,7 @@ impl KeyBounds {
                 matches!(
                     mir.types.get(local.ty),
                     Some(Type::Dict(key, _))
-                        if matches!(mir.types.get(*key), Some(Type::TypeParam { name: key }) if key == name)
+                        if matches!(mir.types.get(*key), Some(Type::TypeParam { name: param }) if param == name)
                 )
             })
         };
@@ -90,12 +90,14 @@ pub(crate) fn plan(mir: &Mir) -> KeyBounds {
 /// finds its keys.
 fn made_map_key(mir: &Mir, function: &MirFunction, ty: TypeId) -> Option<TypeId> {
     let is_python = function.language == Language::Python;
-    match mir.types.get(ty)? {
-        Type::JsMap(key, _) => Some(*key),
-        Type::Dict(key, _) | Type::Set(key) if is_python => Some(*key),
-        Type::Class { name, args } => crate::map_key_params::python_key(mir, *name, args),
-        _ => None,
+    let made = mir.types.get(ty)?;
+    if let Type::Class { name, args } = made {
+        return crate::map_key_params::python_key(mir, *name, args);
     }
+    let (Type::JsMap(key, _) | Type::Dict(key, _) | Type::Set(key)) = made else {
+        return None;
+    };
+    (is_python || matches!(made, Type::JsMap(..))).then_some(*key)
 }
 
 /// The type parameters by which a parameter of the function keys a map:
