@@ -287,8 +287,7 @@ impl LoweringCtx<'_> {
                 // own value, and not a lookup that can miss.
                 let names_a_field = self
                     .krate
-                    .keyed_record_reads
-                    .contains(&(self.hir_expr(*receiver)?.ty, expr.ty));
+                    .reads_a_named_field(self.hir_expr(*receiver)?.ty, expr.ty);
                 let optional = matches!(self.krate.types.get(expr.ty), Some(Type::Optional(..)));
                 let required = self.body.required_elements.contains_key(&expr_id.0);
                 if !names_a_field && optional && !required {
@@ -1404,7 +1403,11 @@ impl LoweringCtx<'_> {
 
     /// The getter that a read of `field` on an instance of `class` runs, its own
     /// or an inherited one.
-    fn getter_of_class(&self, class: Symbol, field: Symbol) -> Option<smelt_hir::ItemId> {
+    pub(super) fn getter_of_class(
+        &self,
+        class: Symbol,
+        field: Symbol,
+    ) -> Option<smelt_hir::ItemId> {
         for class_name in self.class_mro(class) {
             let class_item = self.krate.items.iter().find_map(|item| {
                 if let smelt_hir::Item::Class(class_item) = item
@@ -1811,10 +1814,7 @@ impl LoweringCtx<'_> {
             return Ok(None);
         };
         let receiver_ty = self.hir_expr(receiver)?.ty;
-        let names_a_field = self
-            .krate
-            .keyed_record_reads
-            .contains(&(receiver_ty, element.ty));
+        let names_a_field = self.krate.reads_a_named_field(receiver_ty, element.ty);
         let is_held = self.volatile_locals.is_early_read(self.body.id, selected);
         if names_a_field || !is_held && self.fallback_can_run_early(selected, fallback)? {
             return Ok(None);

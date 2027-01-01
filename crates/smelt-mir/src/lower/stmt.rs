@@ -553,11 +553,16 @@ impl LoweringCtx<'_> {
             })
         };
         let place = self.checked_list_store(written, target_span)?;
+        let after = self.store_by_accessor(&place, &stored, target_span)?;
         if !self.store_keyed_entry(&place, &stored, target_span)? {
             self.block_mut()?.statements.push(Statement::AssignPlace {
                 place: place.clone(),
                 value: stored,
             });
+        }
+        if let Some(after) = after {
+            self.terminate(Terminator::Goto(after))?;
+            self.switch_to(after);
         }
         // A projected receiver (`a.b[i] = v`) was copied into a
         // temporary to root the place; commit it back or the write is

@@ -31,7 +31,7 @@
 use std::collections::hash_map::Entry;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
-use smelt_hir::literal_texts::TextUnion;
+use smelt_hir::literal_texts::{LiteralTexts, TextUnion};
 use smelt_hir::{Type, TypeId, TypeInterner};
 
 mod settle;
@@ -136,6 +136,42 @@ impl LiteralVariants {
     }
 }
 
+/// What each place of a program holds, to ask of one whether it holds only some texts.
+pub(crate) struct NotedPlaces<'mir> {
+    /// The places.
+    definitions: Definitions<'mir>,
+    /// The texts in each.
+    held: HashMap<PlaceId, Held<'mir>>,
+}
+
+impl<'mir> NotedPlaces<'mir> {
+    /// Those of `mir`.
+    pub(crate) fn of(mir: &'mir Mir) -> Self {
+        let definitions = Definitions::of(mir, Follow::Whole);
+        let held = held_texts(&definitions);
+        Self { definitions, held }
+    }
+
+    /// Whether every text in `slot` is one that `noted` has where the text is.
+    pub(crate) fn holds_only(&self, slot: Slot, noted: &LiteralTexts) -> bool {
+        let known = self.definitions.places.graph.known(slot);
+        known.is_some_and(|place| self.place_holds_only(place, noted))
+    }
+
+    /// See [`Self::holds_only`].
+    fn place_holds_only(&self, place: PlaceId, noted: &LiteralTexts) -> bool {
+        let graph = &self.definitions.places.graph;
+        let own = noted.own.as_ref().is_none_or(|union| {
+            let texts: Texts<'_> = union.texts().iter().map(String::as_str).collect();
+            holds_only(&self.held, graph.root(place), &texts)
+        });
+        own && noted.inside.iter().all(|(position, part)| {
+            let inside = graph.known_part(place, *position);
+            inside.is_some_and(|own| self.place_holds_only(own, part))
+        })
+    }
+}
+
 /// The texts of a union.
 type Texts<'mir> = Vec<&'mir str>;
 
@@ -155,7 +191,7 @@ fn declared_unions<'mir>(definitions: &Definitions<'mir>) -> HashMap<PlaceId, Te
 /// The name of each union that an alias names.
 fn union_names(mir: &Mir) -> BTreeMap<Vec<&str>, &str> {
     let mut names = BTreeMap::new();
-    let mut open: Vec<_> = mir.literal_texts.iter().map(|(_, noted)| noted).collect();
+    let mut open: Vec<_> = mir.literal_texts.iter().map(|noted| &noted.texts).collect();
     open.extend(mir.literal_answers.values());
     while let Some(noted) = open.pop() {
         open.extend(noted.inside.iter().map(|(_, inside)| inside));
