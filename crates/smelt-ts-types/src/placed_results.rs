@@ -45,8 +45,9 @@ type Uses = HashMap<P<Node>, Vec<P<Node>>>;
 /// By path, then by the span of a function or of its name: the result type of the place.
 pub(crate) type PlacedResults = HashMap<String, FileTypes>;
 
-/// The result types of the functions in `files` without a written one, where every place that expects a type of a function's answer expects the
-/// same and it declares the properties of that answer, in the same order.
+/// The result types of the functions in `files` without a written one, where every place
+/// that expects a type of a function's answer expects the same and it declares the
+/// properties of that answer, in the same order.
 pub(crate) fn placed_results(
     converter: &mut Converter<'_>,
     files: &[ProgramFile<'_>],
@@ -54,54 +55,50 @@ pub(crate) fn placed_results(
     let mut functions = Vec::new();
     let mut constants = HashSet::new();
     let mut names = HashSet::new();
+    let mut reads = Vec::new();
     for file in files {
-        each_node(file.source, |node| {
+        let mut work = vec![file.source.as_node()];
+        while let Some(node) = work.pop() {
             if is_unwritten_function(node) {
-                let keys: Vec<_> = [Some(node), node.name()]
-                    .into_iter()
-                    .flatten()
-                    .filter_map(|at| span_key(file.source.text(), at))
-                    .collect();
-                functions.push((node, file.path, keys));
+                functions.push((node, file));
             }
             if let Some(name) = unwritten_name(node) {
                 constants.insert(node);
                 names.insert(name.text());
             }
-        });
+            if node.kind() == Kind::Identifier {
+                reads.push(node);
+            }
+            push_children_in_order(node, &mut work);
+        }
     }
     let mut uses = Uses::new();
-    for file in files {
-        each_node(file.source, |node| {
-            if node.kind() == Kind::Identifier
-                && names.contains(node.text())
-                && ast::is_expression_node(node)
-                && let Some(declared) = declaration(converter, node)
-                && constants.contains(&declared)
-            {
-                uses.entry(declared).or_default().push(node);
-            }
-        });
+    for name in reads {
+        if names.contains(name.text())
+            && ast::is_expression_node(name)
+            && let Some(declared) = declaration(converter, name)
+            && constants.contains(&declared)
+        {
+            uses.entry(declared).or_default().push(name);
+        }
     }
     let mut places = Places { converter, uses };
     let mut found = PlacedResults::new();
-    for (function, path, keys) in functions {
+    for (function, file) in functions {
         if let Some(result) = places.result_of(function) {
             let id = places.converter.convert_root(result);
-            let of_file = found.entry(path.to_owned()).or_default();
-            of_file.extend(keys.into_iter().map(|key| (key, id)));
+            let spans = [Some(function), function.name()];
+            let keys = spans
+                .into_iter()
+                .flatten()
+                .filter_map(|at| span_key(file.source.text(), at));
+            found
+                .entry(file.path.to_owned())
+                .or_default()
+                .extend(keys.map(|key| (key, id)));
         }
     }
     found
-}
-
-/// Calls `visit` with every node of `file`, in source order.
-fn each_node(file: P<SourceFile>, mut visit: impl FnMut(P<Node>)) {
-    let mut work = vec![file.as_node()];
-    while let Some(node) = work.pop() {
-        visit(node);
-        push_children_in_order(node, &mut work);
-    }
 }
 
 /// Whether `node` is a function with a body that writes no type for what it answers and

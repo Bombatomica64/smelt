@@ -1,0 +1,17 @@
+{
+  "_format": "docs/antt-proofs.md, 'Shared cases'",
+  "cases": [
+    {"name": "spread_then_key", "parts": [["a", "b"], "t"], "order": ["a", "b", "t"]},
+    {"name": "key_then_spread", "parts": ["t", ["a", "b"]], "order": ["t", "a", "b"]},
+    {"name": "written_again", "parts": [["a", "b"], "b", "c", "a"], "order": ["a", "b", "c"]},
+    {"name": "may_be_absent", "parts": [["a", "b?"], "t"], "order": ["a", "b?", "t"]},
+    {"name": "absent_then_written", "parts": [["b?", "a"], "b"], "order": null},
+    {"name": "absent_twice", "parts": [["b?", "a"], ["b?"]], "order": null},
+    {"name": "written_then_absent", "parts": ["b", ["a", "b?"]], "order": ["b", "a"]},
+    {"name": "unknown_source", "parts": ["a", "...", "t"], "order": null},
+    {"name": "unknown_source_first", "parts": ["...", "t"], "order": null},
+    {"name": "number_in_a_spread", "parts": ["b", ["1"]], "order": null},
+    {"name": "number_after_a_spread", "parts": [["b"], "10"], "order": null},
+    {"name": "absent_number", "parts": ["b", ["2?"]], "order": null}
+  ]
+}

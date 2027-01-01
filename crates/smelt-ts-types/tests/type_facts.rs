@@ -1938,26 +1938,85 @@ fn keys_of(declared: &str, literal: &str) -> Result<String, String> {
     Ok(format!("{}{vary}", names.collect::<Vec<_>>().join(",")))
 }
 
-/// An object made with a spread has its keys in the order they are first written, which
-/// only the run knows where a key written again may be missing until then.
+/// Which keys a spread writes, by the type of its source. `?` stands for an order that
+/// varies.
 #[test]
 fn a_spread_literal_lists_its_keys_as_written() -> Result<(), String> {
-    let declared = "interface P { id: string; n: number; o?: string }
-declare const p: P; declare const ab: { a: number; b: number }; declare const c: { c: number };
-declare const maybe: { b: number } | undefined; declare const either: { a: 1 } | { b: 1 };";
+    let declared =
+        "interface A { a: number } interface B { b: string } interface Late { o?: string }
+interface Sub extends B { s: number }
+class Base { x = 1; run(): number { return 1; } get twice(): number { return 2; } }
+class Derived extends Base { y = 2; private hidden = 3; }
+declare const ab: A & B; declare const ao: A & Late & B; declare const sub: Sub;
+declare const made: Derived; declare const name: string; declare const maybe: B | undefined;
+declare const either: A | B; declare const loose: object; declare const whatever: any;
+declare const counts: Record<string, number>; declare const list: number[];
+declare const both: A & Record<string, number>; declare const empty: '';";
     for (literal, keys) in [
-        ("{ a: 1, b: 2 }", "a,b"),
         ("{ ...ab, t: 1 }", "a,b,t"),
-        ("{ t: 1, ...ab }", "t,a,b"),
-        ("{ ...c, ...ab }", "c,a,b"),
-        ("{ ...ab, b: 3, c: 1, a: 4 }", "a,b,c"),
-        ("{ ...p, t: 1, n: 2 }", "id,n,o,t"),
-        ("{ ...p, o: 'set' }", "id,n,o?"),
-        ("{ o: 'set', ...p }", "o,id,n"),
-        ("{ a: 1, ...maybe }", "a,b"),
-        ("{ ...maybe, a: 1, b: 2 }", "b,a?"),
+        ("{ ...ao, o: 'set' }", "a,o,b?"),
+        ("{ ...sub, t: 1 }", "b,s,t"),
+        ("{ ...made, t: 1 }", "x,y,t"),
+        ("{ ...made, run: 1, twice: 2 }", "x,y,run,twice"),
+        ("{ ...(name && { name }), t: 1 }", "name,t"),
+        ("{ ...(name && { name }), t: 1, name }", "name,t?"),
+        ("{ ...empty, t: 1 }", "t"),
+        ("{ ...maybe, t: 1 }", "b,t"),
+        ("{ ...either, t: 1 }", "t?"),
+        ("{ ...loose, t: 1 }", "t?"),
+        ("{ ...counts, t: 1 }", "t?"),
+        ("{ ...both, t: 1 }", "a,t?"),
+        ("{ ...list, t: 1 }", "t?"),
+        ("{ b: 1, 2: 'two' }", "b,2?"),
     ] {
         assert_eq!(keys_of(declared, literal)?, keys, "{literal}");
+    }
+    Ok(())
+}
+
+/// The shared cases of `proofs/cases/key_orders.json`, which `AnTT` runs on its model:
+/// each as a literal whose spreads have a source with those keys.
+#[test]
+fn the_keys_of_a_literal_are_in_the_order_of_the_proof() -> CaseResult {
+    let cases: serde_json::Value = serde_json::from_str(include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../proofs/cases/key_orders.json"
+    )))?;
+    let list = cases["cases"].as_array().ok_or("no cases")?;
+    assert!(!list.is_empty(), "no cases");
+    for case in list {
+        let mut declared = String::new();
+        let mut parts = Vec::new();
+        for part in case["parts"].as_array().ok_or("no parts")? {
+            let source = format!("source{}", parts.len());
+            if let Some(keys) = part.as_array() {
+                write!(declared, "declare const {source}: {{ ")?;
+                for key in keys.iter().filter_map(serde_json::Value::as_str) {
+                    let name = key.trim_end_matches('?');
+                    let absent = if name == key { "" } else { "?" };
+                    write!(declared, "'{name}'{absent}: number; ")?;
+                }
+                writeln!(declared, "}};")?;
+                parts.push(format!("...{source}"));
+            } else if part == "..." {
+                writeln!(declared, "declare const {source}: object;")?;
+                parts.push(format!("...{source}"));
+            } else {
+                parts.push(format!("'{}': 1", part.as_str().ok_or("no key")?));
+            }
+        }
+        let literal = format!("{{ {} }}", parts.join(", "));
+        let source = format!("{declared}const made = {literal};\n");
+        let facts = facts(&source)?;
+        let TsTypeKind::Object(object) = &type_of(&facts, &source, &literal, 0)?.kind else {
+            return Err(format!("`{literal}` is not an object").into());
+        };
+        let order = (!object.keys_vary).then(|| {
+            let keys = object.properties.iter();
+            keys.map(|key| format!("{}{}", key.name, if key.optional { "?" } else { "" }))
+                .collect::<Vec<_>>()
+        });
+        assert_eq!(serde_json::json!(order), case["order"], "{}", case["name"]);
     }
     Ok(())
 }

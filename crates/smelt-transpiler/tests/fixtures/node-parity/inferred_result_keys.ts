@@ -5,3 +5,8 @@ import "./writes.ts";
 import "./absent.ts";
 import "./spreads.ts";
 import "./wider.ts";
+import "./intersections.ts";
+import "./parameters.ts";
+import "./numbers.ts";
+import "./inherited.ts";
+import "./signatures.ts";

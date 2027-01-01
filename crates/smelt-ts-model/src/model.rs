@@ -209,7 +209,8 @@ pub struct TsObjectType {
     /// Properties in declaration order; those of an object literal in the order its
     /// value has them.
     pub properties: Vec<TsProperty>,
-    /// Whether only the run knows that order (`{ ...a, k: 1 }` where `a` may have `k`).
+    /// Whether a value may have them in another order (`{ ...a, k: 1 }` where `a` may
+    /// have `k`, or a key that is a number).
     pub keys_vary: bool,
     /// Call signatures.
     pub call_signatures: Vec<TsSignature>,

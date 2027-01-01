@@ -25,6 +25,8 @@
 //! - an object it answers has its keys in another order than the type (`{ a, b }` in one
 //!   return and `{ b, a }` in the other are one type), or in an order only the run
 //!   knows ([`answers`]): a struct lists its keys in one order;
+//! - a record stands beside a value of a declared type with its properties: to hold both,
+//!   one of the two would be copied;
 //! - a part has no name here (see `checker_types`), or the checker cut it off.
 //!
 //! What is done to the object afterwards does not matter to the rule: a key that the
@@ -35,6 +37,7 @@ mod answers;
 
 use oxc::ast::ast::Function;
 use smelt_hir::{Type, TypeId};
+use smelt_ts_model::model::TsSymbolRef;
 use smelt_ts_model::{TsTypeFacts, TsTypeId, TsTypeKind};
 
 use super::ModuleBuilder;
@@ -120,10 +123,7 @@ fn holds_record(facts: &TsTypeFacts, id: TsTypeId, depth: usize) -> bool {
                 && object.construct_signatures.is_empty()
                 && object.index_signatures.is_empty();
         }
-        TsTypeKind::Named { symbol, .. } => symbol
-            .declaration
-            .as_ref()
-            .is_some_and(|declaration| is_lib_file(&declaration.file)),
+        TsTypeKind::Named { symbol, .. } => is_of_library(symbol),
         TsTypeKind::Union { .. } | TsTypeKind::Array { .. } | TsTypeKind::Tuple { .. } => true,
         _ => false,
     };
@@ -131,6 +131,14 @@ fn holds_record(facts: &TsTypeFacts, id: TsTypeId, depth: usize) -> bool {
         && checker_type_children(facts, id)
             .into_iter()
             .any(|part| holds_record(facts, part, depth + 1))
+}
+
+/// Whether the library declares `symbol`.
+fn is_of_library(symbol: &TsSymbolRef) -> bool {
+    symbol
+        .declaration
+        .as_ref()
+        .is_some_and(|declaration| is_lib_file(&declaration.file))
 }
 
 /// Whether every record in the checker type `id` has one set of keys, in one order.

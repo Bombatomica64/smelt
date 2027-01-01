@@ -34,6 +34,7 @@ on:
       - 'crates/smelt-codegen-rust/src/untyped_names/**'
       - 'crates/smelt-codegen-rust/src/emitter/slot_function_names.rs'
       - 'crates/smelt-ts-types/src/shared_tuples.rs'
+      - 'crates/smelt-ts-types/src/key_order.rs'
       - 'crates/smelt-hir/src/type_tests.rs'
       - 'crates/smelt-hir/src/instances.rs'
       - 'crates/smelt-hir/src/instances/**'

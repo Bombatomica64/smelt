@@ -28,6 +28,7 @@ pub mod Installed
 pub mod Int32
 pub mod Integers
 pub mod Interval
+pub mod KeyOrder
 pub mod Keys
 pub mod Loan
 pub mod MissingAnswers

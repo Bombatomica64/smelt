@@ -31,6 +31,18 @@ true h!
 true
 w true
 [{"s":{"p":8,"q":"q1"},"n":1},{"s":{"p":2,"q":"q2"},"n":2}] q1
+{"a":2,"b":"two"} {"b":"b","a":1} true
+{"a":3,"b":"x"} {"b":"b","a":1} true
+[{"all":[{"b":"b","a":1},{"a":1,"b":"new"}],"n":1}] true
+50
+{"id":"q","n":1,"o":"set"} {"id":"x","o":"y","n":2}
+{"id":"x","o":"y","n":2} {"id":"q","n":1,"o":"set"}
+[{"row":{"a":1,"b":"x"},"n":1},{"row":null,"n":2}]
+9 true true false
+changed true
+11 true 1 [{"a":11,"b":"one"},{"a":12,"b":"new"}]
+5 true 1
+20 true
 { value: 'p', n: 1 }
 [{"n":1,"value":"order"}] [ { n: 1, value: 'order' } ]
 [ { value: 'l', n: 'text' }, { value: 'l', n: 2 } ] true

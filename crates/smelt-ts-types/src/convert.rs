@@ -543,13 +543,12 @@ impl<'checker> Converter<'checker> {
     fn properties(&mut self, ty: P<Type>) -> (Vec<TsProperty>, bool) {
         let symbols = self.checker.get_properties_of_type_exported(ty);
         let written = written_order(self.checker, ty, symbols);
-        let keys_vary = written.as_ref().is_some_and(|order| order.vary);
         let properties = written
-            .map_or_else(|| symbols.to_vec(), |order| order.properties)
+            .properties
             .into_iter()
             .map(|symbol| self.property(symbol))
             .collect();
-        (properties, keys_vary)
+        (properties, written.vary)
     }
 
     /// One property: its type and modifiers.

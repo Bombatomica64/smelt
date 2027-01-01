@@ -22,13 +22,10 @@ use oxc::span::{GetSpan, Span};
 use oxc::syntax::scope::ScopeFlags;
 use smelt_ts_model::{TsTypeFacts, TsTypeId, TsTypeKind};
 
+use super::{MAX_DEPTH, holds_record, is_of_library};
 use crate::context::ModuleKey;
-use crate::declared_types::is_lib_file;
 use crate::lowering::absent_reads::ProgramModule;
 use crate::lowering::peel::{Wrappers, peel};
-
-/// How deep a walk over a checker type goes.
-const MAX_DEPTH: usize = 12;
 
 /// A value a function answers, or a part of one.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -39,7 +36,7 @@ enum Answer {
     List(Vec<Self>),
     /// Any other value, which its checker type describes.
     Value((u32, u32)),
-    /// A literal whose keys the source does not say, or not their order.
+    /// A literal whose keys the source does not say.
     Open,
 }
 
@@ -173,7 +170,6 @@ fn answers(expression: &Expression<'_>, out: &mut Vec<Answer>) {
                     .key
                     .static_name()
                     .and_then(StaticPropertyName::into_cow_str)
-                    .filter(|name| !is_index(name))
                 else {
                     out.push(Answer::Open);
                     return;
@@ -203,11 +199,6 @@ const fn ends(span: Span) -> (u32, u32) {
     (span.start, span.end)
 }
 
-/// Whether JavaScript lists the key `name` before the others, in order of its number.
-fn is_index(name: &str) -> bool {
-    name.bytes().all(|byte| byte.is_ascii_digit())
-}
-
 /// The comparison of answers with a type, over the facts of one module.
 struct Order<'facts> {
     /// The checker's types.
@@ -229,16 +220,10 @@ impl Order<'_> {
                 symbol,
                 type_arguments,
                 ..
-            }) if symbol
-                .declaration
-                .as_ref()
-                .is_some_and(|declaration| is_lib_file(&declaration.file)) =>
-            {
-                match type_arguments.as_slice() {
-                    [held] => *held,
-                    _ => id,
-                }
-            }
+            }) if is_of_library(symbol) => match type_arguments.as_slice() {
+                [held] => *held,
+                _ => id,
+            },
             _ => id,
         }
     }
@@ -276,17 +261,20 @@ impl Order<'_> {
     /// Whether the objects in `answer` have their keys in the order of `ty`.
     fn holds(&self, answer: &Answer, ty: TsTypeId, depth: usize) -> bool {
         match answer {
-            Answer::Open => self.keys(ty).is_none(),
-            Answer::List(items) => self
-                .item(ty)
-                .is_none_or(|item| items.iter().all(|value| self.holds(value, item, depth + 1))),
+            Answer::Open => self.takes_any(ty),
+            Answer::List(items) => self.item(ty).map_or_else(
+                || !holds_record(self.facts, ty, 0),
+                |item| items.iter().all(|value| self.holds(value, item, depth + 1)),
+            ),
             Answer::Value((start, end)) => self
                 .facts
                 .type_id_at(self.path, *start, *end)
                 .is_some_and(|given| self.same(self.held(given), ty, depth)),
             Answer::Record((start, end), values) => {
+                // A literal beside a value of a declared type has that type for the
+                // checker, and the order of its own keys.
                 let Some(keys) = self.keys(ty) else {
-                    return true;
+                    return self.takes_any(ty);
                 };
                 let written = self
                     .facts
@@ -305,7 +293,13 @@ impl Order<'_> {
         }
     }
 
-    /// Whether the objects of the type `given` have their keys in the order of `ty`.
+    /// Whether the type `id` says nothing of its values, which keep their own.
+    fn takes_any(&self, id: TsTypeId) -> bool {
+        matches!(self.kind(id), Some(TsTypeKind::Any | TsTypeKind::Unknown))
+    }
+
+    /// Whether the objects of the type `given` have their keys in the order of `ty`, and
+    /// are the same objects there: one of a declared type is no value of a record.
     fn same(&self, given: TsTypeId, ty: TsTypeId, depth: usize) -> bool {
         if given == ty {
             return true;
@@ -322,9 +316,36 @@ impl Order<'_> {
                         name == key && self.same(*held, *wanted, depth + 1)
                     });
         }
-        match (self.item(given), self.item(ty)) {
-            (Some(held), Some(item)) => self.same(held, item, depth + 1),
-            _ => true,
+        if let (Some(held), Some(item)) = (self.item(given), self.item(ty)) {
+            return self.same(held, item, depth + 1);
+        }
+        let hold_records = holds_record(self.facts, given, 0) || holds_record(self.facts, ty, 0);
+        !hold_records || self.is_no_object(given)
+    }
+
+    /// Whether no value of the type `id` is an object.
+    fn is_no_object(&self, id: TsTypeId) -> bool {
+        match self.kind(id) {
+            Some(TsTypeKind::Union { members, .. }) => {
+                members.iter().all(|member| self.is_no_object(*member))
+            }
+            Some(kind) => matches!(
+                kind,
+                TsTypeKind::Undefined
+                    | TsTypeKind::Null
+                    | TsTypeKind::Void
+                    | TsTypeKind::Never
+                    | TsTypeKind::String
+                    | TsTypeKind::Number
+                    | TsTypeKind::Boolean
+                    | TsTypeKind::BigInt
+                    | TsTypeKind::StringLiteral(_)
+                    | TsTypeKind::NumberLiteral(_)
+                    | TsTypeKind::BooleanLiteral(_)
+                    | TsTypeKind::BigIntLiteral(_)
+                    | TsTypeKind::EnumMember { .. }
+            ),
+            None => false,
         }
     }
 }

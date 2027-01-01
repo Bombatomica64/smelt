@@ -46,6 +46,12 @@ smelt_clone_by_value!(i32);
 impl<T: SmeltStructuredClone> SmeltStructuredClone for Option<T> {
     fn smelt_clone_in(&self, memo: &mut SmeltCloneMemo) -> Result<Self, SmeltDataCloneError> { self.as_ref().map(|value| value.smelt_clone_in(memo)).transpose() }
 }
+// @smelt:if accessors
+//~ The copy of a property with a getter holds the value it gives.
+impl<T: SmeltStructuredClone + Clone> SmeltStructuredClone for SmeltAccessor<T> {
+    fn smelt_clone_in(&self, memo: &mut SmeltCloneMemo) -> Result<Self, SmeltDataCloneError> { let copy = self.get().smelt_clone_in(memo)?; Ok(if matches!(self, Self::Absent(_)) { Self::Absent(copy) } else { Self::Value(copy) }) }
+}
+// @smelt:end
 //~ A function is not serializable: `DataCloneError`.
 impl<F: ?Sized> SmeltStructuredClone for ::std::rc::Rc<F> {
     fn smelt_clone_in(&self, _memo: &mut SmeltCloneMemo) -> Result<Self, SmeltDataCloneError> { Err(SmeltDataCloneError("function could not be cloned.".to_owned())) }
