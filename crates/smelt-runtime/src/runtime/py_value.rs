@@ -1803,6 +1803,15 @@ impl SmeltFromUnknown for SmeltPyValue {
 }
 
 //~ A JavaScript object in a Python slot is itself.
+/// The Python text of a value no Python type has: that of a function names it one.
+#[allow(dead_code)]
+fn smelt_py_erased_text(value: &SmeltUnknown) -> String {
+    match value {
+        SmeltUnknown::Function(function) => format!("<function at {:#x}>", ::std::rc::Rc::as_ptr(function).cast::<()>().addr()),
+        other => other.to_string(),
+    }
+}
+
 impl SmeltPyTyped for SmeltUnknown {
     fn is_builtin(&self, builtin: SmeltPyBuiltin) -> bool { smelt_py_value_from_erased(self.clone()).is_builtin(builtin) }
     fn class_names(&self) -> &'static [&'static str] { smelt_py_value_from_erased(self.clone()).class_names() }
@@ -1811,7 +1820,7 @@ impl SmeltPyTyped for SmeltUnknown {
         if matches!(self, Self::Python(_) | Self::Null | Self::Undefined | Self::Bool(_) | Self::Number(_) | Self::String(_)) {
             return smelt_py_value_from_erased(self);
         }
-        SmeltPyValue::Object(::std::rc::Rc::new(SmeltPyInstance { value: self, name: "object", classes: &[], repr: |value| value.to_string(), text: |value| value.to_string(), same: |left, right| left.js_strict_eq(right), identity: |_| None, /*@if py_object_eq*/asks: |_, _| SmeltPyAsked::Unwritten, /*@end*//*@if py_object_hash*/hashed: |_| SmeltPyHashed::Identity, /*@end*//*@if py_typed_params*/fields: None, /*@end*//*@if py_value_ops*/operate: |_, _, _, _| None, order: |_, _, _| None, measure: |_, _| None, /*@end*//*@if py_value_methods*/methods: |_, _| Ok(None), /*@end*//*@if py_int_enum*/also: |_| None, /*@end*//*@if py_named_tuple*/items: |_| None, /*@end*/js: Self::clone }))
+        SmeltPyValue::Object(::std::rc::Rc::new(SmeltPyInstance { value: self, name: "object", classes: &[], repr: smelt_py_erased_text, text: smelt_py_erased_text, same: |left, right| left.js_strict_eq(right), identity: |_| None, /*@if py_object_eq*/asks: |_, _| SmeltPyAsked::Unwritten, /*@end*//*@if py_object_hash*/hashed: |_| SmeltPyHashed::Identity, /*@end*//*@if py_typed_params*/fields: None, /*@end*//*@if py_value_ops*/operate: |_, _, _, _| None, order: |_, _, _| None, measure: |_, _| None, /*@end*//*@if py_value_methods*/methods: |_, _| Ok(None), /*@end*//*@if py_int_enum*/also: |_| None, /*@end*//*@if py_named_tuple*/items: |_| None, /*@end*/js: Self::clone }))
     }
     fn from_py_value(value: &SmeltPyValue) -> Option<Self> { Some(value.stored_as().unwrap_or_else(|| value.clone().into_js())) }
 }

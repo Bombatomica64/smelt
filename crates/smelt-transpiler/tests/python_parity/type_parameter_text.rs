@@ -50,3 +50,10 @@ fn text_of_a_type_parameter() -> TestResult {
     }
     Ok(())
 }
+
+/// Behaviour, against `CPython`: a function that a generic body writes, in a container
+/// too, is `<function ...>`.
+#[test]
+fn functions_written_by_type_parameters() -> TestResult {
+    verified_program("functions_written_by_type_parameters").map(drop)
+}
