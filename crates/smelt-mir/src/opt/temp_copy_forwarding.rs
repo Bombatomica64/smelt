@@ -240,7 +240,7 @@ fn forwardable(
         language,
     };
     let quiet = |statement: &Statement| {
-        !writes(statement, from) && !(is_shared && code.statement_may_run(scope, statement))
+        !(writes(statement, from) || is_shared && code.statement_may_run(scope, statement))
     };
     if !between.iter().all(quiet) {
         return None;

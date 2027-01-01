@@ -174,7 +174,10 @@ impl<'v> Runs<'v> {
             | Rvalue::PyRepr { value }
             | Rvalue::PyFormat { value, .. }
             | Rvalue::PyFormatDynamic { value, .. } => vec![Self::Converts(vec![value])],
-            Rvalue::Binary { op, .. } if matches!(op, BinOp::And | BinOp::Or) => Vec::new(),
+            Rvalue::Binary {
+                op: BinOp::And | BinOp::Or,
+                ..
+            } => Vec::new(),
             Rvalue::Binary { op, lhs, rhs } => {
                 let is_equality = matches!(
                     op,
