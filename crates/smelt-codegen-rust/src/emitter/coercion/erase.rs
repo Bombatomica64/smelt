@@ -805,17 +805,12 @@ impl FunctionEmitter<'_> {
         } else {
             self.erase_rendered(&RustExpr::bound("smelt_value"), return_ty)?
         };
-        let object = |value: &RustExpr, done: bool| {
-            format!(
-                "SmeltUnknown::Object(SmeltObject::new(Vec::from([(\"value\".to_owned(), {value}), (\"done\".to_owned(), SmeltUnknown::Bool({done}))])))",
-                value = value.delimited()
-            )
-        };
-        let (yielded, returned) = (object(&yielded, false), object(&returned, true));
-        Ok(RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
-            "match {} {{ SmeltGeneratorResult::Yielded(smelt_value) => {yielded}, SmeltGeneratorResult::Complete(smelt_value) => {returned} }}",
-            result_text.cloned_value().delimited()
-        ))))
+        let object =
+            record::iterator_result_object(&result_text.cloned_value(), &yielded, &returned);
+        Ok(RustExpr::atom(self.carrier_format(
+            self.carrier()?,
+            format_args!("{}", object.delimited()),
+        )))
     }
 
     /// The erased tag of the absent value `absence`.

@@ -19,9 +19,10 @@
 //! mirrors the impl set exactly: a type is inspectable when its Rust storage
 //! has an impl and every type it contains is inspectable. A record struct gets
 //! an impl precisely when the same predicate holds for all its fields, so the
-//! console site and the emitted impls cannot disagree — an argument the
-//! predicate rejects keeps its previous rendering instead of producing Rust
-//! that fails to compile (E0277).
+//! console site and the emitted impls cannot disagree. An argument the
+//! predicate rejects is drawn erased ([`FunctionEmitter::console_drawn`]): the
+//! carrier draws every value it can hold, and no route prints Rust's `Debug`
+//! text of one.
 //!
 //! A generic record or union is generic in its impl too, bounding each type
 //! parameter its Rust type declares by the trait, and is inspectable at a use
@@ -29,11 +30,11 @@
 //! one inspector per parameter, because an argument's storage type may not say
 //! how it is drawn (`Cell<number | null>`, `emitter::absent_value`).
 //!
-//! The predicate rejects: functions, futures, generators, a function's own
-//! type parameters kept as Rust generics, host classes the runtime has no
-//! inspector for (`listed_host_object` names those it has), a class whose base chain leaves the program, and a
-//! string-keyed `Record` stored in a `HashMap` (its iteration order is not
-//! JavaScript's insertion order, so no faithful rendering exists).
+//! The predicate rejects: futures, generators, a function's own type
+//! parameters kept as Rust generics, host classes the runtime draws from their
+//! erased form (`smelt_inspect_host`; `listed_host_object` names those with an
+//! impl), a class whose base chain leaves the program, and a string-keyed
+//! `Record` stored in a `HashMap`.
 //!
 //! Requirements: see the behavioral and type-preservation statement on
 //! [`crate::console_inspect_prelude`].
@@ -1122,33 +1123,15 @@ impl FunctionEmitter<'_> {
             // `console_inspect_prelude`.
             Ok((
                 "{}",
-                format!(
-                    "{}::{}({})",
-                    console_inspect_prelude::INSPECT_TRAIT,
-                    console_inspect_prelude::CONSOLE_TEXT_METHOD,
-                    self.operand_expr(operand)?.looked_at().delimited()
-                ),
-            ))
-        } else if absent == AbsentSpelling::Undefined && self.console_draws_erased(ty) {
-            self.context.mark_console_inspect_used();
-            Ok((
-                "{}",
-                format!(
-                    "{}::{}({})",
-                    console_inspect_prelude::INSPECT_TRAIT,
-                    console_inspect_prelude::CONSOLE_TEXT_METHOD,
-                    self.erase(operand)?.looked_at().delimited()
-                ),
+                self.console_drawn(&self.operand_expr(operand)?.looked_at())
+                    .into_string(),
             ))
         } else if absent == AbsentSpelling::None
             && matches!(self.mir.types.get(ty), Some(Type::List(_) | Type::Tuple(_)))
             && let Some(repr) = self.python_repr_expr(&self.operand_expr(operand)?.looked_at(), ty)
         {
             Ok(("{}", repr.into_string()))
-        } else if matches!(
-            self.mir.types.get(ty),
-            Some(Type::List(_) | Type::Dict(_, _) | Type::Tuple(_))
-        ) {
+        } else if absent == AbsentSpelling::None && self.is_python_container(ty) {
             Ok((
                 "{:?}",
                 self.operand_expr(operand)?.read_in_place().into_string(),
@@ -1230,52 +1213,44 @@ impl FunctionEmitter<'_> {
                 "{}",
                 self.operand_expr(operand)?.read_in_place().into_string(),
             ))
-        } else {
-            // A class instance, generic type parameter, union, function, or set
-            // has no Rust `Display` impl, so `{}` would fail to compile (E0277).
-            // Erase to the runtime `SmeltUnknown` form, which does implement
-            // `Display`, matching how the same values stringify everywhere
-            // else. NOT wrapped in the console formatter: `erase_rendered`
-            // is the identity for a type that is already erased at runtime, so
-            // the text here is not always a `SmeltUnknown` (a typed-array
-            // element read is an `f64`), and none of the shapes that reach this
-            // arm is a number needing the `-0` spelling.
+        } else if absent == AbsentSpelling::None {
+            // Python's text of a value without a `SmeltPyRepr` impl.
             Ok((
                 "{}",
                 self.erase_rendered(&self.operand_expr(operand)?, ty)?
                     .into_string(),
             ))
+        } else {
+            Ok((
+                "{}",
+                self.console_drawn(&self.erase(operand)?.looked_at())
+                    .into_string(),
+            ))
         }
     }
 
-    /// Whether a JavaScript console draws a `ty` through its erased form.
+    /// What `console.log` draws for `value`, a borrowed one whose Rust type has an impl.
     ///
-    /// An iterator result is the `{ value, done }` object, and the erased
-    /// carrier is what draws an object. A container, class or union of a Rust
-    /// generic has no `SmeltInspect` impl to call: the generic carries no such
-    /// bound, so its values print through the erased carrier their bound
-    /// provides. A record backed by a `SmeltJsMap` (its keys are not plain
-    /// strings) has no object rendering of its own either; erased, it is the
-    /// object JavaScript prints, keyed by property-key strings. Nor has a union with
-    /// one of these.
-    pub(super) fn console_draws_erased(&self, ty: TypeId) -> bool {
-        match self.mir.types.get(ty) {
-            Some(Type::GeneratorResult { .. } | Type::TypeParam { .. }) => true,
-            Some(Type::Dict(key, _)) if self.dict_uses_js_key_map(*key) => true,
-            Some(Type::Union(arms)) if arms.iter().any(|arm| self.console_draws_erased(*arm)) => {
-                true
-            }
-            Some(
-                Type::List(_)
-                | Type::Dict(_, _)
-                | Type::Tuple(_)
-                | Type::Set(_)
-                | Type::JsMap(..)
-                | Type::Class { .. }
-                | Type::Union(_),
-            ) => self.type_mentions_any(ty, &self.current_function_type_params()),
-            _ => false,
-        }
+    /// A value of a type without one comes here erased (a container of a function's own
+    /// type parameter, an iterator result, a generator, a promise, a tuple longer than
+    /// the impls): the erased carrier draws what it holds. Rust's `Debug` text of it is
+    /// nothing a JavaScript program prints.
+    fn console_drawn(&self, value: &RustExpr) -> RustExpr {
+        self.context.mark_console_inspect_used();
+        RustExpr::chain(format!(
+            "{}::{}({})",
+            console_inspect_prelude::INSPECT_TRAIT,
+            console_inspect_prelude::CONSOLE_TEXT_METHOD,
+            value.delimited()
+        ))
+    }
+
+    /// Whether `ty` is a container whose Python text no `SmeltPyRepr` impl writes.
+    fn is_python_container(&self, ty: TypeId) -> bool {
+        matches!(
+            self.mir.types.get(ty),
+            Some(Type::List(_) | Type::Dict(_, _) | Type::Tuple(_))
+        )
     }
 
     /// Render an `Optional<T>` console argument as a `String` expression.
@@ -1337,10 +1312,7 @@ impl FunctionEmitter<'_> {
                 value_text = value_text.delimited()
             )));
         }
-        if matches!(
-            self.mir.types.get(ty),
-            Some(Type::List(_) | Type::Dict(_, _) | Type::Tuple(_))
-        ) {
+        if absent == AbsentSpelling::None && self.is_python_container(ty) {
             return Ok(RustExpr::atom(format!(
                 "format!(\"{{:?}}\", {value_text})",
                 value_text = value_text.delimited()
@@ -1361,6 +1333,9 @@ impl FunctionEmitter<'_> {
                 fn_name = smelt_stdlib::runtime_symbols::number_text::CONSOLE_NUMBER_FN,
                 value_text = value_text.delimited()
             )));
+        }
+        if absent != AbsentSpelling::None && matches!(self.mir.types.get(ty), Some(Type::Unknown)) {
+            return Ok(self.console_drawn(value_text));
         }
         if matches!(
             self.mir.types.get(ty),
@@ -1385,6 +1360,9 @@ impl FunctionEmitter<'_> {
         // Every remaining non-`Display` type takes the same erasure route the
         // top-level argument takes.
         let erased = self.erase_rendered(&value_text.cloned_value(), ty)?;
+        if absent != AbsentSpelling::None {
+            return Ok(self.console_drawn(&erased.looked_at()));
+        }
         Ok(RustExpr::atom(format!(
             "format!(\"{{}}\", {erased})",
             erased = erased.delimited()

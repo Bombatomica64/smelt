@@ -1217,7 +1217,10 @@ const REQUIRES: &[(Need, &[Need])] = &[
         Need::EventEmitter,
         &[Need::Unknown, Need::ObjectIds, Need::HostOrigins],
     ),
-    (Need::Url, &[Need::UrlSearchParams, Need::HostOrigins]),
+    (
+        Need::Url,
+        &[Need::UrlSearchParams, Need::HostOrigins, Need::ListedHost],
+    ),
     (Need::Abort, &[Need::Unknown, Need::ObjectIds]),
     (Need::Error, &[Need::Unknown, Need::ObjectIds, Need::Typeof]),
     (

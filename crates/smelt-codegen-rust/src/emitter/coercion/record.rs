@@ -1429,14 +1429,31 @@ pub(crate) fn record_field_unknown_expr(
             "({value_text}).into_smelt_unknown()",
             value_text = value_text.delimited()
         )),
-        Some(
-            Type::None(_)
-            | Type::Never
-            | Type::Future(_)
-            | Type::Generator { .. }
-            | Type::GeneratorResult { .. },
-        )
-        | None => RustExpr::atom("SmeltUnknown::Null"),
+        Some(Type::None(_) | Type::Never) | None => RustExpr::atom("SmeltUnknown::Null"),
+        // A promise and a generator stay the objects they are: what they settle
+        // with and yield is converted when it comes.
+        Some(Type::Future(settled)) => RustExpr::atom(format!(
+            "SmeltUnknown::Promise({}.smelt_promise_with(move |smelt_value| {}))",
+            value_text.tight(),
+            handed_out_unknown_expr(mir, *settled)?.delimited()
+        )),
+        Some(Type::Generator {
+            yield_ty,
+            return_ty,
+            ..
+        }) => value_text.postfix(format!(
+            ".into_erased(smelt_sent_value, smelt_sent_value, move |smelt_value| {}, move |smelt_value| {})",
+            handed_out_unknown_expr(mir, *yield_ty)?.delimited(),
+            handed_out_unknown_expr(mir, *return_ty)?.delimited()
+        )),
+        Some(Type::GeneratorResult {
+            yield_ty,
+            return_ty,
+        }) => iterator_result_object(
+            value_text,
+            &handed_out_unknown_expr(mir, *yield_ty)?,
+            &handed_out_unknown_expr(mir, *return_ty)?,
+        ),
         Some(Type::PyValue) => crate::emitter::python_value::erased_field(value_text),
         Some(Type::Bool) => RustExpr::atom(format!(
             "SmeltUnknown::Bool({value_text})",
@@ -1538,6 +1555,39 @@ pub(crate) fn record_field_unknown_expr(
         }
         Some(Type::Function(_)) => RustExpr::atom("SmeltUnknown::Null"),
     })
+}
+
+/// The erased form of the `smelt_value` that a promise settles with or a generator hands
+/// out, a `ty`: nothing is `undefined` there in JavaScript.
+fn handed_out_unknown_expr(mir: &Mir, ty: TypeId) -> Result<RustExpr, EmitError> {
+    match mir.types.get(ty).and_then(Type::bare_absence) {
+        Some(absence) if !crate::stdlib::is_python(mir) => Ok(RustExpr::atom(format!(
+            "{{ let _ = smelt_value; {} }}",
+            erased_absent(absence)
+        ))),
+        _ => record_field_unknown_expr(mir, &RustExpr::bound("smelt_value"), ty),
+    }
+}
+
+/// The `{ value, done }` object JavaScript hands out for the iterator result `result`,
+/// with the erased form of the `smelt_value` of each of its two kinds.
+pub(crate) fn iterator_result_object(
+    result: &RustExpr,
+    yielded: &RustExpr,
+    returned: &RustExpr,
+) -> RustExpr {
+    let object = |value: &RustExpr, done: bool| {
+        format!(
+            "SmeltUnknown::Object(SmeltObject::new(Vec::from([(\"value\".to_owned(), {value}), (\"done\".to_owned(), SmeltUnknown::Bool({done}))])))",
+            value = value.delimited()
+        )
+    };
+    RustExpr::atom(format!(
+        "match {} {{ SmeltGeneratorResult::Yielded(smelt_value) => {}, SmeltGeneratorResult::Complete(smelt_value) => {} }}",
+        result.delimited(),
+        object(yielded, false),
+        object(returned, true)
+    ))
 }
 
 /// The erased value of an optional's `None`: the absent value its type admits
