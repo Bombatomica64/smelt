@@ -581,8 +581,8 @@ impl ModuleBuilder<'_> {
     }
 
     /// What a callback literal at `span` returns, where its caller asks for
-    /// whatever that is (an `unknown` `hint`): the type its source declares, or
-    /// a tuple the checker found.
+    /// whatever that is (an `unknown` `hint`): the type its source declares, a tuple
+    /// the checker found, or a record it did (see `inferred_results`).
     ///
     /// Only the checker can tell a tuple from an array: `[c.id, c]` is one
     /// because of `as const`, or because the result goes where pairs are due
@@ -602,6 +602,7 @@ impl ModuleBuilder<'_> {
             Some(self.ts_type_to_hir(&annotation.type_annotation)?)
         } else {
             self.checker_function_tuple_return(span.start, span.end)
+                .or_else(|| self.inferred_record_result(span.start, span.end))
         };
         Ok(match returned {
             Some(returned) if is_async => self.promise_of(returned),

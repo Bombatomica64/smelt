@@ -95,7 +95,8 @@ impl ModuleBuilder<'_> {
             } else {
                 explicit_return_ty.or(contextual_return_ty)
             }
-            .or(reserved_return_ty);
+            .or(reserved_return_ty)
+            .or_else(|| this.inferred_record_result(arrow.span.start, arrow.span.end));
             if arrow.r#async
                 && explicit_return_ty.is_some()
                 && !matches!(

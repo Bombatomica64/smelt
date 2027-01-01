@@ -6978,3 +6978,73 @@ fn union_tags() -> TestResult {
         format!("the tag of a union that holds itself is a text:\n{program}"),
     )
 }
+
+/// Functions without a written result type that return object literals: callbacks,
+/// declarations, constants, methods, `async` functions and generators. Each answers a
+/// struct, so no literal is built as a dictionary.
+#[test]
+fn inferred_results() -> TestResult {
+    let program = verified_program(
+        "inferred_results",
+        &[
+            "blocks.ts",
+            "lists.ts",
+            "functions.ts",
+            "promises.ts",
+            "same.ts",
+        ],
+    )?;
+    let untyped = program
+        .lines()
+        .filter(|line| line.contains("SmeltRecord<JsString, SmeltUnknown> = SmeltRecord::from([("))
+        .count();
+    ensure(
+        untyped == 0,
+        format!("{untyped} object literals are untyped"),
+    )
+}
+
+/// The keys of an object a function without a written result type returns: their order,
+/// those written or deleted later, those that may be `undefined`, and those its type
+/// does not know.
+#[test]
+fn inferred_result_keys() -> TestResult {
+    verify_node_parity_with(
+        "inferred_result_keys",
+        &[
+            "order.ts",
+            "branches.ts",
+            "reads.ts",
+            "writes.ts",
+            "absent.ts",
+            "spreads.ts",
+            "wider.ts",
+        ],
+    )
+}
+
+/// Such an object stays one object in a list, a `Set`, a `Map`, under a second name and
+/// where a declared type takes it or the function that returns it.
+#[test]
+fn inferred_result_identity() -> TestResult {
+    verify_node_parity_with(
+        "inferred_result_identity",
+        &[
+            "lists_of_one.ts",
+            "bound.ts",
+            "placed.ts",
+            "called.ts",
+            "flows.ts",
+        ],
+    )
+}
+
+/// Such an object with a property of any type, with a method, a getter or a closure, and
+/// one a generic function returns.
+#[test]
+fn inferred_result_members() -> TestResult {
+    verify_node_parity_with(
+        "inferred_result_members",
+        &["unknown.ts", "this.ts", "generic.ts"],
+    )
+}

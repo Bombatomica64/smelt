@@ -22,6 +22,7 @@ mod function_names;
 mod function_statics;
 mod global_destructuring;
 mod hoisting;
+mod inferred_results;
 mod int32;
 mod js_text;
 mod literal_record_uses;
@@ -31,6 +32,11 @@ mod literal_texts;
     reason = "the crate's context holds it; `pub` here would be an unreachable_pub"
 )]
 pub(crate) use decls::types_iface::InterfaceAddition;
+#[expect(
+    clippy::redundant_pub_crate,
+    reason = "the crate's context holds it; `pub` here would be an unreachable_pub"
+)]
+pub(crate) use inferred_results::InferredAnswers;
 #[expect(
     clippy::redundant_pub_crate,
     reason = "the crate's context holds it; `pub` here would be an unreachable_pub"
@@ -1584,6 +1590,7 @@ pub fn analyze_program(
             cyclic: module.cyclic,
         })
         .collect();
+    ctx.inferred_answers = InferredAnswers::collect(&modules);
     ctx.exported_literals = ExportedLiterals::collect(&ctx.module_graph, &modules, &public);
     ctx.assignment_proofs =
         absent_reads::program_proofs(&ctx.module_graph, &modules, &runs, &loaded);

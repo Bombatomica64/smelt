@@ -482,8 +482,9 @@ fn every_kind_of_store_is_proven_or_refused() -> Result<(), String> {
             differs,
         ),
         (
+            // The callback answers a `Cursor`, as its place says.
             "const cs: Cursor[] = [1.5].map((x) => ({ column: x }));",
-            differs,
+            unproven,
         ),
         // Members reached under another name or signature.
         (

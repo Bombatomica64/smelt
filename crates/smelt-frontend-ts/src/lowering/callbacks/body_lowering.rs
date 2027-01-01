@@ -1440,6 +1440,10 @@ impl ModuleBuilder<'_> {
                 .transpose()?;
             let contextual_return =
                 self.closure_contextual_return(contextual_function.as_ref(), arrow.r#async);
+            let inferred_record = (explicit_return_ty.is_none() && contextual_return.is_none())
+                .then(|| self.inferred_record_result(arrow.span.start, arrow.span.end))
+                .flatten();
+            let contextual_return = contextual_return.or(inferred_record);
             let no_return_hint = explicit_return_ty.is_none() && contextual_return.is_none();
             // The contextual return an async arrow declined, judged by its
             // awaited value (see `closure_contextual_return`): the fallback

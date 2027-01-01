@@ -599,6 +599,9 @@ pub struct HirCtx {
     /// What the modules of the program do with the object literals others
     /// export (`lowering::literal_record_uses`), found by the same pass.
     pub(crate) exported_literals: crate::lowering::ExportedLiterals,
+    /// What the functions without a written result type answer
+    /// (`lowering::inferred_results`), found by the same pass.
+    pub(crate) inferred_answers: crate::lowering::InferredAnswers,
     /// The record reads by a key nothing proves present, and the bindings that
     /// hold one (`lowering::record_reads`).
     pub record_reads: RecordReadFacts,
@@ -1099,6 +1102,7 @@ impl HirCtx {
             unassigned_module_slots: HashSet::new(),
             assignment_proofs: HashMap::new(),
             exported_literals: crate::lowering::ExportedLiterals::default(),
+            inferred_answers: crate::lowering::InferredAnswers::default(),
             record_reads: RecordReadFacts::default(),
             own_method_fields: crate::OwnMethodFields::default(),
             void_answers: VoidAnswers::Dropped,

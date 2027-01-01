@@ -789,7 +789,7 @@ pub(crate) fn span_key(text: &str, node: P<Node>) -> Option<SpanKey> {
 }
 
 /// Pushes the children of `node` so they pop in source order (keeping the walk pre-order).
-fn push_children_in_order(node: P<Node>, work: &mut Vec<P<Node>>) {
+pub(crate) fn push_children_in_order(node: P<Node>, work: &mut Vec<P<Node>>) {
     let mut children = Vec::new();
     node.for_each_child(&mut |child| {
         children.push(child);
