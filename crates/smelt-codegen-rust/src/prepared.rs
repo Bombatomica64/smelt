@@ -41,11 +41,12 @@ use std::collections::{BTreeSet, HashSet};
 use std::rc::Rc;
 
 use smelt_hir::{Symbol, Type, TypeId, TypeInterner};
-use smelt_mir::Mir;
 use smelt_mir::stray_properties::{PropertyKey, StrayProperties, receiver_types};
+use smelt_mir::{KeptValues, Mir};
 
 use crate::emitter::call_attribution::{self, CallAttributions};
 use crate::emitter::erasure_view::{self, ErasureView, Lowered};
+use crate::emitter::live_view;
 use crate::emitter::plan::{ProvisionalPlan, RepresentationPlan, references};
 use crate::emitter::typedness::{self, TypednessMeasurement};
 use crate::stray_storage::{PlannedViews, StrayPlan};
@@ -162,11 +163,16 @@ impl<'mir> SettledProgram<'mir> {
                 Cow::Owned(copy)
             }
         };
-        let Kept { strays, erased } = match &declared {
+        let Kept {
+            strays,
+            entries,
+            erased,
+        } = match &declared {
             Cow::Borrowed(same) => kept.get_or_init(|| Kept::of(same)).clone(),
             Cow::Owned(changed) => Kept::of(changed),
         };
-        let asked = crate::record_storage::settled(Self::with_kept_reads(declared, strays)?);
+        let asked =
+            crate::record_storage::settled(Self::with_kept_reads(declared, strays, entries)?);
         let complete = with_variants(Self::with_untyped_builds(asked));
         let (viewed, planned_views) = with_views(complete, &erased);
         Ok(Self {
@@ -175,14 +181,15 @@ impl<'mir> SettledProgram<'mir> {
         })
     }
 
-    /// `settled` with each property that may hold a value its type does not have
+    /// `settled` with each property and each entry that may hold a value its type does not have
     /// read as it is held where the use takes one ([`smelt_mir::read_kept_values`]).
-    /// `kept` are those properties.
+    /// `kept` are those properties, and `entries` the containers of those entries.
     fn with_kept_reads(
         settled: Cow<'mir, Mir>,
         kept: Option<Rc<StrayPlan>>,
+        entries: MixedContainers,
     ) -> Result<Cow<'mir, Mir>, EmitError> {
-        let Some(strays) = kept else {
+        if kept.is_none() && !entries.any() {
             return Ok(match settled {
                 Cow::Owned(mut copy) => {
                     forget_planned_types(&mut copy);
@@ -190,19 +197,25 @@ impl<'mir> SettledProgram<'mir> {
                 }
                 Cow::Borrowed(program) => Cow::Borrowed(program),
             });
-        };
+        }
         let throws = StrayProperties::of(&settled);
         let types = settled.types.clone();
         let mut copy = settled.into_owned();
         forget_planned_types(&mut copy);
-        smelt_mir::read_kept_values(&mut copy, &|object, field| {
-            object_records(&types, object).any(|record| {
-                strays.may_be_undeclared(record, field)
-                    || (strays.keeps(record, field)
-                        && throws.read_can_throw(object, PropertyKey::Field(field)))
+        let properties = |object, field| {
+            kept.as_ref().is_some_and(|strays| {
+                object_records(&types, object).any(|record| {
+                    strays.may_be_undeclared(record, field)
+                        || (strays.keeps(record, field)
+                            && throws.read_can_throw(object, PropertyKey::Field(field)))
+                })
             })
-        })
-        .map_err(EmitError::new)?;
+        };
+        let kept_values = KeptValues {
+            properties: &properties,
+            entries: &|container| entries.holds(&types, container),
+        };
+        smelt_mir::read_kept_values(&mut copy, kept_values).map_err(EmitError::new)?;
         Ok(Cow::Owned(copy))
     }
 
@@ -423,11 +436,52 @@ fn asking_kept_properties(
     })
 }
 
+/// Which containers of a JavaScript program may hold an entry their type does not have,
+/// written through another name of them.
+#[derive(Clone, Copy)]
+struct MixedContainers {
+    /// Each `Map`.
+    maps: bool,
+    /// Each dictionary.
+    dictionaries: bool,
+}
+
+impl MixedContainers {
+    /// Those of `mir`, whose records are seen as `views` says.
+    fn of(mir: &Mir, views: &StructuralViews) -> Self {
+        // Python reads such an entry where it emits the operation (`emitter::wide_operation`).
+        let is_python = crate::stdlib::is_python(mir);
+        Self {
+            maps: !is_python && views.other_names().sees_containers_wider,
+            dictionaries: !is_python
+                && (live_view::program_mixes_entries(mir)
+                    || live_view::program_sees_objects_as_dictionaries(mir)),
+        }
+    }
+
+    /// Whether there are any.
+    const fn any(self) -> bool {
+        self.maps || self.dictionaries
+    }
+
+    /// Whether one of the type `container` is one of them.
+    fn holds(self, types: &TypeInterner, container: TypeId) -> bool {
+        let is_typed = |value: TypeId| types.get(value) != Some(&Type::Unknown);
+        match types.get(container) {
+            Some(Type::JsMap(_, value)) => self.maps && is_typed(*value),
+            Some(Type::Dict(_, value)) => self.dictionaries && is_typed(*value),
+            _ => false,
+        }
+    }
+}
+
 /// What a program's records hold beside what their types say.
 #[derive(Clone)]
 struct Kept {
     /// The properties that may hold a value their type does not have, when there are any.
     strays: Option<Rc<StrayPlan>>,
+    /// The containers whose entries may be of another type than theirs.
+    entries: MixedContainers,
     /// The type parameters that are no Rust generics, where a record is handed to a slot
     /// over one: that function may write an erased value into the caller's object.
     erased: HashSet<Symbol>,
@@ -452,12 +506,13 @@ impl Kept {
             if is_waiting && erases_more(mir, &planned, &mut erased).is_ok_and(|more| more) {
                 continue;
             }
+            let entries = MixedContainers::of(mir, &planned.views);
             let strays =
                 Some(planned.strays).filter(|strays| !strays.is_empty() || strays.has_undeclared());
             if is_waiting
                 && strays.is_some()
                 && let Ok(read) =
-                    SettledProgram::with_kept_reads(Cow::Borrowed(mir), strays.clone())
+                    SettledProgram::with_kept_reads(Cow::Borrowed(mir), strays.clone(), entries)
             {
                 let views = StructuralViews::plan_at(&read, &erased);
                 let again = PlannedViews::with(&read, views);
@@ -465,7 +520,11 @@ impl Kept {
                     continue;
                 }
             }
-            return Self { strays, erased };
+            return Self {
+                strays,
+                entries,
+                erased,
+            };
         }
     }
 }

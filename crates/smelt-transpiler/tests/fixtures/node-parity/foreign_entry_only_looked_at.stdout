@@ -1,0 +1,19 @@
+odd null { z: 1 } undefined 1
+false true true
+string number odd undefined
+there true false false
+odd none none
+{"z":1} string odd number 1
+string number undefined
+odd
+the text
+odd 1 undefined
+5 { name: 'Ada' } true
+7 undefined
+odd null 1 undefined { z: 1 } odd
+string odd false true true
+odd 0 odd none
+string odd number 1 string {"z":1}
+odd
+odd 0
+text string text 1 text 0

@@ -391,6 +391,19 @@ pub(crate) fn program_mixes_entries(mir: &Mir) -> bool {
         .any(|(written, _)| is_untyped_object(mir, written))
 }
 
+/// Whether the program reads an object of another type as a typed dictionary, which then
+/// sees properties the object holds at other types than the dictionary's.
+pub(crate) fn program_sees_objects_as_dictionaries(mir: &Mir) -> bool {
+    let mut sees = false;
+    for_each_object_flow(mir, |from, slot| {
+        let held = peeled(mir, from);
+        sees |= is_property_dictionary(mir, peeled(mir, slot))
+            && (is_untyped_object(mir, held)
+                || matches!(mir.types.get(held), Some(Type::Class { .. })));
+    });
+    sees
+}
+
 /// Whether an object of any type can be seen as `ty`, which says nothing of its values.
 fn is_untyped_object(mir: &Mir, ty: TypeId) -> bool {
     match mir.types.get(ty) {

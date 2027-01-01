@@ -165,6 +165,9 @@ impl<K, V> SmeltJsMap<K, V> {
         drop(unused);
     }
     // @smelt:end
+    /// What this map has for `key` where its entries are held at another type: the value as it is.
+    #[inline]
+    fn held_elsewhere(&self, key: &K) -> Option<SmeltUnknown> { self.when_seen(|wide| wide.entries.get(&(wide.key.widen)(key)).unwrap_or(SmeltUnknown::Undefined)) }
     fn seen_dict(&self) -> Option<SmeltSeenDict<K, V>> { self.store.borrow().seen.as_deref().cloned() }
 }
 impl<K: SmeltKey + Clone + 'static, V: Clone + 'static> SmeltJsMap<K, V> {

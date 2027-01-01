@@ -72,12 +72,12 @@ mod passes;
     reason = "also run on the finished program, and by no other crate"
 )]
 pub(crate) use passes::inherited_types::intern_inherited_member_types;
-pub use passes::read_kept_values;
 #[expect(
     clippy::redundant_pub_crate,
     reason = "shared with an analysis of the finished program, and with no other crate"
 )]
 pub(crate) use passes::unset_fields::fields_set_before_a_read;
+pub use passes::{KeptValues, read_kept_values};
 
 use context::{FunctionSpec, LoweringCtx, LoweringShared};
 use generics::{InterfaceFlattening, lower_effective_interface_fields};

@@ -68,7 +68,7 @@ pub(super) fn reads(mir: &Mir, owner: BodyOwner) -> Vec<ConversionAt> {
 }
 
 /// The `Map` that `operation` may be the `get` of.
-fn entry_read<'mir>(mir: &Mir, operation: &'mir Rvalue) -> Option<&'mir Operand> {
+pub(super) fn entry_read<'mir>(mir: &Mir, operation: &'mir Rvalue) -> Option<&'mir Operand> {
     if let Rvalue::DictGet { dict, .. } = operation {
         return Some(dict);
     }

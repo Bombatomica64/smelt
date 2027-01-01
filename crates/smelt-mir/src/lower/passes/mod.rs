@@ -28,3 +28,4 @@ pub(super) mod walk_checks;
 pub(super) mod wide_reads;
 
 pub use kept_reads::read_kept_values;
+pub use wide_reads::KeptValues;

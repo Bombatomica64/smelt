@@ -13,6 +13,7 @@ use super::early_argument::{EarlyArgument, in_block};
 use super::representation::DictStorage;
 use super::*;
 use crate::rust::RustExpr;
+use smelt_hir::type_normalize::peel_optional;
 use smelt_hir::{Absence, Language, RecordMerge};
 
 /// A kind of scalar no value of another kind is equal to as a key. A Python
@@ -500,6 +501,107 @@ impl FunctionEmitter<'_> {
                 "dict get destination without default must be optional value",
             )),
         }
+    }
+
+    /// The entry of `container`, which may be absent, at `key` where the destination
+    /// `dest_ty` takes more than a lookup answers (`smelt_mir::read_kept_values`): what
+    /// the container holds, as it is where its entries are held at another type. `read`
+    /// is the lookup, for a destination of the type given. `None` for any other read.
+    pub(super) fn held_entry_expr(
+        &self,
+        container: &Operand,
+        key: &Operand,
+        dest_ty: TypeId,
+        read: impl FnOnce(TypeId) -> Result<RustExpr, EmitError>,
+    ) -> Result<Option<RustExpr>, EmitError> {
+        let types = &self.mir.types;
+        let (held_ty, undefined, null) = peel_optional(types, self.operand_ty(container)?);
+        let (Some(Type::Dict(key_ty, value_ty) | Type::JsMap(key_ty, value_ty)), false) =
+            (types.get(held_ty), crate::stdlib::is_python(self.mir))
+        else {
+            return Ok(None);
+        };
+        let found_ty = if peel_optional(types, *value_ty).1 {
+            Some(*value_ty)
+        } else {
+            types.lookup(&Type::Optional(*value_ty, Absence::Undefined))
+        };
+        let Some(found_ty) = found_ty.filter(|own| *own != dest_ty && dest_ty != *value_ty) else {
+            return Ok(None);
+        };
+        let scope = self.render_scope();
+        let typed = self.rendered_at_type(&read(found_ty)?, found_ty, dest_ty, &scope)?;
+        let is_map = matches!(types.get(held_ty), Some(Type::JsMap(..)));
+        let is_mixed = if is_map {
+            crate::runtime_prelude::has_live_containers(self.context.demand())
+        } else {
+            self.dict_uses_smelt_record(*key_ty)
+                && crate::runtime_prelude::flag(self.context, "live_views") == Some(true)
+        };
+        if !is_mixed || self.is_untyped_key_of(key, *key_ty)? {
+            return Ok(Some(typed));
+        }
+        let held = self.held_entry_at(dest_ty, held_ty, &scope)?;
+        let receiver = self.operand_borrow_expr(container)?;
+        // The lookup takes the key after this one looked at it.
+        let looked_at = key.place().cloned().map(Operand::Copy);
+        let key_text = self.dict_key_reference_expr(looked_at.as_ref().unwrap_or(key), *key_ty)?;
+        let found = if undefined || null {
+            format!(
+                "{}.as_ref().and_then(|smelt_own| smelt_own.held_elsewhere({}))",
+                receiver.tight(),
+                key_text.delimited()
+            )
+        } else {
+            format!(
+                "{}.held_elsewhere({})",
+                receiver.tight(),
+                key_text.delimited()
+            )
+        };
+        Ok(Some(RustExpr::atom(format!(
+            "match {found} {{ Some(smelt_held) => {held}, None => {typed} }}",
+            typed = typed.delimited()
+        ))))
+    }
+
+    /// The untyped `smelt_held`, an entry of a container of the type `container`, at the
+    /// type `dest_ty`: a value that type does not have throws.
+    fn held_entry_at(
+        &self,
+        dest_ty: TypeId,
+        container: TypeId,
+        scope: &RenderScope,
+    ) -> Result<String, EmitError> {
+        if self.renders_erased(dest_ty)? {
+            return Ok("smelt_held".to_owned());
+        }
+        let taken = self.extract_rendered(&RustExpr::path("smelt_value"), dest_ty, scope)?;
+        let is_map = matches!(self.mir.types.get(container), Some(Type::JsMap(..)));
+        if !is_map && !self.may_mix_entries(container) {
+            let held = RustExpr::path("smelt_held");
+            return Ok(self
+                .extract_rendered(&held, dest_ty, scope)?
+                .delimited()
+                .to_owned());
+        }
+        let typed = RustExpr::atom(if is_map {
+            "smelt_typed"
+        } else {
+            "smelt_typed.clone()"
+        });
+        let erased = self.erase_rendered(&typed, dest_ty)?;
+        let (taken, erased) = (taken.delimited(), erased.delimited());
+        let own = self.rendered_type(dest_ty)?;
+        Ok(if is_map {
+            format!(
+                "SmeltSeenCrossing::<{own}>::new(|smelt_typed| {erased}, |smelt_value| {taken}).read(&smelt_held)"
+            )
+        } else {
+            format!(
+                "smelt_entry_as::<{own}>(&smelt_held, |smelt_value| {taken}, |smelt_typed| {erased})"
+            )
+        })
     }
 
     /// Converts a dictionary setdefault operation to Rust text.

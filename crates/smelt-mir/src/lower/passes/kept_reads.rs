@@ -18,6 +18,10 @@
 //! first ([`Rvalue::PropertyKept`]), and an object that does not is read by its
 //! field: `m.count === 3` is then a comparison of two numbers.
 //!
+//! An entry of a `Map` or a dictionary is read by an operation, `m.get(k)`, which
+//! answers into a temporary. That one gets the type its uses take, and the code of
+//! the operation asks the map itself whether it holds its entries at another type.
+//!
 //! What a use takes is the question [`super::wide_reads`] answers for narrowed
 //! reads. A temporary that only hands such a value on (`c ? m.count : 1`) is
 //! typed by what its own uses take.
@@ -34,8 +38,8 @@ use crate::{
 
 use super::checked_reads::push_temp;
 use super::wide_reads::{
-    ABSENCES, Arms, Asks, DeclaredTypes, HandedTo, KeptProperties, Records, Slot, Uses,
-    accepted_reads, body_mut, result_type, yielded_type,
+    Arms, Asks, DeclaredTypes, HandedTo, KeptValues, Records, Slot, Uses, accepted_reads, body_mut,
+    result_type, tested_operand, tested_place, yielded_type,
 };
 
 /// How a use takes what a property holds.
@@ -54,26 +58,22 @@ type Position = (usize, Option<usize>);
 /// they are held, by the block and the statement.
 type KeptReads = BTreeMap<Position, Vec<(Place, Taken)>>;
 
-/// Reads each property `kept` names as it is held, wherever the use takes that.
-///
-/// `kept` is asked by the type of the object and the property. The read goes
-/// through an erased view of the object (see the module docs).
+/// Reads each property and entry `kept` names as it is held, wherever the use takes
+/// that (see the module docs).
 ///
 /// Answers whether it changed anything.
 ///
 /// # Errors
 ///
 /// A body has more blocks or locals than an id can name.
-pub fn read_kept_values(
-    mir: &mut Mir,
-    kept: &dyn Fn(TypeId, Symbol) -> bool,
-) -> Result<bool, String> {
+pub fn read_kept_values(mir: &mut Mir, kept: KeptValues<'_>) -> Result<bool, String> {
     let erased = mir.types.intern(Type::Unknown);
     answer_missing_texts(mir, kept)?;
     test_answered_values(mir, kept)?;
     widen_closure_answers(mir, kept, erased);
     carry_held_values(mir, kept, erased);
     read_optional_chains(mir, kept, erased)?;
+    let entries_moved = read_tested_entries(mir, kept, erased)?;
     let found = {
         let program = &*mir;
         let records = Records::of(program);
@@ -85,7 +85,7 @@ pub fn read_kept_values(
             })
             .collect::<Vec<_>>()
     };
-    let changed = !found.is_empty();
+    let changed = entries_moved || !found.is_empty();
     let truth = mir.types.intern(Type::Bool);
     for (owner, reads, known) in found {
         if let Some((locals, blocks)) = body_mut(mir, owner) {
@@ -160,7 +160,7 @@ fn uses_of<'mir>(
     mir: &'mir Mir,
     records: &'mir Records<'mir>,
     body: MirBody<'mir>,
-    kept: KeptProperties<'mir>,
+    kept: KeptValues<'mir>,
 ) -> Option<Uses<'mir>> {
     Some(Uses {
         mir,
@@ -177,7 +177,7 @@ fn uses_of<'mir>(
 /// Types what a closure answers by what its caller takes, where it answers with a
 /// value of a kept property: `run(() => m.count)`, whose callback answers
 /// `unknown`, needs no `number`.
-fn widen_closure_answers(mir: &mut Mir, kept: KeptProperties<'_>, erased: TypeId) {
+fn widen_closure_answers(mir: &mut Mir, kept: KeptValues<'_>, erased: TypeId) {
     let found = {
         let program = &*mir;
         let records = Records::of(program);
@@ -226,7 +226,7 @@ fn widen_closure_answers(mir: &mut Mir, kept: KeptProperties<'_>, erased: TypeId
 
 /// Whether some `return` of the closure `id` answers with a value of a kept
 /// property.
-fn answers_kept(mir: &Mir, records: &Records<'_>, id: ClosureId, kept: KeptProperties<'_>) -> bool {
+fn answers_kept(mir: &Mir, records: &Records<'_>, id: ClosureId, kept: KeptValues<'_>) -> bool {
     let owner = BodyOwner::Closure(id);
     let Some((body, uses)) = mir
         .closure(id)
@@ -306,7 +306,7 @@ fn answer_taken(
 /// Has a predicate that returns a temporary of another type than `bool`, where it
 /// can carry a value of a kept property, answer whether that value is true: the
 /// value itself is no `bool` to return.
-fn test_answered_values(mir: &mut Mir, kept: KeptProperties<'_>) -> Result<(), String> {
+fn test_answered_values(mir: &mut Mir, kept: KeptValues<'_>) -> Result<(), String> {
     let truth = mir.types.intern(Type::Bool);
     let found = {
         let program = &*mir;
@@ -358,7 +358,7 @@ fn test_answered_values(mir: &mut Mir, kept: KeptProperties<'_>) -> Result<(), S
 ///
 /// A temporary handed to another (`o?.v ?? "none"`) is judged again once that one
 /// has its type. Each step gives a temporary a type that takes more.
-fn carry_held_values(mir: &mut Mir, kept: KeptProperties<'_>, erased: TypeId) {
+fn carry_held_values(mir: &mut Mir, kept: KeptValues<'_>, erased: TypeId) {
     loop {
         name_tested_types(mir, kept);
         let widened = {
@@ -407,7 +407,7 @@ fn carry_held_values(mir: &mut Mir, kept: KeptProperties<'_>, erased: TypeId) {
 
 /// Makes the type at which each `??` and each default over a value of a kept
 /// property reads it: that of the answer, with the absences it replaces.
-fn name_tested_types(mir: &mut Mir, kept: KeptProperties<'_>) {
+fn name_tested_types(mir: &mut Mir, kept: KeptValues<'_>) {
     let answers = {
         let program = &*mir;
         let records = Records::of(program);
@@ -418,16 +418,11 @@ fn name_tested_types(mir: &mut Mir, kept: KeptProperties<'_>) {
             };
             let held = carriers(&uses, body.blocks);
             for (dest, value) in body.blocks.iter().flat_map(evaluated) {
-                let (optional, replaced) = if let Rvalue::OptionalCoalesce { optional, .. } = value
-                {
-                    (optional, ABSENCES.as_slice())
-                } else if let Rvalue::OptionalDefault { optional, .. } = value {
-                    (optional, [Absence::Undefined].as_slice())
-                } else {
+                let Some((optional, replaced)) = tested_operand(value) else {
                     continue;
                 };
                 if let Some(own) = uses.locals.get(dest.index())
-                    && uses.hands_kept(optional, &held)
+                    && (uses.hands_kept(optional, &held) || uses.reads_kept_entry(value))
                 {
                     let absences: Vec<_> = uses.tested_absences(own.ty, replaced).collect();
                     answers.push((own.ty, absences));
@@ -498,11 +493,7 @@ fn retype(locals: &mut [LocalDecl], blocks: &mut [BasicBlock], types: &DeclaredT
 
 /// Reads `o?.v` through an erased view of `o` where the property may hold another
 /// value and the local it goes to has a type for one.
-fn read_optional_chains(
-    mir: &mut Mir,
-    kept: KeptProperties<'_>,
-    erased: TypeId,
-) -> Result<(), String> {
+fn read_optional_chains(mir: &mut Mir, kept: KeptValues<'_>, erased: TypeId) -> Result<(), String> {
     let found = {
         let program = &*mir;
         let records = Records::of(program);
@@ -581,10 +572,93 @@ fn optional_chains(uses: &Uses<'_>, blocks: &[BasicBlock]) -> Vec<OptionalChain>
     found
 }
 
+/// An entry that a `??` or a default tests where it is: the position, the entry, and the
+/// type at which the answer takes it.
+type TestedEntry = (Position, Place, TypeId);
+
+/// Looks up each entry that a `??` or a default tests (`d.k ?? 0`) ahead of it, where the
+/// container may hold another value and the answer has a type for one.
+///
+/// Answers whether there is one.
+fn read_tested_entries(
+    mir: &mut Mir,
+    kept: KeptValues<'_>,
+    erased: TypeId,
+) -> Result<bool, String> {
+    let found = {
+        let program = &*mir;
+        let records = Records::of(program);
+        program
+            .bodies()
+            .filter_map(|body| {
+                let uses = uses_of(program, &records, body, kept)?;
+                let entries = tested_entries(&uses, body.blocks, erased);
+                (!entries.is_empty()).then(|| (body.owner, entries, Known::of(program, &[])))
+            })
+            .collect::<Vec<_>>()
+    };
+    let changed = !found.is_empty();
+    let truth = mir.types.intern(Type::Bool);
+    for (owner, entries, known) in found {
+        let Some((locals, blocks)) = body_mut(mir, owner) else {
+            continue;
+        };
+        let mut moved = MovedReads {
+            locals,
+            blocks,
+            erased,
+            truth,
+            known: &known,
+        };
+        for entry in entries.into_iter().rev() {
+            moved.move_entry(entry)?;
+        }
+    }
+    Ok(changed)
+}
+
+/// The entries of `blocks` that [`read_tested_entries`] changes, in program order.
+fn tested_entries(uses: &Uses<'_>, blocks: &[BasicBlock], erased: TypeId) -> Vec<TestedEntry> {
+    let taken = |(dest, value): (LocalId, &Rvalue)| {
+        let (place, replaced) = tested_place(value).filter(|_| uses.reads_kept_entry(value))?;
+        let answer = uses.locals.get(dest.index())?.ty;
+        let ty = match uses.slot(answer, None) {
+            Slot::Any => erased,
+            Slot::Arms(arms) => {
+                let declared = uses.place_type(place)?;
+                uses.is_wider(&arms, declared)
+                    .then(|| uses.tested_type(answer, replaced))??
+            }
+            Slot::Number | Slot::Addend => return None,
+        };
+        Some((place.clone(), ty))
+    };
+    let mut found = Vec::new();
+    for (block, own) in blocks.iter().enumerate() {
+        for (at, statement) in own.statements.iter().enumerate() {
+            let value = statement.assigned_local().zip(statement.value());
+            found.extend(
+                value
+                    .and_then(taken)
+                    .map(|(place, ty)| ((block, Some(at)), place, ty)),
+            );
+        }
+        if let Some(Terminator::Call {
+            callee: Callee::Op(value, _),
+            dest,
+            ..
+        }) = &own.terminator
+        {
+            found.extend(taken((*dest, value)).map(|(place, ty)| ((block, None), place, ty)));
+        }
+    }
+    found
+}
+
 /// Types the text `JSON.stringify` makes of a property `kept` names as one that
 /// may be missing: `undefined`, a function and a symbol have none. Where the
 /// program uses it as a `string`, a missing one throws.
-fn answer_missing_texts(mir: &mut Mir, kept: KeptProperties<'_>) -> Result<(), String> {
+fn answer_missing_texts(mir: &mut Mir, kept: KeptValues<'_>) -> Result<(), String> {
     let string = mir.types.intern(Type::String);
     let found = {
         let program = &*mir;
@@ -748,7 +822,9 @@ fn carriers(uses: &Uses<'_>, blocks: &[BasicBlock]) -> Vec<LocalId> {
         }
         for (dest, value) in evaluated(block) {
             let mut operands = handed_operands(value).into_iter().flatten().peekable();
-            if operands.peek().is_some() {
+            if uses.reads_kept_entry(value) {
+                held.push(dest);
+            } else if operands.peek().is_some() {
                 handed.extend(operands.map(|operand| (dest, operand)));
             } else if matches!(value, Rvalue::OptionalField { receiver, field }
                 if uses.is_kept_in(receiver, *field))
@@ -1153,6 +1229,30 @@ impl MovedReads<'_> {
             }
         }
         .map(|_| ())
+    }
+
+    /// Looks up the entry ahead of the position, which then takes what was found.
+    fn move_entry(&mut self, (at, place, ty): TestedEntry) -> Result<(), String> {
+        let Place::Index { base, index, .. } = &place else {
+            return Ok(());
+        };
+        let own = self.block(at.0)?;
+        let span = own.span;
+        let edge = match &own.terminator {
+            Some(Terminator::Call { unwind, .. }) if at.1.is_none() => *unwind,
+            _ => None,
+        };
+        let lookup = Rvalue::OptionalIndex {
+            receiver: Operand::Copy(Place::Local(*base)),
+            index: index.as_ref().clone(),
+            from_end: false,
+        };
+        let dest = push_temp(self.locals, ty, span)?;
+        let branches = self.part(at)?;
+        self.answer_kept(branches, (dest, ty), lookup, edge)?;
+        let found = Operand::Copy(Place::Local(dest));
+        self.replace(branches.join, at.1.map(|_| 0), &place, &found);
+        Ok(())
     }
 
     /// Has the branch for a kept value compute `value`, which throws to `edge`, into

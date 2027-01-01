@@ -72,3 +72,12 @@ fn a_value_is_found_by_either_name() -> TestResult {
         format!("`byNarrow` copies the value:\n{body}"),
     )
 }
+
+/// Behaviour, against Node: one entry its declared type does not hold, of a `Map` and of a
+/// dictionary, is read as it is where the use takes any value or has an arm for it:
+/// printing, `typeof`, `===`, a test of its truth, `??`, a text, a `switch`, a wider slot.
+/// Each such read threw.
+#[test]
+fn a_foreign_entry_only_looked_at_is_read_as_it_is() -> TestResult {
+    verified_program("foreign_entry_only_looked_at", &[]).map(drop)
+}

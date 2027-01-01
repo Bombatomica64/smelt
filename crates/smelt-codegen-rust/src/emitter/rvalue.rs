@@ -296,13 +296,26 @@ impl FunctionEmitter<'_> {
                 receiver,
                 index,
                 from_end,
-            } => self.optional_index_expr(receiver, index, *from_end, dest_ty),
+            } => {
+                let read = |ty| self.optional_index_expr(receiver, index, *from_end, ty);
+                self.held_entry_expr(receiver, index, dest_ty, read)?
+                    .map_or_else(|| read(dest_ty), Ok)
+            }
             Rvalue::OptionalMethod {
                 receiver,
                 method,
                 args,
                 ..
-            } => self.optional_method_expr(receiver, *method, args, dest_ty),
+            } => {
+                let read = |ty| self.optional_method_expr(receiver, *method, args, ty);
+                let held = match args.as_slice() {
+                    [key] if self.symbol_name(*method)? == "get" => {
+                        self.held_entry_expr(receiver, key, dest_ty, read)?
+                    }
+                    _ => None,
+                };
+                held.map_or_else(|| read(dest_ty), Ok)
+            }
             Rvalue::UnionMethod {
                 receiver,
                 method,
@@ -1226,12 +1239,20 @@ impl FunctionEmitter<'_> {
                 self.where_sought(dict, key, removed, &absent)
             }
             Rvalue::DictGet { dict, key, default } => {
-                let found = self.dict_get_expr(dict, key, default.as_ref(), dest_ty)?;
-                let absent = match default {
-                    Some(given) => self.value_at_type(given, dest_ty)?,
-                    None => self.absent_value_at(dest_ty, smelt_hir::Absence::Undefined)?,
+                let read = |ty| {
+                    let found = self.dict_get_expr(dict, key, default.as_ref(), ty)?;
+                    let absent = match default {
+                        Some(given) => self.value_at_type(given, ty)?,
+                        None => self.absent_value_at(ty, smelt_hir::Absence::Undefined)?,
+                    };
+                    self.where_sought(dict, key, found, &absent)
                 };
-                self.where_sought(dict, key, found, &absent)
+                let held = if default.is_none() {
+                    self.held_entry_expr(dict, key, dest_ty, read)?
+                } else {
+                    None
+                };
+                held.map_or_else(|| read(dest_ty), Ok)
             }
             Rvalue::DictSetDefault { dict, key, default } => {
                 self.dict_setdefault_expr(dict, key, default, dest_ty)
