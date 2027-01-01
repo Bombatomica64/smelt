@@ -99,8 +99,8 @@ Each of them that stays on one core gives a warning at the mark, with the place 
 something without any loop, and one that stands above no statement or function:
 
 ```
-warning[parallel]: src/main.ts:8:1: the loop at 9:1 stays on one core: `total` adds numbers that may not be whole (10:3)
-warning[parallel]: src/main.ts:20:1: this mark stands above no loop
+warning[parallel]: src/main.ts:8:1: the loop at 9:1 stays on one core: `total` adds numbers that may not be whole, and such a sum depends on the order; a count or a largest value can be split (10:3)
+warning[parallel]: src/main.ts:20:1: there is no loop below this mark
 ```
 
 A build passes either way, and a program whose marks all fail is, byte for byte, the program without marks.
@@ -121,7 +121,7 @@ A marked loop is split when all of this holds. Each line is one reason in the wa
 1. **It walks a list or counts** from a start to an end that the loop does not change.
 2. **What it reads is plain**: numbers, booleans, and lists of them or of records stored without a handle; also
    columns and typed arrays. A list, or the buffer of a typed array, is borrowed once for the whole loop. Not text, not
-   an object, not a list linked to an erased one. A field of an object that holds a number or a boolean (`this.numTiles`) is
+   an object, not a list that is also seen with a wider element type: that is one fact, asked of `WiderLists` (from train 23). A field of an object that holds a number or a boolean (`this.numTiles`) is
    read once before the loop: no turn writes an object, so it stays the same. A getter is refused.
 3. **A turn writes only its own locals**, and the variables the loop folds into.
 4. **A fold can be cut**, and the turn does not read it otherwise:
@@ -217,22 +217,21 @@ with ``it calls `score`, and there `` and the place is the one in that function.
 
 | No. | Case | Text |
 | --- | --- | --- |
-| M1 | No loop, array method or comprehension in what is marked | `this mark stands above no loop` |
-| M2 | Nothing below the mark that can have one | ``this mark stands above no statement and no function`` |
+| M | No loop, array method or comprehension in what stands below the mark, or nothing below it | `there is no loop below this mark` |
 | 1a | `while`, `do`, a `for` that does not count | `it does not count to an end, and walks no list` |
 | 1b | `Map`, `Set`, text, an iterator | `it walks something other than a list` |
 | 1c | The body changes the counter, the end or the list | ``a turn changes `xs`, which says how long the loop goes on`` |
 | 1d | `sort`, `toSorted`, `sorted` | `a sort gains nothing on several cores` |
 | 2a | Text is read from outside the turn | `` `name` is text, which cannot be used on several threads `` |
 | 2b | An object is read other than by a field of 2. | `` `user` is an object, which cannot be used on several threads `` |
-| 2c | `any`, `unknown` | `` `x` has no type `` |
+| 2c | `any`, `unknown` | `` `x` has no type ``, and where the trace of [erasure origins](../erasure-origins.md) knows the place: `` `x` has no type since 4:9 `` |
 | 2d | A type parameter kept as a generic | `` `x` is of type `T`, which may be an object `` |
-| 2e | A list linked to an erased one | `` `xs` is also used as a list without a type `` |
+| 2e | A list also seen with a wider element type, erased or not (`WiderLists`) | `` `xs` is also used as a list of another type `` |
 | 2f | A getter | `` `total` is a getter, which runs code `` |
 | 3a | A write to an object, a list or a `Map` from outside the turn | ``a turn writes `cart`, which others can see`` |
 | 3b | A write to a module variable | ``a turn writes `calls`, a variable of the module`` |
 | 3c | A variable that is no fold, a place kept beside the best value | `` `last` goes from one turn to the next `` |
-| 4a | A sum with no proof that the terms are whole | `` `total` adds numbers that may not be whole, and such a sum depends on the order `` |
+| 4a | A sum with no proof that the terms are whole | `` `total` adds numbers that may not be whole, and such a sum depends on the order; a count or a largest value can be split `` |
 | 4b | The turn reads the fold | ``a turn reads `total`, which the turns add to`` |
 | 4c | Two kinds of fold on one variable, two constants | `` `state` is changed in more than one way `` |
 | 4d | `out.push(x)`, and `out` comes from outside or has another name | `` `out` may be a list that is used elsewhere `` |
@@ -246,6 +245,11 @@ with ``it calls `score`, and there `` and the place is the one in that function.
 | 6c | `await`, `yield` | `it waits for something` |
 | 6d | A module variable that holds no number or boolean | `` `config` is a variable of the module that holds more than a number or a boolean `` |
 
+`smelt check` gives the same warnings. It runs no back end today, and the rule asks the representation which values hold a
+handle. So for a program with a mark, and only for one, `check` also lowers to MIR and decides the plan, without
+writing code. In `--message-format json` they are entries as those of an erasure: `category` and `code` `parallel`, `severity` `warning`, `line` and `column` of
+the mark, and the text as `message`. `@columns` can use the same way.
+
 The texts say `turn` for one pass of the loop, and use the names of the source. Not a refusal, and without a word, since the data
 decides: a sum that could leave 2^53, a list too short for `out[i]`, a written list that is also one that is read, less than 2 ms of work, one processor, and no threads to be had.
 
@@ -257,7 +261,8 @@ cheap body keeps its speed. Pieces give what they add, and the main thread puts 
 **A piece that does not reach its end is run again on the main thread**, as the ordinary loop on the real variables,
 after the pieces before it were put together. That one sentence covers `throw`, a panic, `break`, `return`, `find`,
 `some` and `every`: what the ordinary loop does at that turn happens on the main thread, with the folds as they are
-there, which a `catch` may look at. Turns have no effect of their own, so running some twice is not seen. Later pieces
+there, which a `catch` may look at. **A worker prints nothing**: the panic hook stays silent on the threads of the pool, and
+the main thread prints the error once, when it runs the piece again. A test compares stderr too. Turns have no effect of their own, so running some twice is not seen. Later pieces
 are dropped, and those not yet started do not start. (The trial above ran only the failing turn again, which
 would have lost the folds.)
 
@@ -367,6 +372,16 @@ and the `Drop` of handles are not touched; the range of a term is only asked for
 
 Without a mark the pass returns at once, nothing else of the output depends on it, and `rayon` is not in `Cargo.toml`. The
 job `corpus-identity` in CI checks that on the corpora, and a test on the command line checks it for marks that fail.
+
+## Order of building
+
+It lands after #1102 and train 22. It is not built unless a marked loop that is not split loses no more than about 5 % on
+any of the five bodies above from 1,000 turns on, and a body that cannot reach 2 ms at its length reads no clock.
+
+1. Mark, rule and warnings, nothing split.
+2. `Split.antt` with its shared cases.
+3. Counted loops and walks of lists, with counts, extremes, flags, `map`, `filter`, `push` and `out[i]`, on lists and typed arrays.
+4. New plain objects: 4f, 4g and `objects_sound`. Until then a turn that gives one is refused: `a turn gives a new object, which cannot be split yet`.
 
 ## Open questions
 
