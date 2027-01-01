@@ -38,12 +38,26 @@ struct SmeltJobs {
     ready: ::std::collections::VecDeque<u64>,
 }
 //~ The waker of one job: waking it queues the job. The queue is the thread's
-//~ own (`SMELT_JOBS`); a generated program runs on one thread, so a wake always
-//~ reaches the queue that owns the job.
-struct SmeltJobWaker(u64);
+//~ own (`SMELT_JOBS`), where all the program's code runs.
+struct SmeltJobWaker {
+    id: u64,
+// @smelt:if timers
+    //~ The loop of the job's thread, for a wake from another one: the host runtime
+    //~ looks a name up on a thread of its own.
+    home: ::std::sync::Arc<SmeltLoopWake>,
+// @smelt:end
+}
+impl SmeltJobWaker {
+    fn of(id: u64) -> ::std::task::Waker { ::std::task::Waker::from(::std::sync::Arc::new(Self { id/*@if timers*/, home: SMELT_LOOP_WAKE.with(::std::sync::Arc::clone)/*@end*/ })) }
+}
 impl ::std::task::Wake for SmeltJobWaker {
-    fn wake(self: ::std::sync::Arc<Self>) { smelt_wake_job(self.0); }
-    fn wake_by_ref(self: &::std::sync::Arc<Self>) { smelt_wake_job(self.0); }
+    fn wake(self: ::std::sync::Arc<Self>) { self.wake_by_ref(); }
+    fn wake_by_ref(self: &::std::sync::Arc<Self>) {
+// @smelt:if timers
+        if !SMELT_LOOP_WAKE.try_with(|here| ::std::sync::Arc::ptr_eq(here, &self.home)).unwrap_or(false) { self.home.wake_from_afar(self.id); return; }
+// @smelt:end
+        smelt_wake_job(self.id);
+    }
 }
 thread_local! {
     static SMELT_JOBS: ::std::cell::RefCell<SmeltJobs> = ::std::cell::RefCell::new(SmeltJobs { next_id: 1, tasks: ::std::collections::HashMap::new(), ready: ::std::collections::VecDeque::new() });
@@ -78,7 +92,7 @@ fn smelt_job_insert(task: SmeltJobFuture, queued: bool) -> u64 {
         let jobs = &mut *jobs.borrow_mut();
         let id = jobs.next_id;
         jobs.next_id = jobs.next_id.saturating_add(1);
-        let waker = ::std::task::Waker::from(::std::sync::Arc::new(SmeltJobWaker(id)));
+        let waker = SmeltJobWaker::of(id);
         jobs.tasks.insert(id, SmeltJob { future: Some(task), queued, waker });
         if queued { jobs.ready.push_back(id); }
         id
@@ -208,8 +222,10 @@ async fn smelt_run_until(done: &dyn Fn() -> bool) -> bool {
             //~ Wait on the host runtime until a job is queued or a few
             //~ milliseconds pass: it completes the I/O, and a listening server
             //~ keeps the loop alive this way.
-            let wake = SMELT_LOOP_WAKE.with(::std::rc::Rc::clone);
-            tokio::select! { _ = wake.notified() => {}, _ = tokio::time::sleep(::std::time::Duration::from_millis(5)) => {} }
+            let wake = SMELT_LOOP_WAKE.with(::std::sync::Arc::clone);
+            let woken = wake.woken_from_afar();
+            if !woken.is_empty() { woken.into_iter().for_each(smelt_wake_job); continue; }
+            tokio::select! { _ = wake.notify.notified() => {}, _ = tokio::time::sleep(::std::time::Duration::from_millis(5)) => {} }
             continue;
         }
 // @smelt:end

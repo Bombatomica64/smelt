@@ -1600,7 +1600,7 @@ impl FunctionEmitter<'_> {
         // `text/plain;charset=UTF-8`, and a fetched response's content
         // type belongs to the server, not to how Smelt read it.
         Ok(RustExpr::atom(format!(
-            "SmeltFuture::from_future(Box::pin(async move {{ let _smelt_io = SmeltIoGuard::new();                      let smelt_asked = {}.to_string(); let smelt_http = reqwest::get(&smelt_asked).await.expect(\"HTTP request failed\"); let smelt_final = smelt_http.url().as_str().to_owned();                      let smelt_status = f64::from(smelt_http.status().as_u16());                      let smelt_reason = smelt_http.status().canonical_reason().unwrap_or_default().to_owned();                      let smelt_pairs: Vec<(String, String)> = smelt_http.headers().iter().map(|(smelt_name, smelt_value)| (smelt_name.as_str().to_owned(), smelt_value.to_str().unwrap_or_default().to_owned())).collect();                      let smelt_bytes = smelt_http.bytes().await.expect(\"HTTP response body read failed\").to_vec();                      Ok::<_, {ERROR_BOX}>(SmeltResponse::fetched(&smelt_asked, smelt_final, smelt_status, smelt_reason, SmeltHeaders::from_pairs(smelt_pairs), smelt_bytes)) }}))",
+            "SmeltFuture::from_future(Box::pin(async move {{ let _smelt_io = SmeltIoGuard::new(); let smelt_asked = {}.to_string(); Ok::<_, {ERROR_BOX}>(SmeltResponse::fetched(&smelt_asked, reqwest::get(&smelt_asked).await).await) }}))",
             self.operand_expr(url)?.tight()
         )))
     }

@@ -15,6 +15,21 @@ struct SmeltTimer {
     period_ms: Option<u64>,
 }
 
+//~ What wakes the event loop of one thread while it waits.
+#[derive(Default)]
+struct SmeltLoopWake {
+    notify: tokio::sync::Notify,
+    //~ The jobs that another thread woke since the loop last looked.
+    from_afar: ::std::sync::Mutex<Vec<u64>>,
+}
+impl SmeltLoopWake {
+    fn wake_from_afar(&self, job: u64) {
+        self.from_afar.lock().unwrap_or_else(::std::sync::PoisonError::into_inner).push(job);
+        self.notify.notify_one();
+    }
+    fn woken_from_afar(&self) -> Vec<u64> { ::std::mem::take(&mut *self.from_afar.lock().unwrap_or_else(::std::sync::PoisonError::into_inner)) }
+}
+
 thread_local! {
     static SMELT_NEXT_TIMER_ID: ::std::cell::Cell<u64> = const { ::std::cell::Cell::new(1) };
     //~ Scheduling order: timers due at the same instant fire in the order they
@@ -27,7 +42,7 @@ thread_local! {
     static SMELT_TIMER_HEAP: ::std::cell::RefCell<::std::collections::BinaryHeap<::std::cmp::Reverse<(u64, u64, u64)>>> = const { ::std::cell::RefCell::new(::std::collections::BinaryHeap::new()) };
     //~ Wakes an event loop waiting on real I/O or an open handle when a job is
     //~ queued (`smelt_run_until`).
-    static SMELT_LOOP_WAKE: ::std::rc::Rc<tokio::sync::Notify> = ::std::rc::Rc::new(tokio::sync::Notify::new());
+    static SMELT_LOOP_WAKE: ::std::sync::Arc<SmeltLoopWake> = ::std::sync::Arc::default();
     //~ Open handles that keep the program alive, in Node's sense.
     static SMELT_LIVE_HANDLES: ::std::cell::Cell<usize> = const { ::std::cell::Cell::new(0) };
 }
@@ -45,7 +60,7 @@ fn smelt_reset_timers() {
 }
 
 //~ Tell an event loop waiting on I/O that a job was queued.
-fn smelt_loop_notify() { let _ = SMELT_LOOP_WAKE.try_with(|wake| wake.notify_one()); }
+fn smelt_loop_notify() { let _ = SMELT_LOOP_WAKE.try_with(|wake| wake.notify.notify_one()); }
 
 //~ How many open handles keep the program alive.
 fn smelt_live_handles() -> usize { SMELT_LIVE_HANDLES.with(::std::cell::Cell::get) }

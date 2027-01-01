@@ -752,12 +752,21 @@ impl SmeltResponse {
 
 // @smelt:item SmeltResponse_fetched when response & dep_reqwest
 impl SmeltResponse {
-    /// What a fetch of `asked` answers that ended at `url`.
-    pub fn fetched(asked: &str, url: String, status: f64, status_text: String, headers: SmeltHeaders, bytes: Vec<u8>) -> Self {
+    /// What a fetch of `asked` answers, or the `TypeError` it rejects with.
+    pub async fn fetched(asked: &str, sent: Result<::reqwest::Response, ::reqwest::Error>) -> Self {
+        let failed = |error: ::reqwest::Error| -> ! {
+            let message = if error.is_builder() { format!("Failed to parse URL from {asked}") } else { "fetch failed".to_owned() };
+            smelt_panic_raise(SmeltPanic { class: "TypeError".to_owned(), message })
+        };
         let without_fragment = |text: &str| text.split('#').next().unwrap_or_default().to_owned();
-        let body = if Self::is_bodiless(status) { SmeltBody::empty() } else { SmeltBody::from_bytes(bytes) };
-        let url = without_fragment(&url);
+        let sent = sent.unwrap_or_else(|error| failed(error));
+        let url = without_fragment(sent.url().as_str());
         let redirected = ::reqwest::Url::parse(asked).is_ok_and(|asked| without_fragment(asked.as_str()) != url);
+        let status = f64::from(sent.status().as_u16());
+        let status_text = sent.status().canonical_reason().unwrap_or_default().to_owned();
+        let headers = SmeltHeaders::from_pairs(sent.headers().iter().map(|(name, value)| (name.as_str().to_owned(), value.to_str().unwrap_or_default().to_owned())).collect::<Vec<_>>());
+        let bytes = sent.bytes().await.unwrap_or_else(|error| failed(error)).to_vec();
+        let body = if Self::is_bodiless(status) { SmeltBody::empty() } else { SmeltBody::from_bytes(bytes) };
         Self { kind: "basic", url, redirected, ..Self::from_parts(status, status_text, headers, body) }.sealed()
     }
 }

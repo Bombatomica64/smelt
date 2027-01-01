@@ -65,7 +65,7 @@ impl FunctionEmitter<'_> {
                 if matches!(self.mir.types.get(key), Some(Type::String | Type::PyStr)) =>
             {
                 Ok(RustExpr::atom(format!(
-                    "SmeltHeaders::from_pairs({init_text}.iter().map(|(smelt_name, smelt_union_arm)| (smelt_name.clone(), {text})).collect::<Vec<_>>())",
+                    "SmeltHeaders::from_pairs({init_text}.iter().map(|(smelt_name, smelt_held)| {{ let smelt_union_arm = &smelt_held; (smelt_name.clone(), {text}) }}).collect::<Vec<_>>())",
                     init_text = init_text.tight(),
                     text = self.text_of_held(value)?,
                 )))

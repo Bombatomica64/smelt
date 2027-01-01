@@ -451,7 +451,7 @@ const size: number = 2;
 const server = createServer((request, response) => {
   if (request.url === "/r") { response.writeHead(200, { "content-length": 2 }); response.end("hi"); }
   else if (request.url === "/m") { response.writeHead(200, { "content-length": size, "x-a": "b" }); response.end("hi"); }
-  else if (request.url === "/c") { response.setHeader("X-L", "old"); response.writeHead(200, { "set-cookie": ["a=1", "b=2"], "x-l": ["p", "q"], "x-n": 3 }); response.end("hi"); }
+  else if (request.url === "/c") { response.setHeader("X-L", "old"); response.writeHead(200, { "set-cookie": ["a=1", "b=2"], "x-l": ["p", "q"], "x-n": 3, "content-length": 2 }); response.end("hi"); }
   else if (request.url === "/n") { response.writeHead(204, {}); response.end(); }
   else response.end("hi");
 });
@@ -468,7 +468,7 @@ server.listen(0, async () => {
         "smelt_node_http_header_values",
         r"200 2 null [] null null hi
 200 2 b [] null null hi
-200 null null [ 'a=1', 'b=2' ] p, q 3 hi
+200 2 null [ 'a=1', 'b=2' ] p, q 3 hi
 204 null null [] null null 
 ",
     );

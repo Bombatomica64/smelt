@@ -237,7 +237,7 @@ impl FunctionEmitter<'_> {
             return Ok(None);
         };
         Ok(Some(RustExpr::atom(format!(
-            "SmeltHeaders::from_pairs({}.iter().flat_map(|(smelt_name, smelt_union_arm)| {texts}.into_iter().map(|smelt_text| (smelt_name.clone(), smelt_text)).collect::<Vec<_>>()).collect::<Vec<_>>())",
+            "SmeltHeaders::from_pairs({}.iter().flat_map(|(smelt_name, smelt_held)| {{ let smelt_union_arm = &smelt_held; {texts}.into_iter().map(|smelt_text| (smelt_name.clone(), smelt_text)).collect::<Vec<_>>() }}).collect::<Vec<_>>())",
             init.tight()
         ))))
     }
@@ -257,7 +257,7 @@ impl FunctionEmitter<'_> {
             Some(&Type::List(item)) => each("smelt_union_arm.to_vec()", item).map(Some),
             Some(Type::Unknown) => Ok(Some(format!(
                 "match smelt_union_arm {{ SmeltUnknown::Array(smelt_items) => {}, _ => {} }}",
-                each("smelt_items.to_vec()", ty)?,
+                each("smelt_items.clone().into_vec()", ty)?,
                 one(ty)?
             ))),
             Some(Type::Union(_)) => {
@@ -433,13 +433,7 @@ impl FunctionEmitter<'_> {
              for (smelt_name, smelt_value) in smelt_request.headers().entries_in_insertion_order() {{ smelt_builder = smelt_builder.header(smelt_name, smelt_value); }} \
              let smelt_sent = smelt_request.body().take_bytes()?; \
              if !smelt_sent.is_empty() {{ smelt_builder = smelt_builder.body(smelt_sent); }} \
-             let smelt_http = smelt_builder.send().await.expect(\"HTTP request failed\"); \
-             let smelt_final = smelt_http.url().as_str().to_owned(); \
-             let smelt_status = f64::from(smelt_http.status().as_u16()); \
-             let smelt_reason = smelt_http.status().canonical_reason().unwrap_or_default().to_owned(); \
-             let smelt_pairs: Vec<(String, String)> = smelt_http.headers().iter().map(|(smelt_name, smelt_value)| (smelt_name.as_str().to_owned(), smelt_value.to_str().unwrap_or_default().to_owned())).collect(); \
-             let smelt_bytes = smelt_http.bytes().await.expect(\"HTTP response body read failed\").to_vec(); \
-             Ok::<_, {ERROR_BOX}>(SmeltResponse::fetched(&smelt_request.url(), smelt_final, smelt_status, smelt_reason, SmeltHeaders::from_pairs(smelt_pairs), smelt_bytes)) }}))",
+             Ok::<_, {ERROR_BOX}>(SmeltResponse::fetched(&smelt_request.url(), smelt_builder.send().await).await) }}))",
             request_text = request_text.delimited()
         )))
     }

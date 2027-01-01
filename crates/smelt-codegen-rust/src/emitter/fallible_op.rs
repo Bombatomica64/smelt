@@ -1124,6 +1124,19 @@ impl FunctionEmitter<'_> {
                 )?),
                 self.type_id(Type::UNDEFINED)?,
             ),
+            // These throw inside the runtime, by the panic route.
+            Rvalue::HeadersOp { .. }
+            | Rvalue::ResponseNew { .. }
+            | Rvalue::DictRemoveKey { .. } => {
+                let unread = if matches!(op, Rvalue::DictRemoveKey { .. }) {
+                    Type::Bool
+                } else {
+                    Type::UNDEFINED
+                };
+                let answered = dest_ty.map_or_else(|| self.type_id(unread), Ok)?;
+                let text = self.rvalue_expr_for_dest(op, answered)?;
+                (RenderedCall::plain(text), answered)
+            }
             other => {
                 return Err(EmitError::new(format!(
                     "internal: `{other:?}` is not a fallible operation"

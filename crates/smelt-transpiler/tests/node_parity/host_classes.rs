@@ -87,3 +87,10 @@ fn headers_queries_and_forms_iterated() -> TestResult {
         format!("the entries are read from an erased value:\n{program}"),
     )
 }
+
+/// Behaviour, against Node: reading the body of a response that is there takes the
+/// turn of an `await`, so what follows the call runs first.
+#[test]
+fn bodies_read_a_turn_later() -> TestResult {
+    verified_program("bodies_read_a_turn_later", &[]).map(drop)
+}
