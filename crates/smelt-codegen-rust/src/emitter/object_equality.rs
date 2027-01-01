@@ -201,6 +201,15 @@ impl OwnEquality {
     }
 }
 
+/// Whether the `==` of an instance of `class` runs an `__eq__` the program wrote, which
+/// need not take the instance for equal to itself.
+pub(crate) fn runs_written_equality(mir: &Mir, class: &MirClass) -> bool {
+    matches!(
+        OwnEquality::of(mir, class),
+        OwnEquality::Written | OwnEquality::Relatives
+    )
+}
+
 /// What a slot of one type may hold.
 pub(super) struct Held {
     /// The class of each such value, `None` for none of the program, with its `__eq__`.

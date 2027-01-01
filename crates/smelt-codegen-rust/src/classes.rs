@@ -54,6 +54,12 @@ const CARRIER_FREE_PY_TYPED_PARAM_BOUNDS: &str = "Clone + Default + SmeltPyTyped
 /// of its type parameter (`runtime_demand::Need::PyTextParams`).
 const PY_TEXT_PARAM_BOUNDS: &str = "Clone + Default + SmeltPyRepr + 'static";
 
+/// The same where one compares two of them (`runtime_demand::Need::PyEqualParams`).
+const PY_EQUAL_PARAM_BOUNDS: &str = "Clone + Default + PartialEq + 'static";
+
+/// The same where the generic bodies do both.
+const PY_TEXT_AND_EQUAL_PARAM_BOUNDS: &str = "Clone + Default + PartialEq + SmeltPyRepr + 'static";
+
 /// The bounds every generated type parameter of the program `demand` describes
 /// carries: [`GENERATED_TYPE_PARAM_BOUNDS`] with the carrier, else
 /// [`CARRIER_FREE_TYPE_PARAM_BOUNDS`].
@@ -61,8 +67,14 @@ pub(crate) const fn generated_type_param_bounds(
     demand: &crate::runtime_demand::RuntimeDemand,
 ) -> &'static str {
     use crate::runtime_demand::Need;
-    if demand.has(Need::PyTextParams) {
-        return PY_TEXT_PARAM_BOUNDS;
+    match (
+        demand.has(Need::PyTextParams),
+        demand.has(Need::PyEqualParams),
+    ) {
+        (true, true) => return PY_TEXT_AND_EQUAL_PARAM_BOUNDS,
+        (true, false) => return PY_TEXT_PARAM_BOUNDS,
+        (false, true) => return PY_EQUAL_PARAM_BOUNDS,
+        (false, false) => {}
     }
     match (demand.has(Need::Unknown), demand.has(Need::PyTypedParams)) {
         (true, false) => GENERATED_TYPE_PARAM_BOUNDS,

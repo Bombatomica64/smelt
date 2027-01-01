@@ -450,7 +450,11 @@ impl FunctionEmitter<'_> {
     ) -> Result<RustExpr, EmitError> {
         let (method, left, right) = match rule {
             PythonValueEquality::Argument => (
-                "smelt_eq",
+                if self.context.demand().has(Need::PyEqualParams) {
+                    "eq"
+                } else {
+                    "smelt_eq"
+                },
                 self.operand_borrow_expr(lhs)?,
                 self.operand_borrow_expr(rhs)?,
             ),
@@ -478,12 +482,14 @@ impl FunctionEmitter<'_> {
         })
     }
 
-    /// Whether two values of type `ty` are compared by their type argument
-    /// (`SmeltPyTyped::smelt_eq`): `ty` is or holds a type parameter this
-    /// Python body spells as a Rust generic, which has no `PartialEq` bound.
+    /// Whether two values of type `ty` are compared by their type argument: `ty` is or
+    /// holds a type parameter this Python body spells as a Rust generic, whose bound is
+    /// `PartialEq`, or `SmeltPyTyped` (`smelt_eq`) where that does not say it all
+    /// ([`crate::param_bounds`]).
     pub(in crate::emitter) fn asks_argument_equality(&self, ty: TypeId) -> bool {
         self.function.language == Language::Python
-            && self.context.demand().has(Need::PyTypedParams)
+            && (self.context.demand().has(Need::PyTypedParams)
+                || self.context.demand().has(Need::PyEqualParams))
             && self.holds_lifted_type_param(ty)
     }
 

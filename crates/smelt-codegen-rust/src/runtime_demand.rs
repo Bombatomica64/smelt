@@ -31,6 +31,7 @@ use smelt_mir::{
 use smelt_stdlib::{BackendDependency, ClassRuntime, StdlibClass};
 
 use crate::emitter::object_equality::{MembersEquality, members_equality};
+use crate::param_bounds::ParamAsks;
 use crate::reachable_types::ReachableTypes;
 use crate::stdlib::{
     has_python, module_hash_set_key_safe, regexp_literal, stdlib_class_of_class_symbol,
@@ -498,10 +499,12 @@ declare_needs! {
     /// ([`asks_type_argument`]), so every type parameter carries the
     /// `SmeltPyTyped` bound.
     PyTypedParams,
-    /// The generic bodies ask no more of a value of a type parameter than its text
-    /// ([`asks_type_argument_text`]), so every type parameter carries the
+    /// Some generic body asks the text of a value of a type parameter and none asks more
+    /// than a trait answers ([`ParamAsks`]), so every type parameter carries the
     /// `SmeltPyRepr` bound.
     PyTextParams,
+    /// The same of `==`, and the `PartialEq` bound.
+    PyEqualParams,
     /// The bounded store of Python's `@functools.lru_cache(maxsize=n)`
     /// (`SmeltPyLruCache`), over the `lru` crate.
     PyLruCache,
@@ -1357,28 +1360,6 @@ fn asks_type_argument(
         && (holds(|ty| matches!(ty, Type::PyValue)) || asks_python_class(blocks))
 }
 
-/// Whether a body asks the Python text of a value of a type parameter.
-fn asks_type_argument_text(mir: &Mir, locals: &[LocalDecl], blocks: &[BasicBlock]) -> bool {
-    writes_type_param_text(mir, locals, blocks) || raises_type_param_key(mir, locals, blocks)
-}
-
-/// Whether a missing dict key a body looks up is, or holds, one of a type
-/// parameter: the `KeyError` it raises carries the key's text.
-fn raises_type_param_key(mir: &Mir, locals: &[LocalDecl], blocks: &[BasicBlock]) -> bool {
-    assigned_values(blocks).any(|value| {
-        matches!(
-            value,
-            Rvalue::PythonDictRead { key, .. } | Rvalue::DictPop { key, default: None, .. }
-                if reads_type_param(mir, locals, key)
-        ) || matches!(
-            value,
-            Rvalue::PyCollectionOp { method, args, .. }
-                if method.names_missing_key()
-                    && args.first().is_some_and(|key| reads_type_param(mir, locals, key))
-        )
-    })
-}
-
 /// The two types of every `==` of a Python body whose sides differ, neither of
 /// them without a static type.
 fn types_compared(mir: &Mir) -> impl Iterator<Item = Vec<smelt_hir::TypeId>> {
@@ -1410,33 +1391,6 @@ fn types_compared(mir: &Mir) -> impl Iterator<Item = Vec<smelt_hir::TypeId>> {
         .map(|(left, right)| vec![left, right])
 }
 
-/// Whether a Python body compares values that are, or hold, one of a type
-/// parameter: `==`, `is`, or the search `in` and `list.index` make.
-fn compares_type_param(mir: &Mir, locals: &[LocalDecl], blocks: &[BasicBlock]) -> bool {
-    let holds_param = |operand: &Operand| reads_type_param(mir, locals, operand);
-    assigned_values(blocks).any(|value| {
-        if let Rvalue::Binary { op, lhs, rhs } = value {
-            let read = |operand| crate::generic_inspection::inspected_type(mir, locals, operand);
-            let two_instantiations = read(lhs).zip(read(rhs)).is_some_and(|(left, right)| {
-                crate::emitter::python_value::instantiates_one_class_twice(mir, left, right)
-            });
-            return crate::generic_inspection::is_equality(*op)
-                && (holds_param(lhs) || holds_param(rhs) || two_instantiations);
-        }
-        if let Rvalue::ListContains { item, .. }
-        | Rvalue::ListCount { item, .. }
-        | Rvalue::ListIndex { item, .. }
-        | Rvalue::ListRemove { item, .. }
-        | Rvalue::ListSearch { item, .. }
-        | Rvalue::TupleContains { item, .. } = value
-        {
-            return holds_param(item);
-        }
-        matches!(value, Rvalue::PyCollectionOp { method, receiver, .. }
-                if method.compares_values() && holds_param(receiver))
-    })
-}
-
 /// Whether a body changes or copies a container of a type parameter's values. In a
 /// program whose containers may hold a value of another type (`Need::PyWide`), it
 /// does so by those values as Python has them.
@@ -1452,7 +1406,7 @@ fn copies_type_param(mir: &Mir, locals: &[LocalDecl], blocks: &[BasicBlock]) -> 
 
 /// Whether `operand` reads a value that is or holds one of a type parameter,
 /// or a part of such a value.
-fn reads_type_param(mir: &Mir, locals: &[LocalDecl], operand: &Operand) -> bool {
+pub(crate) fn reads_type_param(mir: &Mir, locals: &[LocalDecl], operand: &Operand) -> bool {
     let local = match operand.place() {
         Some(
             Place::Local(local)
@@ -1487,22 +1441,6 @@ fn asks_python_class(blocks: &[BasicBlock]) -> bool {
     })
 }
 
-/// Whether a body asks the Python text of a value that is, or holds, one of a
-/// type parameter.
-fn writes_type_param_text(mir: &Mir, locals: &[LocalDecl], blocks: &[BasicBlock]) -> bool {
-    let holds_param = |operand: &Operand| reads_type_param(mir, locals, operand);
-    assigned_values(blocks).any(|value| {
-        if let Rvalue::PyStr { value: text_of } | Rvalue::PyRepr { value: text_of } = value {
-            return holds_param(text_of);
-        }
-        if let Rvalue::PyExceptionNew { args, .. } | Rvalue::PyExceptionArgsNew { args, .. } = value
-        {
-            return args.iter().any(holds_param);
-        }
-        false
-    })
-}
-
 /// Whether a body makes an `OSError` of the number and the text of a failed
 /// system call: of two arguments at least, where one is a message.
 fn tells_of_a_system_call(mir: &Mir, blocks: &[BasicBlock]) -> bool {
@@ -1517,7 +1455,7 @@ fn tells_of_a_system_call(mir: &Mir, blocks: &[BasicBlock]) -> bool {
 }
 
 /// Every value a statement of a body assigns.
-fn assigned_values(blocks: &[BasicBlock]) -> impl Iterator<Item = &Rvalue> {
+pub(crate) fn assigned_values(blocks: &[BasicBlock]) -> impl Iterator<Item = &Rvalue> {
     blocks.iter().flat_map(|block| {
         let checked = match &block.terminator {
             Some(Terminator::Call {
@@ -1984,7 +1922,7 @@ impl RuntimeDemand {
             demand.add(Need::Unknown);
         }
         demand.close();
-        demand.choose_text_bound(mir, &reachable);
+        demand.choose_param_bounds(mir, &reachable);
         // A method taken as a value runs on the receiver its call names, where
         // some call, a closure's included, names one.
         if demand.has(Need::ThisChannel) && smelt_mir::this_channel::takes_a_method_as_a_value(mir)
@@ -2184,14 +2122,18 @@ impl RuntimeDemand {
         blocks: &[BasicBlock],
         return_ty: smelt_hir::TypeId,
     ) {
+        let asks = ParamAsks::of_body(mir, locals, blocks, language);
         if asks_type_argument(mir, locals, blocks, return_ty)
-            || (language == smelt_hir::Language::Python && compares_type_param(mir, locals, blocks))
+            || asks.more
             || (self.has(Need::PyWide) && copies_type_param(mir, locals, blocks))
         {
             self.add(Need::PyTypedParams);
         }
-        if asks_type_argument_text(mir, locals, blocks) {
+        if asks.text {
             self.add(Need::PyTextParams);
+        }
+        if asks.equality.is_some() {
+            self.add(Need::PyEqualParams);
         }
         // Every loop over a collection is checked, also one that never takes a second step.
         if language == smelt_hir::Language::Python
@@ -2332,15 +2274,17 @@ impl RuntimeDemand {
         }
     }
 
-    /// Keeps [`Need::PyTextParams`] in a program without untyped values where every
-    /// value has a text; any other program asks the texts of `SmeltPyTyped`.
-    fn choose_text_bound(&mut self, mir: &Mir, reachable: &ReachableTypes) {
-        if !self.has(Need::PyTextParams) {
+    /// Keeps the bounds that the generic bodies ask of every type parameter
+    /// ([`Need::PyTextParams`], [`Need::PyEqualParams`]) in a program without untyped
+    /// values where every value meets them; any other program asks `SmeltPyTyped`.
+    fn choose_param_bounds(&mut self, mir: &Mir, reachable: &ReachableTypes) {
+        if !self.has(Need::PyTextParams) && !self.has(Need::PyEqualParams) {
             return;
         }
         let has_untyped = self.has(Need::PyValue) || self.has(Need::Unknown);
-        if has_untyped || !crate::text_bound::every_value_has_text(mir, reachable) {
+        if has_untyped || !ParamAsks::of(mir).are_met(mir, reachable) {
             self.remove(Need::PyTextParams);
+            self.remove(Need::PyEqualParams);
             self.add(Need::PyTypedParams);
         }
         self.close();
