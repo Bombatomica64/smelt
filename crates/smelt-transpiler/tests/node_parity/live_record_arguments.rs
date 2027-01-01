@@ -197,6 +197,17 @@ fn a_record_with_a_union_or_a_tuple_keeps_what_it_holds() -> TestResult {
     verify_node_parity("records_converted_whole_at_wider_types")
 }
 
+/// Rule: the functions of a record that a generic class holds are converted between the
+/// class's type arguments, where the class is seen at others; a record with a list of
+/// records is converted as a whole there.
+///
+/// Behaviour, against Node: the write through the wider class reaches the record, its
+/// functions get and give what the class's own type says, and every read is right.
+#[test]
+fn a_record_that_a_generic_class_holds_is_seen_through_the_class() -> TestResult {
+    verify_node_parity("records_held_by_generic_classes")
+}
+
 /// Rule: an optional function whose key the program looks for is converted
 /// inside the option that key is kept in.
 ///

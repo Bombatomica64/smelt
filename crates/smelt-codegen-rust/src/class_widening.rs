@@ -571,17 +571,19 @@ impl RecordSlot {
         for (param, arg) in params.iter().zip(args) {
             bindings.state(*param, *arg);
         }
-        let substitution =
-            crate::type_substitution::TypeSubstitution::lexical(scoped).with_bindings(&bindings);
-        // A type of the record's names the class's parameters through its own.
-        let through_record = |found: TypeId| {
-            crate::generic_bindings::substituted_type_id_interning(mir, found, &bindings)
-                .is_none_or(mentions)
-        };
+        let substitution = crate::type_substitution::TypeSubstitution::lexical(scoped);
         let mut callables = Vec::new();
         for (_, declared) in crate::view_retarget::handed_properties(mir, record) {
-            let Some(callable) =
-                CallableSlot::of(mir, context, declared, &substitution, &through_record)?
+            // The property's type names the class's parameters, which only the class
+            // spells.
+            let Some(seen) =
+                crate::generic_bindings::substituted_type_id_interning(mir, declared, &bindings)
+            else {
+                return Ok(None);
+            };
+            // Only a function has a conversion written here: a record with any other
+            // such property is converted as a whole.
+            let Some(callable) = CallableSlot::of(mir, context, seen, &substitution, mentions)?
             else {
                 return Ok(None);
             };
