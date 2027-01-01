@@ -1026,6 +1026,7 @@ const REQUIRES: &[(Need, &[Need])] = &[
     ),
     (Need::Date, &[Need::ObjectIds, Need::HostOrigins]),
     (Need::ObjectIntegrity, &[Need::Unknown, Need::ObjectIds]),
+    (Need::LocaleCompare, &[Need::JsString]),
     (Need::DateLocalTime, &[Need::DepChrono]),
     (Need::DateLocalString, &[Need::DateLocalTime]),
     (Need::DateUtcString, &[Need::DepChrono]),
