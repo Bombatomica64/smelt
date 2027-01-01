@@ -1381,7 +1381,8 @@ impl FunctionEmitter<'_> {
                     && self.union_member_unknown_pattern(*ty)
                         == self.union_member_unknown_pattern(member)
             });
-            if !host_adapter || !shares_tag {
+            // A handle is the object itself, which has no other origin.
+            if !host_adapter || !shares_tag || self.is_object_handle_type(member) {
                 continue;
             }
             let member_text = self.rust_type(member, false, substitution)?.into_string();
@@ -2007,14 +2008,14 @@ impl FunctionEmitter<'_> {
             .collect::<Option<Vec<_>>>()?;
         if presence
             .iter()
-            .any(|arm| matches!(arm, ArmFieldPresence::Optional(_)))
+            .any(|arm| matches!(arm, ArmFieldPresence::Asked(_)))
         {
             let arms = members
                 .iter()
                 .zip(&presence)
                 .enumerate()
                 .map(|(index, (member, arm))| match arm {
-                    ArmFieldPresence::Optional(test) => {
+                    ArmFieldPresence::Asked(test) => {
                         format!("{union_enum_name}::M{index}(smelt_union_arm) => {test}")
                     }
                     ArmFieldPresence::ByTag => format!(
@@ -3337,11 +3338,19 @@ impl FunctionEmitter<'_> {
     }
 
     /// How an `in` test answers for union arm `member` and the property
-    /// spelled `field` (source name): by the arm's tag, or, for an interface
+    /// spelled `field` (source name): by the arm's tag, by asking the object of a handle,
+    /// or, for an interface
     /// field stored as an `Option` (an optional property), by reading that
     /// field as `smelt_union_arm`. `None` when the read cannot be spelled,
     /// which declines the presence check.
     fn union_arm_field_presence(&self, member: TypeId, field: &str) -> Option<ArmFieldPresence> {
+        // A handle is any object its class is above: an `Error` may be an instance of
+        // a subclass, or have been given the property.
+        if self.is_object_handle_type(member) {
+            return Some(ArmFieldPresence::Asked(format!(
+                "smelt_has_property(smelt_union_arm.value(), {field:?})"
+            )));
+        }
         let Some(Type::Class { name, .. }) = self.mir.types.get(member) else {
             return Some(ArmFieldPresence::ByTag);
         };
@@ -3364,7 +3373,7 @@ impl FunctionEmitter<'_> {
             } else {
                 ""
             };
-            return Some(ArmFieldPresence::Optional(format!(
+            return Some(ArmFieldPresence::Asked(format!(
                 "smelt_union_arm{cell}.{}.is_present()",
                 self.context.names().field_text(self.mir, declared.name)
             )));
@@ -3378,7 +3387,7 @@ impl FunctionEmitter<'_> {
                 self.context.names().field_text(self.mir, declared.name)
             )
         };
-        Some(ArmFieldPresence::Optional(format!("{read}.is_some()")))
+        Some(ArmFieldPresence::Asked(format!("{read}.is_some()")))
     }
 
     /// Return whether a named MIR interface declares a field (own or inherited).
@@ -3819,10 +3828,10 @@ pub(super) enum UnionArmRead {
 enum ArmFieldPresence {
     /// The arm's tag decides: the arm always has the property, or never does.
     ByTag,
-    /// The arm stores the property as an optional field; this boolean test
-    /// of `smelt_union_arm` decides (`is_some()` on an `Option`,
-    /// `is_present()` on a field stored with its presence).
-    Optional(String),
+    /// This boolean test of `smelt_union_arm` decides: `is_some()` on a property
+    /// stored as an `Option`, `is_present()` on one stored with its presence, and
+    /// for a handle the question to its object.
+    Asked(String),
 }
 
 /// A union in a `match` that reads a field, and the arms it is read from.
