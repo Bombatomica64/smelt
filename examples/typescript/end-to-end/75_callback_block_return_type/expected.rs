@@ -983,8 +983,8 @@ pub(crate) fn upper(keys: &SmeltList<JsString>) -> SmeltList<JsString> {
 
 pub(crate) fn classified(keys: &SmeltList<JsString>) -> SmeltList<JsString> {
     let _smelt_tmp_2: SmeltList<JsString> = Into::<SmeltList<_>>::into({ let smelt_callback = ::std::rc::Rc::new(|closure_arg_0: JsString, _arg0: f64, _arg1: &SmeltList<JsString>| {
-    match closure_arg_0.to_string_lossy().as_str() {
-        "a" => {
+    match closure_arg_0.units() {
+        [97] /* "a" */ => {
     return smelt_text!("A").clone();
         }
         _ => {

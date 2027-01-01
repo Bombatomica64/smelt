@@ -137,7 +137,7 @@ fn main (FuncId(6)) -> None
     %11 temp: String
     %12 temp: None
     %13 temp: None
-    %14 temp: Dict<String, Bool>
+    %14 temp: SetHeaderOptions
     %15 temp: None
     %16 temp: None
     %17 temp: None

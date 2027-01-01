@@ -7303,7 +7303,7 @@ impl Default for SmeltUnion3 {
 fn main() {
     let c: Context;
     let read: ::std::rc::Rc<dyn Fn(JsString) -> f64>;
-    let _smelt_tmp_14: SmeltRecord<JsString, bool>;
+    let _smelt_tmp_14: SetHeaderOptions;
     let _smelt_tmp_18: Option<JsString>;
     let _smelt_tmp_20: bool;
     let _smelt_tmp_22: Option<JsString>;
@@ -7321,8 +7321,8 @@ fn main() {
     let _smelt_tmp_11: JsString = c.echo(smelt_text!("zz").clone());
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_11)); };
     let _ = c.header(smelt_text!("x-one").clone(), Some(smelt_text!("1").clone()), None::<SetHeaderOptions>);
-    _smelt_tmp_14 = SmeltRecord::from([(smelt_text!("append").clone(), true)]);
-    let _ = c.header(smelt_text!("x-one").clone(), Some(smelt_text!("2").clone()), Some({ let smelt_record_map = _smelt_tmp_14; SetHeaderOptions { append: smelt_record_map.get_text("append").cloned().map(|smelt_value| smelt_value) } }));
+    _smelt_tmp_14 = SetHeaderOptions { append: Some(true) };
+    let _ = c.header(smelt_text!("x-one").clone(), Some(smelt_text!("2").clone()), Some(_smelt_tmp_14));
     let _ = c.header(smelt_text!("x-two").clone(), Some(smelt_text!("2").clone()), None::<SetHeaderOptions>);
     let _ = c.header(smelt_text!("x-two").clone(), None::<JsString>, None::<SetHeaderOptions>);
     _smelt_tmp_18 = c.0.borrow().headers.get(smelt_text!("x-one"));
