@@ -1,4 +1,4 @@
-//! How the generated crate is built: its allocator and AVX2.
+//! How the generated crate is built: its allocator, AVX2, and `smelt tune`.
 
 use crate::common;
 
@@ -8,6 +8,7 @@ use common::{
     TempProject, TestResult, build_generated_artifacts, ensure, ensure_eq, ensure_node_agrees,
     nested_cargo, output_within, program_run_limit, smelt_in,
 };
+use smelt_specialize::prereq::missing_prerequisite;
 
 /// Writes a project whose one source is `source`, with `settings` after the
 /// `[output]` keys, and builds it.
@@ -133,4 +134,72 @@ fn avx2_changes_no_float_result() -> TestResult {
         with,
         "avx2_changes_no_float_result",
     )
+}
+
+/// `smelt tune` records a run of the program, keeps the recording beside
+/// `Smelt.toml`, and builds from it again without a run, also when the file is
+/// of no use to the compiler.
+#[test]
+fn tune_records_a_run_and_builds_from_the_recording() -> TestResult {
+    let temp = TempProject::new()?;
+    let root = temp.path();
+    project(
+        root,
+        "let n = 0;\nfor (const text of process.argv.slice(2)) n += text.length;\nconsole.log(n);\n",
+        "crate-name = \"profiled\"\n",
+    )?;
+    let smelt = common::smelt_bin::smelt_bin()?;
+    let tune = |arguments: &[&str]| {
+        Command::new(smelt)
+            .current_dir(root)
+            .arg("tune")
+            .args(arguments)
+            .env_remove("CARGO_TARGET_DIR")
+            .output()
+    };
+    let recording = root.join("profiled.profdata");
+    let missing = tune(&["--recorded"])?;
+    ensure(!missing.status.success(), "there is no recording yet")?;
+    ensure(
+        String::from_utf8_lossy(&missing.stderr).contains("profiled.profdata"),
+        String::from_utf8_lossy(&missing.stderr),
+    )?;
+
+    let recorded = tune(&["--", "one", "three"])?;
+    let errors = String::from_utf8_lossy(&recorded.stderr).into_owned();
+    if errors.contains("rustup component add llvm-tools") {
+        return missing_prerequisite(
+            "tune_records_a_run_and_builds_from_the_recording",
+            "llvm-profdata",
+        );
+    }
+    ensure(recorded.status.success(), errors.as_str())?;
+    ensure_eq(
+        &String::from_utf8(recorded.stdout)?,
+        &"8\n".to_owned(),
+        "the recorded run prints to the terminal",
+    )?;
+    ensure(recording.is_file(), "the recording is kept")?;
+
+    let program = errors
+        .lines()
+        .find_map(|line| line.strip_prefix("Built "))
+        .ok_or("the program is named")?
+        .to_owned();
+    let runs = || -> TestResult {
+        let output = Command::new(&program).args(["ab", "c"]).output()?;
+        ensure_eq(
+            &String::from_utf8(output.stdout)?,
+            &"3\n".to_owned(),
+            "the tuned program",
+        )
+    };
+    runs()?;
+    fs::write(&recording, "of another compiler")?;
+    let stale = tune(&["--recorded"])?;
+    ensure(
+        stale.status.success(),
+        String::from_utf8_lossy(&stale.stderr),
+    )?;
+    runs()
 }

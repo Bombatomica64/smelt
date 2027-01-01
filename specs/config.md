@@ -86,7 +86,7 @@ python = true
 
 #### AVX2
 
-The flag is in `.cargo/config.toml` of the generated crate, so `smelt build` and plain `cargo build` in that folder both use it. No result depends on it.
+The flag is in `.cargo/config.toml` of the generated crate, so `smelt build`, `smelt tune` and plain `cargo build` in that folder all use it. No result depends on it.
 
 - A program built with it checks the processor before it starts. Without AVX2 it prints one line that says so and ends with status 1.
 - Cargo reads that file only when it runs in the folder: `cargo build --manifest-path dist/Cargo.toml` from elsewhere builds without AVX2, and so does `RUSTFLAGS` in the environment, which replaces every configured flag. Both programs are correct, and neither has the check.
@@ -138,6 +138,7 @@ The generated `Cargo.toml` should never be checked into source control. Add `dis
 | --------------------------- | ------------------------------------------------------- |
 | `smelt new <name>`          | Scaffold a new project with `Smelt.toml`, `src/`, etc.  |
 | `smelt build`               | Read manifest, transpile, emit Rust crate               |
+| `smelt tune [-- <args>]`    | Build a program tuned to a recorded run                 |
 | `smelt check`               | Type-check and validate without emitting                |
 | `smelt dump-hir <file>`     | Print HIR for a single source file (debug)              |
 | `smelt dump-mir <file>`     | Print MIR for a single source file (debug)              |
