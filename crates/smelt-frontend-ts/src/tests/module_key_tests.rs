@@ -30,9 +30,9 @@ fn a_path_names_one_module_for_one_compile() {
 /// A file is named from the project: on disk or not, inside or beside it, and
 /// however it is spelled.
 #[test]
-fn a_file_is_named_from_the_project() -> std::io::Result<()> {
+fn a_file_is_named_from_the_project() {
     // Tests run in the folder of their crate.
-    let project = std::env::current_dir()?;
+    let project = std::path::Path::new(".");
     for (path, expected) in [
         ("src/lib.rs", "src/lib.rs"),
         ("src/../Cargo.toml", "Cargo.toml"),
@@ -41,9 +41,8 @@ fn a_file_is_named_from_the_project() -> std::io::Result<()> {
         ("../../unwritten/a.ts", "../../unwritten/a.ts"),
     ] {
         assert_eq!(
-            crate::project_relative(&project, &project.join(path)),
+            crate::project_relative(project, &project.join(path)),
             expected
         );
     }
-    Ok(())
 }
