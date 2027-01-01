@@ -101,3 +101,17 @@ const inner: Box<string> = { value: "a" };
 const maker: Maker<string> = { own: "a", deep: () => () => inner };
 make(maker);
 console.log(maker.own, inner.value, maker.deep()() === inner);
+
+// Nothing but the view writes the record, and it writes another type.
+interface Reader<V> { get: () => Box<V>; count: number }
+
+function put(reader: Reader<unknown>): void {
+  reader.get().value = 5;
+  reader.count += 1;
+}
+
+const kept: Box<string> = { value: "a" };
+const reader: Reader<string> = { get: () => kept, count: 1 };
+put(reader);
+const found: unknown = kept.value;
+console.log(typeof found, reader.count);

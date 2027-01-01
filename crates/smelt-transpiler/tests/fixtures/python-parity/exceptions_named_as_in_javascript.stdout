@@ -1,0 +1,7 @@
+t TypeError('t') type u eval 4 other ValueError('v')
+SyntaxError('s') True
+('k',) True [TypeError('l')]
+TypeError raised
+7 at 7
+other SyntaxError('x') True
+type y False

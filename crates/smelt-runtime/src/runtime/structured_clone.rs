@@ -43,6 +43,15 @@ smelt_clone_by_value!(f64, bool, i64, (), /*@if js_string*/JsString, /*@end*/Str
 // @smelt:if int32_values
 smelt_clone_by_value!(i32);
 // @smelt:end
+// @smelt:if js_null
+smelt_clone_by_value!(JsNull);
+// @smelt:end
+// @smelt:if accessors
+//~ The platform copies what a getter answers, as a plain property.
+impl<T: SmeltStructuredClone + Clone> SmeltStructuredClone for SmeltAccessor<T> {
+    fn smelt_clone_in(&self, memo: &mut SmeltCloneMemo) -> Result<Self, SmeltDataCloneError> { Ok(if let Self::Absent(value) = self { Self::Absent(value.clone()) } else { Self::constant(self.get().smelt_clone_in(memo)?) }) }
+}
+// @smelt:end
 impl<T: SmeltStructuredClone> SmeltStructuredClone for Option<T> {
     fn smelt_clone_in(&self, memo: &mut SmeltCloneMemo) -> Result<Self, SmeltDataCloneError> { self.as_ref().map(|value| value.smelt_clone_in(memo)).transpose() }
 }
@@ -63,7 +72,7 @@ smelt_clone_tuple!(A: 0, B: 1, C: 2, D: 3, E: 4, F: 5, G: 6, H: 7);
 
 // @smelt:item smelt_data_clone_error when structured_clone_throws & unknown
 /// The `DataCloneError` `DOMException` a failed clone throws.
-fn smelt_data_clone_error(error: SmeltDataCloneError) -> Box<dyn ::std::error::Error> { smelt_throw(SmeltUnknown::Object(SmeltObject::new(Vec::from([("__smelt_error".to_owned(), SmeltUnknown::String("DataCloneError".into())), ("__smelt_domexception".to_owned(), SmeltUnknown::Bool(true)), ("message".to_owned(), SmeltUnknown::String(error.0.into())), ("stack".to_owned(), SmeltUnknown::Undefined), ("cause".to_owned(), SmeltUnknown::Undefined)])))) }
+fn smelt_data_clone_error(error: SmeltDataCloneError) -> Box<dyn ::std::error::Error> { smelt_throw(smelt_dom_exception("DataCloneError", error.0)) }
 // @smelt:item-end
 
 // An erased value says at run time what it is. A plain object or an instance of a
@@ -126,6 +135,7 @@ fn smelt_cloned_error(object: &SmeltObject) -> Vec<(JsString, SmeltUnknown)> {
         SmeltUnknown::String(name) if ["EvalError", "RangeError", "ReferenceError", "SyntaxError", "TypeError", "URIError"].iter().any(|own| name.eq_str(own)) => name,
         _ => "Error".into(),
     };
+    let _ = smelt_first_stack(object);
     let held = object.iter().filter(|(key, _)| ["message", "stack", "cause"].iter().any(|slot| key.eq_str(slot)));
     ::std::iter::once(("__smelt_error".into(), SmeltUnknown::String(name))).chain(held).collect()
 }
@@ -230,6 +240,12 @@ impl<K: SmeltStructuredClone + Eq + ::std::hash::Hash + Clone + SmeltPropertyKey
         for (entry_key, value) in self.iter() { let entry_key = entry_key.smelt_clone_in(memo)?; let value = value.smelt_clone_in(memo)?; copy.insert(entry_key, value); }
         Ok(copy)
     }
+}
+// @smelt:item-end
+
+// @smelt:item impl_SmeltStructuredClone_for_SmeltError when structured_clone_typed & error
+impl SmeltStructuredClone for SmeltError {
+    fn smelt_clone_in(&self, memo: &mut SmeltCloneMemo) -> Result<Self, SmeltDataCloneError> { smelt_clone_erased(self.value(), memo).map(Self::smelt_from_unknown) }
 }
 // @smelt:item-end
 

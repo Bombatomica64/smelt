@@ -12,7 +12,7 @@
 use std::collections::{HashMap, HashSet};
 
 use indexmap::IndexMap;
-use smelt_hir::{FunctionType, Symbol, Type, TypeId, TypeInterner};
+use smelt_hir::{FunctionType, Rewrite, Symbol, Table, Type, TypeId, TypeInterner, rewritten};
 use smelt_mir::{Constant, Mir, MirFunction, Operand, Place};
 
 /// Why a declared type shape cannot safely collect call-site evidence.
@@ -605,30 +605,59 @@ fn substituted_with_unions(
     bindings: &CalleeTypeParamBindings,
     moved_union: &dyn Fn(TypeId) -> Option<TypeId>,
 ) -> Option<TypeId> {
-    let kind = mir.types.get(declared)?;
-    if let Type::TypeParam { name } = kind {
-        return match bindings.get(*name) {
-            Some(TypeParamBinding::Concrete(bound)) => Some(bound),
+    let mut table = OutsideUnions {
+        table: Unpacked(&mir.types),
+        moved_union,
+    };
+    rewritten(&mut table, declared, |_, _, kind| {
+        match kind.param().map(|name| bindings.get(name)) {
+            Some(Some(TypeParamBinding::Concrete(bound))) => Rewrite::To(bound),
+            Some(Some(_)) => Rewrite::Fail,
             // A parameter this call does not bind is not the callee's.
-            None => Some(declared),
-            _ => None,
-        };
+            Some(None) | None => Rewrite::Parts,
+        }
+    })
+}
+
+/// The table, a parameter list packed in one of tuple type written out
+/// ([`flatten_packed_rest`]).
+pub(crate) struct Unpacked<'a>(pub(crate) &'a TypeInterner);
+
+impl Table for Unpacked<'_> {
+    fn types(&self) -> &TypeInterner {
+        self.0
     }
-    let rewritten = flatten_packed_rest(
-        &mir.types,
-        kind.try_map_children(|child| substituted_with_unions(mir, child, bindings, moved_union))?,
-    );
-    if rewritten == *kind {
-        return Some(declared);
+
+    fn put(&mut self, ty: Type) -> Option<TypeId> {
+        Some(self.0.intern_late(flatten_packed_rest(self.0, ty)))
     }
-    if matches!(kind, Type::Union(_)) {
-        return moved_union(declared);
+}
+
+/// [`Unpacked`], where `moved_union` answers for a union of substituted arms: no enum is
+/// generated for one the program does not name.
+struct OutsideUnions<'a> {
+    /// The types being rewritten.
+    table: Unpacked<'a>,
+    /// The type that stands for a union of substituted arms.
+    moved_union: &'a dyn Fn(TypeId) -> Option<TypeId>,
+}
+
+impl Table for OutsideUnions<'_> {
+    fn types(&self) -> &TypeInterner {
+        self.table.types()
     }
-    Some(
-        mir.types
-            .lookup_like(declared, &rewritten)
-            .unwrap_or_else(|| mir.types.intern_late(rewritten)),
-    )
+
+    fn put(&mut self, ty: Type) -> Option<TypeId> {
+        self.table.put(ty)
+    }
+
+    fn put_for(&mut self, of: TypeId, ty: Type) -> Option<TypeId> {
+        if matches!(ty, Type::Union(_)) {
+            (self.moved_union)(of)
+        } else {
+            self.put(ty)
+        }
+    }
 }
 
 /// Whether a value of type `kind` converts to another instance of the same
@@ -715,21 +744,19 @@ pub(crate) fn moves_absence(
     bindings: &CalleeTypeParamBindings,
 ) -> bool {
     use smelt_hir::Absence;
-    let Some(kind) = mir.types.get(declared) else {
-        return false;
-    };
-    if let Type::Optional(inner, Absence::Null) = kind
-        && let Some(Type::TypeParam { name }) = mir.types.get(*inner)
-        && let Some(TypeParamBinding::Concrete(bound)) = bindings.get(*name)
-        && matches!(
-            mir.types.get(bound),
-            Some(Type::Optional(_, Absence::Undefined))
-        )
-    {
-        return true;
-    }
-    kind.children()
-        .any(|child| moves_absence(mir, child, bindings))
+    mir.types.holds(declared, |kind| {
+        if let Type::Optional(inner, Absence::Null) = kind
+            && let Some(Type::TypeParam { name }) = mir.types.get(*inner)
+            && let Some(TypeParamBinding::Concrete(bound)) = bindings.get(*name)
+        {
+            matches!(
+                mir.types.get(bound),
+                Some(Type::Optional(_, Absence::Undefined))
+            )
+        } else {
+            false
+        }
+    })
 }
 
 /// The type a call at `bindings` returns, for a callee declared to return
@@ -821,6 +848,7 @@ fn substitute_type(
     match kind {
         Type::TypeParam { name } => return resolve(*name).or(keep),
         Type::Union(_) if unrewritable == Unrewritable::FailClosed => return None,
+        Type::Union(_) if mir.types.is_closed_recursion(declared) => return keep,
         _ => {}
     }
     let rewritten = flatten_packed_rest(
@@ -883,13 +911,9 @@ pub(crate) fn argument_list_slot(mir: &Mir, function: &FunctionType) -> Option<(
 /// Whether `ty` holds a function type whose rest slot is an argument list
 /// ([`argument_list_slot`]) anywhere.
 pub(crate) fn spells_argument_list(mir: &Mir, ty: TypeId) -> bool {
-    match mir.types.get(ty) {
-        Some(Type::Function(function)) if argument_list_slot(mir, function).is_some() => true,
-        Some(other) => other
-            .children()
-            .any(|child| spells_argument_list(mir, child)),
-        None => false,
-    }
+    mir.types.holds(ty, |kind| {
+        matches!(kind, Type::Function(function) if argument_list_slot(mir, function).is_some())
+    })
 }
 
 /// Return whether `actual` is exactly `declared` with `bindings` applied.
@@ -1492,13 +1516,10 @@ pub(crate) fn visit_type_params(
     ty: TypeId,
     visit: &mut dyn FnMut(Symbol) -> bool,
 ) -> bool {
-    match mir.types.get(ty) {
-        Some(Type::TypeParam { name }) => !name.is_own_param() && visit(*name),
-        Some(other) => other
-            .children()
-            .any(|child| visit_type_params(mir, child, visit)),
-        None => false,
-    }
+    mir.types.holds(ty, |kind| {
+        kind.param()
+            .is_some_and(|name| !name.is_own_param() && visit(name))
+    })
 }
 
 /// The type parameter a `T` or a `T | undefined` is a value of. One a function type

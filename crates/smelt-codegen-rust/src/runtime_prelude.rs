@@ -255,9 +255,11 @@ pub(crate) struct ProgramFacts {
     pub(crate) live_records: bool,
     /// Some record type has an index signature.
     pub(crate) keyed_records: bool,
-    /// Some generic class is widened (see `crate::class_widening`), or some
-    /// structural view converts a property: either answers field guards.
+    /// Some generic class is widened (see `crate::class_widening`).
     pub(crate) widened_classes: bool,
+    /// Some view answers a field that it cannot lend: of a widened class, of a
+    /// property it converts, or of a record whose fields have `Cell`s.
+    pub(crate) field_guards: bool,
     /// Some structural view converts a property
     /// (`crate::structural_views::StructuralViews::has_converted_fields`).
     pub(crate) converted_views: bool,
@@ -291,6 +293,7 @@ impl ProgramFacts {
         live_records: true,
         keyed_records: true,
         widened_classes: true,
+        field_guards: true,
         converted_views: true,
         function_tokens: true,
         cycle_collection: true,
@@ -308,6 +311,12 @@ impl ProgramFacts {
         let converted_views = context.structural_views().has_converted_fields()
             || context.structural_views().has_retargets()
             || stand_ins;
+        let widened_classes = !context.widened_classes().is_empty();
+        // A `Cell` lends no reference to what it holds (`crate::record_cell`).
+        let lends_values = context
+            .structural_views()
+            .participants()
+            .any(|record| context.cell_fields().splits(record));
         Self {
             reference_classes: context.has_reference_classes(),
             erased_view_write_through: context.erased_view_write_through(),
@@ -315,7 +324,8 @@ impl ProgramFacts {
             callback_containers: context.untyped_reads().callback_containers,
             live_records: context.has_live_records(),
             keyed_records: context.has_open_records(),
-            widened_classes: !context.widened_classes().is_empty() || converted_views,
+            widened_classes,
+            field_guards: widened_classes || converted_views || lends_values,
             converted_views,
             function_tokens: context.has_function_tokens(),
             cycle_collection: context.cycle_plan().is_enabled(),
@@ -478,8 +488,9 @@ pub(crate) fn flag_for(demand: &RuntimeDemand, facts: ProgramFacts, name: &str) 
         "shared_class_names" => Some(facts.shared_class_names),
         "reads_this" => Some(facts.reads_this),
         "callback_containers" => Some(facts.callback_containers),
-        // A widened class's field guards (`crate::class_widening`).
+        // The forwards of a widened class's methods (`crate::class_widening`).
         "widened_views" => Some(facts.widened_classes),
+        "field_guards" => Some(facts.field_guards),
         // The checked store of a structural view's converted property.
         "converted_views" => Some(facts.converted_views),
         // The token type of a record built from a function value.
@@ -526,6 +537,7 @@ fn need_of_flag(name: &str) -> Option<Need> {
         "panic_route" => Need::PanicRoute,
         "panic_raise" => Need::PanicRaise,
         "absent_read" => Need::AbsentRead,
+        "error_stack" => Need::ErrorStack,
         "method_check" => Need::MethodCheck,
         "argument_aliases" => Need::ArgumentAliases,
         "union_arm_excluded" => Need::UnionArmExcluded,
@@ -575,6 +587,8 @@ fn need_of_flag(name: &str) -> Option<Need> {
         "py_nested_exception" => Need::PyNestedException,
         "py_qualified_name" => Need::PyQualifiedName,
         "py_int_enum" => Need::PyIntEnum,
+        "py_named_tuple" => Need::PyNamedTuple,
+        "py_builtin_unequal" => Need::PyBuiltinUnequal,
         "erased_pattern_call" => Need::ErasedPatternCall,
         "held_regexp" => Need::HeldRegexp,
         "global_regexp" => Need::GlobalRegexp,
@@ -592,10 +606,13 @@ fn need_of_flag(name: &str) -> Option<Need> {
         "request" => Need::Request,
         "body" => Need::Body,
         "body_host_method" => Need::BodyHostMethod,
+        "abort" => Need::Abort,
         "form_data" => Need::FormData,
         "blob" => Need::Blob,
+        "listed_host" => Need::ListedHost,
         "url_search_params" => Need::UrlSearchParams,
         "url" => Need::Url,
+        "error" => Need::Error,
         "url_throwing" => Need::UrlThrowing,
         "guarded_write" => Need::GuardedWrite,
         "class_sides" => Need::ClassSides,
@@ -710,6 +727,7 @@ fn need_of_flag(name: &str) -> Option<Need> {
         "untyped_text" => Need::UntypedText,
         "untyped_list" => Need::UntypedList,
         "untyped_items" => Need::UntypedItems,
+        "callback_list_views" => Need::CallbackListViews,
         "untyped_dictionary" => Need::UntypedDictionary,
         "untyped_entries" => Need::UntypedEntries,
         "callable_handle_read" => Need::CallableHandleRead,

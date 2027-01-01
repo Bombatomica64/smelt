@@ -823,7 +823,9 @@ fn smelt_output_written(written: ::std::io::Result<()>, stderr: bool, console: b
 // @smelt:prelude-end — generated program below
 
 #[allow(dead_code)]
-struct App(::std::rc::Rc<::std::cell::RefCell<AppInner>>);
+struct App(::std::rc::Rc<AppShared>);
+#[allow(dead_code)]
+type AppShared = ::std::cell::RefCell<AppInner>;
 #[allow(dead_code)]
 struct AppInner {
     error_handler: ::std::rc::Rc<dyn Fn(JsString, JsString) -> JsString>,
@@ -854,7 +856,7 @@ impl PartialEq for App {
 }
 impl Default for App {
     fn default() -> Self {
-        App(::std::rc::Rc::new(::std::cell::RefCell::new(AppInner::default())))
+        App(::std::rc::Rc::new(AppShared::default()))
     }
 }
 impl ::std::fmt::Debug for App {

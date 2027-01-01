@@ -221,25 +221,23 @@ fn #register (FuncId(9)) -> Float throws
     %0 param this: App
     %1 param route: String
     %2 temp: Bool
-    %3 temp: Dict<String, Unknown>
-    %4 temp: Unknown
-    %5 temp: List<String>
-    %6 temp: Float
-    %7 temp: List<String>
-    %8 temp: Float
+    %3 temp: Error
+    %4 temp: List<String>
+    %5 temp: Float
+    %6 temp: List<String>
+    %7 temp: Float
   bb0:
     %2 = !copy %0.field41
     switch move %2 ? bb1 : bb2
   bb1:
-    %3 = {"__smelt_error": "Error", "message": "sealed", "stack": undefined, "cause": undefined}
-    %4 = unknown_cast move %3 as t7
-    throw move %4
+    %3 = error_new Error "sealed"
+    throw move %3
   bb2:
-    %5 = copy %0.field41
-    %6 = list_push move %5, move %1
-    %7 = copy %0.field41
-    %8 = len move %7
-    return move %8
+    %4 = copy %0.field41
+    %5 = list_push move %4, move %1
+    %6 = copy %0.field41
+    %7 = len move %6
+    return move %7
 
 fn routes (FuncId(10)) -> String
   locals

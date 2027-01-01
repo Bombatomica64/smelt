@@ -1476,7 +1476,9 @@ fn smelt_output_written(written: ::std::io::Result<()>, stderr: bool, console: b
 // @smelt:prelude-end — generated program below
 
 #[allow(dead_code)]
-struct Index(::std::rc::Rc<::std::cell::RefCell<IndexInner>>);
+struct Index(::std::rc::Rc<IndexShared>);
+#[allow(dead_code)]
+type IndexShared = ::std::cell::RefCell<IndexInner>;
 #[derive(Debug, Default)]
 #[allow(dead_code)]
 struct IndexInner {
@@ -1494,7 +1496,7 @@ impl PartialEq for Index {
 }
 impl Default for Index {
     fn default() -> Self {
-        Index(::std::rc::Rc::new(::std::cell::RefCell::new(IndexInner::default())))
+        Index(::std::rc::Rc::new(IndexShared::default()))
     }
 }
 impl ::std::fmt::Debug for Index {

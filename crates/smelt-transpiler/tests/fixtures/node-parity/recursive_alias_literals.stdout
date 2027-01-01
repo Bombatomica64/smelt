@@ -1,0 +1,9 @@
+15 [ 1, [ 2, [ 3, 4 ] ], 5 ]
+[ 1, 2, [ 3 ] ]
+2
+-3
+[ 1, 2 ] [ 3 ]
+[0,[1,[2,[]]]] 3
+ON OFF
+2 {"op":"add","args":["one","zero",{"op":"mul","args":["one","one"]}]} { op: 'add', args: [ 'one', 'zero', { op: 'mul', args: [Array] } ] }
+[ 'on', 'off', 'on' ] ONOFFON

@@ -776,6 +776,7 @@ pub(crate) use smelt_text;
 pub struct SmeltHeaders {
     id: usize,
     entries: ::std::rc::Rc<::std::cell::RefCell<Vec<(String, String)>>>,
+    written: ::std::rc::Rc<::std::cell::RefCell<Vec<(String, String)>>>,
 }
 
 impl PartialEq for SmeltHeaders { fn eq(&self, other: &Self) -> bool { self.entries_sorted() == other.entries_sorted() } }
@@ -784,7 +785,7 @@ impl Default for SmeltHeaders { fn default() -> Self { Self::new() } }
 
 #[allow(dead_code)]
 impl SmeltHeaders {
-    pub fn new() -> Self { Self { id: smelt_next_object_id(), entries: ::std::rc::Rc::new(::std::cell::RefCell::new(Vec::new())) } }
+    pub fn new() -> Self { Self { id: smelt_next_object_id(), entries: ::std::rc::Rc::default(), written: ::std::rc::Rc::default() } }
     pub fn id(&self) -> usize { self.id }
     pub fn from_pairs<N: SmeltHostText, V: SmeltHostText>(pairs: Vec<(N, V)>) -> Self { let headers = Self::new(); for (name, value) in pairs { headers.append(&name, &value); } headers }
     fn normalize_name(name: &str) -> String { name.trim().to_ascii_lowercase() }
@@ -795,10 +796,39 @@ impl SmeltHeaders {
         if values.is_empty() { None } else { Some(values.join(", ")) }
     }
     pub fn has(&self, name: &(impl SmeltHostText + ?Sized)) -> bool { let name = name.host_text(); let name: &str = &name; let key = Self::normalize_name(name); self.entries.borrow().iter().any(|(entry_name, _)| *entry_name == key) }
-    pub fn append(&self, name: &(impl SmeltHostText + ?Sized), value: &(impl SmeltHostText + ?Sized)) { let name = name.host_text(); let name: &str = &name; let value = value.host_text(); let value: &str = &value; self.entries.borrow_mut().push((Self::normalize_name(name), Self::normalize_value(value))); }
+    pub fn append(&self, name: &(impl SmeltHostText + ?Sized), value: &(impl SmeltHostText + ?Sized)) { let name = name.host_text(); let name: &str = &name; let value = value.host_text(); let value: &str = &value;
+        let key = Self::normalize_name(name);
+        let is_new = !self.entries.borrow().iter().any(|(known, _)| *known == key);
+        if is_new { self.note_written(&key, name.trim()); }
+        self.entries.borrow_mut().push((key, Self::normalize_value(value)));
+    }
+    pub fn copied(&self) -> Self {
+        let copy = Self::new();
+        copy.entries.borrow_mut().clone_from(&self.entries.borrow());
+        copy.written.borrow_mut().clone_from(&self.written.borrow());
+        copy
+    }
+    fn note_written(&self, key: &str, name: &str) {
+        let mut written = self.written.borrow_mut();
+        written.retain(|(known, _)| known != key);
+        if key != name { written.push((key.to_owned(), name.to_owned())); }
+    }
+    fn entries_as_written(&self) -> Vec<(String, String)> {
+        let written = self.written.borrow();
+        let mut listed: Vec<(String, String)> = Vec::new();
+        for (key, value) in self.entries.borrow().iter() {
+            let shown = written.iter().find(|(known, _)| known == key).map_or(key, |(_, name)| name);
+            match listed.iter_mut().find(|(known, _)| known == shown) {
+                Some((_, joined)) => { joined.push_str(if key == "cookie" { "; " } else { ", " }); joined.push_str(value); }
+                None => listed.push((shown.clone(), value.clone())),
+            }
+        }
+        listed
+    }
     pub fn set(&self, name: &(impl SmeltHostText + ?Sized), value: &(impl SmeltHostText + ?Sized)) { let name = name.host_text(); let name: &str = &name; let value = value.host_text(); let value: &str = &value;
         let key = Self::normalize_name(name);
         let normalized = Self::normalize_value(value);
+        self.note_written(&key, name.trim());
         let mut entries = self.entries.borrow_mut();
         let position = entries.iter().position(|(entry_name, _)| *entry_name == key);
         let Some(index) = position else { entries.push((key, normalized)); return; };
@@ -922,7 +952,7 @@ impl SmeltResponse {
     pub fn body_used(&self) -> bool { self.body.body_used() }
     pub fn body(&self) -> SmeltBody { self.body.clone() }
     pub fn take_text(&self) -> Result<String, Box<dyn ::std::error::Error>> { self.body.take_text() }
-    pub fn tee(&self) -> Self { Self::from_parts(self.status, self.status_text.clone(), SmeltHeaders::from_pairs(self.headers.entries_in_insertion_order()), self.body.tee()) }
+    pub fn tee(&self) -> Self { Self::from_parts(self.status, self.status_text.clone(), self.headers.copied(), self.body.tee()) }
 }
 
 /// `console.log`: one line to standard output.

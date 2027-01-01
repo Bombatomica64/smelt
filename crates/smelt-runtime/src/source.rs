@@ -588,6 +588,14 @@ static EMBEDDED_MODULES: &[RuntimeModule] = &[
         source: include_str!("runtime/uri.rs"),
     },
     RuntimeModule {
+        name: "object_handle",
+        source: include_str!("runtime/object_handle.rs"),
+    },
+    RuntimeModule {
+        name: "error",
+        source: include_str!("runtime/error.rs"),
+    },
+    RuntimeModule {
         name: "url",
         source: include_str!("runtime/url.rs"),
     },

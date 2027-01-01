@@ -1,4 +1,4 @@
-class UnsupportedPathError fields [Public name: String, Public message: String, Public stack: Optional<String>, Public cause: Unknown] constructor Some(FuncId(1)) methods []
+class UnsupportedPathError fields [Public name: String, Public message: String, Public stack: Optional<String>, Public cause: Optional<Unknown>] constructor Some(FuncId(1)) methods []
 class TrieNode fields [Public children: Dict<String, TrieNode>, Public terminal: Bool] constructor Some(FuncId(3)) methods [FuncId(2)]
 class Router fields [Public tries: Dict<String, TrieNode>, Public routes: Dict<String, Dict<String, List<String>>>, Public log: List<String>] constructor Some(FuncId(7)) methods [FuncId(4), FuncId(6)]
 

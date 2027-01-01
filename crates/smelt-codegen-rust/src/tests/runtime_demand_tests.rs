@@ -268,6 +268,24 @@ console.log(box.get() + first([1, 2]));
     );
 }
 
+/// An error the runtime raises itself (`"a".repeat(-1)`), caught without looking
+/// at it, does not pull the erased carrier in: only a program that holds an error
+/// value carries what stores one.
+#[test]
+fn an_error_nobody_holds_carries_no_carrier() {
+    let caught = |binding: &str, body: &str| {
+        source_for(&format!(
+            "function pad(s: string, n: number): string {{ return s.repeat(n); }}\n\
+             try {{ console.log(pad(\"a\", -1)); }} catch {binding} {{ {body} }}\n"
+        ))
+    };
+    let unseen = caught("", "console.log(\"caught\");");
+    assert!(!unseen.contains("enum SmeltUnknown"), "{unseen}");
+    assert!(!unseen.contains("struct SmeltError"), "{unseen}");
+    let held = caught("(e)", "if (e instanceof Error) console.log(e.message);");
+    assert!(held.contains("struct SmeltError"), "{held}");
+}
+
 /// A generic body that does convert a `T` (`console.log` of it), or asks an
 /// erased copy of it a question (`typeof`), needs the carrier, and its
 /// parameters have the full set of bounds.
@@ -369,4 +387,37 @@ console.log(shown, rows[0]);
         let source = source_for(&format!("const rows: number[][] = [[1], [2]];\n{erased}\n"));
         assert!(source.contains("struct SmeltErasure"), "{erased}");
     }
+}
+
+/// A `Map` and a `Set` that keep their own type carry nothing for another one, in a
+/// program that has the erased carrier for other reasons.
+#[test]
+fn only_a_container_seen_at_another_type_carries_its_views() {
+    // The class of `examples/typescript/end-to-end/208_promise_stored_then_returned`.
+    let example = r"
+class Memo {
+  private readonly entries: Map<string, Promise<number>> = new Map();
+  get(key: string): Promise<number> {
+    const known = this.entries.get(key);
+    if (known !== undefined) { return known; }
+    const fresh = Promise.resolve(key.length);
+    this.entries.set(key, fresh);
+    return fresh;
+  }
+}
+const memo = new Memo();
+const seen = new Set<number>([1, 2]);
+console.log(memo.get('abc') === memo.get('abc'), seen.size);
+";
+    let demand = demand_of(example);
+    assert!(demand.has(Need::Unknown), "the program has the carrier");
+    assert!(!demand.has(Need::LiveContainers), "nothing views its `Map`");
+    let source = source_for(example);
+    assert!(source.contains("struct SmeltJsMap<"), "it has a `Map`");
+    for view in ["seen_dict", "seen_set", "smelt_live_container"] {
+        assert!(!source.contains(view), "it carries `{view}`");
+    }
+
+    let viewed = format!("{example}\nconst wider: Set<unknown> = seen;\nwider.clear();\n");
+    assert!(demand_of(&viewed).has(Need::LiveContainers));
 }

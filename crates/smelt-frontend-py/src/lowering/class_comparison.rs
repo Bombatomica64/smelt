@@ -88,13 +88,14 @@ impl ModuleBuilder<'_> {
     }
 
     /// The class of `ty`, one of the program whose instances are told apart by
-    /// identity or a dataclass's `__eq__`. A named tuple compares as a tuple.
+    /// identity or an `__eq__`. A named tuple that writes none compares as a tuple.
     fn compared_class(&self, ty: TypeId) -> Option<Symbol> {
         let Some(&Type::Class { name, .. }) = self.ctx.krate.types.get(ty) else {
             return None;
         };
         let text = self.ctx.krate.symbols.get(name)?;
-        (!self.named_tuple_fields.contains_key(text) && self.class_item_named(name).is_some()).then_some(name)
+        let is_tuple = self.named_tuple_fields.contains_key(text) && self.program_classes.equality_family(text).is_none();
+        (!is_tuple && self.class_item_named(name).is_some()).then_some(name)
     }
 
     /// Whether some class is below both `left` and `right`.

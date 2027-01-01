@@ -40,6 +40,9 @@ impl FunctionEmitter<'_> {
                 )));
             }
         }
+        if let Some(found) = self.python_tuple_contains((tuple, items), item)? {
+            return Ok(found);
+        }
         if !items.contains(&item_ty) {
             // A `T | undefined` needle (e.g. `tuple.includes(sample(tuple))`)
             // still checks containment against the tuple elements: unwrap the

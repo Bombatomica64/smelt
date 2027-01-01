@@ -3,7 +3,7 @@
 
 use crate::lowering::ModuleBuilder;
 use crate::lowering::erasure::NotNewErasure;
-use smelt_hir::{ErasureReason, FunctionType, Type};
+use smelt_hir::{ErasureReason, FunctionType, Step, Type};
 
 /// The absent values a union admits.
 #[derive(Clone, Copy)]
@@ -524,47 +524,42 @@ impl ModuleBuilder<'_> {
         &self,
         ty: smelt_hir::TypeId,
     ) -> bool {
-        match self.ctx.krate.types.get(ty) {
+        let types = &self.ctx.krate.types;
+        !types.search(ty, |_, kind| match kind {
+            Type::Bool
+            | Type::Int
+            | Type::FixedInt(_)
+            | Type::BigInt
+            | Type::Float
+            | Type::String
+            | Type::Variants(_)
+            | Type::PyStr
+            | Type::PyInt
+            | Type::PyValue
+            | Type::Symbol
+            | Type::PropKey
+            | Type::TypeParam { .. } => Step::Past,
             // A mapped type is stored as its base.
-            Some(Type::Mapped(base)) => self.union_arm_has_concrete_storage(*base),
-            Some(
-                Type::Bool
-                | Type::Int
-                | Type::FixedInt(_)
-                | Type::BigInt
-                | Type::Float
-                | Type::String
-                | Type::Variants(_)
-                | Type::PyStr
-                | Type::PyInt
-                | Type::PyValue
-                | Type::Symbol
-                | Type::PropKey
-                | Type::TypeParam { .. },
-            ) => true,
-            Some(
-                container @ (Type::List(_)
-                | Type::Set(_)
-                | Type::Dict(..)
-                | Type::JsMap(..)
-                | Type::Function(_)
-                | Type::Future(_)
-                | Type::Tuple(_)
-                | Type::Union(_)
-                | Type::GeneratorResult { .. }),
-            ) => container
-                .children()
-                .all(|child| self.union_arm_has_concrete_storage(child)),
-            Some(Type::Generator {
+            Type::Mapped(_)
+            | Type::List(_)
+            | Type::Set(_)
+            | Type::Dict(..)
+            | Type::JsMap(..)
+            | Type::Function(_)
+            | Type::Future(_)
+            | Type::Tuple(_)
+            | Type::Union(_)
+            | Type::GeneratorResult { .. } => Step::Into,
+            Type::Generator {
                 yield_ty,
                 return_ty,
                 ..
-            }) => {
-                self.union_arm_has_concrete_storage(*yield_ty)
-                    && (matches!(self.ctx.krate.types.get(*return_ty), Some(Type::None(_)))
-                        || self.union_arm_has_concrete_storage(*return_ty))
+            } => {
+                let returned = Some(return_ty)
+                    .filter(|returned| !matches!(types.get(**returned), Some(Type::None(_))));
+                Step::each(std::iter::once(yield_ty).chain(returned))
             }
-            Some(Type::Class { name, args }) => {
+            Type::Class { name, .. } => {
                 let declared = self.find_class(*name).is_some()
                     || self.find_interface(*name).is_some()
                     || self.class_lowers_later(*name)
@@ -573,21 +568,15 @@ impl ModuleBuilder<'_> {
                         smelt_stdlib::typescript_stdlib_class(text)
                             .is_some_and(smelt_stdlib::StdlibClass::has_concrete_runtime_type)
                     });
-                declared
-                    && args
-                        .iter()
-                        .all(|arg| self.union_arm_has_concrete_storage(*arg))
+                Step::found_or_into(!declared)
             }
-            Some(
-                Type::Unknown
-                | Type::Never
-                // A deferred `T[K]` is settled per call, like the type
-                // parameter it reads: no storage of its own here.
-                | Type::IndexedAccess { .. }
-                | Type::None(_)
-                | Type::Optional(..),
-            )
-            | None => false,
-        }
+            // A deferred `T[K]` is settled per call, like the type
+            // parameter it reads: no storage of its own here.
+            Type::Unknown
+            | Type::Never
+            | Type::IndexedAccess { .. }
+            | Type::None(_)
+            | Type::Optional(..) => Step::Found,
+        })
     }
 }

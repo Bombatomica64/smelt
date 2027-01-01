@@ -20,7 +20,7 @@
 //! is needed to find it, and no crossing can be missed by a rule that forgot
 //! to ask.
 
-use crate::{FunctionType, Type, TypeId, TypeInterner};
+use crate::{Rewrite, Type, TypeId, TypeInterner, rewritten};
 
 /// A source language of a mixed crate.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -65,10 +65,7 @@ impl SourceLanguage {
 /// `language`.
 #[must_use]
 pub fn crosses_into(types: &TypeInterner, ty: TypeId, language: SourceLanguage) -> bool {
-    language
-        .foreign_types()
-        .iter()
-        .any(|(foreign, _)| contains(types, ty, foreign, 0))
+    types.holds(ty, |found| language.own_spelling(found).is_some())
 }
 
 /// `ty` as `language` sees it: every type of the other language replaced by
@@ -78,156 +75,10 @@ pub fn view_in(types: &mut TypeInterner, ty: TypeId, language: SourceLanguage) -
     if !crosses_into(types, ty, language) {
         return ty;
     }
-    map(types, ty, language, 0)
-}
-
-/// Recursion bound; a deeper type is left as it is.
-const MAX_DEPTH: usize = 32;
-
-/// Whether `ty` contains `needle`.
-fn contains(types: &TypeInterner, ty: TypeId, needle: &Type, depth: usize) -> bool {
-    if depth > MAX_DEPTH {
-        return false;
-    }
-    let Some(found) = types.get(ty) else {
-        return false;
-    };
-    if found == needle {
-        return true;
-    }
-    children(found)
-        .into_iter()
-        .any(|child| contains(types, child, needle, depth + 1))
-}
-
-/// The types directly inside `ty`.
-fn children(ty: &Type) -> Vec<TypeId> {
-    match ty {
-        Type::List(item)
-        | Type::Set(item)
-        | Type::Optional(item, _)
-        | Type::Future(item)
-        | Type::Mapped(item) => {
-            vec![*item]
-        }
-        Type::Dict(key, value) | Type::JsMap(key, value) => vec![*key, *value],
-        Type::Tuple(items) | Type::Union(items) => items.clone(),
-        Type::Class { args, .. } => args.clone(),
-        Type::Function(function) => function
-            .params
-            .iter()
-            .copied()
-            .chain([function.return_ty])
-            .collect(),
-        Type::Generator {
-            yield_ty,
-            return_ty,
-            next_ty,
-            ..
-        } => vec![*yield_ty, *return_ty, *next_ty],
-        Type::GeneratorResult {
-            yield_ty,
-            return_ty,
-        } => vec![*yield_ty, *return_ty],
-        Type::IndexedAccess { object, index } => vec![*object, *index],
-        Type::Bool
-        | Type::Int
-        | Type::PyInt
-        | Type::Float
-        | Type::FixedInt(_)
-        | Type::BigInt
-        | Type::String
-        | Type::Variants(_)
-        | Type::PyStr
-        | Type::Symbol
-        | Type::PropKey
-        | Type::Unknown
-        | Type::PyValue
-        | Type::Never
-        | Type::TypeParam { .. }
-        | Type::None(_) => Vec::new(),
-    }
-}
-
-/// [`view_in`] of a type known to cross.
-fn map(types: &mut TypeInterner, ty: TypeId, language: SourceLanguage, depth: usize) -> TypeId {
-    if depth > MAX_DEPTH {
-        return ty;
-    }
-    let Some(found) = types.get(ty).cloned() else {
-        return ty;
-    };
-    if let Some(own) = language.own_spelling(&found) {
-        return types.intern(own);
-    }
-    let each = |types: &mut TypeInterner, child: TypeId| map(types, child, language, depth + 1);
-    let mapped = match found {
-        Type::List(item) => Type::List(each(types, item)),
-        Type::Set(item) => Type::Set(each(types, item)),
-        Type::Optional(item, absence) => Type::Optional(each(types, item), absence),
-        Type::Future(item) => Type::Future(each(types, item)),
-        Type::Mapped(base) => Type::Mapped(each(types, base)),
-        Type::Dict(key, value) => Type::Dict(each(types, key), each(types, value)),
-        Type::JsMap(key, value) => Type::JsMap(each(types, key), each(types, value)),
-        Type::Tuple(items) => {
-            Type::Tuple(items.into_iter().map(|item| each(types, item)).collect())
-        }
-        Type::Union(items) => {
-            Type::Union(items.into_iter().map(|item| each(types, item)).collect())
-        }
-        Type::Class { name, args } => Type::Class {
-            name,
-            args: args.into_iter().map(|arg| each(types, arg)).collect(),
-        },
-        Type::Function(function) => Type::Function(FunctionType {
-            params: function
-                .params
-                .iter()
-                .map(|param| each(types, *param))
-                .collect(),
-            return_ty: each(types, function.return_ty),
-            ..function
-        }),
-        Type::Generator {
-            is_async,
-            yield_ty,
-            return_ty,
-            next_ty,
-        } => Type::Generator {
-            is_async,
-            yield_ty: each(types, yield_ty),
-            return_ty: each(types, return_ty),
-            next_ty: each(types, next_ty),
-        },
-        Type::GeneratorResult {
-            yield_ty,
-            return_ty,
-        } => Type::GeneratorResult {
-            yield_ty: each(types, yield_ty),
-            return_ty: each(types, return_ty),
-        },
-        Type::IndexedAccess { object, index } => Type::IndexedAccess {
-            object: each(types, object),
-            index: each(types, index),
-        },
-        leaf @ (Type::Bool
-        | Type::Int
-        | Type::PyInt
-        | Type::Float
-        | Type::FixedInt(_)
-        | Type::BigInt
-        | Type::String
-        | Type::Variants(_)
-        | Type::PyStr
-        | Type::Symbol
-        | Type::PropKey
-        | Type::Unknown
-        | Type::PyValue
-        | Type::Never
-        | Type::TypeParam { .. }
-        | Type::None(_)) => leaf,
-    };
-    types.intern(mapped)
+    let view = rewritten(types, ty, |types, _, found| {
+        Rewrite::to_or_parts(language.own_spelling(found).map(|own| types.intern(own)))
+    });
+    view.unwrap_or(ty)
 }
 
 #[cfg(test)]

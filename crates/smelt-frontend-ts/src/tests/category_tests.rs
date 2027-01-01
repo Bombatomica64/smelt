@@ -598,36 +598,40 @@ export function bufferPresent(): boolean {
     Ok(())
 }
 
-/// `new AbortController()` lowers to a concrete, marker-bearing record carrying a
-/// shared `signal` (itself a `__smelt_abortsignal` record with a mutable
-/// `aborted` flag), giving it a distinct identity and shared cancellation state
-/// instead of erasing it to a shapeless `SmeltUnknown`.
+/// `new AbortController()` has the type `AbortController`, its `signal` the type
+/// `AbortSignal` and `aborted` is a boolean.
 #[test]
-fn new_abort_controller_lowers_to_concrete_marker_record() -> Result<(), String> {
+fn an_abort_controller_and_its_signal_have_their_types() -> Result<(), String> {
     let mut ctx = HirCtx::new();
-    let module_id = lower_ok(ts!("const c = new AbortController();"), &mut ctx)?;
+    let module_id = lower_ok(
+        ts!("const c = new AbortController(); const s = c.signal; const a = s.aborted;"),
+        &mut ctx,
+    )?;
     let module = module(&ctx, module_id)?;
     let body = module_body(&ctx, module)?;
-    for marker in [
-        "__smelt_abortcontroller",
-        "__smelt_abortsignal",
-        "aborted",
-        "signal",
-    ] {
-        ensure!(
-            body.exprs.iter().any(|expr| matches!(
-                &expr.kind,
-                ExprKind::Literal(Literal::String(text)) if text == marker
-            )),
-            "expected the AbortController record to carry the `{marker}` key",
-        );
-    }
+    let class_of = |ty| match ctx.krate.types.get(ty) {
+        Some(Type::Class { name, .. }) => ctx.krate.symbols.get(*name),
+        _ => None,
+    };
     ensure!(
         body.exprs.iter().any(|expr| matches!(
-            (&expr.kind, ctx.krate.types.get(expr.ty)),
-            (ExprKind::DictLit(_), Some(Type::Dict(_, _)))
-        )),
-        "expected `new AbortController()` to lower to concrete records (DictLit + Dict type)",
+            expr.kind,
+            ExprKind::AbortOp {
+                op: smelt_hir::AbortOp::Controller,
+                ..
+            }
+        ) && class_of(expr.ty) == Some("AbortController")),
+        "the controller has its own type",
+    );
+    ensure!(
+        body.exprs
+            .iter()
+            .any(|expr| class_of(expr.ty) == Some("AbortSignal")),
+        "the signal has its own type",
+    );
+    ensure!(
+        !(body.exprs.iter()).any(|expr| ctx.krate.types.get(expr.ty) == Some(&Type::Unknown)),
+        "nothing of it is untyped",
     );
     Ok(())
 }
@@ -1388,63 +1392,56 @@ fn object_prototype_to_string_call_lowers_to_tag_probe() -> Result<(), String> {
     Ok(())
 }
 
-/// `new Error(message, { cause })` (ES2022 options) retains the `cause` on the
-/// error record alongside the `__smelt_error` marker and `message`, and
-/// `new AggregateError(errors, message, options?)` retains the leading
-/// `errors` list, instead of rejecting the options argument.
+/// The names of the further properties an error of the class `class` is made with.
+fn made_error_names(source: &'static str, class: &str) -> Result<Vec<String>, String> {
+    let mut ctx = HirCtx::new();
+    let module_id = lower_ok(source, &mut ctx)?;
+    let body = module_body(&ctx, module(&ctx, module_id)?)?;
+    body.exprs
+        .iter()
+        .find_map(|expr| match &expr.kind {
+            ExprKind::ErrorNew {
+                class_name, names, ..
+            } if class_name == class => Some(names.clone()),
+            _ => None,
+        })
+        .ok_or_else(|| format!("no `{class}` is made"))
+}
+
+/// `new Error(message, { cause })` (ES2022 options) keeps the `cause`, and
+/// `new AggregateError(errors, message, options?)` keeps the leading `errors` list.
 #[test]
 fn error_options_constructor_retains_cause_and_aggregate_errors() -> Result<(), String> {
-    let mut ctx = HirCtx::new();
-    let module_id = lower_ok(
-        ts!("const e = new Error('boom', { cause: 'root' });"),
-        &mut ctx,
-    )?;
-    let error_module = module(&ctx, module_id)?;
-    let error_body = module_body(&ctx, error_module)?;
-    for key in ["__smelt_error", "cause"] {
-        ensure!(
-            error_body.exprs.iter().any(|expr| matches!(
-                &expr.kind,
-                ExprKind::Literal(Literal::String(text)) if text == key
-            )),
-            "expected `new Error(msg, {{ cause }})` to store the `{key}` key",
-        );
-    }
-
-    let mut aggregate_ctx = HirCtx::new();
-    let aggregate_module_id = lower_ok(
-        ts!("const e = new AggregateError([new Error('a')], 'many', { cause: 'root' });"),
-        &mut aggregate_ctx,
-    )?;
-    let aggregate_module = module(&aggregate_ctx, aggregate_module_id)?;
-    let aggregate_body = module_body(&aggregate_ctx, aggregate_module)?;
-    for key in ["__smelt_error", "cause", "errors"] {
-        ensure!(
-            aggregate_body.exprs.iter().any(|expr| matches!(
-                &expr.kind,
-                ExprKind::Literal(Literal::String(text)) if text == key
-            )),
-            "expected `new AggregateError(errors, msg, {{ cause }})` to store the `{key}` key",
-        );
-    }
+    ensure_eq!(
+        made_error_names(
+            ts!("const e = new Error('boom', { cause: 'root' });"),
+            "Error"
+        )?,
+        ["cause"]
+    );
+    ensure_eq!(
+        made_error_names(
+            ts!("const e = new AggregateError([new Error('a')], 'many', { cause: 'root' });"),
+            "AggregateError"
+        )?,
+        ["cause", "errors"]
+    );
     Ok(())
 }
 
-/// A non-literal Error options argument stays an honest blocker: whether a
-/// `cause` is attached depends on `"cause" in options`, which a general static
-/// rule can only answer for a literal spelling.
+/// Options that are no literal are read for their `cause`; before, they were refused.
 #[test]
-fn error_options_non_literal_argument_stays_a_blocker() -> Result<(), String> {
+fn error_options_may_be_any_value() -> Result<(), String> {
     let mut ctx = HirCtx::new();
-    let errors = lowering_errors(
+    let module_id = lower_ok(
         ts!("const opts = { cause: 'root' }; const e = new Error('boom', opts);"),
         &mut ctx,
     )?;
+    let body = module_body(&ctx, module(&ctx, module_id)?)?;
+    let asks = |expr: &smelt_hir::Expr| matches!(&expr.kind, ExprKind::ErrorNew { names, options: Some(_), .. } if names.is_empty());
     ensure!(
-        errors.iter().any(|error| error
-            .message
-            .contains("Error constructor options must be an object literal")),
-        "expected a clear blocker for non-literal Error options, got {errors:?}",
+        body.exprs.iter().any(asks),
+        "the error does not ask its options for a cause"
     );
     Ok(())
 }

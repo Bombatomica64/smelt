@@ -23,14 +23,14 @@
 
 mod op_needs;
 
-use smelt_hir::{PyEnumData, Type};
+use smelt_hir::{PyEnumData, Step, Type};
 use smelt_mir::{
     BasicBlock, Callee, ConsoleArgs, Constant, LocalDecl, LocalId, Mir, Operand, Place, Read,
     Rvalue, Statement, Terminator,
 };
 use smelt_stdlib::{BackendDependency, ClassRuntime, StdlibClass};
 
-use crate::emitter::object_equality::members_compare_typed;
+use crate::emitter::object_equality::{MembersEquality, members_equality};
 use crate::reachable_types::ReachableTypes;
 use crate::stdlib::{
     has_python, module_hash_set_key_safe, regexp_literal, stdlib_class_of_class_symbol,
@@ -92,6 +92,9 @@ declare_needs! {
     Slots,
     /// The panic route: a throw that cannot propagate a `Result`, and its recovery.
     PanicRoute,
+    /// The text of an error's `stack` (`smelt_error_stack`), which an untyped read asks
+    /// for and a constructor the emitter writes ([`EMITTED_NEEDS`]).
+    ErrorStack,
     /// An error the runtime raises itself, with no thrown value behind it
     /// (`smelt_panic_raise`).
     PanicRaise,
@@ -155,6 +158,9 @@ declare_needs! {
     UntypedList,
     /// One read as a list of erased items (`smelt_untyped_items`).
     UntypedItems,
+    /// A list of functions seen through a live erased array
+    /// (`SmeltList::into_live_smelt_unknown_through`).
+    CallbackListViews,
     /// One read as a typed dictionary (`smelt_untyped_dictionary`).
     UntypedDictionary,
     /// One read as a dictionary of erased values (`smelt_untyped_entries`).
@@ -268,10 +274,16 @@ declare_needs! {
     FormData,
     /// `Blob` and `File`.
     Blob,
+    /// A host object the console lists by its properties.
+    ListedHost,
     /// `URLSearchParams`.
     UrlSearchParams,
     /// `URL`.
     Url,
+    /// A value typed `Error`.
+    Error,
+    /// A value typed `AbortController` or `AbortSignal`.
+    Abort,
     /// A throwing `new URL(..)` or `href` write.
     UrlThrowing,
     /// A keyed write in a `try` that may run a setter (`Rvalue::KeyedAccessorSet`).
@@ -391,6 +403,12 @@ declare_needs! {
     /// A Python value of no static type may be a member of an `IntEnum` or a `StrEnum`, which is
     /// also an `int` (`crate::int_enums`).
     PyIntEnum,
+    /// A Python value of no static type may be a named tuple of the program, which is
+    /// also a tuple.
+    PyNamedTuple,
+    /// `!=` of a named tuple or a member of an `IntEnum` whose class writes an `__eq__`,
+    /// which the `!=` of the builtin type does not ask.
+    PyBuiltinUnequal,
     /// Python's `hash()` of a number, a `str` and a tuple.
     PyHash,
     /// `hash()` of a value of no static type.
@@ -806,6 +824,8 @@ const REQUIRES: &[(Need, &[Need])] = &[
     (Need::ListOrder, &[Need::SmeltList]),
     // The key index hashes with the record store's hasher.
     (Need::JsKeyed, &[Need::ObjectIds, Need::Record]),
+    // A `Counter`, a `defaultdict` and an `OrderedDict` find a key as a dict does.
+    (Need::PyCollections, &[Need::JsKeyed]),
     (Need::OptionalKeys, &[Need::JsKeyed]),
     // `smelt_js_string_to_number` trims and checks a `JsStr`, then converts
     // through the `&str` rule.
@@ -1047,6 +1067,8 @@ const REQUIRES: &[(Need, &[Need])] = &[
     (Need::PromiseAny, &[Need::Unknown]),
     (Need::PanicRaise, &[Need::PanicRoute]),
     (Need::AbsentRead, &[Need::PanicRaise]),
+    (Need::Unknown, &[Need::ErrorStack]),
+    (Need::ErrorStack, &[Need::JsString]),
     (Need::Accessors, &[Need::PanicRaise]),
     (Need::MethodCheck, &[Need::Unknown]),
     (Need::ClaimedRead, &[Need::Unknown]),
@@ -1070,12 +1092,7 @@ const REQUIRES: &[(Need, &[Need])] = &[
     // An untyped container becomes a live view of the typed one.
     (
         Need::ArgumentAliases,
-        &[
-            Need::Unknown,
-            Need::LiveArrays,
-            Need::LiveContainers,
-            Need::LiveDicts,
-        ],
+        &[Need::Unknown, Need::LiveArrays, Need::LiveDicts],
     ),
     // The two element types are a live record and its dictionary view.
     (Need::RecordListLinks, &[Need::Unknown, Need::LinkedLists]),
@@ -1170,8 +1187,11 @@ const REQUIRES: &[(Need, &[Need])] = &[
         Need::Request,
         &[Need::Headers, Need::Body, Need::ObjectIds, Need::DepUrl],
     ),
-    (Need::Headers, &[Need::ObjectIds, Need::HostOrigins]),
-    (Need::Body, &[Need::ObjectIds]),
+    (
+        Need::Headers,
+        &[Need::ObjectIds, Need::HostOrigins, Need::ListedHost],
+    ),
+    (Need::Body, &[Need::ObjectIds, Need::ListedHost]),
     (Need::BodyHostMethod, &[Need::JsonParse]),
     (Need::JsonParse, &[Need::DepSerdeJson]),
     (Need::ErasedAnswer, &[Need::Unknown]),
@@ -1196,6 +1216,8 @@ const REQUIRES: &[(Need, &[Need])] = &[
         &[Need::Unknown, Need::ObjectIds, Need::HostOrigins],
     ),
     (Need::Url, &[Need::UrlSearchParams, Need::HostOrigins]),
+    (Need::Abort, &[Need::Unknown, Need::ObjectIds]),
+    (Need::Error, &[Need::Unknown, Need::ObjectIds, Need::Typeof]),
     (
         Need::UrlSearchParams,
         &[Need::ObjectIds, Need::HostOrigins, Need::DepUrl],
@@ -1204,7 +1226,10 @@ const REQUIRES: &[(Need, &[Need])] = &[
         Need::FormData,
         &[Need::Blob, Need::ObjectIds, Need::HostOrigins, Need::DepUrl],
     ),
-    (Need::Blob, &[Need::ByteArray, Need::ObjectIds]),
+    (
+        Need::Blob,
+        &[Need::ByteArray, Need::ObjectIds, Need::ListedHost],
+    ),
     (
         Need::TextEncoder,
         &[Need::ByteArray, Need::ObjectIds, Need::HostOrigins],
@@ -1345,6 +1370,37 @@ fn raises_type_param_key(mir: &Mir, locals: &[LocalDecl], blocks: &[BasicBlock])
     })
 }
 
+/// The two types of every `==` of a Python body whose sides differ, neither of
+/// them without a static type.
+fn types_compared(mir: &Mir) -> impl Iterator<Item = Vec<smelt_hir::TypeId>> {
+    let says_nothing = |ty| {
+        mir.types.get(ty).is_none_or(|kind| {
+            type_holds(mir, kind, |part| {
+                matches!(part, Type::Unknown | Type::PyValue | Type::TypeParam { .. })
+            })
+        })
+    };
+    crate::record_identity::bodies(mir)
+        .filter(|(_, _, language)| *language == smelt_hir::Language::Python)
+        .flat_map(move |(locals, blocks, _)| {
+            assigned_values(blocks).filter_map(move |value| {
+                let Rvalue::Binary {
+                    op: smelt_hir::BinOp::Eq | smelt_hir::BinOp::NotEq,
+                    lhs,
+                    rhs,
+                } = value
+                else {
+                    return None;
+                };
+                let read =
+                    |operand| crate::generic_inspection::inspected_type(mir, locals, operand);
+                Some((read(lhs)?, read(rhs)?))
+            })
+        })
+        .filter(move |(left, right)| left != right && !says_nothing(*left) && !says_nothing(*right))
+        .map(|(left, right)| vec![left, right])
+}
+
 /// Whether a Python body compares values that are, or hold, one of a type
 /// parameter: `==`, `is`, or the search `in` and `list.index` make.
 fn compares_type_param(mir: &Mir, locals: &[LocalDecl], blocks: &[BasicBlock]) -> bool {
@@ -1471,12 +1527,7 @@ fn assigned_values(blocks: &[BasicBlock]) -> impl Iterator<Item = &Rvalue> {
 
 /// Whether `ty` is, or holds, a type `wanted` accepts.
 pub(crate) fn type_holds(mir: &Mir, ty: &Type, wanted: impl Fn(&Type) -> bool + Copy) -> bool {
-    wanted(ty)
-        || ty.children().any(|child| {
-            mir.types
-                .get(child)
-                .is_some_and(|found| type_holds(mir, found, wanted))
-        })
+    wanted(ty) || ty.children().any(|child| mir.types.holds(child, wanted))
 }
 
 /// Proof that the closed demand holds a need: only [`RuntimeDemand::require`]
@@ -1528,6 +1579,7 @@ pub(crate) const EMITTED_NEEDS: &[Need] = &[
     Need::UntypedText,
     Need::UntypedList,
     Need::UntypedItems,
+    Need::CallbackListViews,
     Need::UntypedDictionary,
     Need::UntypedEntries,
     Need::TypedCallable,
@@ -1536,6 +1588,7 @@ pub(crate) const EMITTED_NEEDS: &[Need] = &[
     Need::CallableHandleOf,
     Need::DateFromParts,
     Need::TimeValue,
+    Need::Typeof,
 ];
 
 /// The closed set of everything one program demands of the runtime.
@@ -1663,6 +1716,9 @@ impl RuntimeDemand {
         if views.has_wider_names() {
             demand.add(Need::PyWide);
         }
+        if views.other_names().sees_containers_wider {
+            demand.add(Need::LiveContainers);
+        }
         // A list read through a wrapped view of its object.
         if views.wraps_a_list(mir) {
             demand.add(Need::ViewedLists);
@@ -1714,13 +1770,23 @@ impl RuntimeDemand {
         demand.scan_declarations(mir);
         demand.scan_types(mir, &reachable);
         // The enum of a Python union is made of its arms and compared by their
-        // rules, so it asks for the carrier only where an arm's class must say.
-        let asks_a_class = |id| {
-            matches!(mir.types.get(id), Some(Type::Union(arms))
-                if !members_compare_typed(mir, reference_classes, arms))
-        };
-        if crate::stdlib::is_python(mir) && reachable.ids().any(asks_a_class) {
-            demand.add(Need::Unknown);
+        // rules, and so are two values of different types.
+        if crate::stdlib::is_python(mir) {
+            let arms = reachable.ids().filter_map(|id| match mir.types.get(id) {
+                Some(Type::Union(arms)) => Some(arms.clone()),
+                _ => None,
+            });
+            for compared in arms.chain(types_compared(mir)) {
+                match members_equality(mir, reference_classes, &compared) {
+                    MembersEquality::Typed => {}
+                    MembersEquality::Objects => demand.add(Need::PyValue),
+                    // Its other pairs may be compared as objects.
+                    MembersEquality::Erased => {
+                        demand.add(Need::Unknown);
+                        demand.add(Need::PyValue);
+                    }
+                }
+            }
         }
         // A function re-wrapped at another callable type is still that
         // function, which the identity links say.
@@ -1752,6 +1818,12 @@ impl RuntimeDemand {
         }
         if crate::int_enums::has_data_enum(mir) {
             demand.add(Need::PyIntEnum);
+        }
+        if crate::dataclass_equality::has_named_tuple(mir) {
+            demand.add(Need::PyNamedTuple);
+        }
+        if crate::dataclass_equality::writes_a_builtin_equality(mir) {
+            demand.add(Need::PyBuiltinUnequal);
         }
         // A union writes the text of the member it holds.
         let has_python_union = crate::stdlib::is_python(mir)
@@ -1809,6 +1881,9 @@ impl RuntimeDemand {
         {
             demand.add(Need::JsKeyed);
             demand.add(Need::SmeltList);
+        }
+        for ty in crate::class_keys::keyed(mir).types {
+            demand.function_keys(mir, ty);
         }
         if crate::class_keys::hashes_dynamic_values(mir) {
             demand.add(Need::PyObjectHash);
@@ -2253,8 +2328,9 @@ impl RuntimeDemand {
             }
             // A typed structured clone of a record that keeps undeclared JSON
             // properties copies those erased values with the erased helper. So does one of a
-            // dictionary that has a value of another type.
+            // dictionary that has a value of another type, and an error.
             if (self.has(Need::JsonExtras)
+                || self.has(Need::Error)
                 || self.has(Need::Strays)
                 || self.has(Need::MixedEntries))
                 && self.has(Need::StructuredCloneTyped)
@@ -2298,6 +2374,14 @@ impl RuntimeDemand {
         // `instanceof` need the class-value runtime.
         if mir.classes.iter().any(|class| class.statics_of.is_some()) {
             self.add(Need::EvaluationClasses);
+        }
+        // The constructor of an error class writes the `stack` (`emitter::errors`).
+        let has_stack = |class: &smelt_mir::MirClass| {
+            (class.fields.iter()).any(|field| mir.symbols.get(field.name) == Some("stack"))
+                && smelt_mir::presence::has_built_in_base(mir, class)
+        };
+        if mir.classes.iter().any(has_stack) {
+            self.add(Need::ErrorStack);
         }
         if mir
             .classes
@@ -2392,7 +2476,7 @@ impl RuntimeDemand {
                 // frontend left unevaluated renders as the carrier too
                 // (`emitter::backend_erasure`).
                 Type::Unknown | Type::Never | Type::Union(_) | Type::IndexedAccess { .. } => {
-                    // A Python union is its enum (`members_compare_typed`).
+                    // A Python union is its enum (`members_equality`).
                     let is_typed = matches!(ty, Type::Union(_)) && crate::stdlib::is_python(mir);
                     if !is_typed {
                         self.add(Need::Unknown);
@@ -2423,8 +2507,6 @@ impl RuntimeDemand {
                     }
                 }
                 Type::Set(item) => {
-                    // An erased Set is a live view of the typed one.
-                    self.add(Need::LiveContainers);
                     // A `Set` of non-primitives is `SmeltJsSet`, whose membership
                     // asks each one's `SmeltKey`. In JavaScript only a
                     // function has one that its erasure does not decide.
@@ -2440,13 +2522,8 @@ impl RuntimeDemand {
                         self.add(Need::Unknown);
                     }
                 }
-                // `SmeltJsMap` and `SmeltFuture` live in the carrier's block;
-                // an erased Map is a live view of the typed one.
-                Type::JsMap(_, _) => {
-                    self.add(Need::Unknown);
-                    self.add(Need::LiveContainers);
-                }
-                Type::Future(_) => self.add(Need::Unknown),
+                // `SmeltJsMap` and `SmeltFuture` live in the carrier's block.
+                Type::JsMap(_, _) | Type::Future(_) => self.add(Need::Unknown),
                 Type::List(item) => {
                     self.add(Need::SmeltList);
                     // An erased array is a live view of the typed one.
@@ -2536,15 +2613,18 @@ impl RuntimeDemand {
 
     /// Records what a key of type `ty` is found by where it is, or holds, a
     /// function: which one it is.
+    #[expect(
+        clippy::wildcard_enum_match_arm,
+        reason = "a walk names the types it is about"
+    )]
     fn function_keys(&mut self, mir: &Mir, ty: smelt_hir::TypeId) {
-        let kind = mir.types.get(mir.types.stored(ty));
-        if matches!(kind, Some(Type::Function(_))) {
+        let holds_function = mir.types.search(ty, |_, kind| match kind {
+            Type::Function(_) => Step::Found,
+            Type::Mapped(_) | Type::Optional(..) | Type::Tuple(_) | Type::Union(_) => Step::Into,
+            _ => Step::Past,
+        });
+        if holds_function {
             self.add(Need::FunctionIdentity);
-        }
-        if let Some(Type::Optional(..) | Type::Tuple(_) | Type::Union(_)) = kind {
-            for child in kind.into_iter().flat_map(Type::children) {
-                self.function_keys(mir, child);
-            }
         }
     }
 
@@ -2586,6 +2666,8 @@ impl RuntimeDemand {
             ClassRuntime::UrlSearchParams => self.add(Need::UrlSearchParams),
             ClassRuntime::Date => self.add(Need::Date),
             ClassRuntime::Url => self.add(Need::Url),
+            ClassRuntime::Error => self.add(Need::Error),
+            ClassRuntime::Abort => self.add(Need::Abort),
             ClassRuntime::CryptoKey => self.add(Need::CryptoKey),
             ClassRuntime::HostConstructor => self.add(Need::HostConstructor),
             ClassRuntime::FormData => self.add(Need::FormData),
@@ -2905,6 +2987,14 @@ impl RuntimeDemand {
                     self.add(Need::ThisChannel);
                 }
             });
+            if let Rvalue::OptionalField { receiver, field } = value
+                && receiver
+                    .local()
+                    .is_some_and(|base| may_hold_a_builtin(mir, locals, base))
+                && names_a_prototype_method(mir, *field)
+            {
+                self.add(Need::ThisChannel);
+            }
         }
         // The keys an untyped value has, or one of them, include the ones its kind
         // hides (`smelt_own_property_keys`).
@@ -3034,36 +3124,59 @@ fn has_number_by_text(mir: &Mir, ty: smelt_hir::TypeId) -> bool {
     }
 }
 
-/// Whether `operand` reads a member off an ERASED local that can be a
-/// prototype method: by a modeled method name (`Array`/`String`/`Number`),
-/// as `call`/`apply`/`bind`, or by a key only known at run time.
+/// Whether `operand` reads a member off a local that can be a prototype method: by a
+/// modeled method name, as `call`/`apply`/`bind`, or by a key only known at run time.
 fn operand_may_read_prototype_method(mir: &Mir, locals: &[LocalDecl], operand: &Operand) -> bool {
     let (Operand::Copy(place) | Operand::Move(place)) = operand else {
         return false;
     };
-    let erased = |base: &LocalId| {
-        usize::try_from(base.0)
-            .ok()
-            .and_then(|index| locals.get(index))
-            .is_some_and(|local| matches!(mir.types.get(local.ty), Some(Type::Unknown)))
-    };
     match place {
         Place::Field { base, field } => {
-            erased(base)
-                && mir
-                    .names
-                    .get(*field)
-                    .or_else(|| mir.symbols.get(*field))
-                    .is_some_and(|name| {
-                        matches!(name, "call" | "apply" | "bind")
-                            || smelt_stdlib::erased_array_prototype_method(name).is_some()
-                            || smelt_stdlib::erased_string_prototype_method(name).is_some()
-                            || smelt_stdlib::erased_number_prototype_method(name).is_some()
-                    })
+            may_hold_a_builtin(mir, locals, *base) && names_a_prototype_method(mir, *field)
         }
-        Place::Index { base, index, .. } => erased(base) && !matches!(**index, Operand::Const(_)),
+        Place::Index { base, index, .. } => {
+            // The key given for a type parameter's value names a member the program wrote.
+            matches!(
+                present_type(mir, locals, *base),
+                Some(Type::Unknown | Type::Union(_))
+            ) && !matches!(**index, Operand::Const(_))
+        }
         Place::Local(_) | Place::Global { .. } => false,
     }
+}
+
+/// Whether `local` can hold a value whose kind only the program's run tells, where it is
+/// present: a method read off it is the one of that kind's prototype.
+fn may_hold_a_builtin(mir: &Mir, locals: &[LocalDecl], local: LocalId) -> bool {
+    matches!(
+        present_type(mir, locals, local),
+        Some(Type::Unknown | Type::TypeParam { .. } | Type::Union(_))
+    )
+}
+
+/// The type of `local` where it is present.
+fn present_type<'a>(mir: &'a Mir, locals: &[LocalDecl], local: LocalId) -> Option<&'a Type> {
+    let declared = locals.get(usize::try_from(local.0).ok()?)?;
+    let held = mir.types.get(declared.ty)?;
+    if let Type::Optional(present, _) = held {
+        mir.types.get(*present)
+    } else {
+        Some(held)
+    }
+}
+
+/// Whether `field` names a method of a builtin prototype, or of every function.
+fn names_a_prototype_method(mir: &Mir, field: smelt_hir::Symbol) -> bool {
+    mir.names
+        .get(field)
+        .or_else(|| mir.symbols.get(field))
+        .is_some_and(|name| {
+            matches!(name, "call" | "apply" | "bind")
+                || smelt_stdlib::erased_array_prototype_method(name).is_some()
+                || smelt_stdlib::erased_string_prototype_method(name).is_some()
+                || smelt_stdlib::erased_number_prototype_method(name).is_some()
+                || smelt_stdlib::ERASED_OBJECT_PROTOTYPE_METHODS.contains(&name)
+        })
 }
 
 /// Whether `operand` reads `prototype` off an erased value (`C.prototype`

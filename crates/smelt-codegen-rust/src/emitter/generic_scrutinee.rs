@@ -16,6 +16,7 @@ use super::operators::{NullishTest, Side};
 use super::*;
 use crate::generic_inspection::{Absent, absent_only_locals, is_equality, operand_absence};
 use crate::rust::RustExpr;
+use smelt_hir::Step;
 
 /// Which side of an equality is a value of a type parameter that is tested for
 /// the absent value, the other side.
@@ -54,11 +55,9 @@ impl FunctionEmitter<'_> {
     /// Whether `ty` is or holds a type parameter this scope spells as a Rust
     /// generic.
     pub(super) fn holds_lifted_type_param(&self, ty: TypeId) -> bool {
-        self.is_lifted_type_param(ty)
-            || self.mir.types.get(ty).is_some_and(|kind| {
-                kind.children()
-                    .any(|child| self.holds_lifted_type_param(child))
-            })
+        self.mir.types.search(ty, |part, _| {
+            Step::found_or_into(self.is_lifted_type_param(part))
+        })
     }
 
     /// Whether `ty` is a type parameter this scope spells as the erased value.

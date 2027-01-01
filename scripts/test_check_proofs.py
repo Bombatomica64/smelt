@@ -43,6 +43,9 @@ CAST = {"name": "a", "types": {"any": "erased", "rows": {"list": "n"}, "Row": {"
         "ask": "n", "answer": "linked"}
 COUNTED = {"name": "counter", "starts": [0, 1], "steps": [{"adds": [-1, 1], "clocks": [[0, 3]]}], "result": None}
 CASTS = [CAST, {**CAST, "name": "b", "answer": "copied"}]
+RELATION = {"name": "a", "pairs": {"A-B": ["all", True, "A-B"], "C-D": ["any", "A-B", False]},
+            "asks": [["C-D", "relates"], ["A-B", "relates"]]}
+RELATIONS = [RELATION, {"name": "b", "pairs": {"A-B": False}, "asks": [["A-B", "refused"]]}]
 GENERIC = {"name": "a", "does": {"f": ["read", ["g"]], "g": ["keep"]}, "ask": "f", "answer": "erased"}
 GENERICS = [GENERIC, {**GENERIC, "name": "b", "answer": "generic"}]
 TYPE_TEST = {"name": "a", "of": "number", "test": {"member": ["it", "then"]}, "answer": False}
@@ -132,7 +135,8 @@ def rendered(**changes):
              "type_tests": TYPE_TESTS, "requests": REQUESTS, "called": CALLED,
              "installed": INSTALLED, "open": OPENED, "turns": CALLBACKS, "presence": PRESENCE,
              "loans": LOANS, "names": NAMES, "sharing": SHARED, "variants": MODES, "endless": [NEST], "receiver": [RECEIVER],
-             "objects": OBJECTS, "crossed": CASTS, "counted": [COUNTED]}
+             "objects": OBJECTS, "crossed": CASTS, "counted": [COUNTED],
+             "relations": RELATIONS}
     cases = {**valid, **changes}
     return check_proofs.render(*(cases.pop(name) for name in check_proofs.CASE_FILES), *cases)
 
@@ -337,6 +341,18 @@ class Render(unittest.TestCase):
             "(Counted.runs_of ((Int32.range (of_nat 0) (of_nat 3)) ∷ [])) ∷ []) ≡ none")
         with self.assertRaises(check_proofs.CaseError):
             check_proofs.render_counted({**COUNTED, "loops": 1})
+
+    def test_a_relation_case_numbers_its_pairs(self):
+        self.assertEqual(
+            check_proofs.render_relation(RELATION),
+            "Relate.answers [ (Relate.both Relate.yes (Relate.ask 0)), (Relate.either (Relate.ask 0) Relate.no) ] 3 "
+            "[] [] [ 1, 0 ] ≡ [ true, true ]")
+
+    def test_a_relation_case_outside_the_format_is_refused(self):
+        for change in ({"asks": [["A-B", "maybe"]]}, {"asks": [["E-F", "relates"]]}, {"pairs": {"A-B": ["both", True, True]}},
+                       {"pairs": {"A-B": "E-F"}}, {"answer": "relates"}):
+            with self.subTest(change), self.assertRaises((check_proofs.CaseError, KeyError)):
+                check_proofs.render_relation({**RELATION, **change})
 
     def test_a_turns_case_numbers_its_locals(self):
         self.assertEqual(

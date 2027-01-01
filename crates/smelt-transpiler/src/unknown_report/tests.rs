@@ -140,6 +140,30 @@ fn error_cause_slot_is_a_boundary() {
         Category::AvoidableErasure,
         "an erased parameter whose name merely contains `cause` must stay avoidable"
     );
+    for optional in [
+        "    cause: Option<SmeltUnknown>,",
+        "    cause: SmeltPresence<SmeltUnknown>,",
+    ] {
+        assert_eq!(
+            line_category(optional, false),
+            Category::LegitimateBoundary,
+            "the slot of an error that may have no cause is the same slot: {optional}"
+        );
+    }
+    for other in [
+        "    cause: Vec<SmeltUnknown>,",
+        "    cause: Option<Vec<SmeltUnknown>>,",
+        "    cause: SmeltPresence<Vec<SmeltUnknown>>,",
+        "    reason: Option<SmeltUnknown>,",
+        "    because: Option<SmeltUnknown>,",
+        "fn describe(text: JsString, cause: Option<SmeltUnknown>, depth: f64) -> String {",
+    ] {
+        assert_eq!(
+            line_category(other, false),
+            Category::AvoidableErasure,
+            "only the slot itself, at its whole type, is a boundary: {other}"
+        );
+    }
 }
 
 /// The erased-view write-through setter converts an erased write back to

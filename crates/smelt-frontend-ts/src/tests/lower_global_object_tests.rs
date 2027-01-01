@@ -1389,25 +1389,9 @@ fn first_throw_expr_kind(ctx: &HirCtx) -> Option<(ExprKind, usize)> {
     None
 }
 
-/// Return whether a HIR expression is the erased `Error` record.
-///
-/// The record is a `DictLit` with an entry keyed `__smelt_error` (the class
-/// marker), optionally wrapped in the `UnknownCast` that erases it for the
-/// exception channel.
-fn is_error_record(body: &smelt_hir::Body, kind: &ExprKind) -> bool {
-    let kind = match kind {
-        ExprKind::UnknownCast { value, .. } => &body.exprs[value.0 as usize].kind,
-        other => other,
-    };
-    let ExprKind::DictLit(entries) = kind else {
-        return false;
-    };
-    entries.iter().any(|(key, _)| {
-        matches!(
-            &body.exprs[key.0 as usize].kind,
-            ExprKind::Literal(Literal::String(text)) if text == "__smelt_error"
-        )
-    })
+/// Whether a HIR expression makes an error of the class `class`.
+fn makes_error(kind: &ExprKind, class: &str) -> bool {
+    matches!(kind, ExprKind::ErrorNew { class_name, .. } if class_name == class)
 }
 
 #[test]
@@ -1417,7 +1401,7 @@ fn throwing_an_error_keeps_the_error_object() -> Result<(), String> {
     // string. `error instanceof Error` was then false, `error.message` was
     // `undefined`, and `error.name` was unreadable — while the very same
     // construction written as a value (`const e = new Error(m)`) kept the whole
-    // record. This pins the throw statement to that same record.
+    // record. This pins the throw statement to that same error.
     let mut ctx = HirCtx::new();
     lower_ok(
         ts!(r#"
@@ -1427,17 +1411,17 @@ export function boom(): number {
 "#),
         &mut ctx,
     )?;
-    let (kind, body_index) = first_throw_expr_kind(&ctx).ok_or("no throw statement lowered")?;
+    let (kind, _) = first_throw_expr_kind(&ctx).ok_or("no throw statement lowered")?;
     ensure!(
-        is_error_record(&ctx.krate.bodies[body_index], &kind),
-        "a thrown `new Error(..)` must stay the erased error record, not its message",
+        makes_error(&kind, "Error"),
+        "a thrown `new Error(..)` must stay the error, not its message",
     );
     Ok(())
 }
 
 #[test]
 fn throwing_an_error_subclass_records_the_spelled_class() -> Result<(), String> {
-    // The `__smelt_error` marker carries the *spelled* class name so `.name`
+    // The error carries the *spelled* class name so `.name`
     // reads truthfully and a `catch` can tell a `TypeError` from an `Error`.
     // Narrowing to the message erased that distinction along with everything
     // else.
@@ -1450,15 +1434,10 @@ export function boom(): number {
 "#),
         &mut ctx,
     )?;
-    let (kind, body_index) = first_throw_expr_kind(&ctx).ok_or("no throw statement lowered")?;
-    let body = &ctx.krate.bodies[body_index];
-    ensure!(is_error_record(body, &kind), "expected an error record");
+    let (kind, _) = first_throw_expr_kind(&ctx).ok_or("no throw statement lowered")?;
     ensure!(
-        crate_has_expr(&ctx, |kind| matches!(
-            kind,
-            ExprKind::Literal(Literal::String(text)) if text == "TypeError"
-        )),
-        "the record must carry the spelled class name",
+        makes_error(&kind, "TypeError"),
+        "the error must be of the spelled class",
     );
     Ok(())
 }
@@ -1477,9 +1456,9 @@ export function boom(): number {
 "#),
         &mut ctx,
     )?;
-    let (kind, body_index) = first_throw_expr_kind(&ctx).ok_or("no throw statement lowered")?;
+    let (kind, _) = first_throw_expr_kind(&ctx).ok_or("no throw statement lowered")?;
     ensure!(
-        !is_error_record(&ctx.krate.bodies[body_index], &kind),
+        !matches!(kind, ExprKind::ErrorNew { .. }),
         "a thrown primitive must not be wrapped into an error record",
     );
     ensure!(
@@ -1508,10 +1487,10 @@ export function run(apply: (f: () => number) => number): number {
 "#),
         &mut ctx,
     )?;
-    let (kind, body_index) = first_throw_expr_kind(&ctx).ok_or("no throw statement lowered")?;
+    let (kind, _) = first_throw_expr_kind(&ctx).ok_or("no throw statement lowered")?;
     ensure!(
-        is_error_record(&ctx.krate.bodies[body_index], &kind),
-        "a callback-thrown `new Error(..)` must stay the erased error record",
+        makes_error(&kind, "Error"),
+        "a callback-thrown `new Error(..)` must stay the error",
     );
     Ok(())
 }

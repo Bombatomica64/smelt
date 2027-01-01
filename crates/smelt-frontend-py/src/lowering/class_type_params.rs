@@ -71,11 +71,9 @@ impl ModuleBuilder<'_> {
     /// imported one.
     fn class_params(&self, class: Symbol) -> Vec<Symbol> {
         self.class_type_params.get(&class).cloned().unwrap_or_else(|| {
-            self.ctx.krate.items.iter().find_map(|item| match item {
-                Item::Class(found) if found.name == class => Some(&found.type_params),
-                Item::Interface(found) if found.name == class => Some(&found.type_params),
-                _ => None,
-            }).map_or_default(|params| params.iter().map(|param| param.name).collect())
+            let of_class = self.class_item_named(class).map(|found| &found.type_params);
+            let found = of_class.or_else(|| self.protocol_item_named(class).map(|found| &found.type_params));
+            found.map_or_default(|params| params.iter().map(|param| param.name).collect())
         })
     }
 
@@ -190,17 +188,12 @@ impl ModuleBuilder<'_> {
     /// The bases of a class, or the protocols a protocol extends, each with
     /// the type arguments given to it, the first one last.
     fn bases_as_written(&self, class: Symbol) -> Vec<(Symbol, Vec<TypeId>)> {
-        let found = self.ctx.krate.items.iter().find_map(|item| match item {
-            Item::Class(found) if found.name == class => {
-                let others = found.extra_bases.iter().map(|other| (*other, Vec::new()));
-                Some(others.chain(found.base.map(|base| (base, found.base_args.clone()))).collect())
-            }
-            Item::Interface(found) if found.name == class => {
-                Some(found.extends.iter().rev().map(|parent| (parent.parent, parent.args.clone())).collect())
-            }
-            _ => None,
-        });
-        found.unwrap_or_default()
+        if let Some(found) = self.class_item_named(class) {
+            let others = found.extra_bases.iter().map(|other| (*other, Vec::new()));
+            return others.chain(found.base.map(|base| (base, found.base_args.clone()))).collect();
+        }
+        self.protocol_item_named(class)
+            .map_or_default(|found| found.extends.iter().rev().map(|parent| (parent.parent, parent.args.clone())).collect())
     }
 
     /// `ty`, written in the class `owner`, as a value of type `receiver` has it.
@@ -252,10 +245,8 @@ impl ModuleBuilder<'_> {
     /// Whether `ty` is or holds a type parameter or a class given type
     /// arguments.
     fn names_type_arguments(&self, ty: TypeId) -> bool {
-        self.ctx.krate.types.get(ty).is_some_and(|kind| {
-            matches!(kind, Type::TypeParam { .. })
-                || matches!(kind, Type::Class { args, .. } if !args.is_empty())
-                || kind.children().any(|child| self.names_type_arguments(child))
+        self.ctx.krate.types.holds(ty, |kind| {
+            matches!(kind, Type::TypeParam { .. }) || matches!(kind, Type::Class { args, .. } if !args.is_empty())
         })
     }
 }

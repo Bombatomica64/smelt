@@ -243,14 +243,13 @@ impl FunctionEmitter<'_> {
                 borrows: false,
             });
         }
-        let suspends = rendered.suspends();
         let in_place = rendered.runs_in_place();
         let call = rendered.into_call();
         Ok(Attempt {
-            // A call that awaits, or that cannot panic, runs in place, outside
+            // A call that cannot panic runs in place, outside
             // any `catch_unwind`: its `Result` is its only failure channel.
             result: if in_place { call } else { panic_guarded(&call) },
-            value: self.fallible_result_value(callee, args, ty, suspends)?,
+            value: self.fallible_result_value(callee, args, ty)?,
             dest_type,
             failures: if in_place {
                 Failures::Error
@@ -728,24 +727,14 @@ impl FunctionEmitter<'_> {
     /// (Seam 3, `emitter::seam_assertions`): a generic callee monomorphized at
     /// this call site (`firstK<T>(..): T[]` called with numbers) evaluates to
     /// `SmeltList<f64>` where the declared return renders
-    /// `SmeltList<SmeltUnknown>`. A call that suspends runs in place, so its
-    /// value is the settled one, not the future.
+    /// `SmeltList<SmeltUnknown>`.
     fn fallible_result_value(
         &self,
         callee: &Callee,
         args: &[Operand],
         dest_ty: TypeId,
-        suspends: bool,
     ) -> Result<RustExpr, EmitError> {
-        let emitted = self.call_emitted_source_ty(callee, args, dest_ty)?;
-        let source_ty = match self.mir.types.get(emitted) {
-            Some(Type::Future(settled))
-                if suspends && !matches!(self.mir.types.get(dest_ty), Some(Type::Future(_))) =>
-            {
-                *settled
-            }
-            _ => emitted,
-        };
+        let source_ty = self.call_emitted_source_ty(callee, args, dest_ty)?;
         self.rendered_at_type(
             &RustExpr::path("__smelt_value"),
             source_ty,
@@ -794,7 +783,7 @@ struct Attempt {
 /// The channels an [`Attempt`] can fail through.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Failures {
-    /// `Err(error)`: a suspended call or an `await`.
+    /// `Err(error)`: an `await`, or a call that cannot panic.
     Error,
     /// `Err(payload)`: an infallible call run where a panic is caught.
     Panic,

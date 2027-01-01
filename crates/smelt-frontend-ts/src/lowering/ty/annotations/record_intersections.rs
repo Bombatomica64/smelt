@@ -235,24 +235,18 @@ impl ModuleBuilder<'_> {
     /// differ here whenever they are two (`Box<null>` and `Box<undefined>`, which
     /// the text of a type does not tell apart).
     fn hash_spelling(&self, ty: TypeId, hasher: &mut DefaultHasher) {
-        let types = &self.ctx.krate.types;
-        let Some(shape) = types.get(ty) else {
-            return;
-        };
-        match shape {
-            Type::Class { name, .. } | Type::TypeParam { name } => {
-                std::mem::discriminant(shape).hash(hasher);
-                self.ctx.krate.symbols.get(*name).hash(hasher);
+        self.ctx.krate.types.for_each_part(ty, |_, shape| {
+            match shape {
+                Type::Class { name, .. } | Type::TypeParam { name } => {
+                    std::mem::discriminant(shape).hash(hasher);
+                    self.ctx.krate.symbols.get(*name).hash(hasher);
+                }
+                other => other
+                    .try_map_children(&mut |_| Some(TypeId(0)))
+                    .hash(hasher),
             }
-            other => other
-                .try_map_children(&mut |_| Some(TypeId(0)))
-                .hash(hasher),
-        }
-        let children = shape.children();
-        children.clone().count().hash(hasher);
-        for child in children {
-            self.hash_spelling(child, hasher);
-        }
+            shape.children().count().hash(hasher);
+        });
     }
 
     /// The type parameters `records` mention, in the order they do.

@@ -1140,7 +1140,9 @@ struct Bag {
 }
 
 #[allow(dead_code)]
-struct Stack(::std::rc::Rc<::std::cell::RefCell<StackInner>>);
+struct Stack(::std::rc::Rc<StackShared>);
+#[allow(dead_code)]
+type StackShared = ::std::cell::RefCell<StackInner>;
 #[derive(Debug, Default)]
 #[allow(dead_code)]
 struct StackInner {
@@ -1158,7 +1160,7 @@ impl PartialEq for Stack {
 }
 impl Default for Stack {
     fn default() -> Self {
-        Stack(::std::rc::Rc::new(::std::cell::RefCell::new(StackInner::default())))
+        Stack(::std::rc::Rc::new(StackShared::default()))
     }
 }
 impl ::std::fmt::Debug for Stack {
