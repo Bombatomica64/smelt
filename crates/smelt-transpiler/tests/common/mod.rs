@@ -1249,13 +1249,125 @@ pub(crate) fn generated_method<'program>(
         .ok_or_else(|| format!("no method `{name}` in the generated program").into())
 }
 
-/// Checks that `program` has each of `declared`, the start of a declaration or a field.
+/// The fields that the generated record `name` stores, each as `name: type,`, wherever it
+/// has them: in the struct itself, or behind its handle in `Cell`s of their own and in the
+/// one `RefCell` for the others. A field in a `Cell` is listed at the type it holds.
+#[allow(
+    dead_code,
+    clippy::allow_attributes,
+    reason = "shared harness: only some test binaries look at records"
+)]
+pub(crate) fn stored_fields(program: &str, name: &str) -> TestResult<Vec<String>> {
+    let parts: Vec<&str> = ["Shared", "Cells", "Inner", ""]
+        .iter()
+        .filter_map(|part| {
+            let head = format!("struct {name}{part}");
+            program
+                .split(&head)
+                .skip(1)
+                .filter_map(|rest| rest.split_once(" {\n"))
+                .find(|(generics, _)| {
+                    generics.is_empty() || (generics.starts_with('<') && !generics.contains('\n'))
+                })
+                .and_then(|(_, body)| body.split("}\n").next())
+        })
+        .collect();
+    if parts.is_empty() {
+        return Err(format!("`{name}` is no struct of the generated program").into());
+    }
+    let holds_others = |line: &str| {
+        [
+            "smelt_rest: ",
+            "smelt_cells: ",
+            "__smelt_base: ",
+            "_smelt_phantom: ",
+        ]
+        .iter()
+        .any(|own| line.starts_with(own))
+    };
+    Ok(parts
+        .iter()
+        .flat_map(|part| part.lines())
+        .map(str::trim)
+        .filter(|line| !line.is_empty() && !holds_others(line))
+        .map(|line| {
+            line.split_once(": ::std::cell::Cell<")
+                .and_then(|(field, ty)| Some(format!("{field}: {},", ty.strip_suffix(">,")?)))
+                .unwrap_or_else(|| line.to_owned())
+        })
+        .collect())
+}
+
+/// Fails unless the record `name` stores just `fields` (`"a: f64, b: Option<JsString>,"`),
+/// in any order ([`stored_fields`]).
+#[allow(
+    dead_code,
+    clippy::allow_attributes,
+    reason = "shared harness: only some test binaries look at records"
+)]
+pub(crate) fn ensure_stores(program: &str, name: &str, fields: &str) -> TestResult {
+    let stored = stored_fields(program, name)?;
+    ensure(
+        stored.join(" ").len() == fields.len() && stored.iter().all(|own| fields.contains(own)),
+        format!("`{name}` stores {stored:?}, not `{fields}`"),
+    )
+}
+
+/// Fails unless the record `name` stores each of `fields`, whatever else it does
+/// ([`stored_fields`]).
+#[allow(
+    dead_code,
+    clippy::allow_attributes,
+    reason = "shared harness: only some test binaries look at records"
+)]
+pub(crate) fn ensure_stores_among(program: &str, name: &str, fields: &[&str]) -> TestResult {
+    let stored = stored_fields(program, name)?;
+    fields.iter().try_for_each(|field| {
+        ensure(
+            stored.iter().any(|own| own == field),
+            format!("`{name}` stores {stored:?}, without `{field}`"),
+        )
+    })
+}
+
+/// Whether some struct of the generated program has `field` (`"size: f64,"`), in a `Cell`
+/// of its own or not.
+#[allow(
+    dead_code,
+    clippy::allow_attributes,
+    reason = "shared harness: only some test binaries look at records"
+)]
+pub(crate) fn some_record_stores(program: &str, field: &str) -> bool {
+    let in_a_cell = field
+        .trim_end_matches(',')
+        .split_once(": ")
+        .map(|(name, ty)| format!("{name}: ::std::cell::Cell<{ty}>,"));
+    program
+        .lines()
+        .map(str::trim)
+        .any(|line| line == field || Some(line) == in_a_cell.as_deref())
+}
+
+/// Whether the program builds a new object of the shared record `name`.
+#[allow(
+    dead_code,
+    clippy::allow_attributes,
+    reason = "shared harness: only some test binaries look at records"
+)]
+pub(crate) fn builds_shared(program: &str, name: &str) -> bool {
+    program.contains(&format!("Rc::new({name}Shared {{"))
+        || program.contains(&format!("RefCell::new({name}Inner {{"))
+}
+
+/// Checks that `program` has each of `declared`, the start of a declaration or a field,
+/// in a `Cell` of its own or not.
 pub(crate) fn ensure_declared(program: &str, declared: &[&str]) -> TestResult {
     for line in declared {
         ensure(
             program
                 .lines()
-                .any(|own| own.trim_start().starts_with(line)),
+                .map(|own| own.trim_start().replacen(": ::std::cell::Cell<", ": ", 1))
+                .any(|own| own.starts_with(line)),
             format!("no `{line}` in:\n{program}"),
         )?;
     }

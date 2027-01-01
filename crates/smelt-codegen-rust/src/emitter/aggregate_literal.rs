@@ -2,14 +2,14 @@
 //! their element operands at a destination type.
 
 use super::*;
-use crate::rust::RustExpr;
+use crate::rust::{FieldInit, RustExpr};
 
 impl FunctionEmitter<'_> {
     /// Add the phantom field to a record literal's `fields` when `class`, carrying
     /// `type_arg_count` arguments, declares one for type parameters no field spells.
     pub(super) fn push_phantom_field(
         &self,
-        fields: &mut Vec<String>,
+        fields: &mut Vec<FieldInit>,
         class: Symbol,
         type_arg_count: usize,
     ) {
@@ -18,7 +18,10 @@ impl FunctionEmitter<'_> {
             .type_param_elision()
             .emits_phantom(class, type_arg_count)
         {
-            fields.push("_smelt_phantom: ::std::marker::PhantomData".to_owned());
+            fields.push(FieldInit::new(
+                "_smelt_phantom",
+                "::std::marker::PhantomData",
+            ));
         }
     }
 
@@ -32,7 +35,7 @@ impl FunctionEmitter<'_> {
     /// another shape) is an instance of `class` itself.
     pub(super) fn push_class_identity_field(
         &self,
-        fields: &mut Vec<String>,
+        fields: &mut Vec<FieldInit>,
         class: Symbol,
         copied_from: Option<(TypeId, &str)>,
     ) {
@@ -49,7 +52,7 @@ impl FunctionEmitter<'_> {
             });
         let value =
             copied.unwrap_or_else(|| crate::class_identity::identity_literal(self.mir, class));
-        fields.push(format!("{field}: {value}"));
+        fields.push(FieldInit::new(field, value));
     }
 
     /// Add the function-identity token to a record literal of `record` when
@@ -61,16 +64,13 @@ impl FunctionEmitter<'_> {
     /// the same function. Everything else was built from no function.
     pub(super) fn push_function_identity_field(
         &self,
-        fields: &mut Vec<String>,
+        fields: &mut Vec<FieldInit>,
         record: Symbol,
         copied_from: Option<(TypeId, &str)>,
     ) {
         let field = crate::function_identity::FUNCTION_IDENTITY_FIELD;
         if !self.context.carries_function_identity(record)
-            || fields.iter().any(|part| {
-                part.strip_prefix(field)
-                    .is_some_and(|rest| rest.starts_with(':'))
-            })
+            || fields.iter().any(|part| part.name == field)
         {
             return;
         }
@@ -82,7 +82,7 @@ impl FunctionEmitter<'_> {
                 _ => None,
             });
         let value = copied.unwrap_or_else(|| "::std::default::Default::default()".to_owned());
-        fields.push(format!("{field}: {value}"));
+        fields.push(FieldInit::new(field, value));
     }
 
     /// Add the hidden undeclared-properties field (`crate::json_extras`) to a
@@ -90,14 +90,14 @@ impl FunctionEmitter<'_> {
     /// the literal copies some (a spread, a conversion), else empty.
     pub(super) fn push_json_extras_field(
         &self,
-        fields: &mut Vec<String>,
+        fields: &mut Vec<FieldInit>,
         record: Symbol,
         extras: Option<&RustExpr>,
     ) {
         if !crate::json_extras::has_field(self.mir, self.context, record)
             || fields
                 .iter()
-                .any(|part| part.starts_with(crate::json_extras::EXTRAS_FIELD))
+                .any(|part| part.name == crate::json_extras::EXTRAS_FIELD)
         {
             return;
         }
@@ -635,7 +635,7 @@ impl FunctionEmitter<'_> {
                 )?;
                 let stored = self.field_value_at_storage(at_slot_abi, dest_ty, &field)?;
                 let value = self.constructed_field(class, &field, stored);
-                parts.push(format!("{name}: {}", value.delimited()));
+                parts.push(FieldInit::new(name, value.delimited()));
             } else {
                 // A default callback is spelled at the substituted field type;
                 // a slot a nested base level stores keeps that level's
@@ -661,7 +661,7 @@ impl FunctionEmitter<'_> {
                     at_slot_abi
                 };
                 let value = self.constructed_field(class, &field, stored);
-                parts.push(format!("{name}: {}", value.delimited()));
+                parts.push(FieldInit::new(name, value.delimited()));
             }
         }
         self.push_phantom_field(&mut parts, mir_class.name, mir_class.type_params.len());
@@ -673,9 +673,8 @@ impl FunctionEmitter<'_> {
         if self.context.is_reference_class(class) {
             let inner =
                 crate::class_polymorphism::inner_literal(self.mir, self.context, class, &parts)?;
-            let allocated = RustExpr::atom(class_name).postfix(format!(
-                "(::std::rc::Rc::new(::std::cell::RefCell::new({inner})))"
-            ));
+            let allocated = RustExpr::atom(class_name)
+                .postfix(format!("({})", crate::record_cell::new_shared_cell(&inner)));
             // The class's own constructor allocates its instance here;
             // bind its virtual method slots before any statement of the
             // body can dispatch through them.
@@ -696,7 +695,7 @@ impl FunctionEmitter<'_> {
         }
         Ok(RustExpr::loose(format!(
             "{class_name} {{ {} }}",
-            parts.join(", ")
+            FieldInit::list(&parts)
         )))
     }
 
@@ -813,7 +812,7 @@ impl FunctionEmitter<'_> {
                     ),
                     None => RustExpr::path(crate::presence_storage::ABSENT),
                 };
-                field_text.push(format!("{field_name}: {value}", value = value.delimited()));
+                field_text.push(FieldInit::new(field_name, value.delimited()));
                 continue;
             }
             let value = if let Some(entry_value) = literal_entries.get(source_name) {
@@ -855,7 +854,7 @@ impl FunctionEmitter<'_> {
             } else {
                 return Ok(None);
             };
-            field_text.push(format!("{field_name}: {value}", value = value.delimited()));
+            field_text.push(FieldInit::new(field_name, value.delimited()));
         }
         let extras = self.undeclared_literal_properties(*name, entries)?;
         self.finish_record_literal_with_extras(
@@ -899,7 +898,7 @@ impl FunctionEmitter<'_> {
         name: Symbol,
         type_args: usize,
         dest_ty: TypeId,
-        field_text: Vec<String>,
+        field_text: Vec<FieldInit>,
     ) -> Result<RustExpr, EmitError> {
         self.finish_record_literal_with_extras(name, type_args, dest_ty, field_text, None)
     }
@@ -913,7 +912,7 @@ impl FunctionEmitter<'_> {
         name: Symbol,
         type_args: usize,
         dest_ty: TypeId,
-        mut field_text: Vec<String>,
+        mut field_text: Vec<FieldInit>,
         extras: Option<&RustExpr>,
     ) -> Result<RustExpr, EmitError> {
         self.push_phantom_field(&mut field_text, name, type_args);
@@ -947,7 +946,7 @@ impl FunctionEmitter<'_> {
         }
         Ok(RustExpr::loose(format!(
             "{type_name} {{ {} }}",
-            field_text.join(", ")
+            FieldInit::list(&field_text)
         )))
     }
 }

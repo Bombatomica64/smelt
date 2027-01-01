@@ -6804,12 +6804,19 @@ fn smelt_inspect_string(indentation: usize, value: impl SmeltJsText) -> String {
 // @smelt:prelude-end — generated program below
 
 #[allow(dead_code)]
-struct HandlerSet(::std::rc::Rc<::std::cell::RefCell<HandlerSetInner>>);
+struct HandlerSet(::std::rc::Rc<HandlerSetShared>);
+#[allow(dead_code)]
+struct HandlerSetShared {
+    score: ::std::cell::Cell<f64>,
+    smelt_rest: ::std::cell::RefCell<HandlerSetInner>,
+}
+impl ::std::ops::Deref for HandlerSetShared { type Target = ::std::cell::RefCell<HandlerSetInner>; fn deref(&self) -> &Self::Target { &self.smelt_rest } }
+impl Default for HandlerSetShared { fn default() -> Self { Self { score: ::std::cell::Cell::new(0.0), smelt_rest: ::std::default::Default::default() } } }
+impl ::std::fmt::Debug for HandlerSetShared { fn fmt(&self, formatter: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result { let smelt_rest = self.smelt_rest.borrow(); formatter.debug_struct("HandlerSet").field("handler", &smelt_rest.handler).field("score", &self.score.get()).finish() } }
 #[derive(Debug, Default)]
 #[allow(dead_code)]
 struct HandlerSetInner {
     handler: JsString,
-    score: f64,
 }
 impl Clone for HandlerSet {
     fn clone(&self) -> Self {
@@ -6824,12 +6831,12 @@ impl PartialEq for HandlerSet {
 smelt_key_by_erasure!(HandlerSet);
 impl Default for HandlerSet {
     fn default() -> Self {
-        HandlerSet(::std::rc::Rc::new(::std::cell::RefCell::new(HandlerSetInner::default())))
+        HandlerSet(::std::rc::Rc::new(HandlerSetShared::default()))
     }
 }
 impl ::std::fmt::Debug for HandlerSet {
     fn fmt(&self, formatter: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
-        ::std::fmt::Debug::fmt(&*self.0.borrow(), formatter)
+        ::std::fmt::Debug::fmt(&*self.0, formatter)
     }
 }
 /// `HandlerSet` as its erased and map views read and write it (`SmeltLiveObject`).
@@ -6840,13 +6847,13 @@ impl SmeltLiveObject for HandlerSet {
         let smelt_object_value = self;
         let smelt_struct_value = self;
         let mut smelt_object_entries = SmeltLiveSlot(None);
-        if key == "handler" { smelt_object_entries.push(("handler", SmeltUnknown::String((smelt_object_value.0.borrow().handler.clone()).into()))); } else if key == "score" { smelt_object_entries.push(("score", SmeltUnknown::Number(smelt_object_value.0.borrow().score as f64))); }
+        if key == "handler" { smelt_object_entries.push(("handler", SmeltUnknown::String((smelt_object_value.0.borrow().handler.clone()).into()))); } else if key == "score" { smelt_object_entries.push(("score", SmeltUnknown::Number(smelt_object_value.0.score.get() as f64))); }
         smelt_object_entries.0
     }
     #[allow(unused_variables)]
     fn smelt_field_set(&self, key: JsStr<'_>, value: SmeltUnknown) -> Result<(), SmeltUnknown> {
         if key == "handler" { if !matches!(value, SmeltUnknown::String(_)) { return Err(value); } let smelt_field_value = smelt_untyped_text(smelt_not_null(value, "string")); self.0.borrow_mut().handler = smelt_field_value; return Ok(()); }
-        if key == "score" { if !matches!(value, SmeltUnknown::Number(_)) { return Err(value); } let smelt_field_value = smelt_untyped_number(smelt_seen_not_null(&value, "number")); self.0.borrow_mut().score = smelt_field_value; return Ok(()); }
+        if key == "score" { if !matches!(value, SmeltUnknown::Number(_)) { return Err(value); } let smelt_field_value = smelt_untyped_number(smelt_seen_not_null(&value, "number")); self.0.score.set(smelt_field_value); return Ok(()); }
         Err(value)
     }
     #[allow(unused_mut, unused_variables)]
@@ -6854,7 +6861,7 @@ impl SmeltLiveObject for HandlerSet {
         let smelt_object_value = self;
         let smelt_struct_value = self;
         let mut smelt_object_entries = Vec::<(&'static str, SmeltUnknown)>::new();
-        smelt_object_entries.push(("handler", SmeltUnknown::String((smelt_object_value.0.borrow().handler.clone()).into()))); smelt_object_entries.push(("score", SmeltUnknown::Number(smelt_object_value.0.borrow().score as f64)));
+        smelt_object_entries.push(("handler", SmeltUnknown::String((smelt_object_value.0.borrow().handler.clone()).into()))); smelt_object_entries.push(("score", SmeltUnknown::Number(smelt_object_value.0.score.get() as f64)));
         smelt_object_entries
     }
     fn smelt_live_cell(&self) -> ::std::rc::Rc<dyn ::std::any::Any> { self.0.clone() }
@@ -6876,19 +6883,26 @@ impl SmeltFromUnknown for HandlerSet {
         if let Some(origin) = smelt_object.smelt_origin::<Self>() { return origin; }
         let smelt_result = Self::default();
         if let Some(smelt_field) = smelt_erased_member(&smelt_object, "handler") { smelt_result.0.borrow_mut().handler = SmeltFromUnknown::smelt_from_unknown(smelt_field); } else { smelt_throw_missing_record_field("string", "HandlerSet", "handler"); }
-        if let Some(smelt_field) = smelt_erased_member(&smelt_object, "score") { smelt_result.0.borrow_mut().score = SmeltFromUnknown::smelt_from_unknown(smelt_field); } else { smelt_throw_missing_record_field("number", "HandlerSet", "score"); }
+        if let Some(smelt_field) = smelt_erased_member(&smelt_object, "score") { smelt_result.0.score.set(SmeltFromUnknown::smelt_from_unknown(smelt_field)); } else { smelt_throw_missing_record_field("number", "HandlerSet", "score"); }
         smelt_object.smelt_adopt(&smelt_result);
         smelt_result
     }
 }
 
 #[allow(dead_code)]
-struct HandlerParamsSet(::std::rc::Rc<::std::cell::RefCell<HandlerParamsSetInner>>);
+struct HandlerParamsSet(::std::rc::Rc<HandlerParamsSetShared>);
+#[allow(dead_code)]
+struct HandlerParamsSetShared {
+    score: ::std::cell::Cell<f64>,
+    smelt_rest: ::std::cell::RefCell<HandlerParamsSetInner>,
+}
+impl ::std::ops::Deref for HandlerParamsSetShared { type Target = ::std::cell::RefCell<HandlerParamsSetInner>; fn deref(&self) -> &Self::Target { &self.smelt_rest } }
+impl Default for HandlerParamsSetShared { fn default() -> Self { Self { score: ::std::cell::Cell::new(0.0), smelt_rest: ::std::default::Default::default() } } }
+impl ::std::fmt::Debug for HandlerParamsSetShared { fn fmt(&self, formatter: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result { let smelt_rest = self.smelt_rest.borrow(); formatter.debug_struct("HandlerParamsSet").field("handler", &smelt_rest.handler).field("score", &self.score.get()).field("params", &smelt_rest.params).finish() } }
 #[derive(Debug, Default)]
 #[allow(dead_code)]
 struct HandlerParamsSetInner {
     handler: JsString,
-    score: f64,
     params: SmeltRecord<JsString, JsString>,
 }
 impl Clone for HandlerParamsSet {
@@ -6904,12 +6918,12 @@ impl PartialEq for HandlerParamsSet {
 smelt_key_by_erasure!(HandlerParamsSet);
 impl Default for HandlerParamsSet {
     fn default() -> Self {
-        HandlerParamsSet(::std::rc::Rc::new(::std::cell::RefCell::new(HandlerParamsSetInner::default())))
+        HandlerParamsSet(::std::rc::Rc::new(HandlerParamsSetShared::default()))
     }
 }
 impl ::std::fmt::Debug for HandlerParamsSet {
     fn fmt(&self, formatter: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
-        ::std::fmt::Debug::fmt(&*self.0.borrow(), formatter)
+        ::std::fmt::Debug::fmt(&*self.0, formatter)
     }
 }
 /// `HandlerParamsSet` as its erased and map views read and write it (`SmeltLiveObject`).
@@ -6920,13 +6934,13 @@ impl SmeltLiveObject for HandlerParamsSet {
         let smelt_object_value = self;
         let smelt_struct_value = self;
         let mut smelt_object_entries = SmeltLiveSlot(None);
-        if key == "handler" { smelt_object_entries.push(("handler", SmeltUnknown::String((smelt_object_value.0.borrow().handler.clone()).into()))); } else if key == "score" { smelt_object_entries.push(("score", SmeltUnknown::Number(smelt_object_value.0.borrow().score as f64))); } else if key == "params" { smelt_object_entries.push(("params", smelt_object_value.0.borrow().params.clone().into_live_smelt_unknown_with(move |smelt_value| { let smelt_value = ::std::clone::Clone::clone(smelt_value); SmeltUnknown::String(smelt_value.into()) }))); }
+        if key == "handler" { smelt_object_entries.push(("handler", SmeltUnknown::String((smelt_object_value.0.borrow().handler.clone()).into()))); } else if key == "score" { smelt_object_entries.push(("score", SmeltUnknown::Number(smelt_object_value.0.score.get() as f64))); } else if key == "params" { smelt_object_entries.push(("params", smelt_object_value.0.borrow().params.clone().into_live_smelt_unknown_with(move |smelt_value| { let smelt_value = ::std::clone::Clone::clone(smelt_value); SmeltUnknown::String(smelt_value.into()) }))); }
         smelt_object_entries.0
     }
     #[allow(unused_variables)]
     fn smelt_field_set(&self, key: JsStr<'_>, value: SmeltUnknown) -> Result<(), SmeltUnknown> {
         if key == "handler" { if !matches!(value, SmeltUnknown::String(_)) { return Err(value); } let smelt_field_value = smelt_untyped_text(smelt_not_null(value, "string")); self.0.borrow_mut().handler = smelt_field_value; return Ok(()); }
-        if key == "score" { if !matches!(value, SmeltUnknown::Number(_)) { return Err(value); } let smelt_field_value = smelt_untyped_number(smelt_seen_not_null(&value, "number")); self.0.borrow_mut().score = smelt_field_value; return Ok(()); }
+        if key == "score" { if !matches!(value, SmeltUnknown::Number(_)) { return Err(value); } let smelt_field_value = smelt_untyped_number(smelt_seen_not_null(&value, "number")); self.0.score.set(smelt_field_value); return Ok(()); }
         if key == "params" { if !matches!(value, SmeltUnknown::Object(_)) { return Err(value); } let smelt_field_value = smelt_untyped_viewed_dictionary(smelt_not_null(value, "object").into_smelt_unknown(), move |smelt_value: SmeltUnknown| smelt_untyped_text(smelt_not_null(smelt_value, "string")), |smelt_typed| SmeltUnknown::String((smelt_typed.clone()).into()), |smelt_view| smelt_view, smelt_converted_entries); self.0.borrow_mut().params = smelt_field_value; return Ok(()); }
         Err(value)
     }
@@ -6935,7 +6949,7 @@ impl SmeltLiveObject for HandlerParamsSet {
         let smelt_object_value = self;
         let smelt_struct_value = self;
         let mut smelt_object_entries = Vec::<(&'static str, SmeltUnknown)>::new();
-        smelt_object_entries.push(("handler", SmeltUnknown::String((smelt_object_value.0.borrow().handler.clone()).into()))); smelt_object_entries.push(("score", SmeltUnknown::Number(smelt_object_value.0.borrow().score as f64))); smelt_object_entries.push(("params", smelt_object_value.0.borrow().params.clone().into_live_smelt_unknown_with(move |smelt_value| { let smelt_value = ::std::clone::Clone::clone(smelt_value); SmeltUnknown::String(smelt_value.into()) })));
+        smelt_object_entries.push(("handler", SmeltUnknown::String((smelt_object_value.0.borrow().handler.clone()).into()))); smelt_object_entries.push(("score", SmeltUnknown::Number(smelt_object_value.0.score.get() as f64))); smelt_object_entries.push(("params", smelt_object_value.0.borrow().params.clone().into_live_smelt_unknown_with(move |smelt_value| { let smelt_value = ::std::clone::Clone::clone(smelt_value); SmeltUnknown::String(smelt_value.into()) })));
         smelt_object_entries
     }
     fn smelt_live_cell(&self) -> ::std::rc::Rc<dyn ::std::any::Any> { self.0.clone() }
@@ -6957,7 +6971,7 @@ impl SmeltFromUnknown for HandlerParamsSet {
         if let Some(origin) = smelt_object.smelt_origin::<Self>() { return origin; }
         let smelt_result = Self::default();
         if let Some(smelt_field) = smelt_erased_member(&smelt_object, "handler") { smelt_result.0.borrow_mut().handler = SmeltFromUnknown::smelt_from_unknown(smelt_field); } else { smelt_throw_missing_record_field("string", "HandlerParamsSet", "handler"); }
-        if let Some(smelt_field) = smelt_erased_member(&smelt_object, "score") { smelt_result.0.borrow_mut().score = SmeltFromUnknown::smelt_from_unknown(smelt_field); } else { smelt_throw_missing_record_field("number", "HandlerParamsSet", "score"); }
+        if let Some(smelt_field) = smelt_erased_member(&smelt_object, "score") { smelt_result.0.score.set(SmeltFromUnknown::smelt_from_unknown(smelt_field)); } else { smelt_throw_missing_record_field("number", "HandlerParamsSet", "score"); }
         if let Some(smelt_field) = smelt_erased_member(&smelt_object, "params") { smelt_result.0.borrow_mut().params = SmeltFromUnknown::smelt_from_unknown(smelt_field); } else { smelt_throw_missing_record_field("Record<string, string>", "HandlerParamsSet", "params"); }
         smelt_object.smelt_adopt(&smelt_result);
         smelt_result
@@ -6965,7 +6979,9 @@ impl SmeltFromUnknown for HandlerParamsSet {
 }
 
 #[allow(dead_code)]
-struct Table(::std::rc::Rc<::std::cell::RefCell<TableInner>>);
+struct Table(::std::rc::Rc<TableShared>);
+#[allow(dead_code)]
+type TableShared = ::std::cell::RefCell<TableInner>;
 #[derive(Debug, Default)]
 #[allow(dead_code)]
 struct TableInner {
@@ -6984,7 +7000,7 @@ impl PartialEq for Table {
 smelt_key_by_erasure!(Table);
 impl Default for Table {
     fn default() -> Self {
-        Table(::std::rc::Rc::new(::std::cell::RefCell::new(TableInner::default())))
+        Table(::std::rc::Rc::new(TableShared::default()))
     }
 }
 impl ::std::fmt::Debug for Table {
@@ -7044,7 +7060,7 @@ thread_local! {
 }
 
 fn smelt_global_init__base__2() -> HandlerSet {
-    let _smelt_tmp_0: HandlerSet = HandlerSet(::std::rc::Rc::new(::std::cell::RefCell::new(HandlerSetInner { handler: smelt_text!("h").clone(), score: 1.0 })));
+    let _smelt_tmp_0: HandlerSet = HandlerSet(::std::rc::Rc::new(HandlerSetShared { score: ::std::cell::Cell::new(1.0), smelt_rest: ::std::cell::RefCell::new(HandlerSetInner { handler: smelt_text!("h").clone() }) }));
     return _smelt_tmp_0;
 }
 
@@ -7087,7 +7103,7 @@ fn main() {
     let _smelt_tmp_15: SmeltList<JsString> = table.lookup(smelt_text!("put").clone());
     _smelt_tmp_16 = JsString::join(_smelt_tmp_15.borrow().iter(), smelt_text!(","));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_16)); };
-    _smelt_tmp_18 = HandlerSet(::std::rc::Rc::new(::std::cell::RefCell::new(HandlerSetInner { handler: smelt_text!("first").clone(), score: 1.0 })));
+    _smelt_tmp_18 = HandlerSet(::std::rc::Rc::new(HandlerSetShared { score: ::std::cell::Cell::new(1.0), smelt_rest: ::std::cell::RefCell::new(HandlerSetInner { handler: smelt_text!("first").clone() }) }));
     entries = SmeltRecord::from([(smelt_text!("a").clone(), _smelt_tmp_18)]);
     _smelt_tmp_20 = entries.get(smelt_text!("missing"));
     _smelt_tmp_21 = entries.get(smelt_text!("a"));
@@ -7113,13 +7129,13 @@ fn main() {
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_31)); };
     SMELT_GLOBAL_BASE_0.with(|_| ());
     _smelt_tmp_35 = SMELT_GLOBAL_BASE_0.with(|smelt_value| smelt_value.borrow().clone());
-    full = { let smelt_struct_value = _smelt_tmp_35; HandlerParamsSet(::std::rc::Rc::new(::std::cell::RefCell::new(HandlerParamsSetInner { handler: smelt_struct_value.0.borrow().handler.clone(), score: smelt_struct_value.0.borrow().score.clone(), params: SmeltRecord::new() }))) };
+    full = { let smelt_struct_value = _smelt_tmp_35; HandlerParamsSet(::std::rc::Rc::new(HandlerParamsSetShared { score: ::std::cell::Cell::new(smelt_struct_value.0.score.get().clone()), smelt_rest: ::std::cell::RefCell::new(HandlerParamsSetInner { handler: smelt_struct_value.0.borrow().handler.clone(), params: SmeltRecord::new() }) })) };
     _smelt_tmp_37 = SmeltRecord::from([]);
     full.0.borrow_mut().params = _smelt_tmp_37;
     _smelt_tmp_38 = full.0.borrow().params.clone();
     _smelt_tmp_38.insert(smelt_text!("k").clone(), smelt_text!("v").clone());
     _smelt_tmp_39 = full.0.borrow().params.clone().get(smelt_text!("k"));
-    let _ = { smelt_console_format(false, &[SmeltFormatArg::Text(&full.0.borrow().handler.clone()), SmeltFormatArg::Number(full.0.borrow().score), match &_smelt_tmp_39 { Some(smelt_value) => SmeltFormatArg::Text(smelt_value), None => SmeltFormatArg::Undefined }]); };
+    let _ = { smelt_console_format(false, &[SmeltFormatArg::Text(&full.0.borrow().handler.clone()), SmeltFormatArg::Number(full.0.score.get()), match &_smelt_tmp_39 { Some(smelt_value) => SmeltFormatArg::Text(smelt_value), None => SmeltFormatArg::Undefined }]); };
     return;
 }
 
@@ -7132,7 +7148,7 @@ impl Table {
     }
     fn add(&self, method: JsString, handler: JsString, score: f64) -> () {
     let mut _smelt_tmp_4: SmeltList<SmeltRecord<JsString, HandlerSet>> = self.0.borrow().methods.clone();
-    let _smelt_tmp_5: HandlerSet = HandlerSet(::std::rc::Rc::new(::std::cell::RefCell::new(HandlerSetInner { handler: handler, score: score })));
+    let _smelt_tmp_5: HandlerSet = HandlerSet(::std::rc::Rc::new(HandlerSetShared { score: ::std::cell::Cell::new(score), smelt_rest: ::std::cell::RefCell::new(HandlerSetInner { handler: handler }) }));
     let _smelt_tmp_6: SmeltRecord<JsString, HandlerSet> = SmeltRecord::from([(method, _smelt_tmp_5)]);
     let _smelt_tmp_7: f64 = { let smelt_push_item = _smelt_tmp_6; _smelt_tmp_4.borrow_mut().push(smelt_push_item); _smelt_tmp_4.len() as f64 };
     return;
@@ -7160,12 +7176,12 @@ impl Table {
     _smelt_tmp_11 = m.get(&method);
     _smelt_tmp_13 = m.get(smelt_text!("ALL"));
     _smelt_tmp_14 = _smelt_tmp_11.or(_smelt_tmp_13);
-    set = _smelt_tmp_14.map(|smelt_value| { let smelt_struct_value = smelt_value; HandlerParamsSet(::std::rc::Rc::new(::std::cell::RefCell::new(HandlerParamsSetInner { handler: smelt_struct_value.0.borrow().handler.clone(), score: smelt_struct_value.0.borrow().score.clone(), params: SmeltRecord::new() }))) });
+    set = _smelt_tmp_14.map(|smelt_value| { let smelt_struct_value = smelt_value; HandlerParamsSet(::std::rc::Rc::new(HandlerParamsSetShared { score: ::std::cell::Cell::new(smelt_struct_value.0.score.get().clone()), smelt_rest: ::std::cell::RefCell::new(HandlerParamsSetInner { handler: smelt_struct_value.0.borrow().handler.clone(), params: SmeltRecord::new() }) })) });
     _smelt_tmp_16 = !(set.is_none());
     if _smelt_tmp_16 {
     _smelt_tmp_23 = set.expect("optional value was absent after narrowing");
     _smelt_tmp_18 = _smelt_tmp_23.0.borrow().handler.clone() + smelt_text!(":");
-    _smelt_tmp_20 = _smelt_tmp_18 + &JsString::from(smelt_number_to_string(_smelt_tmp_23.0.borrow().score));
+    _smelt_tmp_20 = _smelt_tmp_18 + &JsString::from(smelt_number_to_string(_smelt_tmp_23.0.score.get()));
     _smelt_tmp_21 = { let smelt_push_item = _smelt_tmp_20; found.push(smelt_push_item); found.len() as f64 };
     } else {
     }
@@ -7185,5 +7201,5 @@ impl Table {
 }
 
 fn __smelt_from_unknown_record_0(smelt_value: SmeltUnknown) -> HandlerSet {
-    match (smelt_value).into_smelt_unknown() { SmeltUnknown::Object(smelt_values) => { let smelt_record_map = smelt_values.smelt_shared_record(); { let smelt_record_map = smelt_record_map; match smelt_record_map.smelt_origin() { Some(smelt_origin) => smelt_origin, None => { let smelt_rebuilt = HandlerSet(::std::rc::Rc::new(::std::cell::RefCell::new(HandlerSetInner { handler: smelt_erased_record_member(&smelt_record_map, "handler").cloned().map_or_else(|| smelt_throw_missing_record_field("string", "HandlerSet", "handler"), |smelt_value| smelt_untyped_text(smelt_not_null(smelt_value, "string"))), score: smelt_erased_record_member(&smelt_record_map, "score").cloned().map_or_else(|| smelt_throw_missing_record_field("number", "HandlerSet", "score"), |smelt_value| smelt_untyped_number(smelt_seen_not_null(&smelt_value, "number"))) }))); smelt_record_map.smelt_adopt(&smelt_rebuilt); smelt_rebuilt } } } }, smelt_other => smelt_throw_not_a_record("HandlerSet", &smelt_other) }
+    match (smelt_value).into_smelt_unknown() { SmeltUnknown::Object(smelt_values) => { let smelt_record_map = smelt_values.smelt_shared_record(); { let smelt_record_map = smelt_record_map; match smelt_record_map.smelt_origin() { Some(smelt_origin) => smelt_origin, None => { let smelt_rebuilt = HandlerSet(::std::rc::Rc::new({ let smelt_own_handler = smelt_erased_record_member(&smelt_record_map, "handler").cloned().map_or_else(|| smelt_throw_missing_record_field("string", "HandlerSet", "handler"), |smelt_value| smelt_untyped_text(smelt_not_null(smelt_value, "string"))); HandlerSetShared { score: ::std::cell::Cell::new(smelt_erased_record_member(&smelt_record_map, "score").cloned().map_or_else(|| smelt_throw_missing_record_field("number", "HandlerSet", "score"), |smelt_value| smelt_untyped_number(smelt_seen_not_null(&smelt_value, "number")))), smelt_rest: ::std::cell::RefCell::new(HandlerSetInner { handler: smelt_own_handler }) } })); smelt_record_map.smelt_adopt(&smelt_rebuilt); smelt_rebuilt } } } }, smelt_other => smelt_throw_not_a_record("HandlerSet", &smelt_other) }
 }

@@ -7480,12 +7480,19 @@ fn smelt_inspect_string(indentation: usize, value: impl SmeltJsText) -> String {
 // @smelt:prelude-end — generated program below
 
 #[allow(dead_code)]
-struct Wrapper(::std::rc::Rc<::std::cell::RefCell<WrapperInner>>);
+struct Wrapper(::std::rc::Rc<WrapperShared>);
+#[allow(dead_code)]
+struct WrapperShared {
+    count: ::std::cell::Cell<f64>,
+    smelt_rest: ::std::cell::RefCell<WrapperInner>,
+}
+impl ::std::ops::Deref for WrapperShared { type Target = ::std::cell::RefCell<WrapperInner>; fn deref(&self) -> &Self::Target { &self.smelt_rest } }
+impl Default for WrapperShared { fn default() -> Self { Self { count: ::std::cell::Cell::new(0.0), smelt_rest: ::std::default::Default::default() } } }
+impl ::std::fmt::Debug for WrapperShared { fn fmt(&self, formatter: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result { let smelt_rest = self.smelt_rest.borrow(); formatter.debug_struct("Wrapper").field("raw", &smelt_rest.raw).field("count", &self.count.get()).finish() } }
 #[derive(Debug, Default)]
 #[allow(dead_code)]
 struct WrapperInner {
     raw: SmeltRequest,
-    count: f64,
 }
 impl Clone for Wrapper {
     fn clone(&self) -> Self {
@@ -7500,12 +7507,12 @@ impl PartialEq for Wrapper {
 smelt_key_by_erasure!(Wrapper);
 impl Default for Wrapper {
     fn default() -> Self {
-        Wrapper(::std::rc::Rc::new(::std::cell::RefCell::new(WrapperInner::default())))
+        Wrapper(::std::rc::Rc::new(WrapperShared::default()))
     }
 }
 impl ::std::fmt::Debug for Wrapper {
     fn fmt(&self, formatter: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
-        ::std::fmt::Debug::fmt(&*self.0.borrow(), formatter)
+        ::std::fmt::Debug::fmt(&*self.0, formatter)
     }
 }
 /// `Wrapper` as its erased and map views read and write it (`SmeltLiveObject`).
@@ -7516,13 +7523,13 @@ impl SmeltLiveObject for Wrapper {
         let smelt_object_value = self;
         let smelt_struct_value = self;
         let mut smelt_object_entries = SmeltLiveSlot(None);
-        if key == "raw" { smelt_object_entries.push(("raw", smelt_object_value.0.borrow().raw.clone().into_smelt_unknown())); } else if key == "count" { smelt_object_entries.push(("count", SmeltUnknown::Number(smelt_object_value.0.borrow().count as f64))); }
+        if key == "raw" { smelt_object_entries.push(("raw", smelt_object_value.0.borrow().raw.clone().into_smelt_unknown())); } else if key == "count" { smelt_object_entries.push(("count", SmeltUnknown::Number(smelt_object_value.0.count.get() as f64))); }
         smelt_object_entries.0
     }
     #[allow(unused_variables)]
     fn smelt_field_set(&self, key: JsStr<'_>, value: SmeltUnknown) -> Result<(), SmeltUnknown> {
         if key == "raw" { if !matches!(value, SmeltUnknown::Object(_)) { return Err(value); } let smelt_field_value = <SmeltRequest as SmeltFromUnknown>::smelt_from_unknown(value); self.0.borrow_mut().raw = smelt_field_value; return Ok(()); }
-        if key == "count" { if !matches!(value, SmeltUnknown::Number(_)) { return Err(value); } let smelt_field_value = smelt_untyped_number(smelt_seen_not_null(&value, "number")); self.0.borrow_mut().count = smelt_field_value; return Ok(()); }
+        if key == "count" { if !matches!(value, SmeltUnknown::Number(_)) { return Err(value); } let smelt_field_value = smelt_untyped_number(smelt_seen_not_null(&value, "number")); self.0.count.set(smelt_field_value); return Ok(()); }
         Err(value)
     }
     #[allow(unused_mut, unused_variables)]
@@ -7530,7 +7537,7 @@ impl SmeltLiveObject for Wrapper {
         let smelt_object_value = self;
         let smelt_struct_value = self;
         let mut smelt_object_entries = Vec::<(&'static str, SmeltUnknown)>::new();
-        smelt_object_entries.push(("raw", smelt_object_value.0.borrow().raw.clone().into_smelt_unknown())); smelt_object_entries.push(("count", SmeltUnknown::Number(smelt_object_value.0.borrow().count as f64)));
+        smelt_object_entries.push(("raw", smelt_object_value.0.borrow().raw.clone().into_smelt_unknown())); smelt_object_entries.push(("count", SmeltUnknown::Number(smelt_object_value.0.count.get() as f64)));
         smelt_object_entries
     }
     fn smelt_live_cell(&self) -> ::std::rc::Rc<dyn ::std::any::Any> { self.0.clone() }
@@ -7552,7 +7559,7 @@ impl SmeltFromUnknown for Wrapper {
         if let Some(origin) = smelt_object.smelt_origin::<Self>() { return origin; }
         let smelt_result = Self::default();
         if let Some(smelt_field) = smelt_erased_member(&smelt_object, "raw") { smelt_result.0.borrow_mut().raw = SmeltFromUnknown::smelt_from_unknown(smelt_field); } else { smelt_throw_missing_record_field("Request", "Wrapper", "raw"); }
-        if let Some(smelt_field) = smelt_erased_member(&smelt_object, "count") { smelt_result.0.borrow_mut().count = SmeltFromUnknown::smelt_from_unknown(smelt_field); } else { smelt_throw_missing_record_field("number", "Wrapper", "count"); }
+        if let Some(smelt_field) = smelt_erased_member(&smelt_object, "count") { smelt_result.0.count.set(SmeltFromUnknown::smelt_from_unknown(smelt_field)); } else { smelt_throw_missing_record_field("number", "Wrapper", "count"); }
         smelt_result
     }
 }
@@ -7711,14 +7718,14 @@ fn main() {
 
 impl Wrapper {
     fn new(raw: SmeltRequest) -> Self {
-    let mut this: Self = Wrapper(::std::rc::Rc::new(::std::cell::RefCell::new(WrapperInner { raw: SmeltRequest::from_parts("about:blank", "GET".to_owned(), SmeltHeaders::new(), SmeltBody::empty()), count: 0.0 })));
-    this.0.borrow_mut().count = 0.0;
+    let mut this: Self = Wrapper(::std::rc::Rc::new(WrapperShared { count: ::std::cell::Cell::new(0.0), smelt_rest: ::std::cell::RefCell::new(WrapperInner { raw: SmeltRequest::from_parts("about:blank", "GET".to_owned(), SmeltHeaders::new(), SmeltBody::empty()) }) }));
+    this.0.count.set(0.0);
     this.0.borrow_mut().raw = raw;
     return this;
     }
     fn header(&self) -> JsString {
-    let _smelt_tmp_1: f64 = self.0.borrow().count + 1.0;
-    self.0.borrow_mut().count = _smelt_tmp_1;
+    let _smelt_tmp_1: f64 = self.0.count.get() + 1.0;
+    self.0.count.set(_smelt_tmp_1);
     return smelt_text!("x").clone();
     }
     /// Prototype-carried members of this class, as receiver-bound erased functions.

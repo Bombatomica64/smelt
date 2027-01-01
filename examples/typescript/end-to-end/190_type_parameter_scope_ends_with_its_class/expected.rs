@@ -898,11 +898,13 @@ fn smelt_pin_receiver<H: SmeltReferenceHandle>(receiver: &H) {
 
 // @smelt:prelude-end — generated program below
 
-impl<T: Clone + Default + 'static> SmeltReferenceHandle for Holder<T> { type Cell = ::std::cell::RefCell<HolderInner<T>>; fn smelt_handle_cell(&self) -> &::std::rc::Rc<Self::Cell> { &self.0 } fn smelt_from_handle_cell(cell: ::std::rc::Rc<Self::Cell>) -> Self { Self(cell) } }
+impl<T: Clone + Default + 'static> SmeltReferenceHandle for Holder<T> { type Cell = HolderShared<T>; fn smelt_handle_cell(&self) -> &::std::rc::Rc<Self::Cell> { &self.0 } fn smelt_from_handle_cell(cell: ::std::rc::Rc<Self::Cell>) -> Self { Self(cell) } }
 impl<T> Drop for Holder<T> { fn drop(&mut self) { if ::std::rc::Rc::strong_count(&self.0) == 1 { let smelt_shared = self.0.try_borrow().map_or(true, |smelt_inner| smelt_inner.read.smelt_closure_shared()); if smelt_shared { ::std::mem::forget(::std::rc::Rc::clone(&self.0)); } } } }
 
 #[allow(dead_code)]
-struct Holder<T>(::std::rc::Rc<::std::cell::RefCell<HolderInner<T>>>);
+struct Holder<T>(::std::rc::Rc<HolderShared<T>>);
+#[allow(dead_code)]
+type HolderShared<T> = ::std::cell::RefCell<HolderInner<T>>;
 #[allow(dead_code)]
 struct HolderInner<T> {
     value: T,
@@ -935,7 +937,7 @@ impl<T: Clone + Default + 'static> PartialEq for Holder<T> {
 }
 impl<T: Clone + Default + 'static> Default for Holder<T> {
     fn default() -> Self {
-        Holder(::std::rc::Rc::new(::std::cell::RefCell::new(HolderInner::default())))
+        Holder(::std::rc::Rc::new(HolderShared::default()))
     }
 }
 impl<T: Clone + Default + 'static> ::std::fmt::Debug for Holder<T> {

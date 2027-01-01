@@ -1,6 +1,6 @@
 //! A type is the declaration it comes from, wherever it is used.
 
-use crate::common::{TestResult, ensure, generated_fn};
+use crate::common::{TestResult, ensure, ensure_stores, ensure_stores_among, generated_fn};
 use crate::verified_program;
 
 /// Behaviour, against Node: values of types this module never imports, through a
@@ -48,18 +48,24 @@ fn declared_elsewhere() -> TestResult {
 #[test]
 fn merged_interfaces() -> TestResult {
     let program = verified_program("merged_interfaces", &["conf.ts"])?;
-    for fields in [
-        "struct LocalInner {\n    x: f64,\n    y: f64,\n}",
-        "struct Shop_OrderInner {\n    n: f64,\n    ok: bool,\n}",
-        "struct Shape_OptsInner {\n    w: f64,\n    ok: bool,\n}",
-        "struct ConfInner<T> {\n    id: f64,\n    label: ::std::rc::Rc<dyn Fn() -> JsString>,\n    \
-         a: T,\n    b: SmeltList<T>,\n    c: Option<JsString>,\n",
+    for (record, fields) in [
+        ("Local", "x: f64, y: f64,"),
+        ("Shop_Order", "n: f64, ok: bool,"),
+        ("Shape_Opts", "w: f64, ok: bool,"),
     ] {
-        ensure(
-            program.contains(fields),
-            format!("no `{fields}` in:\n{program}"),
-        )?;
+        ensure_stores(&program, record, fields)?;
     }
+    ensure_stores_among(
+        &program,
+        "Conf",
+        &[
+            "id: f64,",
+            "label: ::std::rc::Rc<dyn Fn() -> JsString>,",
+            "a: T,",
+            "b: SmeltList<T>,",
+            "c: Option<JsString>,",
+        ],
+    )?;
     Ok(())
 }
 
@@ -122,18 +128,25 @@ fn arguments_of_a_handler() -> TestResult {
 #[test]
 fn namespace_blocks() -> TestResult {
     let program = verified_program("namespace_blocks", &["orders.ts"])?;
-    for fields in [
-        "{\n    id: f64,\n    first: Shop_1_Line,\n    total: f64,\n    last: Shop_2_Line,\n}",
-        "{\n    x: Types_1_Hidden,\n    y: Types_2_Hidden,\n    id: JsString,\n}",
-        "struct Types_Deep_Leaf {\n    n: f64,\n    m: f64,\n}",
-        "struct Box_OfInner<T> {\n    value: T,\n    tag: JsString,\n    all: SmeltList<T>,\n",
-        "{\n    name: JsString,\n    quantity: f64,\n}",
+    for (record, fields) in [
+        (
+            "Shop_Order",
+            "id: f64, first: Shop_1_Line, total: f64, last: Shop_2_Line,",
+        ),
+        (
+            "Types_Shown",
+            "x: Types_1_Hidden, y: Types_2_Hidden, id: JsString,",
+        ),
+        ("Types_Deep_Leaf", "n: f64, m: f64,"),
+        ("Shop_Order_1", "name: JsString, quantity: f64,"),
     ] {
-        ensure(
-            program.contains(fields),
-            format!("no `{fields}` in:\n{program}"),
-        )?;
+        ensure_stores(&program, record, fields)?;
     }
+    ensure_stores_among(
+        &program,
+        "Box_Of",
+        &["value: T,", "tag: JsString,", "all: SmeltList<T>,"],
+    )?;
     let main = generated_fn(&program, "main")?;
     for typed in [
         "order: Shop_Order;",
@@ -164,17 +177,14 @@ fn global_interfaces() -> TestResult {
         "global_interfaces",
         &["env.d.ts", "g.ts", "h.ts", "clash.ts"],
     )?;
-    for fields in [
-        "struct ExtraInner {\n    z: f64,\n    own: Option<Local>,\n    w: Option<JsString>,\n}",
-        "struct EnvInner {\n    host: JsString,\n    port: f64,\n}",
-        "struct Deep_Leaf {\n    n: f64,\n    m: f64,\n}",
-        "struct Global_Mine {\n    g: f64,\n}",
-        "struct Mine {\n    l: JsString,\n}",
+    for (record, fields) in [
+        ("Extra", "z: f64, own: Option<Local>, w: Option<JsString>,"),
+        ("Env", "host: JsString, port: f64,"),
+        ("Deep_Leaf", "n: f64, m: f64,"),
+        ("Global_Mine", "g: f64,"),
+        ("Mine", "l: JsString,"),
     ] {
-        ensure(
-            program.contains(fields),
-            format!("no `{fields}` in:\n{program}"),
-        )?;
+        ensure_stores(&program, record, fields)?;
     }
     let main = generated_fn(&program, "main")?;
     ensure(

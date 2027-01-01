@@ -6606,18 +6606,24 @@ impl SmeltFromUnknown for Counter {
 }
 
 #[allow(dead_code)]
-struct Tally(::std::rc::Rc<::std::cell::RefCell<TallyInner>>);
+struct Tally(::std::rc::Rc<TallyShared>);
+#[allow(dead_code)]
+struct TallyShared {
+    builds: ::std::cell::Cell<f64>,
+    smelt_rest: ::std::cell::RefCell<TallyInner>,
+}
+impl ::std::ops::Deref for TallyShared { type Target = ::std::cell::RefCell<TallyInner>; fn deref(&self) -> &Self::Target { &self.smelt_rest } }
+impl Default for TallyShared { fn default() -> Self { Self { builds: ::std::cell::Cell::new(0.0), smelt_rest: ::std::default::Default::default() } } }
+impl ::std::fmt::Debug for TallyShared { fn fmt(&self, formatter: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result { formatter.debug_struct("Tally").finish_non_exhaustive() } }
 #[allow(dead_code)]
 struct TallyInner {
     label: JsString,
-    builds: f64,
     describe: ::std::rc::Rc<dyn Fn(JsString) -> JsString>,
 }
 impl Default for TallyInner {
     fn default() -> Self {
         Self {
             label: JsString::new(),
-            builds: 0.0,
             describe: { let smelt_default_callback: ::std::rc::Rc<dyn Fn(JsString) -> JsString> = ::std::rc::Rc::new(move |smelt_arg0: JsString| -> JsString { JsString::new() }); smelt_default_callback },
         }
     }
@@ -6640,12 +6646,12 @@ impl PartialEq for Tally {
 smelt_key_by_erasure!(Tally);
 impl Default for Tally {
     fn default() -> Self {
-        Tally(::std::rc::Rc::new(::std::cell::RefCell::new(TallyInner::default())))
+        Tally(::std::rc::Rc::new(TallyShared::default()))
     }
 }
 impl ::std::fmt::Debug for Tally {
     fn fmt(&self, formatter: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
-        ::std::fmt::Debug::fmt(&*self.0.borrow(), formatter)
+        ::std::fmt::Debug::fmt(&*self.0, formatter)
     }
 }
 /// `Tally` as its erased and map views read and write it (`SmeltLiveObject`).
@@ -6656,13 +6662,13 @@ impl SmeltLiveObject for Tally {
         let smelt_object_value = self;
         let smelt_struct_value = self;
         let mut smelt_object_entries = SmeltLiveSlot(None);
-        if key == "label" { smelt_object_entries.push(("label", SmeltUnknown::String((smelt_object_value.0.borrow().label.clone()).into()))); } else if key == "builds" { smelt_object_entries.push(("builds", SmeltUnknown::Number(smelt_object_value.0.borrow().builds as f64))); } else if key == "describe" { smelt_object_entries.push(("describe", smelt_erase_callable(smelt_object_value.0.borrow().describe.clone(), 1.0, |smelt_function_value| ::std::rc::Rc::new(move |smelt_args: Vec<SmeltUnknown>| { let mut smelt_args = smelt_args.into_iter(); let smelt_given0 = smelt_args.next(); Ok::<_, Box<dyn std::error::Error>>(SmeltUnknown::String(((smelt_function_value)(smelt_untyped_text(smelt_not_null(smelt_given0.unwrap_or(SmeltUnknown::Undefined), "string")))).into())) })))); }
+        if key == "label" { smelt_object_entries.push(("label", SmeltUnknown::String((smelt_object_value.0.borrow().label.clone()).into()))); } else if key == "builds" { smelt_object_entries.push(("builds", SmeltUnknown::Number(smelt_object_value.0.builds.get() as f64))); } else if key == "describe" { smelt_object_entries.push(("describe", smelt_erase_callable(smelt_object_value.0.borrow().describe.clone(), 1.0, |smelt_function_value| ::std::rc::Rc::new(move |smelt_args: Vec<SmeltUnknown>| { let mut smelt_args = smelt_args.into_iter(); let smelt_given0 = smelt_args.next(); Ok::<_, Box<dyn std::error::Error>>(SmeltUnknown::String(((smelt_function_value)(smelt_untyped_text(smelt_not_null(smelt_given0.unwrap_or(SmeltUnknown::Undefined), "string")))).into())) })))); }
         smelt_object_entries.0
     }
     #[allow(unused_variables)]
     fn smelt_field_set(&self, key: JsStr<'_>, value: SmeltUnknown) -> Result<(), SmeltUnknown> {
         if key == "label" { if !matches!(value, SmeltUnknown::String(_)) { return Err(value); } let smelt_field_value = smelt_untyped_text(smelt_not_null(value, "string")); self.0.borrow_mut().label = smelt_field_value; return Ok(()); }
-        if key == "builds" { if !matches!(value, SmeltUnknown::Number(_)) { return Err(value); } let smelt_field_value = smelt_untyped_number(smelt_seen_not_null(&value, "number")); self.0.borrow_mut().builds = smelt_field_value; return Ok(()); }
+        if key == "builds" { if !matches!(value, SmeltUnknown::Number(_)) { return Err(value); } let smelt_field_value = smelt_untyped_number(smelt_seen_not_null(&value, "number")); self.0.builds.set(smelt_field_value); return Ok(()); }
         if key == "describe" { if !matches!(value, SmeltUnknown::Function(_)) { return Err(value); } let smelt_field_value = smelt_typed_callable::<dyn Fn(JsString) -> JsString>(smelt_not_null(value, "function"), |smelt_function| ::std::rc::Rc::new(move |smelt_arg0: JsString| -> JsString { let smelt_result = smelt_erased_invoke(&smelt_function, vec![SmeltUnknown::String(smelt_arg0.into())]); smelt_untyped_text(smelt_not_null(smelt_result, "string")) }), |smelt_original| ::std::rc::Rc::new(move |smelt_arg0: JsString| (smelt_original)(smelt_arg0))); self.0.borrow_mut().describe = smelt_field_value; return Ok(()); }
         Err(value)
     }
@@ -6671,7 +6677,7 @@ impl SmeltLiveObject for Tally {
         let smelt_object_value = self;
         let smelt_struct_value = self;
         let mut smelt_object_entries = Vec::<(&'static str, SmeltUnknown)>::new();
-        smelt_object_entries.push(("label", SmeltUnknown::String((smelt_object_value.0.borrow().label.clone()).into()))); smelt_object_entries.push(("builds", SmeltUnknown::Number(smelt_object_value.0.borrow().builds as f64))); smelt_object_entries.push(("describe", smelt_erase_callable(smelt_object_value.0.borrow().describe.clone(), 1.0, |smelt_function_value| ::std::rc::Rc::new(move |smelt_args: Vec<SmeltUnknown>| { let mut smelt_args = smelt_args.into_iter(); let smelt_given0 = smelt_args.next(); Ok::<_, Box<dyn std::error::Error>>(SmeltUnknown::String(((smelt_function_value)(smelt_untyped_text(smelt_not_null(smelt_given0.unwrap_or(SmeltUnknown::Undefined), "string")))).into())) }))));
+        smelt_object_entries.push(("label", SmeltUnknown::String((smelt_object_value.0.borrow().label.clone()).into()))); smelt_object_entries.push(("builds", SmeltUnknown::Number(smelt_object_value.0.builds.get() as f64))); smelt_object_entries.push(("describe", smelt_erase_callable(smelt_object_value.0.borrow().describe.clone(), 1.0, |smelt_function_value| ::std::rc::Rc::new(move |smelt_args: Vec<SmeltUnknown>| { let mut smelt_args = smelt_args.into_iter(); let smelt_given0 = smelt_args.next(); Ok::<_, Box<dyn std::error::Error>>(SmeltUnknown::String(((smelt_function_value)(smelt_untyped_text(smelt_not_null(smelt_given0.unwrap_or(SmeltUnknown::Undefined), "string")))).into())) }))));
         smelt_object_entries
     }
     fn smelt_live_cell(&self) -> ::std::rc::Rc<dyn ::std::any::Any> { self.0.clone() }
@@ -6693,7 +6699,7 @@ impl SmeltFromUnknown for Tally {
         if let Some(origin) = smelt_object.smelt_origin::<Self>() { return origin; }
         let smelt_result = Self::default();
         if let Some(smelt_field) = smelt_erased_member(&smelt_object, "label") { smelt_result.0.borrow_mut().label = SmeltFromUnknown::smelt_from_unknown(smelt_field); } else { smelt_throw_missing_record_field("string", "Tally", "label"); }
-        if let Some(smelt_field) = smelt_erased_member(&smelt_object, "builds") { smelt_result.0.borrow_mut().builds = SmeltFromUnknown::smelt_from_unknown(smelt_field); } else { smelt_throw_missing_record_field("number", "Tally", "builds"); }
+        if let Some(smelt_field) = smelt_erased_member(&smelt_object, "builds") { smelt_result.0.builds.set(SmeltFromUnknown::smelt_from_unknown(smelt_field)); } else { smelt_throw_missing_record_field("number", "Tally", "builds"); }
         if let Some(smelt_field) = smelt_object.get("describe") {
             if !smelt_unknown_is_nullish(&smelt_field) {
                 smelt_result.0.borrow_mut().describe = smelt_typed_callable::<dyn Fn(JsString) -> JsString>(smelt_not_null(smelt_field, "function"), |smelt_function| ::std::rc::Rc::new(move |smelt_arg0: JsString| -> JsString { let smelt_result = smelt_erased_invoke(&smelt_function, vec![SmeltUnknown::String(smelt_arg0.into())]); smelt_untyped_text(smelt_not_null(smelt_result, "string")) }), |smelt_original| ::std::rc::Rc::new(move |smelt_arg0: JsString| (smelt_original)(smelt_arg0)));
@@ -6726,20 +6732,20 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     _smelt_tmp_9 = { let smelt_bound_callee = tally.0.borrow().describe.clone();                          let smelt_bound_receiver = tally.clone();                          let smelt_bound: ::std::rc::Rc<dyn Fn(JsString) -> JsString> = ::std::rc::Rc::new(move |smelt_bound_arg_0| {                          let _smelt_this_guard = smelt_push_this_lazy(smelt_bound_receiver.clone(), |smelt_bound_receiver| IntoSmeltUnknown::into_smelt_unknown(smelt_bound_receiver.clone()));                          (smelt_bound_callee)(smelt_bound_arg_0) }); smelt_bound };
     _smelt_tmp_10 = (_smelt_tmp_9)(smelt_text!("third").clone());
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_10)); };
-    let _ = { smelt_console_log(format_args!("{}", smelt_console_number(tally.0.borrow().builds))); };
+    let _ = { smelt_console_log(format_args!("{}", smelt_console_number(tally.0.builds.get()))); };
     let _smelt_tmp_13: Tally = Tally::new(smelt_text!("pears").clone());
     other = _smelt_tmp_13;
     _smelt_tmp_14 = { let smelt_bound_callee = other.0.borrow().describe.clone();                          let smelt_bound_receiver = other.clone();                          let smelt_bound: ::std::rc::Rc<dyn Fn(JsString) -> JsString> = ::std::rc::Rc::new(move |smelt_bound_arg_0| {                          let _smelt_this_guard = smelt_push_this_lazy(smelt_bound_receiver.clone(), |smelt_bound_receiver| IntoSmeltUnknown::into_smelt_unknown(smelt_bound_receiver.clone()));                          (smelt_bound_callee)(smelt_bound_arg_0) }); smelt_bound };
     _smelt_tmp_15 = (_smelt_tmp_14)(smelt_text!("solo").clone());
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_15)); };
-    let _ = { smelt_console_log(format_args!("{} {}", smelt_console_number(other.0.borrow().builds), smelt_console_number(tally.0.borrow().builds))); };
+    let _ = { smelt_console_log(format_args!("{} {}", smelt_console_number(other.0.builds.get()), smelt_console_number(tally.0.builds.get()))); };
     return Ok(());
 }
 
 impl Tally {
     fn new(label: JsString) -> Self {
-    let mut this: Self = Tally(::std::rc::Rc::new(::std::cell::RefCell::new(TallyInner { label: JsString::new(), builds: 0.0, describe: { let smelt_default_callback: ::std::rc::Rc<dyn Fn(JsString) -> JsString> = ::std::rc::Rc::new(move |smelt_arg0: JsString| -> JsString { JsString::new() }); smelt_default_callback } })));
-    this.0.borrow_mut().builds = 0.0;
+    let mut this: Self = Tally(::std::rc::Rc::new(TallyShared { builds: ::std::cell::Cell::new(0.0), smelt_rest: ::std::cell::RefCell::new(TallyInner { label: JsString::new(), describe: { let smelt_default_callback: ::std::rc::Rc<dyn Fn(JsString) -> JsString> = ::std::rc::Rc::new(move |smelt_arg0: JsString| -> JsString { JsString::new() }); smelt_default_callback } }) }));
+    this.0.builds.set(0.0);
     let _smelt_tmp_2 = __smelt_fn_typed_1_0();
     this.0.borrow_mut().describe = _smelt_tmp_2;
     this.0.borrow_mut().label = label;

@@ -6876,7 +6876,9 @@ fn smelt_inspect_string(indentation: usize, value: impl SmeltJsText) -> String {
 // @smelt:prelude-end — generated program below
 
 #[allow(dead_code)]
-struct Memo(::std::rc::Rc<::std::cell::RefCell<MemoInner>>);
+struct Memo(::std::rc::Rc<MemoShared>);
+#[allow(dead_code)]
+type MemoShared = ::std::cell::RefCell<MemoInner>;
 #[derive(Debug, Default)]
 #[allow(dead_code)]
 struct MemoInner {
@@ -6895,7 +6897,7 @@ impl PartialEq for Memo {
 smelt_key_by_erasure!(Memo);
 impl Default for Memo {
     fn default() -> Self {
-        Memo(::std::rc::Rc::new(::std::cell::RefCell::new(MemoInner::default())))
+        Memo(::std::rc::Rc::new(MemoShared::default()))
     }
 }
 impl ::std::fmt::Debug for Memo {

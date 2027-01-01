@@ -954,11 +954,13 @@ fn smelt_pin_receiver<H: SmeltReferenceHandle>(receiver: &H) {
 
 // @smelt:prelude-end — generated program below
 
-impl<T: Clone + Default + 'static> SmeltReferenceHandle for Chain<T> { type Cell = ::std::cell::RefCell<ChainInner<T>>; fn smelt_handle_cell(&self) -> &::std::rc::Rc<Self::Cell> { &self.0 } fn smelt_from_handle_cell(cell: ::std::rc::Rc<Self::Cell>) -> Self { Self(cell) } }
+impl<T: Clone + Default + 'static> SmeltReferenceHandle for Chain<T> { type Cell = ChainShared<T>; fn smelt_handle_cell(&self) -> &::std::rc::Rc<Self::Cell> { &self.0 } fn smelt_from_handle_cell(cell: ::std::rc::Rc<Self::Cell>) -> Self { Self(cell) } }
 impl<T> Drop for Chain<T> { fn drop(&mut self) { if ::std::rc::Rc::strong_count(&self.0) == 1 { let smelt_shared = self.0.try_borrow().map_or(true, |smelt_inner| smelt_inner.rewind.smelt_closure_shared()); if smelt_shared { ::std::mem::forget(::std::rc::Rc::clone(&self.0)); } } } }
 
 #[allow(dead_code)]
-struct Chain<T>(::std::rc::Rc<::std::cell::RefCell<ChainInner<T>>>);
+struct Chain<T>(::std::rc::Rc<ChainShared<T>>);
+#[allow(dead_code)]
+type ChainShared<T> = ::std::cell::RefCell<ChainInner<T>>;
 #[allow(dead_code)]
 struct ChainInner<T> {
     value: T,
@@ -993,7 +995,7 @@ impl<T: Clone + Default + 'static> PartialEq for Chain<T> {
 }
 impl<T: Clone + Default + 'static> Default for Chain<T> {
     fn default() -> Self {
-        Chain(::std::rc::Rc::new(::std::cell::RefCell::new(ChainInner::default())))
+        Chain(::std::rc::Rc::new(ChainShared::default()))
     }
 }
 impl<T: Clone + Default + 'static> ::std::fmt::Debug for Chain<T> {

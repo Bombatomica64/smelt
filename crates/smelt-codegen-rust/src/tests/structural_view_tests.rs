@@ -557,9 +557,9 @@ fn a_view_target_is_an_enum_over_the_source_cell() {
     );
     let body = program_body(&source);
     for expected in [
-        "struct Point(::std::rc::Rc<::std::cell::RefCell<PointInner>>);",
+        "struct Point(::std::rc::Rc<PointShared>);",
         "struct Named(NamedSmeltView);",
-        "enum NamedSmeltView { Named(::std::rc::Rc<::std::cell::RefCell<NamedInner>>), Point(::std::rc::Rc<::std::cell::RefCell<PointInner>>) }",
+        "enum NamedSmeltView { Named(::std::rc::Rc<NamedShared>), Point(::std::rc::Rc<PointShared>) }",
         "fn label(&self) -> ::std::cell::Ref<'_, JsString> { match self { Self::Named(smelt_viewed) => ",
         "fn label_mut(&self) -> ::std::cell::RefMut<'_, JsString> { match self { Self::Named(smelt_viewed) => ",
         "rename(&Named(NamedSmeltView::Point(a.0.clone())))",
@@ -618,7 +618,7 @@ fn a_view_of_a_hierarchy_has_a_case_for_each_class() {
         .split_once("enum NamedSmeltView {")
         .and_then(|(_, rest)| rest.split_once('}'))
         .map_or("", |(cases, _)| cases);
-    for cell in ["RefCell<AnimalInner>", "RefCell<DogInner>"] {
+    for cell in ["AnimalShared", "DogShared"] {
         assert!(cases.contains(cell), "no case of `{cell}`:\n{body}");
     }
     assert!(!body.contains("dyn NamedSmeltView"), "{body}");
@@ -637,8 +637,7 @@ fn a_generic_record_is_seen_at_the_sources_own_arguments() {
     );
     let body = program_body(&source);
     assert_eq!(
-        body.matches("SlotSmeltView<f64> for ::std::cell::RefCell<NumInner>")
-            .count(),
+        body.matches("SlotSmeltView<f64> for NumShared").count(),
         1,
         "{body}"
     );

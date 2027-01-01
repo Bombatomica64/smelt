@@ -6961,11 +6961,18 @@ impl SmeltFromUnknown for Request {
 }
 
 #[allow(dead_code)]
-struct Context(::std::rc::Rc<::std::cell::RefCell<ContextInner>>);
+struct Context(::std::rc::Rc<ContextShared>);
+#[allow(dead_code)]
+struct ContextShared {
+    reads: ::std::cell::Cell<f64>,
+    smelt_rest: ::std::cell::RefCell<ContextInner>,
+}
+impl ::std::ops::Deref for ContextShared { type Target = ::std::cell::RefCell<ContextInner>; fn deref(&self) -> &Self::Target { &self.smelt_rest } }
+impl Default for ContextShared { fn default() -> Self { Self { reads: ::std::cell::Cell::new(0.0), smelt_rest: ::std::default::Default::default() } } }
+impl ::std::fmt::Debug for ContextShared { fn fmt(&self, formatter: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result { let smelt_rest = self.smelt_rest.borrow(); formatter.debug_struct("Context").field("reads", &self.reads.get()).field("_req", &smelt_rest._req).field("_raw", &smelt_rest._raw).finish() } }
 #[derive(Debug, Default)]
 #[allow(dead_code)]
 struct ContextInner {
-    reads: f64,
     _req: Option<Request>,
     _raw: SmeltJsMap<JsString, JsString>,
 }
@@ -6982,12 +6989,12 @@ impl PartialEq for Context {
 smelt_key_by_erasure!(Context);
 impl Default for Context {
     fn default() -> Self {
-        Context(::std::rc::Rc::new(::std::cell::RefCell::new(ContextInner::default())))
+        Context(::std::rc::Rc::new(ContextShared::default()))
     }
 }
 impl ::std::fmt::Debug for Context {
     fn fmt(&self, formatter: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
-        ::std::fmt::Debug::fmt(&*self.0.borrow(), formatter)
+        ::std::fmt::Debug::fmt(&*self.0, formatter)
     }
 }
 /// `Context` as its erased and map views read and write it (`SmeltLiveObject`).
@@ -6998,12 +7005,12 @@ impl SmeltLiveObject for Context {
         let smelt_object_value = self;
         let smelt_struct_value = self;
         let mut smelt_object_entries = SmeltLiveSlot(None);
-        if key == "reads" { smelt_object_entries.push(("reads", SmeltUnknown::Number(smelt_object_value.0.borrow().reads as f64))); }
+        if key == "reads" { smelt_object_entries.push(("reads", SmeltUnknown::Number(smelt_object_value.0.reads.get() as f64))); }
         smelt_object_entries.0
     }
     #[allow(unused_variables)]
     fn smelt_field_set(&self, key: JsStr<'_>, value: SmeltUnknown) -> Result<(), SmeltUnknown> {
-        if key == "reads" { if !matches!(value, SmeltUnknown::Number(_)) { return Err(value); } let smelt_field_value = smelt_untyped_number(smelt_seen_not_null(&value, "number")); self.0.borrow_mut().reads = smelt_field_value; return Ok(()); }
+        if key == "reads" { if !matches!(value, SmeltUnknown::Number(_)) { return Err(value); } let smelt_field_value = smelt_untyped_number(smelt_seen_not_null(&value, "number")); self.0.reads.set(smelt_field_value); return Ok(()); }
         Err(value)
     }
     #[allow(unused_mut, unused_variables)]
@@ -7011,7 +7018,7 @@ impl SmeltLiveObject for Context {
         let smelt_object_value = self;
         let smelt_struct_value = self;
         let mut smelt_object_entries = Vec::<(&'static str, SmeltUnknown)>::new();
-        smelt_object_entries.push(("reads", SmeltUnknown::Number(smelt_object_value.0.borrow().reads as f64)));
+        smelt_object_entries.push(("reads", SmeltUnknown::Number(smelt_object_value.0.reads.get() as f64)));
         smelt_object_entries
     }
     fn smelt_live_cell(&self) -> ::std::rc::Rc<dyn ::std::any::Any> { self.0.clone() }
@@ -7032,7 +7039,7 @@ impl SmeltFromUnknown for Context {
         let SmeltUnknown::Object(smelt_object) = value else { smelt_throw_not_a_record("Context", &value) };
         if let Some(origin) = smelt_object.smelt_origin::<Self>() { return origin; }
         let smelt_result = Self::default();
-        if let Some(smelt_field) = smelt_erased_member(&smelt_object, "reads") { smelt_result.0.borrow_mut().reads = SmeltFromUnknown::smelt_from_unknown(smelt_field); } else { smelt_throw_missing_record_field("number", "Context", "reads"); }
+        if let Some(smelt_field) = smelt_erased_member(&smelt_object, "reads") { smelt_result.0.reads.set(SmeltFromUnknown::smelt_from_unknown(smelt_field)); } else { smelt_throw_missing_record_field("number", "Context", "reads"); }
         smelt_result
     }
 }
@@ -7060,20 +7067,20 @@ fn main() {
     ctx = _smelt_tmp_4;
     let _smelt_tmp_5: JsString = content_type(&ctx);
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_5)); };
-    let _ = { smelt_console_log(format_args!("{}", smelt_console_number(ctx.0.borrow().reads))); };
+    let _ = { smelt_console_log(format_args!("{}", smelt_console_number(ctx.0.reads.get()))); };
     _smelt_tmp_8 = (handler)(ctx.clone());
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_8)); };
-    let _ = { smelt_console_log(format_args!("{}", smelt_console_number(ctx.0.borrow().reads))); };
+    let _ = { smelt_console_log(format_args!("{}", smelt_console_number(ctx.0.reads.get()))); };
     _smelt_tmp_11 = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![smelt_text!("accept").clone(), smelt_text!("x-missing").clone(), smelt_text!("content-type").clone()]; smelt_list_items });
     let _smelt_tmp_12: SmeltList<JsString> = present(ctx.clone(), &_smelt_tmp_11);
     _smelt_tmp_13 = JsString::join(_smelt_tmp_12.borrow().iter(), smelt_text!(","));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_13)); };
-    let _ = { smelt_console_log(format_args!("{}", smelt_console_number(ctx.0.borrow().reads))); };
+    let _ = { smelt_console_log(format_args!("{}", smelt_console_number(ctx.0.reads.get()))); };
     _smelt_tmp_16 = ctx.__smelt_get_req();
     let _smelt_tmp_17: SmeltList<JsString> = _smelt_tmp_16.names();
     _smelt_tmp_18 = JsString::join(_smelt_tmp_17.borrow().iter(), smelt_text!(","));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_18)); };
-    let _ = { smelt_console_log(format_args!("{}", smelt_console_number(ctx.0.borrow().reads))); };
+    let _ = { smelt_console_log(format_args!("{}", smelt_console_number(ctx.0.reads.get()))); };
     return;
 }
 
@@ -7108,15 +7115,15 @@ impl Request {
 
 impl Context {
     fn new(raw: SmeltJsMap<JsString, JsString>) -> Self {
-    let mut this: Self = Context(::std::rc::Rc::new(::std::cell::RefCell::new(ContextInner { reads: 0.0, _req: None::<Request>, _raw: SmeltJsMap::new() })));
-    this.0.borrow_mut().reads = 0.0;
+    let mut this: Self = Context(::std::rc::Rc::new(ContextShared { reads: ::std::cell::Cell::new(0.0), smelt_rest: ::std::cell::RefCell::new(ContextInner { _req: None::<Request>, _raw: SmeltJsMap::new() }) }));
+    this.0.reads.set(0.0);
     this.0.borrow_mut()._raw = raw;
     return this;
     }
     fn __smelt_get_req(&self) -> Request {
     let __smelt_logical_value_1: Request;
-    let _smelt_tmp_2: f64 = self.0.borrow().reads + 1.0;
-    self.0.borrow_mut().reads = _smelt_tmp_2;
+    let _smelt_tmp_2: f64 = self.0.reads.get() + 1.0;
+    self.0.reads.set(_smelt_tmp_2);
     let _smelt_tmp_3: bool = self.0.borrow()._req.is_none();
     if _smelt_tmp_3 {
     let _smelt_tmp_4: Request = Request::new(self.0.borrow()._raw.clone());

@@ -5,6 +5,7 @@
 //! parameters, or erased host shapes) continue to use `SmeltUnknown`.
 
 use super::carrier_use::Moves;
+use super::local_binding::PlaceTarget;
 use super::render_scope::UnionReturn;
 use super::*;
 use crate::emitter::counted_calls::can_hold;
@@ -2125,9 +2126,9 @@ impl FunctionEmitter<'_> {
                 write
             } else if let Some(field_ty) = self.union_arm_field_ty(*member, field) {
                 format!(
-                    "{} = {};",
-                    self.union_arm_write_place(*member, field)?,
-                    self.rvalue_expr_for_dest(value, field_ty)?.delimited()
+                    "{};",
+                    self.union_arm_write_target(*member, field)?
+                        .assign(&self.rvalue_expr_for_dest(value, field_ty)?)
                 )
             } else {
                 return Ok(None);
@@ -2249,14 +2250,18 @@ impl FunctionEmitter<'_> {
     /// The property `field` of the arm bound as `smelt_union_arm`, an object of
     /// type `member`, for writing. A reference class keeps its fields in its
     /// shared cell.
-    fn union_arm_write_place(&self, member: TypeId, field: Symbol) -> Result<String, EmitError> {
+    fn union_arm_write_target(
+        &self,
+        member: TypeId,
+        field: Symbol,
+    ) -> Result<PlaceTarget, EmitError> {
         if self.is_reference_class_type(member) {
-            return self.reference_field_write_place("smelt_union_arm", member, field);
+            return self.reference_field_write_target("smelt_union_arm", None, member, field);
         }
-        Ok(format!(
+        Ok(PlaceTarget::Direct(RustExpr::chain(format!(
             "smelt_union_arm.{}",
             self.context.names().field_text(self.mir, field)
-        ))
+        ))))
     }
 
     /// The union `base` as the scrutinee of a `match` whose arms write a
@@ -2303,7 +2308,7 @@ impl FunctionEmitter<'_> {
                 self.keyed_entry_write(*member, (key_ty, item_ty), written)?
             } else {
                 self.keyed_field_write_match(*member, written, |field| {
-                    self.union_arm_write_place(*member, field)
+                    self.union_arm_write_target(*member, field)
                 })?
             };
             let Some(write) = keyed else {

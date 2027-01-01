@@ -1139,7 +1139,9 @@ struct Box_ {
 }
 
 #[allow(dead_code)]
-struct Ctx(::std::rc::Rc<::std::cell::RefCell<CtxInner>>);
+struct Ctx(::std::rc::Rc<CtxShared>);
+#[allow(dead_code)]
+type CtxShared = ::std::cell::RefCell<CtxInner>;
 #[derive(Debug, Default)]
 #[allow(dead_code)]
 struct CtxInner {
@@ -1156,7 +1158,7 @@ impl PartialEq for Ctx {
 }
 impl Default for Ctx {
     fn default() -> Self {
-        Ctx(::std::rc::Rc::new(::std::cell::RefCell::new(CtxInner::default())))
+        Ctx(::std::rc::Rc::new(CtxShared::default()))
     }
 }
 impl ::std::fmt::Debug for Ctx {

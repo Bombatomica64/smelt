@@ -7120,12 +7120,19 @@ fn smelt_output_written(written: ::std::io::Result<()>, stderr: bool, console: b
 // @smelt:prelude-end — generated program below
 
 #[allow(dead_code)]
-struct Accept(::std::rc::Rc<::std::cell::RefCell<AcceptInner>>);
+struct Accept(::std::rc::Rc<AcceptShared>);
+#[allow(dead_code)]
+struct AcceptShared {
+    q: ::std::cell::Cell<f64>,
+    smelt_rest: ::std::cell::RefCell<AcceptInner>,
+}
+impl ::std::ops::Deref for AcceptShared { type Target = ::std::cell::RefCell<AcceptInner>; fn deref(&self) -> &Self::Target { &self.smelt_rest } }
+impl Default for AcceptShared { fn default() -> Self { Self { q: ::std::cell::Cell::new(0.0), smelt_rest: ::std::default::Default::default() } } }
+impl ::std::fmt::Debug for AcceptShared { fn fmt(&self, formatter: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result { let smelt_rest = self.smelt_rest.borrow(); formatter.debug_struct("Accept").field("type_", &smelt_rest.type_).field("q", &self.q.get()).finish() } }
 #[derive(Debug, Default)]
 #[allow(dead_code)]
 struct AcceptInner {
     type_: JsString,
-    q: f64,
 }
 impl Clone for Accept {
     fn clone(&self) -> Self {
@@ -7140,12 +7147,12 @@ impl PartialEq for Accept {
 smelt_key_by_erasure!(Accept);
 impl Default for Accept {
     fn default() -> Self {
-        Accept(::std::rc::Rc::new(::std::cell::RefCell::new(AcceptInner::default())))
+        Accept(::std::rc::Rc::new(AcceptShared::default()))
     }
 }
 impl ::std::fmt::Debug for Accept {
     fn fmt(&self, formatter: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
-        ::std::fmt::Debug::fmt(&*self.0.borrow(), formatter)
+        ::std::fmt::Debug::fmt(&*self.0, formatter)
     }
 }
 /// `Accept` as its erased and map views read and write it (`SmeltLiveObject`).
@@ -7156,13 +7163,13 @@ impl SmeltLiveObject for Accept {
         let smelt_object_value = self;
         let smelt_struct_value = self;
         let mut smelt_object_entries = SmeltLiveSlot(None);
-        if key == "type" { smelt_object_entries.push(("type", SmeltUnknown::String((smelt_object_value.0.borrow().type_.clone()).into()))); } else if key == "q" { smelt_object_entries.push(("q", SmeltUnknown::Number(smelt_object_value.0.borrow().q as f64))); }
+        if key == "type" { smelt_object_entries.push(("type", SmeltUnknown::String((smelt_object_value.0.borrow().type_.clone()).into()))); } else if key == "q" { smelt_object_entries.push(("q", SmeltUnknown::Number(smelt_object_value.0.q.get() as f64))); }
         smelt_object_entries.0
     }
     #[allow(unused_variables)]
     fn smelt_field_set(&self, key: JsStr<'_>, value: SmeltUnknown) -> Result<(), SmeltUnknown> {
         if key == "type" { if !matches!(value, SmeltUnknown::String(_)) { return Err(value); } let smelt_field_value = smelt_untyped_text(smelt_not_null(value, "string")); self.0.borrow_mut().type_ = smelt_field_value; return Ok(()); }
-        if key == "q" { if !matches!(value, SmeltUnknown::Number(_)) { return Err(value); } let smelt_field_value = smelt_untyped_number(smelt_seen_not_null(&value, "number")); self.0.borrow_mut().q = smelt_field_value; return Ok(()); }
+        if key == "q" { if !matches!(value, SmeltUnknown::Number(_)) { return Err(value); } let smelt_field_value = smelt_untyped_number(smelt_seen_not_null(&value, "number")); self.0.q.set(smelt_field_value); return Ok(()); }
         Err(value)
     }
     #[allow(unused_mut, unused_variables)]
@@ -7170,7 +7177,7 @@ impl SmeltLiveObject for Accept {
         let smelt_object_value = self;
         let smelt_struct_value = self;
         let mut smelt_object_entries = Vec::<(&'static str, SmeltUnknown)>::new();
-        smelt_object_entries.push(("type", SmeltUnknown::String((smelt_object_value.0.borrow().type_.clone()).into()))); smelt_object_entries.push(("q", SmeltUnknown::Number(smelt_object_value.0.borrow().q as f64)));
+        smelt_object_entries.push(("type", SmeltUnknown::String((smelt_object_value.0.borrow().type_.clone()).into()))); smelt_object_entries.push(("q", SmeltUnknown::Number(smelt_object_value.0.q.get() as f64)));
         smelt_object_entries
     }
     fn smelt_live_cell(&self) -> ::std::rc::Rc<dyn ::std::any::Any> { self.0.clone() }
@@ -7192,14 +7199,16 @@ impl SmeltFromUnknown for Accept {
         if let Some(origin) = smelt_object.smelt_origin::<Self>() { return origin; }
         let smelt_result = Self::default();
         if let Some(smelt_field) = smelt_erased_member(&smelt_object, "type") { smelt_result.0.borrow_mut().type_ = SmeltFromUnknown::smelt_from_unknown(smelt_field); } else { smelt_throw_missing_record_field("string", "Accept", "type"); }
-        if let Some(smelt_field) = smelt_erased_member(&smelt_object, "q") { smelt_result.0.borrow_mut().q = SmeltFromUnknown::smelt_from_unknown(smelt_field); } else { smelt_throw_missing_record_field("number", "Accept", "q"); }
+        if let Some(smelt_field) = smelt_erased_member(&smelt_object, "q") { smelt_result.0.q.set(SmeltFromUnknown::smelt_from_unknown(smelt_field)); } else { smelt_throw_missing_record_field("number", "Accept", "q"); }
         smelt_object.smelt_adopt(&smelt_result);
         smelt_result
     }
 }
 
 #[allow(dead_code)]
-struct Failure(::std::rc::Rc<::std::cell::RefCell<FailureInner>>);
+struct Failure(::std::rc::Rc<FailureShared>);
+#[allow(dead_code)]
+type FailureShared = ::std::cell::RefCell<FailureInner>;
 #[derive(Debug, Default)]
 #[allow(dead_code)]
 struct FailureInner {
@@ -7218,7 +7227,7 @@ impl PartialEq for Failure {
 smelt_key_by_erasure!(Failure);
 impl Default for Failure {
     fn default() -> Self {
-        Failure(::std::rc::Rc::new(::std::cell::RefCell::new(FailureInner::default())))
+        Failure(::std::rc::Rc::new(FailureShared::default()))
     }
 }
 impl ::std::fmt::Debug for Failure {
@@ -7350,7 +7359,7 @@ pub(crate) fn next_accept(header: &JsString) -> (f64, Option<Accept>) {
     let _smelt_tmp_4: (f64, Option<Accept>);
     let _smelt_tmp_5: f64;
     let _smelt_tmp_6: (f64, Accept);
-    let mut accept: Accept = Accept(::std::rc::Rc::new(::std::cell::RefCell::new(AcceptInner { type_: smelt_text!("").clone(), q: 1.0 })));
+    let mut accept: Accept = Accept(::std::rc::Rc::new(AcceptShared { q: ::std::cell::Cell::new(1.0), smelt_rest: ::std::cell::RefCell::new(AcceptInner { type_: smelt_text!("").clone() }) }));
     let _smelt_tmp_3: bool = header == "";
     if _smelt_tmp_3 {
     _smelt_tmp_4 = (0.0, None::<Accept>);

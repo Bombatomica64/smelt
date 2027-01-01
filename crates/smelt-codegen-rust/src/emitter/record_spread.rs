@@ -29,7 +29,7 @@
 
 use super::*;
 use crate::presence_storage;
-use crate::rust::RustExpr;
+use crate::rust::{FieldInit, RustExpr};
 
 impl FunctionEmitter<'_> {
     /// The record `dest_ty` built from `entries` (fields some property always
@@ -96,7 +96,7 @@ impl FunctionEmitter<'_> {
                     crate::accessor_prelude::stored_expr(self.mir, &field, &value)
                 };
             }
-            field_text.push(format!("{field_name}: {}", value.delimited()));
+            field_text.push(FieldInit::new(field_name, value.delimited()));
         }
         let extras = match crate::json_extras::storage(self.mir, self.context, *name) {
             Some(crate::json_extras::ExtrasStorage::OpenShape) => {

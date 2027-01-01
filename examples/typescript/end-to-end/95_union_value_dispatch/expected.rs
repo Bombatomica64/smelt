@@ -7257,7 +7257,9 @@ fn smelt_output_written(written: ::std::io::Result<()>, stderr: bool, console: b
 // @smelt:prelude-end — generated program below
 
 #[allow(dead_code)]
-struct Keyed(::std::rc::Rc<::std::cell::RefCell<KeyedInner>>);
+struct Keyed(::std::rc::Rc<KeyedShared>);
+#[allow(dead_code)]
+type KeyedShared = ::std::cell::RefCell<KeyedInner>;
 #[derive(Debug, Default)]
 #[allow(dead_code)]
 struct KeyedInner {
@@ -7277,7 +7279,7 @@ impl PartialEq for Keyed {
 smelt_key_by_erasure!(Keyed);
 impl Default for Keyed {
     fn default() -> Self {
-        Keyed(::std::rc::Rc::new(::std::cell::RefCell::new(KeyedInner::default())))
+        Keyed(::std::rc::Rc::new(KeyedShared::default()))
     }
 }
 impl ::std::fmt::Debug for Keyed {
@@ -7336,7 +7338,9 @@ impl SmeltFromUnknown for Keyed {
 }
 
 #[allow(dead_code)]
-struct Noted(::std::rc::Rc<::std::cell::RefCell<NotedInner>>);
+struct Noted(::std::rc::Rc<NotedShared>);
+#[allow(dead_code)]
+type NotedShared = ::std::cell::RefCell<NotedInner>;
 #[derive(Debug, Default)]
 #[allow(dead_code)]
 struct NotedInner {
@@ -7356,7 +7360,7 @@ impl PartialEq for Noted {
 smelt_key_by_erasure!(Noted);
 impl Default for Noted {
     fn default() -> Self {
-        Noted(::std::rc::Rc::new(::std::cell::RefCell::new(NotedInner::default())))
+        Noted(::std::rc::Rc::new(NotedShared::default()))
     }
 }
 impl ::std::fmt::Debug for Noted {

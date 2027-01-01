@@ -72,7 +72,7 @@ export function mixedSize(bag: MixedBag): number {
 
 fn mixed_size(bag: MixedBag) -> f64"
     );
-    assert!(source.contains("size: f64"), "{source}");
+    assert!(source.contains("size: ::std::cell::Cell<f64>"), "{source}");
     assert!(
         source.contains(": SmeltKeyed<StringBag>"),
         "a keyed access takes the record itself:\n{source}"
@@ -1151,7 +1151,7 @@ console.log(new Smart().greet());
 
     assert_eq!(
         rust_items(&source, &["struct Smart("]),
-        r"struct Smart(::std::rc::Rc<::std::cell::RefCell<SmartInner>>);"
+        r"struct Smart(::std::rc::Rc<SmartShared>);"
     );
 }
 
@@ -1179,8 +1179,8 @@ console.log(new Tally().twice());
     assert_eq!(
         rust_items(&source, &["fn twice"]),
         r"fn twice(&self) -> f64 {
-let _ = self.bump({ let smelt_field = self.0.borrow().total; smelt_field });
-return self.0.borrow().total;
+let _ = self.bump(self.0.total.get());
+return self.0.total.get();
 }"
     );
 }
@@ -1218,7 +1218,7 @@ console.log(m.x);
         rust_items(&source, &["struct Plain(", "struct Mutated("]),
         r"struct Plain(::std::rc::Rc<dyn PlainSmeltCell>);
 
-struct Mutated(::std::rc::Rc<::std::cell::RefCell<MutatedInner>>);"
+struct Mutated(::std::rc::Rc<MutatedShared>);"
     );
 }
 
@@ -1663,8 +1663,8 @@ console.log(counter.step(true, 2));
         rust_items(&source, &["fn step"]),
         r"fn step(&self, flag: bool, amount: f64) -> f64 {
 let mut next: f64;
-let next: f64 = if flag { self.0.borrow().total + amount } else { self.0.borrow().total - amount };
-self.0.borrow_mut().total = next;
+let next: f64 = if flag { self.0.total.get() + amount } else { self.0.total.get() - amount };
+self.0.total.set(next);
 return next;
 }"
     );
@@ -1754,7 +1754,7 @@ console.log(store.total());
         ),
         r"struct Store(::std::rc::Rc<dyn StoreSmeltCell>);
 
-struct CountingStore(::std::rc::Rc<::std::cell::RefCell<CountingStoreInner>>);
+struct CountingStore(::std::rc::Rc<CountingStoreShared>);
 
 fn total(&self) -> f64 {
 let mut key: JsString;
@@ -1812,7 +1812,7 @@ console.log(bump('a'));
 
     assert_eq!(
         rust_items(&source, &["struct Counter(", "fn handler"]),
-        r#"struct Counter(::std::rc::Rc<::std::cell::RefCell<CounterInner>>);
+        r#"struct Counter(::std::rc::Rc<CounterShared>);
 
 fn handler(&self) -> ::std::rc::Rc<dyn Fn(JsString) -> f64> {
 return { let smelt_receiver = self.clone(); let smelt_method = ::std::rc::Rc::new(move |smelt_arg0: JsString| smelt_receiver.bump(smelt_arg0)) as ::std::rc::Rc<dyn Fn(JsString) -> f64>; smelt_link_function_identity_key(&smelt_method, smelt_method_identity("Counter::bump")); smelt_register_function_length_once(&smelt_method, 1.0); smelt_method };

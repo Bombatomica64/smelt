@@ -505,16 +505,17 @@ impl FunctionEmitter<'_> {
         let Type::Class { name, .. } = kind else {
             return None;
         };
-        let held = if self.context.is_reference_class(*name) {
-            "0.borrow()."
-        } else {
-            ""
+        let read = |field| {
+            if self.context.is_reference_class(*name) {
+                crate::record_cell::read_place(self.mir, self.context, *name, "0", field)
+            } else {
+                self.context.names().field_text(self.mir, field)
+            }
         };
-        let fields = named_tuple_fields(self.mir, kind)?.into_iter();
-        let read = |field| self.context.names().field_text(self.mir, field);
         Some(
-            fields
-                .map(|field| (format!("{held}{}", read(field.name)), field.ty))
+            named_tuple_fields(self.mir, kind)?
+                .into_iter()
+                .map(|field| (read(field.name), field.ty))
                 .collect(),
         )
     }

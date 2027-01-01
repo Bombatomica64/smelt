@@ -6587,16 +6587,23 @@ impl SmeltClosureShare for SmeltEventEmitter { fn smelt_closure_shared(&self) ->
 
 // @smelt:prelude-end — generated program below
 
-impl SmeltReferenceHandle for Conn { type Cell = ::std::cell::RefCell<ConnInner>; fn smelt_handle_cell(&self) -> &::std::rc::Rc<Self::Cell> { &self.0 } fn smelt_from_handle_cell(cell: ::std::rc::Rc<Self::Cell>) -> Self { Self(cell) } }
+impl SmeltReferenceHandle for Conn { type Cell = ConnShared; fn smelt_handle_cell(&self) -> &::std::rc::Rc<Self::Cell> { &self.0 } fn smelt_from_handle_cell(cell: ::std::rc::Rc<Self::Cell>) -> Self { Self(cell) } }
 impl Drop for Conn { fn drop(&mut self) { if ::std::rc::Rc::strong_count(&self.0) == 1 { let smelt_shared = self.0.try_borrow().map_or(true, |smelt_inner| smelt_inner.em.smelt_closure_shared()); if smelt_shared { ::std::mem::forget(::std::rc::Rc::clone(&self.0)); } } } }
 
 #[allow(dead_code)]
-struct Conn(::std::rc::Rc<::std::cell::RefCell<ConnInner>>);
+struct Conn(::std::rc::Rc<ConnShared>);
+#[allow(dead_code)]
+struct ConnShared {
+    hits: ::std::cell::Cell<f64>,
+    smelt_rest: ::std::cell::RefCell<ConnInner>,
+}
+impl ::std::ops::Deref for ConnShared { type Target = ::std::cell::RefCell<ConnInner>; fn deref(&self) -> &Self::Target { &self.smelt_rest } }
+impl Default for ConnShared { fn default() -> Self { Self { hits: ::std::cell::Cell::new(0.0), smelt_rest: ::std::default::Default::default() } } }
+impl ::std::fmt::Debug for ConnShared { fn fmt(&self, formatter: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result { let smelt_rest = self.smelt_rest.borrow(); formatter.debug_struct("Conn").field("em", &smelt_rest.em).field("hits", &self.hits.get()).field("label", &smelt_rest.label).finish() } }
 #[derive(Debug, Default)]
 #[allow(dead_code)]
 struct ConnInner {
     em: SmeltEventEmitter,
-    hits: f64,
     label: JsString,
 }
 impl Clone for Conn {
@@ -6612,12 +6619,12 @@ impl PartialEq for Conn {
 smelt_key_by_erasure!(Conn);
 impl Default for Conn {
     fn default() -> Self {
-        Conn(::std::rc::Rc::new(::std::cell::RefCell::new(ConnInner::default())))
+        Conn(::std::rc::Rc::new(ConnShared::default()))
     }
 }
 impl ::std::fmt::Debug for Conn {
     fn fmt(&self, formatter: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
-        ::std::fmt::Debug::fmt(&*self.0.borrow(), formatter)
+        ::std::fmt::Debug::fmt(&*self.0, formatter)
     }
 }
 /// `Conn` as its erased and map views read and write it (`SmeltLiveObject`).
@@ -6628,13 +6635,13 @@ impl SmeltLiveObject for Conn {
         let smelt_object_value = self;
         let smelt_struct_value = self;
         let mut smelt_object_entries = SmeltLiveSlot(None);
-        if key == "em" { if let Some(smelt_kept) = { let mut smelt_object_entries = SmeltLiveSlot(None); smelt_object_entries.push(("em", smelt_object_value.0.borrow().em.clone().into_smelt_unknown())); smelt_object_entries.0 } { smelt_object_entries.push(("em", smelt_keep_receiver_alive(smelt_kept, self))); } } else if key == "hits" { smelt_object_entries.push(("hits", SmeltUnknown::Number(smelt_object_value.0.borrow().hits as f64))); } else if key == "label" { smelt_object_entries.push(("label", SmeltUnknown::String((smelt_object_value.0.borrow().label.clone()).into()))); }
+        if key == "em" { if let Some(smelt_kept) = { let mut smelt_object_entries = SmeltLiveSlot(None); smelt_object_entries.push(("em", smelt_object_value.0.borrow().em.clone().into_smelt_unknown())); smelt_object_entries.0 } { smelt_object_entries.push(("em", smelt_keep_receiver_alive(smelt_kept, self))); } } else if key == "hits" { smelt_object_entries.push(("hits", SmeltUnknown::Number(smelt_object_value.0.hits.get() as f64))); } else if key == "label" { smelt_object_entries.push(("label", SmeltUnknown::String((smelt_object_value.0.borrow().label.clone()).into()))); }
         smelt_object_entries.0
     }
     #[allow(unused_variables)]
     fn smelt_field_set(&self, key: JsStr<'_>, value: SmeltUnknown) -> Result<(), SmeltUnknown> {
         if key == "em" { if !matches!(value, SmeltUnknown::Object(_)) { return Err(value); } let smelt_field_value = <SmeltEventEmitter as SmeltFromUnknown>::smelt_from_unknown(value); if self.0.borrow().em.smelt_closure_shared() { smelt_pin_receiver(self); } self.0.borrow_mut().em = smelt_field_value; return Ok(()); }
-        if key == "hits" { if !matches!(value, SmeltUnknown::Number(_)) { return Err(value); } let smelt_field_value = smelt_untyped_number(smelt_seen_not_null(&value, "number")); self.0.borrow_mut().hits = smelt_field_value; return Ok(()); }
+        if key == "hits" { if !matches!(value, SmeltUnknown::Number(_)) { return Err(value); } let smelt_field_value = smelt_untyped_number(smelt_seen_not_null(&value, "number")); self.0.hits.set(smelt_field_value); return Ok(()); }
         if key == "label" { if !matches!(value, SmeltUnknown::String(_)) { return Err(value); } let smelt_field_value = smelt_untyped_text(smelt_not_null(value, "string")); self.0.borrow_mut().label = smelt_field_value; return Ok(()); }
         Err(value)
     }
@@ -6643,7 +6650,7 @@ impl SmeltLiveObject for Conn {
         let smelt_object_value = self;
         let smelt_struct_value = self;
         let mut smelt_object_entries = Vec::<(&'static str, SmeltUnknown)>::new();
-        if let Some(smelt_kept) = { let mut smelt_object_entries = SmeltLiveSlot(None); smelt_object_entries.push(("em", smelt_object_value.0.borrow().em.clone().into_smelt_unknown())); smelt_object_entries.0 } { smelt_object_entries.push(("em", smelt_keep_receiver_alive(smelt_kept, self))); } smelt_object_entries.push(("hits", SmeltUnknown::Number(smelt_object_value.0.borrow().hits as f64))); smelt_object_entries.push(("label", SmeltUnknown::String((smelt_object_value.0.borrow().label.clone()).into())));
+        if let Some(smelt_kept) = { let mut smelt_object_entries = SmeltLiveSlot(None); smelt_object_entries.push(("em", smelt_object_value.0.borrow().em.clone().into_smelt_unknown())); smelt_object_entries.0 } { smelt_object_entries.push(("em", smelt_keep_receiver_alive(smelt_kept, self))); } smelt_object_entries.push(("hits", SmeltUnknown::Number(smelt_object_value.0.hits.get() as f64))); smelt_object_entries.push(("label", SmeltUnknown::String((smelt_object_value.0.borrow().label.clone()).into())));
         smelt_object_entries
     }
     fn smelt_live_cell(&self) -> ::std::rc::Rc<dyn ::std::any::Any> { self.0.clone() }
@@ -6663,7 +6670,7 @@ impl SmeltFromUnknown for Conn {
         let SmeltUnknown::Object(smelt_object) = value else { smelt_throw_not_a_record("Conn", &value) };
         if let Some(origin) = smelt_object.smelt_origin::<Self>() { return origin; }
         let smelt_result = Self::default();
-        if let Some(smelt_field) = smelt_erased_member(&smelt_object, "hits") { smelt_result.0.borrow_mut().hits = SmeltFromUnknown::smelt_from_unknown(smelt_field); } else { smelt_throw_missing_record_field("number", "Conn", "hits"); }
+        if let Some(smelt_field) = smelt_erased_member(&smelt_object, "hits") { smelt_result.0.hits.set(SmeltFromUnknown::smelt_from_unknown(smelt_field)); } else { smelt_throw_missing_record_field("number", "Conn", "hits"); }
         if let Some(smelt_field) = smelt_erased_member(&smelt_object, "label") { smelt_result.0.borrow_mut().label = SmeltFromUnknown::smelt_from_unknown(smelt_field); } else { smelt_throw_missing_record_field("string", "Conn", "label"); }
         smelt_result
     }
@@ -6690,7 +6697,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let _smelt_tmp_6: f64 = c.pump(3.0)?;
     let _ = { smelt_console_log(format_args!("{} {}", smelt_console_number(_smelt_tmp_5), smelt_console_number(_smelt_tmp_6))); };
     _smelt_tmp_8 = { let smelt_emitter = { let smelt_field = c.0.borrow().em.clone(); smelt_field }; smelt_emitter.emit(smelt_text!("data"), Vec::from([]))? };
-    let _ = { smelt_console_log(format_args!("{}", smelt_console_number(c.0.borrow().hits))); };
+    let _ = { smelt_console_log(format_args!("{}", smelt_console_number(c.0.hits.get()))); };
     let _smelt_tmp_10: SmeltEventEmitter = detached(smelt_text!("b").clone())?;
     e = _smelt_tmp_10;
     _smelt_tmp_11 = { let smelt_emitter = &e; smelt_emitter.emit(smelt_text!("data"), Vec::from([]))? };
@@ -6713,16 +6720,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 impl Conn {
     fn new(label: JsString) -> Self {
-    let smelt_capture_this: ::std::rc::Rc<::std::cell::RefCell<Conn>> = ::std::rc::Rc::new(::std::cell::RefCell::new(Conn(::std::rc::Rc::new(::std::cell::RefCell::new(ConnInner { em: SmeltEventEmitter::new(), hits: 0.0, label: JsString::new() })))));
+    let smelt_capture_this: ::std::rc::Rc<::std::cell::RefCell<Conn>> = ::std::rc::Rc::new(::std::cell::RefCell::new(Conn(::std::rc::Rc::new(ConnShared { hits: ::std::cell::Cell::new(0.0), smelt_rest: ::std::cell::RefCell::new(ConnInner { em: SmeltEventEmitter::new(), label: JsString::new() }) }))));
     let _smelt_tmp_2: SmeltEventEmitter = SmeltEventEmitter::new();
     (*smelt_capture_this.borrow()).0.borrow_mut().em = _smelt_tmp_2;
-    (*smelt_capture_this.borrow()).0.borrow_mut().hits = 0.0;
+    (*smelt_capture_this.borrow()).0.hits.set(0.0);
     (*smelt_capture_this.borrow()).0.borrow_mut().label = label;
     let _smelt_tmp_3 = ::std::rc::Rc::new({
     let smelt_capture_this = SmeltWeakReceiver::new(&*smelt_capture_this.borrow());
     move || {
-    let _smelt_tmp_1: f64 = (*smelt_capture_this.smelt_receiver_cell().borrow()).0.borrow().hits + 1.0;
-    (*smelt_capture_this.smelt_receiver_cell().borrow()).0.borrow_mut().hits = _smelt_tmp_1;
+    let _smelt_tmp_1: f64 = (*smelt_capture_this.smelt_receiver_cell().borrow()).0.hits.get() + 1.0;
+    (*smelt_capture_this.smelt_receiver_cell().borrow()).0.hits.set(_smelt_tmp_1);
     let _smelt_tmp_2: f64 = SMELT_GLOBAL_TOTAL_0.with(::std::cell::Cell::get);
     let _smelt_tmp_3: f64 = _smelt_tmp_2 + 1.0;
     let _smelt_tmp_4: f64 = { let smelt_global_value = _smelt_tmp_3; SMELT_GLOBAL_TOTAL_0.set(smelt_global_value); smelt_global_value };
@@ -6743,7 +6750,7 @@ impl Conn {
     _smelt_tmp_4 = { let smelt_emitter = { let smelt_field = self.0.borrow().em.clone(); smelt_field }; smelt_emitter.emit(smelt_text!("data"), Vec::from([]))? };
     i = i + 1.0;
     }
-    return Ok(self.0.borrow().hits);
+    return Ok(self.0.hits.get());
     }
     /// Prototype-carried members of this class, as receiver-bound erased functions.
     #[allow(dead_code)]
