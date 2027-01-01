@@ -11,8 +11,8 @@ use common::{
 use smelt_specialize::prereq::missing_prerequisite;
 
 /// Writes a project whose one source is `source`, with `settings` after the
-/// `[output]` keys, and builds it.
-fn project(root: &Path, source: &str, settings: &str) -> TestResult {
+/// `[output]` keys.
+fn write_project(root: &Path, source: &str, settings: &str) -> TestResult {
     fs::create_dir_all(root.join("src"))?;
     fs::write(root.join("src/main.ts"), source)?;
     fs::write(
@@ -21,7 +21,13 @@ fn project(root: &Path, source: &str, settings: &str) -> TestResult {
             "[project]\nname = \"profiled\"\nversion = \"0.1.0\"\n\n[sources]\nentries = [\"src/main.ts\"]\n\n\
              [output]\ntarget = \"./dist\"\n{settings}"
         ),
-    )?;
+    )
+    .map_err(Into::into)
+}
+
+/// [`write_project`], then `smelt build`.
+fn project(root: &Path, source: &str, settings: &str) -> TestResult {
+    write_project(root, source, settings)?;
     smelt_in(root, &["build"]).map(drop)
 }
 
@@ -63,6 +69,36 @@ fn allocator_and_avx2_are_on_for_programs_and_can_be_turned_off() -> TestResult 
     Ok(())
 }
 
+/// A first build without a network says how to do without the download, and
+/// with that setting the same program builds.
+#[test]
+fn a_build_without_a_network_names_the_way_back() -> TestResult {
+    let smelt = common::smelt_bin::smelt_bin()?;
+    for (settings, builds) in [("", false), ("\n[rust]\nallocator = \"system\"\n", true)] {
+        let (temp, home) = (TempProject::new()?, TempProject::new()?);
+        write_project(
+            temp.path(),
+            "console.log(\"on\");\n",
+            &format!("build = true\n{settings}"),
+        )?;
+        let output = Command::new(smelt)
+            .current_dir(temp.path())
+            .arg("build")
+            .env("CARGO_NET_OFFLINE", "true")
+            .env("CARGO_HOME", home.path())
+            .env_remove("CARGO_TARGET_DIR")
+            .output()?;
+        let errors = String::from_utf8_lossy(&output.stderr);
+        ensure_eq(&output.status.success(), &builds, errors.clone())?;
+        ensure_eq(
+            &errors.contains("mimalloc, the program's allocator"),
+            &!builds,
+            errors.clone(),
+        )?;
+    }
+    Ok(())
+}
+
 /// Float results that one rounding less, or another order of additions, would
 /// change: a fused `a * b + c` prints 5.551115123125783e-17 first.
 const FLOATS: &str = "\
@@ -86,8 +122,9 @@ for (let i = 0; i < 1000; i++) state = 3.9 * state * (1 - state) + 1e-9 * i;
 console.log(state);
 ";
 
-/// Plain `cargo build` in the generated folder builds with AVX2, and every
-/// float prints as Node prints it, as it does without AVX2.
+/// The programs of the parity tests are built with AVX2, as plain `cargo build`
+/// in the generated folder builds them, and every float prints as Node prints
+/// it, as it does without AVX2.
 #[test]
 fn avx2_changes_no_float_result() -> TestResult {
     let mut printed = Vec::new();
@@ -96,11 +133,7 @@ fn avx2_changes_no_float_result() -> TestResult {
         project(temp.path(), FLOATS, settings)?;
         let dist = temp.path().join("dist");
         let build = build_generated_artifacts(
-            nested_cargo()
-                .args(["build", "--release"])
-                .current_dir(&dist)
-                .env_remove("RUSTFLAGS")
-                .env_remove("CARGO_ENCODED_RUSTFLAGS"),
+            nested_cargo().args(["build", "--release"]),
             &dist.join("Cargo.toml"),
         )?;
         let binary = build.executables().last().ok_or("no program was built")?;

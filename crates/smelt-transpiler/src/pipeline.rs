@@ -255,6 +255,29 @@ fn codegen_release_profile(profile: ReleaseProfile) -> smelt_codegen_rust::Relea
     }
 }
 
+/// Whether Cargo's `errors` for the crate of `manifest` would not be there
+/// without mimalloc: one names it, or a download failed and everything the
+/// crate downloads is for mimalloc.
+///
+/// Only the line of an error counts: `Compiling libmimalloc-sys` is printed
+/// whatever goes wrong later.
+fn is_about_mimalloc(errors: &str, manifest: &str) -> bool {
+    let only_mimalloc = || {
+        toml::from_str::<toml::Table>(manifest).is_ok_and(|table| {
+            table
+                .get("dependencies")
+                .and_then(toml::Value::as_table)
+                .is_some_and(|needs| needs.keys().eq(["mimalloc"]))
+        })
+    };
+    errors
+        .lines()
+        .filter_map(|line| line.split_once("error"))
+        .any(|(_, error)| {
+            error.contains("mimalloc") || (error.contains("failed to download") && only_mimalloc())
+        })
+}
+
 /// Builds the generated output crate by running `cargo build` in that directory.
 fn build_generated_crate(output_dir: &PathBuf) -> Result<(), Box<dyn std::error::Error>> {
     let output = ProcessCommand::new("cargo")
@@ -266,8 +289,9 @@ fn build_generated_crate(output_dir: &PathBuf) -> Result<(), Box<dyn std::error:
     }
 
     let errors = String::from_utf8_lossy(&output.stderr);
-    let hint = if errors.contains("libmimalloc-sys") {
-        "\nmimalloc, the program's allocator, is C code and needs a C compiler; `allocator = \"system\"` under `[rust]` in Smelt.toml does without it"
+    let manifest = std::fs::read_to_string(output_dir.join("Cargo.toml")).unwrap_or_default();
+    let hint = if is_about_mimalloc(&errors, &manifest) {
+        "\nmimalloc, the program's allocator, is downloaded from crates.io and built with a C compiler; `allocator = \"system\"` under `[rust]` in Smelt.toml does without it"
     } else {
         ""
     };
@@ -276,4 +300,43 @@ fn build_generated_crate(output_dir: &PathBuf) -> Result<(), Box<dyn std::error:
         String::from_utf8_lossy(&output.stdout),
     ))
     .into())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_about_mimalloc;
+
+    /// What Cargo prints when mimalloc cannot be had, and when something else
+    /// goes wrong in a program that has it.
+    #[test]
+    fn the_allocator_hint_is_for_errors_of_mimalloc_only() {
+        let alone = "[dependencies]\nmimalloc = \"3.7\"\n";
+        let more = "[dependencies]\nmimalloc = \"3.7\"\nryu-js = \"1\"\n";
+        for (error, manifest, expected) in [
+            (
+                "error: no matching package named `mimalloc` found\n",
+                more,
+                true,
+            ),
+            (
+                "    Updating crates.io index\nerror: failed to get `mimalloc` as a dependency of package `p v0.1.0`\n",
+                more,
+                true,
+            ),
+            (
+                "error: failed to run custom build command for `libmimalloc-sys v3.7.3`\n",
+                more,
+                true,
+            ),
+            ("error: failed to download `cc v1.16.0`\n", alone, true),
+            ("error: failed to download `ryu-js v1.0.4`\n", more, false),
+            (
+                "   Compiling libmimalloc-sys v3.7.3\n   Compiling mimalloc v3.7.3\nerror[E0308]: mismatched types\nerror: could not compile `p` (bin \"p\") due to 1 previous error\n",
+                alone,
+                false,
+            ),
+        ] {
+            assert_eq!(is_about_mimalloc(error, manifest), expected, "{error}");
+        }
+    }
 }

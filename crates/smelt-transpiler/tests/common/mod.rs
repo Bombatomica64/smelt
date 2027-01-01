@@ -357,12 +357,19 @@ impl BuildSlot {
     /// The target directory is set rather than inherited: an exported
     /// `CARGO_TARGET_DIR` would put every generated crate's binary at one path,
     /// where parallel tests overwrite each other's program.
+    ///
+    /// Cargo starts in the crate's folder unless `command` names another: it
+    /// reads the crate's `.cargo/config.toml` (AVX2) from there, and from
+    /// `--manifest-path` it would not.
     pub(crate) fn apply(&mut self, command: &mut Command, manifest: &Path) {
         self.cargo = Some(BuildCargo {
             program: command.get_program().to_owned(),
             current_dir: command.get_current_dir().map(Path::to_owned),
         });
         let crate_dir = manifest.parent().unwrap_or_else(|| Path::new("."));
+        if command.get_current_dir().is_none() {
+            command.current_dir(crate_dir);
+        }
         // Incremental state is useless for a crate built once.
         command
             .env("CARGO_BUILD_BUILD_DIR", &self.dir)

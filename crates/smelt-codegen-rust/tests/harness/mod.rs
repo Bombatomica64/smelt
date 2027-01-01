@@ -219,6 +219,12 @@ fn package_name(manifest: &str) -> Option<String> {
     })
 }
 
+/// Arguments for Cargo that silence the warnings of generated code. They join
+/// the flags of the crate's own `.cargo/config.toml` (AVX2), which Cargo reads
+/// when it starts in the crate's folder; `RUSTFLAGS` would replace those.
+pub(crate) const NO_WARNINGS: [&str; 2] =
+    ["--config", "target.'cfg(all())'.rustflags=['-Awarnings']"];
+
 /// The generated crate's `cargo test` command, unrun.
 fn cargo_test(crate_dir: &Path, target_dir: &Path) -> Command {
     let mut command = Command::new(env!("CARGO"));
@@ -228,8 +234,9 @@ fn cargo_test(crate_dir: &Path, target_dir: &Path) -> Command {
         .arg("--manifest-path")
         .arg(crate_dir.join("Cargo.toml"))
         .env("CARGO_TARGET_DIR", target_dir)
-        .env("RUSTC", nested_rustc())
-        .env("RUSTFLAGS", "-Awarnings");
+        .args(NO_WARNINGS)
+        .current_dir(crate_dir)
+        .env("RUSTC", nested_rustc());
     command
 }
 
