@@ -183,7 +183,7 @@ pub struct SmeltAbortSignal {
 
 #[allow(dead_code)]
 impl SmeltAbortSignal {
-    fn of(record: SmeltObject) -> Self { Self { value: SmeltUnknown::Object(record) } }
+    const fn of(record: SmeltObject) -> Self { Self { value: SmeltUnknown::Object(record) } }
     fn record(&self) -> Option<SmeltObject> { match &self.value { SmeltUnknown::Object(object) => smelt_abort_signal_object(object), _ => None } }
     fn call(&self, method: &str, args: Vec<SmeltUnknown>) -> SmeltUnknown { smelt_call_erased(self.property(method), args, method) }
     /// `AbortSignal.abort(reason)`.
