@@ -3078,8 +3078,9 @@ impl ModuleBuilder<'_> {
         // The items of a tuple are compared where they are, unless only the running
         // program knows how: one of a type parameter, or an item of type `Any`.
         let (tuple_ty, wanted_ty) = (Self::expr_ty(body, text), Self::expr_ty(body, wanted));
+        let has_param = [tuple_ty, wanted_ty].into_iter().any(|ty| self.ctx.krate.types.holds(ty, |kind| kind.param().is_some()));
         let is_among = matches!(self.ctx.krate.types.get(tuple_ty), Some(Type::Tuple(items))
-            if items.contains(&wanted_ty) || !self.is_python_value(wanted_ty) && !self.holds_type_param(tuple_ty) && !self.holds_type_param(wanted_ty));
+            if items.contains(&wanted_ty) || !self.is_python_value(wanted_ty) && !has_param);
         let listed = if is_among { text } else { self.listed_tuple(text, body) };
         let searched_ty = Self::expr_ty(body, listed);
         let sought = match self.ctx.krate.types.get(searched_ty) {
