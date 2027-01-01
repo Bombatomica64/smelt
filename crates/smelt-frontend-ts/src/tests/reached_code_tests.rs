@@ -57,10 +57,14 @@ fn what_is_named_is_kept() -> Result<(), String> {
 fn what_runs_with_the_module_is_kept() -> Result<(), String> {
     let [own, deep] = left_of(
         "import 'pkg';",
-        "import './deep.js'; const quiet = { a: 1 }; export const pure = /* @__PURE__ */ made(); function made() {}",
+        "import './deep.js'; const quiet = { a: 1 }; export const marked = /* @__PURE__ */ made(); function made() {}",
         "const list = []; function note(x) { list.push(x); } note(1); globalThis.seen = true; class Plain {} Array.prototype.own = 1;",
     )?;
-    ensure!(!own.contains("quiet") && !own.contains("made"), "{own}");
+    ensure!(!own.contains("quiet"), "{own}");
+    ensure!(
+        own.contains("marked") && own.contains("function made"),
+        "{own}"
+    );
     for kept in [
         "list = []",
         "function note",

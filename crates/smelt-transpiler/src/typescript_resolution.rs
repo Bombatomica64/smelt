@@ -14,6 +14,8 @@ use std::path::{Path, PathBuf};
 use oxc_resolver::{ResolveOptions, ResolverGeneric, TsconfigDiscovery};
 use smelt_ts_model::AskedBy;
 
+use crate::manifest::{ManifestImport, ManifestSource};
+use crate::published_javascript::Declarations;
 use crate::sound_overlay::SoundOverlay;
 use crate::source_files::{RESOLVER_EXTENSIONS, SourceLang};
 
@@ -34,6 +36,8 @@ struct Conditional {
     runtime: Resolvers,
     /// What the type checker reads.
     types: Resolvers,
+    /// The declaration files of it: the `types` of a package, or the file beside its code.
+    declarations: ResolverGeneric<SoundOverlay>,
 }
 
 /// The resolvers for one set of conditions.
@@ -96,8 +100,33 @@ impl Conditional {
         Self {
             runtime: Resolvers::new(overlay, conditions(&[])),
             types: Resolvers::new(overlay, conditions(&["types"])),
+            declarations: declaration_resolver(overlay, conditions(&["types"])),
         }
     }
+}
+
+/// The resolver of declaration files over `overlay` under `conditions`: where `package.json`
+/// names no types, and for a module inside a package, they have the name of the code.
+fn declaration_resolver(
+    overlay: &SoundOverlay,
+    conditions: Vec<String>,
+) -> ResolverGeneric<SoundOverlay> {
+    let declared = |extensions: &[&str]| extensions.iter().copied().map(str::to_owned).collect();
+    let alias = |written: &str, files: &[&str]| (written.to_owned(), declared(files));
+    ResolverGeneric::new_with_file_system(
+        overlay.clone(),
+        ResolveOptions {
+            condition_names: conditions,
+            main_fields: declared(&["types", "typings", "main"]),
+            extensions: declared(&[".d.ts", ".d.mts", ".d.cts"]),
+            extension_alias: vec![
+                alias(".js", &[".d.ts"]),
+                alias(".mjs", &[".d.mts", ".d.ts"]),
+                alias(".cjs", &[".d.cts", ".d.ts"]),
+            ],
+            ..ResolveOptions::default()
+        },
+    )
 }
 
 impl TypeScriptResolver {
@@ -144,14 +173,9 @@ impl TypeScriptResolver {
             AskedBy::Import => &self.imports,
             AskedBy::Require => &self.requires,
         };
-        // A package's declarations name its modules as its author's sources were
-        // called (`./types.ts`). What is there is their output.
         if crate::published_javascript::is_installed(importer)
-            && module.starts_with('.')
-            && let Some((stem, output)) = NODE_NEXT_INPUT_EXTENSIONS
-                .iter()
-                .find_map(|(output, inputs)| Some((module.strip_suffix(inputs.first()?)?, output)))
-            && let Some(path) = self.resolve(importer, &format!("{stem}{output}"), by)
+            && let Some(output) = output_specifier(module)
+            && let Some(path) = self.resolve(importer, &output, by)
         {
             return Some(path);
         }
@@ -201,6 +225,64 @@ impl TypeScriptResolver {
             .and_then(|candidate| self.overlay.canonical_path(&candidate).ok())
     }
 
+    /// The declaration file that `import` of the published module `importer` names by a path:
+    /// where `importer` has its own types, a module can be all types and have no code.
+    pub(crate) fn declared_module(
+        &self,
+        importer: &ManifestSource,
+        import: &ManifestImport,
+    ) -> Option<PathBuf> {
+        let declared = importer.published.as_ref()?;
+        let inside = import.module.starts_with('.');
+        inside.then(|| self.declaration_file(&declared.place, &import.module, import.by))?
+    }
+
+    /// The declaration file that `module` names in `importer`.
+    fn declaration_file(&self, importer: &Path, module: &str, by: AskedBy) -> Option<PathBuf> {
+        let resolver = match by {
+            AskedBy::Import => &self.imports.declarations,
+            AskedBy::Require => &self.requires.declarations,
+        };
+        let output = output_specifier(module);
+        let found = resolver.resolve_file(importer, output.as_deref().unwrap_or(module));
+        let path = found.ok()?.into_path_buf();
+        crate::stubs::is_declaration_path(&path.display().to_string()).then_some(path)
+    }
+
+    /// Where the types of the published file `target` are declared, which `import`
+    /// of `importer` names: where its package says, beside the file, or in the folder that holds the
+    /// types of `importer`; then in `@types`.
+    pub(crate) fn declarations(
+        &self,
+        importer: &ManifestSource,
+        import: &ManifestImport,
+        target: &Path,
+    ) -> Declarations {
+        let module = import.module.as_str();
+        let find = |from: &Path, specifier: &str| self.declaration_file(from, specifier, import.by);
+        let named = || {
+            self.declared_module(importer, import)
+                .or_else(|| find(&importer.canonical, module))
+        };
+        let apart = || {
+            let types = crate::manifest::types_package(module)?;
+            find(&importer.canonical, &types)
+        };
+        if let Some(file) = named().or_else(apart) {
+            return Declarations::in_file(file);
+        }
+        let folder = importer
+            .published
+            .as_ref()
+            .and_then(|own| own.place.parent());
+        if module.starts_with('.')
+            && let Some(types) = folder
+        {
+            return Declarations::missing(&types.join(module));
+        }
+        Declarations::missing(target)
+    }
+
     /// Whether the file at `path` is one Smelt reads: a source of a language it
     /// has, or JSON data ([`crate::json_modules`]).
     fn is_source(&self, path: &Path) -> bool {
@@ -241,6 +323,15 @@ const NODE_NEXT_INPUT_EXTENSIONS: &[(&str, &[&str])] = &[
     ("mjs", &["mts", "d.mts"]),
     ("cjs", &["cts", "d.cts"]),
 ];
+
+/// What the path `module` in a package's declarations names: they call its modules as its
+/// author's sources were called (`./types.ts`), and what is there is their output.
+fn output_specifier(module: &str) -> Option<String> {
+    let (stem, output) = NODE_NEXT_INPUT_EXTENSIONS
+        .iter()
+        .find_map(|(output, inputs)| Some((module.strip_suffix(inputs.first()?)?, output)))?;
+    module.starts_with('.').then(|| format!("{stem}{output}"))
+}
 
 /// Return the TypeScript input extensions a specifier extension can resolve to.
 fn node_next_input_extensions(extension: &str) -> &'static [&'static str] {

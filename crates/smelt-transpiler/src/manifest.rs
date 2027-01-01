@@ -15,6 +15,7 @@ use smelt_ts_model::AskedBy;
 
 use crate::absent_modules::absent_module;
 use crate::{
+    published_javascript::{Declarations, Published},
     sound::SoundSettings,
     sound_overlay::{SoundOverlay, TypedVersionOrigin},
     source_files::{SourceLang, exclusion_base, path_matches_glob},
@@ -106,10 +107,10 @@ pub(crate) struct ManifestSource {
     /// of. A frontend rejection of such a source is reported as the typed
     /// version's error rather than as a project source's.
     pub(crate) typed_version: Option<Arc<TypedVersionOrigin>>,
-    /// Whether this is a package's published JavaScript, read as the module its
-    /// declarations describe (`smelt_frontend_ts::published_module_text`). What
+    /// For a package's published JavaScript, where its types are declared: it is read as
+    /// the module they describe (`smelt_frontend_ts::published_module_text`). What
     /// the checker says of the inside of one is not the program's to fix.
-    pub(crate) published: bool,
+    pub(crate) published: Option<Declarations>,
 }
 
 impl ManifestSource {
@@ -227,16 +228,17 @@ pub(crate) fn read_manifest_source(
 fn read_collected_source(
     path: PathBuf,
     overlay: &SoundOverlay,
+    declared: Option<Declarations>,
 ) -> Result<ManifestSource, Box<dyn std::error::Error>> {
     let Some((source, origin)) = overlay.laid(&path) else {
         if crate::json_modules::is_json(&path) {
             let source = crate::json_modules::module_text(&fs::read_to_string(&path)?);
             return scanned_source(path, source, SourceLang::TypeScript, None);
         }
-        if crate::published_javascript::is_published(&path) {
-            let source = crate::published_javascript::module_text(&path)?;
+        if let Some(declarations) = declared {
+            let source = declarations.module_text(&path)?;
             let mut module = scanned_source(path, source, SourceLang::TypeScript, None)?;
-            module.published = true;
+            module.published = Some(declarations);
             return Ok(module);
         }
         return read_manifest_source(path);
@@ -283,7 +285,7 @@ fn scanned_source(
         excluded_imports: Vec::new(),
         unresolved_packages: Vec::new(),
         typed_version,
-        published: false,
+        published: None,
     })
 }
 
@@ -336,6 +338,7 @@ pub(crate) fn dependency_closure(
         collector.collect_source(root)?;
     }
     crate::published_javascript::keep_reached(&mut collector.sources);
+    crate::published_javascript::report_undeclared(&collector.sources);
     if let Some((root, config)) = configured
         && let Some(source) = collector
             .sources
@@ -445,6 +448,8 @@ struct DependencyCollector {
     exclusion_base: PathBuf,
     /// `[packages.<name>]` source trees, consulted before workspace packages.
     packages: Vec<crate::package_sources::ResolvedPackage>,
+    /// The published JavaScript found so far.
+    published: Published,
 }
 
 impl DependencyCollector {
@@ -468,6 +473,7 @@ impl DependencyCollector {
             excludes,
             exclusion_base: exclusion_base(manifest_dir),
             packages,
+            published: Published::default(),
         }
     }
 
@@ -506,7 +512,8 @@ impl DependencyCollector {
         if let Some(read) = self.excluded.get(path) {
             return read.clone();
         }
-        let module = read_collected_source(path.to_path_buf(), &self.overlay)
+        let declared = self.published.declarations(path);
+        let module = read_collected_source(path.to_path_buf(), &self.overlay, declared)
             .ok()
             .filter(|module| module.lang.is_typescript())
             .map(|mut module| {
@@ -610,7 +617,8 @@ impl DependencyCollector {
             if self.seen.contains(&path) {
                 continue;
             }
-            let dep = read_collected_source(path, &self.overlay)?;
+            let declared = self.published.declarations(&path);
+            let dep = read_collected_source(path, &self.overlay, declared)?;
             self.collect_source(dep)?;
         }
         Ok(())
@@ -654,10 +662,17 @@ impl DependencyCollector {
             self.ts_resolver
                 .resolve(&importer.canonical, &import.module, import.by)
         else {
+            if let Some(file) = self.ts_resolver.declared_module(importer, import) {
+                return Ok(vec![self.published.note_types(file)]);
+            }
             return self.resolve_workspace_package_import(&importer.path, import);
         };
         let source_candidate = stub_source(&candidate);
         let canonical_candidate = self.overlay.canonical_path(&source_candidate)?;
+        self.published.note(&canonical_candidate, || {
+            self.ts_resolver
+                .declarations(importer, import, &canonical_candidate)
+        });
         if let Some(mut targets) =
             self.resolve_barrel_import_targets(&source_candidate, &canonical_candidate, import)
         {
@@ -967,6 +982,15 @@ fn is_missing_package(importer: &ManifestSource, specifier: &str) -> bool {
         && !is_installed_package(&importer.path, specifier)
 }
 
+/// What of the `@types` scope declares the module `specifier`, which names a package or a
+/// path in it: `@types/scope__pkg/sub` for `@scope/pkg/sub`.
+pub(crate) fn types_package(specifier: &str) -> Option<String> {
+    let package = crate::sound::bare_package_name(specifier);
+    let inside = specifier.strip_prefix(&package)?;
+    let name = package.trim_start_matches('@').replacen('/', "__", 1);
+    is_bare_package_specifier(specifier).then(|| format!("@types/{name}{inside}"))
+}
+
 /// Whether the package `specifier` names is installed where `importer`
 /// resolves packages, itself or as its `@types/` declarations: the type
 /// checker then reads its types from disk, whatever Smelt's resolution made
@@ -974,12 +998,9 @@ fn is_missing_package(importer: &ManifestSource, specifier: &str) -> bool {
 fn is_installed_package(importer: &Path, specifier: &str) -> bool {
     let name = crate::sound::bare_package_name(specifier);
     let from = importer.parent().unwrap_or(importer);
-    let types_name = format!(
-        "@types/{}",
-        name.trim_start_matches('@').replacen('/', "__", 1)
-    );
     crate::sound::installed_package_dir(from, &name).is_some()
-        || crate::sound::installed_package_dir(from, &types_name).is_some()
+        || types_package(&name)
+            .is_some_and(|types| crate::sound::installed_package_dir(from, &types).is_some())
 }
 
 #[cfg(test)]

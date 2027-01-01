@@ -365,7 +365,7 @@ impl<'a> GlobalContext<'a> for Globals<'_, 'a> {
 
 impl<'a> MayHaveSideEffectsContext<'a> for Globals<'_, 'a> {
     fn annotations(&self) -> bool {
-        true
+        false
     }
 
     fn manual_pure_functions(&self, _callee: &Expression<'_>) -> bool {

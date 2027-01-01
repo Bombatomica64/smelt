@@ -73,3 +73,37 @@ fn published_claims() -> TestResult {
     }
     Ok(())
 }
+
+/// Rule: the types of a published file are looked for where TypeScript looks: what
+/// `types` or a condition of `exports` names, the same path below that folder for a file
+/// inside the package, then `@types`. A package with none is compiled untyped.
+///
+/// Behaviour, against Node: each of them, and a call marked `@__PURE__` that does
+/// something, which runs.
+///
+/// Type preservation, on the same source: what each kind declares is what its functions
+/// are generated with.
+#[test]
+fn published_declarations() -> TestResult {
+    let project = installed_project("published_declarations", &[], ("node_modules", "modules"))?;
+    agrees_with_node(project.path(), "published_declarations", &[])?;
+    let program = generated(project.path())?;
+    for typed in [
+        "fn scaled(box_: &Box_, by: f64) -> Box_",
+        "fn twice(n: f64) -> f64",
+        "fn label(item: &Named",
+        "fn half(n: f64) -> f64",
+        "fn shout(text: &JsString) -> JsString",
+        "fn plain(text: JsString) -> JsString",
+        "let mut words: SmeltList<JsString>",
+        "fn pair(a: JsString) -> JsString",
+        "fn join(list: &SmeltList<JsString>) -> JsString",
+        "fn echo<Any0: ",
+    ] {
+        ensure(
+            program.contains(typed),
+            format!("the packages have no `{typed}`:\n{program}"),
+        )?;
+    }
+    Ok(())
+}

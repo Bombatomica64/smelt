@@ -617,3 +617,23 @@ fn rejected_typed_version_stops_the_build_naming_it() -> TestResult {
         format!("expected the typed-version error:\n{}", allowed.stderr),
     )
 }
+
+/// Rule: a package whose types are declared nowhere still works, and the build says
+/// which of its files have none.
+///
+/// Behavioral: the program prints what Node prints.
+#[test]
+fn a_package_without_declarations_is_named() -> TestResult {
+    let project = TempProject::new()?;
+    let root = project.path();
+    geom_project(root, "", PROJECT_PACKAGE_JSON)?;
+    fs::remove_file(root.join("node_modules/geom/index.d.ts"))?;
+    let run = build(root, &["--allow-type-errors"])?;
+    ensure(run.success, format!("build failed:\n{}", run.stderr))?;
+    ensure_eq(
+        &sound_lines(&run.stderr),
+        &vec!["note: \"geom\" declares no types for index.js: what it gives there is any"],
+        "the note",
+    )?;
+    ensure_generated_program_matches_node(root)
+}

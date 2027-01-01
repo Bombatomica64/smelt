@@ -77,7 +77,7 @@ pub(crate) fn untyped_published_places(
 ) -> Vec<(String, (u32, u32))> {
     let published = sources
         .iter()
-        .filter(|source| source.published)
+        .filter(|source| source.published.is_some())
         .map(|source| (checker_location(source).display().to_string(), *source))
         .collect::<Vec<_>>();
     let absent = facts
@@ -135,7 +135,7 @@ fn checker_diagnostic(
         return None;
     }
     // A package's code is what runs, whatever its declarations claim of it.
-    if found.is_some_and(|source| source.published) {
+    if found.is_some_and(|source| source.published.is_some()) {
         return None;
     }
     // An implicit `any` on a parameter of a callback an untyped import's call
