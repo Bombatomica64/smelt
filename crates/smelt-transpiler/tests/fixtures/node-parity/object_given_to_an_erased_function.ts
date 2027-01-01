@@ -126,3 +126,34 @@ try {
 } catch (error) {
   console.log(error instanceof TypeError);
 }
+
+// So is a list in a list, and one whose items may be missing.
+function nest<T, U>(rows: Box<T>[][], some: (Cell<T> | undefined)[], items: T[], into: U[]): void {
+  crosses(items[9], into);
+  rows[0].push({ value: items[0] });
+  rows.push([]);
+  some.push(new Cell(items[0]), undefined);
+  const first = some[0];
+  if (first) first.value = items[0];
+}
+const row = [box];
+const rows = [row];
+const some: (Cell<string> | undefined)[] = [words, undefined];
+nest(rows, some, ["r"], [1]);
+console.log(rows.length, rows[0] === row, row.length, row[1].value, row[0] === box);
+console.log(some.length, some[0] === words, words.value, some[2]?.value, some[3]);
+
+// An object that nobody writes to, and a list of them.
+class Pair<K, V> {
+  constructor(public key: K, public value?: V) {}
+  text(): string {
+    return `${this.key}=${this.value}`;
+  }
+}
+function pair<T, U>(pairs: Pair<string, T>[], items: T[], into: U[]): string {
+  crosses(items[9], into);
+  pairs.push(new Pair("n", items[0]));
+  return pairs.map((held) => held.text()).join();
+}
+const pairs = [new Pair("a", 1), new Pair<string, number>("b")];
+console.log(pair(pairs, [5], ["x"]), pairs.length, pairs[2].value! + 1, pairs[1].value);

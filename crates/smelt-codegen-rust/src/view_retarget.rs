@@ -125,6 +125,14 @@ pub(crate) fn classes_seen_whole(mir: &Mir, records: &HashSet<Symbol>) -> HashSe
     classes
 }
 
+/// Whether each property of `record` whose type names a type parameter is a value of that
+/// parameter: no container of them would be copied with it.
+pub(crate) fn holds_bare_parameters(mir: &Mir, record: Symbol) -> bool {
+    crate::classify::record_fields(mir, record)
+        .iter()
+        .all(|field| !matches!(access(mir, field.ty), Access::Handed))
+}
+
 /// Whether each property a wrapper of `record` is handed the conversions of has a type at
 /// other type arguments. A union over one of its parameters does not: with that arm
 /// replaced it would be another enum, which no phase planned

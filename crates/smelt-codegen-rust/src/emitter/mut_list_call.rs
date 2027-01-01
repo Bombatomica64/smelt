@@ -259,22 +259,27 @@ impl FunctionEmitter<'_> {
             || self.sees_class_whole(held, seen)
     }
 
-    /// Whether a list item of type `held`, a record or an object of a generic class, is
-    /// that very one at the type `wanted`, its own at other type arguments, and back.
+    /// Whether a list item of type `held` is that very one at the type `wanted`, and back:
+    /// a record or an object of a generic class at other type arguments, an optional one,
+    /// or a list of such.
     pub(super) fn is_same_object(&self, held: TypeId, wanted: TypeId) -> bool {
-        crate::list_links::is_one_record(self.mir, held, wanted)
-            && (self.sees_in_place(held, wanted) || self.sees_class_whole(held, wanted))
+        crate::list_links::one_record_at_two(self.mir, held, wanted).is_some_and(|(own, seen)| {
+            self.sees_in_place(own, seen) || self.sees_class_whole(own, seen)
+        })
     }
 
     /// Whether an object of class type `source` is that object at the type `target`, the
-    /// class at other type arguments, and all it holds is.
+    /// class at other type arguments, and all it holds is. An object that nobody writes to
+    /// is a plain value, and is that value with its fields converted.
     fn sees_class_whole(&self, source: TypeId, target: TypeId) -> bool {
         matches!(
             (self.mir.types.get(source), self.mir.types.get(target)),
             (Some(Type::Class { name: from, .. }), Some(Type::Class { name: to, .. }))
                 if from == to
-                    && self.context.is_widened_class(*to)
                     && self.context.structural_views().sees_class_whole(*to)
+                    && (self.context.is_widened_class(*to)
+                        || !self.context.is_reference_class(*to)
+                            && crate::view_retarget::holds_bare_parameters(self.mir, *to))
         )
     }
 

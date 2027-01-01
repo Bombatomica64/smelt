@@ -8,3 +8,6 @@ word x true true x
 2 q q true q
 true true
 true
+2 true 2 r true
+4 true r r undefined
+a=1,b=undefined,n=5 3 6 undefined

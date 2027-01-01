@@ -146,14 +146,23 @@ pub(crate) fn shares_elements(mir: &Mir, source: TypeId, target: TypeId) -> bool
     }
 }
 
-/// Whether the two types are one generic record or class at two lists of type arguments.
-pub(crate) fn is_one_record(mir: &Mir, source: TypeId, target: TypeId) -> bool {
-    source != target
-        && matches!(
-            (mir.types.get(source), mir.types.get(target)),
-            (Some(Type::Class { name: from, .. }), Some(Type::Class { name: to, .. }))
-                if from == to
-        )
+/// One generic record or class at two lists of type arguments, where `source` and `target`
+/// are that, or optionals or lists of it.
+pub(crate) fn one_record_at_two(
+    mir: &Mir,
+    source: TypeId,
+    target: TypeId,
+) -> Option<(TypeId, TypeId)> {
+    match (mir.types.get(source)?, mir.types.get(target)?) {
+        (Type::Class { name: from, .. }, Type::Class { name: to, .. }) => {
+            (from == to && source != target).then_some((source, target))
+        }
+        (Type::List(from), Type::List(to)) => one_record_at_two(mir, *from, *to),
+        (Type::Optional(from, held), Type::Optional(to, wanted)) if held == wanted => {
+            one_record_at_two(mir, *from, *to)
+        }
+        _ => None,
+    }
 }
 
 /// Whether the program hands a list of records to a slot of the same records at other type
@@ -178,13 +187,15 @@ pub(crate) fn program_retargets_lists(
         else {
             return;
         };
-        let Some(Type::Class { name, .. }) = mir.types.get(*to) else {
+        let Some((_, seen)) = one_record_at_two(mir, *from, *to) else {
+            return;
+        };
+        let Some(Type::Class { name, .. }) = mir.types.get(seen) else {
             return;
         };
         // A slot over a type parameter is at other arguments only where it is erased.
-        found |= is_one_record(mir, *from, *to)
-            && (views.retargets(*name) || views.sees_class_whole(*name))
-            && (crossed.contains(name) || !holds_type_parameter(mir, *to));
+        found |= (views.retargets(*name) || views.sees_class_whole(*name))
+            && (crossed.contains(name) || !holds_type_parameter(mir, seen));
     });
     found
 }
