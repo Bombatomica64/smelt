@@ -540,6 +540,7 @@ fn need_of_flag(name: &str) -> Option<Need> {
         "body_host_method" => Need::BodyHostMethod,
         "form_data" => Need::FormData,
         "blob" => Need::Blob,
+        "listed_host" => Need::ListedHost,
         "url_search_params" => Need::UrlSearchParams,
         "url" => Need::Url,
         "url_throwing" => Need::UrlThrowing,

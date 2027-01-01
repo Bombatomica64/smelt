@@ -61,7 +61,7 @@ const copy = new Headers(source);
 "#,
     );
     assert!(
-        copied.contains("entries_sorted()"),
+        copied.contains(".copied()"),
         "a `Headers` initializer copies the source pairs:\n{copied}"
     );
 }
@@ -95,7 +95,7 @@ console.log(contentTypeOf(pairs));
         "each union arm must get its own conversion:\n{source}"
     );
     assert!(
-        source.contains("smelt_headers_init.entries_sorted()"),
+        source.contains("smelt_headers_init.copied()"),
         "the `Headers` arm must copy the source pairs:\n{source}"
     );
     assert!(

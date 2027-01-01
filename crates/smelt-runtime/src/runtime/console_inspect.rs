@@ -801,8 +801,6 @@ impl SmeltInspect for SmeltDate {
 
 /// A blob prints as Node prints it, `Blob { size: 3, type: '' }`, and a file with
 /// its `name` and `lastModified`.
-//~ Node inspects the listed properties on their own, with one level less and from
-//~ the first column, and puts the class name before the text.
 impl SmeltInspect for SmeltBlob {
     fn smelt_inspect(&self, ctx: &mut SmeltInspectContext, depth: usize) -> String {
         let class = if self.is_file() { "File" } else { "Blob" };
@@ -816,10 +814,148 @@ impl SmeltInspect for SmeltBlob {
         let (size, kind, name, modified) = (self.size(), self.blob_type(), self.file_name(), self.last_modified());
         let mut entries: Vec<(&str, &dyn SmeltInspect)> = vec![("size", &size), ("type", &kind)];
         if self.is_file() { entries.push(("name", &name)); entries.push(("lastModified", &modified)); }
-        let (indentation, current) = (::std::mem::take(&mut ctx.indentation), ctx.current_depth);
-        let listed = smelt_inspect_object(ctx, 0, None, "", &entries);
-        (ctx.indentation, ctx.current_depth) = (indentation, current);
-        format!("{class} {}", listed.replace('\n', &format!("\n{}", " ".repeat(indentation))))
+        smelt_inspect_listed(ctx, class, "", &entries)
+    }
+}
+// @smelt:item-end
+
+// @smelt:item smelt_inspect_listed when listed_host
+
+/// A host object of class `class` that lists `entries` for the console.
+//~ `holder` names the object that holds them where Node measures a line with its
+//~ name and then leaves the name out.
+//~ Node inspects the listed properties on their own, from the first column and at
+//~ the depth of the whole, and puts the class name before the text.
+fn smelt_inspect_listed(ctx: &mut SmeltInspectContext, class: &str, holder: &str, entries: &[(&str, &dyn SmeltInspect)]) -> String {
+// @smelt:if inspect_styles
+    match ctx.style {
+        SmeltInspectStyle::Json => return "{}".to_owned(),
+        SmeltInspectStyle::Number => return "NaN".to_owned(),
+        SmeltInspectStyle::Text => return format!("[object {class}]"),
+        SmeltInspectStyle::Console | SmeltInspectStyle::Shallow | SmeltInspectStyle::Hidden => {}
+    }
+// @smelt:end
+    let (indentation, current) = (::std::mem::take(&mut ctx.indentation), ctx.current_depth);
+    let listed = smelt_inspect_object(ctx, 0, None, holder, entries);
+    (ctx.indentation, ctx.current_depth) = (indentation, current);
+    format!("{class} {}", listed[holder.len()..].trim_start().replace('\n', &format!("\n{}", " ".repeat(indentation))))
+}
+// @smelt:item-end
+
+// @smelt:item impl_SmeltInspect_for_SmeltHeaders when headers
+
+/// `Headers { 'X-Id': '1, 2' }`, each name as it was written.
+impl SmeltInspect for SmeltHeaders {
+    fn smelt_inspect(&self, ctx: &mut SmeltInspectContext, _depth: usize) -> String {
+        let listed = self.entries_as_written();
+        let entries = listed.iter().map(|(name, value)| (name.as_str(), value as &dyn SmeltInspect)).collect::<Vec<_>>();
+        smelt_inspect_listed(ctx, "Headers", "", &entries)
+    }
+}
+// @smelt:item-end
+
+// @smelt:item impl_SmeltInspect_for_SmeltUrlSearchParams when url_search_params
+
+/// `URLSearchParams { 'a' => '1' }`, one pair a line where the line is long.
+impl SmeltInspect for SmeltUrlSearchParams {
+    fn smelt_inspect(&self, ctx: &mut SmeltInspectContext, depth: usize) -> String {
+// @smelt:if inspect_styles
+        match ctx.style {
+            SmeltInspectStyle::Json => return "{}".to_owned(),
+            SmeltInspectStyle::Number => return "NaN".to_owned(),
+            SmeltInspectStyle::Text | SmeltInspectStyle::Shallow => return self.to_text(),
+            SmeltInspectStyle::Console | SmeltInspectStyle::Hidden => {}
+        }
+        if depth > ctx.deepest() { return "[Object]".to_owned(); }
+// @smelt:else
+//=         if depth > 2 { return "[Object]".to_owned(); }
+// @smelt:end
+        let indentation = ::std::mem::take(&mut ctx.indentation);
+        let pairs = self.entries_in_order().iter().map(|(name, value)| format!("{} => {}", name.smelt_inspect(ctx, 0), value.smelt_inspect(ctx, 0))).collect::<Vec<_>>();
+        ctx.indentation = indentation;
+        if pairs.is_empty() { return "URLSearchParams {}".to_owned(); }
+        let line = pairs.join(", ");
+        if smelt_inspect_len(&line) > 80 { return format!("URLSearchParams {{\n  {} }}", pairs.join(",\n  ")).replace('\n', &format!("\n{}", " ".repeat(indentation))); }
+        format!("URLSearchParams {{ {line} }}")
+    }
+}
+// @smelt:item-end
+
+// @smelt:item impl_SmeltInspect_for_SmeltFormData when form_data
+
+/// The entries of one name in a form.
+struct SmeltInspectFormField(Vec<SmeltFormDataValue>);
+
+impl SmeltInspect for SmeltFormDataValue {
+    fn smelt_inspect(&self, ctx: &mut SmeltInspectContext, depth: usize) -> String { match self { Self::Text(text) => text.smelt_inspect(ctx, depth), Self::File(file) => file.smelt_inspect(ctx, depth) } }
+}
+
+impl SmeltInspect for SmeltInspectFormField {
+    fn smelt_inspect(&self, ctx: &mut SmeltInspectContext, depth: usize) -> String {
+        if let [only] = &*self.0 { return only.smelt_inspect(ctx, depth); }
+        smelt_inspect_array(ctx, depth, None, &self.0.iter().map(|value| value as &dyn SmeltInspect).collect::<Vec<_>>())
+    }
+}
+
+/// `FormData { a: [ '1', '2' ], b: 'x' }`: the values of each name together.
+impl SmeltInspect for SmeltFormData {
+    fn smelt_inspect(&self, ctx: &mut SmeltInspectContext, _depth: usize) -> String {
+        let mut fields: Vec<(String, SmeltInspectFormField)> = Vec::new();
+        for (name, value) in self.entries_in_order() {
+            match fields.iter_mut().find(|(known, _)| *known == name) {
+                //~ Node takes an empty text alone for no value yet.
+                Some((_, field)) if matches!(&*field.0, [SmeltFormDataValue::Text(text)] if text.is_empty()) => field.0 = vec![value],
+                Some((_, field)) => field.0.push(value),
+                None => fields.push((name, SmeltInspectFormField(vec![value]))),
+            }
+        }
+        //~ The names are an object's keys, whose indices come first.
+        fields.sort_by_key(|(name, _)| name.parse::<u32>().ok().filter(|index| *index < u32::MAX && index.to_string() == *name).map_or((true, 0), |index| (false, index)));
+        smelt_inspect_listed(ctx, "FormData", "[Object: null prototype]", &fields.iter().map(|(name, field)| (name.as_str(), field as &dyn SmeltInspect)).collect::<Vec<_>>())
+    }
+}
+// @smelt:item-end
+
+// @smelt:item impl_SmeltInspect_for_SmeltBody when body
+
+impl SmeltInspect for SmeltBody {
+    fn smelt_inspect(&self, ctx: &mut SmeltInspectContext, _depth: usize) -> String {
+        if self.is_empty() { return "null".to_owned(); }
+        let state = if self.locked() { "closed" } else { "readable" }.to_owned();
+        smelt_inspect_listed(ctx, "ReadableStream", "", &[("locked", &self.locked()), ("state", &state), ("supportsBYOB", &true)])
+    }
+}
+// @smelt:item-end
+
+// @smelt:item impl_SmeltInspect_for_SmeltResponse when response
+
+impl SmeltInspect for SmeltResponse {
+    fn smelt_inspect(&self, ctx: &mut SmeltInspectContext, _depth: usize) -> String {
+        smelt_inspect_listed(ctx, "Response", "", &[
+            ("status", &self.status()), ("statusText", &self.status_text()), ("headers", &self.headers()), ("body", &self.body()), ("bodyUsed", &self.body_used()),
+            ("ok", &self.ok()), ("redirected", &false), ("type", &"default".to_owned()), ("url", &String::new()),
+        ])
+    }
+}
+// @smelt:item-end
+
+// @smelt:item impl_SmeltInspect_for_SmeltRequest when request
+
+/// The `AbortSignal` of a request.
+struct SmeltInspectSignal(bool);
+
+impl SmeltInspect for SmeltInspectSignal {
+    #[allow(unused_variables)]
+    fn smelt_inspect(&self, ctx: &mut SmeltInspectContext, depth: usize) -> String { /*@if inspect_styles*/if depth > ctx.deepest() { return "[AbortSignal]".to_owned(); } /*@end*/format!("AbortSignal {{ aborted: {} }}", self.0) }
+}
+
+impl SmeltInspect for SmeltRequest {
+    fn smelt_inspect(&self, ctx: &mut SmeltInspectContext, _depth: usize) -> String {
+        smelt_inspect_listed(ctx, "Request", "", &[
+            ("method", &self.method()), ("url", &self.url()), ("headers", &self.headers()), ("destination", &String::new()), ("referrer", &self.referrer()),
+            ("referrerPolicy", &self.referrer_policy()), ("mode", &self.mode()), ("credentials", &self.credentials()), ("cache", &self.cache()), ("redirect", &self.redirect()),
+            ("integrity", &self.integrity()), ("keepalive", &self.keepalive()), ("isReloadNavigation", &false), ("isHistoryNavigation", &false), ("signal", &SmeltInspectSignal(self.is_aborted())),
+        ])
     }
 }
 // @smelt:item-end
@@ -964,6 +1100,24 @@ impl SmeltInspect for SmeltUnknown {
 // @smelt:end
 // @smelt:if blob
             Self::Object(object) if object.contains_key("__smelt_blob") => SmeltBlob::smelt_from_unknown(self.clone()).smelt_inspect(ctx, depth),
+// @smelt:end
+// @smelt:if headers
+            Self::Object(object) if object.contains_key("__smelt_headers") => SmeltHeaders::smelt_from_unknown(self.clone()).smelt_inspect(ctx, depth),
+// @smelt:end
+// @smelt:if url_search_params
+            Self::Object(object) if object.contains_key("__smelt_urlsearchparams") => SmeltUrlSearchParams::smelt_from_unknown(self.clone()).smelt_inspect(ctx, depth),
+// @smelt:end
+// @smelt:if form_data
+            Self::Object(object) if object.contains_key("__smelt_formdata") => SmeltFormData::smelt_from_unknown(self.clone()).smelt_inspect(ctx, depth),
+// @smelt:end
+// @smelt:if body
+            Self::Object(object) if matches!(object.get("__smelt_class"), Some(Self::String(class)) if class == "ReadableStream") => SmeltBody::smelt_from_unknown(self.clone()).smelt_inspect(ctx, depth),
+// @smelt:end
+// @smelt:if response
+            Self::Object(object) if object.contains_key("__smelt_response") => SmeltResponse::smelt_from_unknown(self.clone()).smelt_inspect(ctx, depth),
+// @smelt:end
+// @smelt:if request
+            Self::Object(object) if object.contains_key("__smelt_request") => SmeltRequest::smelt_from_unknown(self.clone()).smelt_inspect(ctx, depth),
 // @smelt:end
             Self::Object(object) => {
 // @smelt:if class_value

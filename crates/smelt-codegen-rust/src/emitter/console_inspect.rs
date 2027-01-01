@@ -30,8 +30,8 @@
 //! how it is drawn (`Cell<number | null>`, `emitter::absent_value`).
 //!
 //! The predicate rejects: functions, futures, generators, a function's own
-//! type parameters kept as Rust generics, host classes other than `Blob` and `File` (`Request`, `Error`, …) whose Node rendering
-//! is not a field listing, a class whose base chain leaves the program, and a
+//! type parameters kept as Rust generics, host classes the runtime has no
+//! inspector for (`listed_host_object` names those it has), a class whose base chain leaves the program, and a
 //! string-keyed `Record` stored in a `HashMap` (its iteration order is not
 //! JavaScript's insertion order, so no faithful rendering exists).
 //!
@@ -93,6 +93,27 @@ pub(super) const fn is_printed_scalar(ty: &Type) -> bool {
             | Type::PyStr
             | Type::None(_)
     )
+}
+
+/// The runtime type of a host class whose instances the console lists by their
+/// properties (`Headers { a: '1' }`).
+fn listed_host_object(class: smelt_stdlib::StdlibClass) -> Option<Need> {
+    use smelt_stdlib::ClassRuntime;
+    if class.is_blob_runtime_type() {
+        return Some(Need::Blob);
+    }
+    if class == smelt_stdlib::StdlibClass::ReadableStream {
+        return Some(Need::Body);
+    }
+    [
+        (ClassRuntime::Headers, Need::Headers),
+        (ClassRuntime::UrlSearchParams, Need::UrlSearchParams),
+        (ClassRuntime::FormData, Need::FormData),
+        (ClassRuntime::Response, Need::Response),
+        (ClassRuntime::Request, Need::Request),
+    ]
+    .into_iter()
+    .find_map(|(runtime, need)| (class.runtime() == runtime).then_some(need))
 }
 
 impl FunctionEmitter<'_> {
@@ -211,15 +232,15 @@ impl FunctionEmitter<'_> {
             {
                 needs_unknown && self.context.demand().has(Need::DepRegress)
             }
-            // A `Blob` or a `File`, one runtime type.
+            // A host object that Node draws by its properties.
             Some(Type::Class { name, .. })
-                if self
+                if let Some(need) = self
                     .symbol_name(*name)
                     .ok()
                     .and_then(smelt_stdlib::typescript_stdlib_class)
-                    .is_some_and(smelt_stdlib::StdlibClass::is_blob_runtime_type) =>
+                    .and_then(listed_host_object) =>
             {
-                self.context.demand().has(Need::Blob)
+                self.context.demand().has(need)
             }
             Some(Type::Class { .. })
                 if crate::bound_traits::constraint_is_date(self.mir, Some(ty)) =>
@@ -275,6 +296,10 @@ impl FunctionEmitter<'_> {
         records: &'scope HashMap<Symbol, InspectRecord>,
         judged: &mut Judged<'scope>,
     ) -> bool {
+        // The erased carrier is what a JavaScript union's enum is written against.
+        if !self.context.demand().has(Need::Unknown) {
+            return false;
+        }
         let Some(member_slice) = self.concrete_union_members(ty) else {
             return false;
         };
