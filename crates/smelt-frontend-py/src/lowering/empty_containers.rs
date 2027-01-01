@@ -304,14 +304,20 @@ impl ModuleBuilder<'_> {
         Some(self.intern_type(ty))
     }
 
-    /// Refuse an item of type `given` in a container of `slot`s that only has `None`s: one
-    /// that no store the program makes by a name or an attribute gives another type.
-    fn require_none(&self, given: TypeId, slot: TypeId, span: Span) -> Result<(), SmeltError> {
-        let is_none = |ty| matches!(self.ctx.krate.types.get(ty), Some(Type::None(_)));
-        if is_none(slot) && !is_none(given) && !self.is_python_value(given) {
-            return Err(SmeltError::unsupported(span, "a container of `None`s is given another value where its type is not known to change"));
+    /// Refuse an item of type `given` in a container of `slot`s that only has `None`s, or a
+    /// number, `bool` or `str` in one of `None`s and another type: one that no store the
+    /// program makes by a name or an attribute gives this type.
+    fn require_none(&mut self, given: TypeId, slot: TypeId, span: Span) -> Result<(), SmeltError> {
+        let types = &self.ctx.krate.types;
+        let fits = match types.get(slot) {
+            Some(Type::None(_)) => matches!(types.get(given), Some(Type::None(_) | Type::PyValue)),
+            Some(Type::Optional(..)) if matches!(types.get(given), Some(Type::Bool | Type::PyInt | Type::Float | Type::PyStr)) => self.is_value_of(given, slot),
+            _ => true,
+        };
+        if fits {
+            return Ok(());
         }
-        Ok(())
+        Err(SmeltError::unsupported(span, "a container of `None`s is given another value where its type is not known to change"))
     }
 
     /// The types of what each of `puts` stores in a dictionary, or in a list or set.

@@ -47,3 +47,10 @@ fn attributes_filled_anywhere() -> TestResult {
         "the stores of one class are counted for another",
     )
 }
+
+/// Behaviour, against `CPython`: what fits a container of several types, or of
+/// one and `None`, is stored under a key, an instance told apart by a test too.
+#[test]
+fn stores_beside_none() -> TestResult {
+    verified_program("stores_beside_none").map(drop)
+}
