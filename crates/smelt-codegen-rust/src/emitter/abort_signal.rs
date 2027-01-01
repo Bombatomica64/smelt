@@ -1,87 +1,69 @@
-//! Rust emission for the two `AbortSignal` statics.
-//!
-//! Both build the erased signal record the abort subsystem owns — a marker, the
-//! `aborted` flag, the `reason`, the listener list and the dependent-signal
-//! list — through `smelt_abort_signal_record`, so a signal from a static and a
-//! signal from `new AbortController().signal` are the same shape and the same
-//! runtime helpers act on both.
-//!
-//! The instance members are not here: they are read off the record and bound by
-//! `smelt_abort_method` (see `crate::lib`'s abort helpers), which is what lets
-//! `signal?.addEventListener('abort', ..)` — the spelling every
-//! `AbortSignal`-aware helper uses, because the signal arrives optional —
-//! resolve them through the ordinary optional-chained member read.
+//! Emission of the operations of `AbortController` and `AbortSignal`, over the
+//! runtime handles `SmeltAbortController` and `SmeltAbortSignal` (`abort.rs`).
+
+use smelt_hir::AbortOp;
 
 use super::*;
 use crate::rust::RustExpr;
 
 impl FunctionEmitter<'_> {
-    /// Emit one `AbortSignal` static call.
-    pub(super) fn abort_signal_op_expr(
+    /// One operation that does not throw, at `dest_ty`.
+    pub(super) fn abort_op_expr(
         &self,
-        op: smelt_hir::AbortSignalOp,
+        op: AbortOp,
         args: &[Operand],
         dest_ty: TypeId,
     ) -> Result<RustExpr, EmitError> {
-        let unknown_ty = self.type_id(Type::Unknown)?;
-        let call = match op {
-            // `AbortSignal.abort(reason?)` is already aborted, so its record is
-            // born with a reason. The argument goes through the same
-            // absent-means-default rule `controller.abort(reason?)` uses, and
-            // through the same helper, so the two spellings cannot disagree
-            // about what `abort()` with no argument means.
-            smelt_hir::AbortSignalOp::Abort => {
-                let reason = match args.first() {
-                    Some(reason) => format!(
-                        "smelt_abort_reason_argument(&[{}])",
-                        self.erase(reason)?.delimited()
-                    ),
-                    None => "smelt_abort_default_reason()".to_owned(),
-                };
-                RustExpr::atom(self.carrier_format(
-                    self.carrier()?,
-                    format_args!("SmeltUnknown::Object(smelt_abort_signal_record(Some({reason})))"),
-                ))
-            }
-            // `AbortSignal.timeout(ms)` answers a NOT-yet-aborted signal and
-            // schedules the abort. The scheduled callback holds a clone of the
-            // record, which is `Rc`-shared, so the abort it performs later is
-            // observed through the signal the caller is holding — and it fires
-            // with the spec's `TimeoutError`, which is the only thing
-            // distinguishing a timed-out signal from `AbortSignal.abort()`.
-            //
-            // It is armed as a real TIMER (`smelt_set_timeout`), the same queue
-            // `setTimeout` uses, and not as a promise task that sleeps. WHATWG
-            // says "start a timeout", and on Smelt's virtual clock the two are
-            // not interchangeable: the clock advances to the earliest TIMER
-            // deadline, so a sleeping task's own deadline does not hold time
-            // back. `AbortSignal.timeout(20)` racing a `setTimeout(.., 100)`
-            // let the 100 ms timer win — the wait it was meant to cancel ran to
-            // completion, and the signal only reported `aborted` afterwards.
-            // The handle is discarded because the source has no way to name it:
-            // `clearTimeout` cannot cancel a timeout signal.
-            smelt_hir::AbortSignalOp::Timeout => {
-                let Some(delay) = args.first() else {
-                    return Err(EmitError::new(
-                        "AbortSignal.timeout requires a delay in milliseconds",
-                    ));
-                };
-                let float_ty = self.type_id(Type::Float)?;
-                RustExpr::atom(self.carrier_format(
-                    self.carrier()?,
-                    format_args!(
-                        "{{ let smelt_signal = smelt_abort_signal_record(None); \
-                     let smelt_handle = smelt_signal.clone(); \
-                     let _ = {set_timeout}(::std::rc::Rc::new(::std::cell::RefCell::new(move || {{ \
-                     smelt_abort_signal_fire(&smelt_handle, smelt_abort_timeout_reason()); \
-                     Ok(()) }})), {delay} as f64); \
-                     SmeltUnknown::Object(smelt_signal) }}",
-                        set_timeout = smelt_stdlib::runtime_symbols::timers::SET_TIMEOUT,
-                        delay = self.value_at_type(delay, float_ty)?.as_cast_operand(),
-                    ),
-                ))
-            }
+        let call = self.abort_call(op, args)?;
+        let ty = if op == AbortOp::Dispatch {
+            self.type_id(Type::Bool)?
+        } else {
+            dest_ty
         };
-        self.rendered_at_type(&call, unknown_ty, dest_ty, &self.render_scope())
+        self.rendered_at_type(&call, ty, dest_ty, &self.render_scope())
+    }
+
+    /// The runtime call of `op`. The methods of an instance take it as their first
+    /// argument; that of [`AbortOp::Check`] answers a `Result`.
+    pub(super) fn abort_call(&self, op: AbortOp, args: &[Operand]) -> Result<RustExpr, EmitError> {
+        let given = |at: usize| {
+            args.get(at)
+                .ok_or_else(|| EmitError::new(format!("abort operation `{op}` lacks an operand")))
+        };
+        let erased = |at: usize| match args.get(at) {
+            Some(value) => Ok(self.erase(value)?.delimited().to_owned()),
+            None => Ok("SmeltUnknown::Undefined".to_owned()),
+        };
+        let built = |name: &str, argument: String| {
+            RustExpr::chain(format!("SmeltAbortSignal::{name}({argument})")).owned()
+        };
+        let method = |name: &str, arguments: String| {
+            let object = self.operand_expr(given(0)?)?.read_in_place();
+            Ok::<_, EmitError>(object.postfix(format!(".{name}({arguments})")))
+        };
+        let listener = |name: &str| {
+            let kind = self.value_at_type(given(1)?, self.type_id(Type::String)?)?;
+            method(
+                name,
+                format!("{}, {}", kind.looked_at().tight(), erased(2)?),
+            )
+        };
+        Ok(match op {
+            AbortOp::Controller => RustExpr::atom("SmeltAbortController::new()").owned(),
+            AbortOp::Aborted => built("aborted_with", erased(0)?),
+            AbortOp::Timeout => {
+                let ms = self.value_at_type(given(0)?, self.type_id(Type::Float)?)?;
+                built("timeout", ms.delimited().to_owned())
+            }
+            AbortOp::Any => {
+                let signals = self.operand_expr(given(0)?)?.cloned_value();
+                built("any", format!("{}.into_vec()", signals.tight()))
+            }
+            AbortOp::Fire => method("abort", erased(1)?)?,
+            AbortOp::Listen => listener("add_event_listener")?,
+            AbortOp::Unlisten => listener("remove_event_listener")?,
+            AbortOp::Dispatch => method("dispatch_event", erased(1)?)?,
+            AbortOp::Check => method("throw_if_aborted", String::new())?,
+        })
     }
 }

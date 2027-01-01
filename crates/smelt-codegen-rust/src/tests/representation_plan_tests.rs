@@ -3,9 +3,9 @@
 
 use super::*;
 use crate::crate_builder::{FreeFunctionHome, emit_root};
-use crate::emitter::plan::{PlannedContext, RepresentationPlan, references};
+use crate::emitter::plan::{PlannedContext, RepresentationPlan};
 use crate::startup::Startup;
-use crate::{CrateKind, SettledProgram, emit_source, measure_typedness};
+use crate::{SettledProgram, emit_source, measure_typedness};
 
 /// See [`a_program_that_needs_the_carrier_is_emitted_once`].
 const NEEDS_THE_CARRIER: &str = r"
@@ -37,12 +37,10 @@ fn plan_of(mir: &Mir) -> RepresentationPlan {
     let Ok(settled) = SettledProgram::of(mir) else {
         panic!("settling failed");
     };
-    let views = settled.planned_views();
-    let found = references(settled.mir(), &views.views, CrateKind::Library);
-    let Ok(plan) = RepresentationPlan::decide(settled.mir(), views, found) else {
+    let Ok(program) = settled.prepare() else {
         panic!("planning failed");
     };
-    plan
+    program.plan().clone()
 }
 
 /// Whether `mir` is planned to carry the erased runtime.

@@ -156,42 +156,13 @@ export function orDefault<TDefault = unknown>(value: any, defaultValue?: TDefaul
 /// behind another flag (the inspect core's string entries) never showed.
 #[test]
 fn every_need_closes_to_a_self_contained_runtime() {
-    use crate::runtime_prelude::{ProgramFacts, flag_for, rendered_entries, rendered_text};
-    let all_facts = ProgramFacts {
-        reference_classes: true,
-        erased_view_write_through: true,
-        reads_this: true,
-        callback_containers: true,
-        live_records: true,
-        keyed_records: true,
-        widened_classes: true,
-        converted_views: true,
-        function_tokens: true,
-        cycle_collection: true,
-        erased_cycles: true,
-        self_holding_records: true,
-        stand_ins: true,
-        shared_class_names: true,
-        python: true,
-    };
-    let mut failures = Vec::new();
-    for need in Need::ALL {
-        for facts in [ProgramFacts::default(), all_facts] {
-            let demand = RuntimeDemand::closed_over(&[*need]);
-            let flags = |name: &str| flag_for(&demand, facts, name).unwrap_or(false);
-            // The `util.inspect` items are spliced in by any `console.log` of
-            // a typed value, whatever else the program demands.
-            let mut text = rendered_text(&flags);
-            text.push_str(&rendered_entries(
-                smelt_runtime::order::CONSOLE_INSPECT,
-                &flags,
-            ));
+    let failures: Vec<String> = crate::runtimes_by_need()
+        .iter()
+        .filter_map(|(need, text)| {
             let undefined = runtime_symbols_check::undefined_runtime_symbols([text.as_str()]);
-            if !undefined.is_empty() {
-                failures.push(format!("{need:?} with {facts:?}: {}", undefined.join(", ")));
-            }
-        }
-    }
+            (!undefined.is_empty()).then(|| format!("{need}: {}", undefined.join(", ")))
+        })
+        .collect();
     assert!(
         failures.is_empty(),
         "needs whose closure names undefined runtime symbols:\n{}",
@@ -295,6 +266,24 @@ console.log(box.get() + first([1, 2]));
         source.contains("T: Clone + Default + 'static"),
         "the generated bounds are the carrier-free set:\n{source}"
     );
+}
+
+/// An error the runtime raises itself (`"a".repeat(-1)`), caught without looking
+/// at it, does not pull the erased carrier in: only a program that holds an error
+/// value carries what stores one.
+#[test]
+fn an_error_nobody_holds_carries_no_carrier() {
+    let caught = |binding: &str, body: &str| {
+        source_for(&format!(
+            "function pad(s: string, n: number): string {{ return s.repeat(n); }}\n\
+             try {{ console.log(pad(\"a\", -1)); }} catch {binding} {{ {body} }}\n"
+        ))
+    };
+    let unseen = caught("", "console.log(\"caught\");");
+    assert!(!unseen.contains("enum SmeltUnknown"), "{unseen}");
+    assert!(!unseen.contains("struct SmeltError"), "{unseen}");
+    let held = caught("(e)", "if (e instanceof Error) console.log(e.message);");
+    assert!(held.contains("struct SmeltError"), "{held}");
 }
 
 /// A generic body that does convert a `T` (`console.log` of it), or asks an

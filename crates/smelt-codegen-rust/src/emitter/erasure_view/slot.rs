@@ -206,7 +206,7 @@ impl<'run> Slots<'run> {
     /// Whether HIR has a type for `slot` with no dynamic part.
     pub(super) fn is_typed_in_hir(&self, slot: Slot) -> bool {
         self.hir_ty(slot)
-            .is_some_and(|ty| !mentions_dynamic(self.krate, ty, 0))
+            .is_some_and(|ty| !mentions_dynamic(self.krate, ty))
     }
 
     /// How typed the emitted type of `slot` is.
@@ -217,7 +217,7 @@ impl<'run> Slots<'run> {
         let generic = self
             .ty(slot)
             .zip(self.emitters.first())
-            .is_some_and(|(ty, emitter)| emitter.type_mentions_param(ty, 0));
+            .is_some_and(|(ty, emitter)| emitter.mir.types.mentions_type_param(ty));
         if generic {
             Typedness::Generic
         } else {
@@ -269,7 +269,7 @@ impl<'run> Slots<'run> {
         let mut found = Vec::new();
         if let Some(rendered) = emitter {
             let every: ControlFlow<()> =
-                each_erased_part(rendered, &substitution, ty, 0, &mut |part| {
+                each_erased_part(rendered, &substitution, ty, &mut Vec::new(), &mut |part| {
                     if !found.contains(&part) {
                         found.push(part);
                     }
@@ -578,16 +578,10 @@ impl<'run> Slots<'run> {
 }
 
 /// Whether a HIR type mentions a dynamic value.
-fn mentions_dynamic(krate: &Crate, ty: TypeId, depth: usize) -> bool {
-    /// Interned types are trees; the bound only guards a malformed table.
-    const MAX_DEPTH: usize = 64;
-    depth > MAX_DEPTH
-        || krate.types.get(ty).is_none_or(|found| {
-            matches!(found, Type::Unknown | Type::PyValue)
-                || found
-                    .children()
-                    .any(|child| mentions_dynamic(krate, child, depth.saturating_add(1)))
-        })
+fn mentions_dynamic(krate: &Crate, ty: TypeId) -> bool {
+    krate
+        .types
+        .holds(ty, |found| matches!(found, Type::Unknown | Type::PyValue))
 }
 
 /// The HIR body a function was lowered from.
@@ -615,7 +609,7 @@ fn erased_part(
     scope: &TypeSubstitution<'_>,
     ty: TypeId,
 ) -> Option<Loss> {
-    each_erased_part(emitter, scope, ty, 0, &mut ControlFlow::Break).break_value()
+    each_erased_part(emitter, scope, ty, &mut Vec::new(), &mut ControlFlow::Break).break_value()
 }
 
 /// Give `found` the erased parts of `ty` in `scope`, outermost first, until it
@@ -628,15 +622,16 @@ fn each_erased_part<Stop>(
     emitter: &FunctionEmitter<'_>,
     scope: &TypeSubstitution<'_>,
     ty: TypeId,
-    depth: usize,
+    met: &mut Vec<TypeId>,
     found: &mut dyn FnMut(Loss) -> ControlFlow<Stop>,
 ) -> ControlFlow<Stop> {
-    /// Interned types are trees; the bound only guards a malformed table.
-    const MAX_DEPTH: usize = 64;
-    if depth > MAX_DEPTH {
-        return ControlFlow::Continue(());
-    }
     let mir = emitter.mir;
+    if mir.types.is_part_of_itself(ty) {
+        if met.contains(&ty) {
+            return ControlFlow::Continue(());
+        }
+        met.push(ty);
+    }
     match emitter.erased_at(ty, scope) {
         Err(_) => return found(Loss::Unrendered(ty)),
         Ok(Some(erased)) => {
@@ -646,7 +641,7 @@ fn each_erased_part<Stop>(
                 Erased::Class(name) => found(Loss::Class(name)),
                 Erased::Never => found(Loss::Never),
                 Erased::TypeLevel => found(Loss::TypeLevel),
-                Erased::Union(_) => each_erased_arm(emitter, scope, ty, depth, found),
+                Erased::Union(_) => each_erased_arm(emitter, scope, ty, met, found),
             };
         }
         Ok(None) => {}
@@ -671,7 +666,7 @@ fn each_erased_part<Stop>(
         other => other.children().collect(),
     };
     for child in children {
-        each_erased_part(emitter, scope, child, depth.saturating_add(1), found)?;
+        each_erased_part(emitter, scope, child, met, found)?;
     }
     ControlFlow::Continue(())
 }
@@ -682,13 +677,13 @@ fn each_erased_arm<Stop>(
     emitter: &FunctionEmitter<'_>,
     scope: &TypeSubstitution<'_>,
     ty: TypeId,
-    depth: usize,
+    met: &mut Vec<TypeId>,
     found: &mut dyn FnMut(Loss) -> ControlFlow<Stop>,
 ) -> ControlFlow<Stop> {
     let mut by_an_arm = false;
     if let Some(Type::Union(arms)) = emitter.mir.types.get(ty) {
         for arm in arms {
-            each_erased_part(emitter, scope, *arm, depth.saturating_add(1), &mut |loss| {
+            each_erased_part(emitter, scope, *arm, met, &mut |loss| {
                 by_an_arm = true;
                 found(loss)
             })?;

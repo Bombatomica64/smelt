@@ -1,0 +1,9 @@
+cast [1,2,9] true 3
+moved [1,2,9,10] true 4
+argument 3 {"xs":[1,2,9]}
+map [1,9] 2
+tuple [1,9] ["a",[1,9]] 2
+union [1,9] 2
+parameter [1,9,9]
+result [1,9] 2
+callback [[1,2,3]] [1,2,3] 3

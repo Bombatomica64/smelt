@@ -162,7 +162,7 @@ export function erase(): unknown {
 ",
     );
 
-    let body = emitted_function_body(&source, "fn erase");
+    let body = rust_items(&source, &["impl IntoSmeltUnknown for CustomTypeError"]);
     assert!(
         body.contains("(\"__smelt_error\".to_owned(), SmeltUnknown::String(\"TypeError\".into()))"),
         "the erased subclass instance must carry its builtin error base:\n{body}"

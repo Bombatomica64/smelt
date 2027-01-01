@@ -123,8 +123,8 @@ command the outer generator is resumed with to `d`: `next(v)` and `throw(e)` ans
 `d` takes the catch or `finally` around the suspension), and a `return(v)` that `d` completes ends the outer
 generator with `d`'s value through the outer `finally` blocks, as a `return` at that point would; a `return(v)`
 that `d` answers with a yield continues the delegation. Being a `yield` in MIR, the step reuses the catch and
-`finally` edges every `yield` has (definite assignment, reachability). `yield*` over a list, a string, a tuple, a
-union, and in an async generator keeps the `GeneratorDelegate` loop.
+`finally` edges every `yield` has (definite assignment, reachability). `yield*` over a list, a
+string, a tuple or a set delegates to its built-in iterator, and over a union to that of the arm it holds.
 
 ### `Iterable<T>`
 

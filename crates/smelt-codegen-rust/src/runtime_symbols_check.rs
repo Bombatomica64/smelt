@@ -59,7 +59,7 @@ pub(crate) fn undefined_runtime_symbols<'a>(
             let binds = if is_constant(name) {
                 matches!(previous, Some(Token::Ident("const" | "static")))
             } else {
-                binds_a_name(previous, next, ahead.next())
+                binds_a_name(name, previous, next, ahead.next())
             };
             if binds {
                 defined.insert(name);
@@ -117,8 +117,14 @@ fn is_constant(name: &str) -> bool {
     name.trim_start_matches('_').starts_with("SMELT")
 }
 
+/// Whether `name` is written as a runtime type is.
+fn is_a_type(name: &str) -> bool {
+    name.starts_with("Smelt") || UNPREFIXED_RUNTIME_TYPES.contains(&name)
+}
+
 /// Whether an identifier in this position introduces a name.
 fn binds_a_name(
+    name: &str,
     previous: Option<Token<'_>>,
     next: Option<Token<'_>>,
     after_next: Option<Token<'_>>,
@@ -138,8 +144,10 @@ fn binds_a_name(
     if next == Some(Token::Punct(':')) && after_next != Some(Token::Punct(':')) {
         return true;
     }
-    // A closure parameter or a name bound inside a pattern.
-    matches!(previous, Some(Token::Punct('|' | '(' | ',' | '<')))
+    // A closure parameter or a name bound inside a pattern. A type there is an argument
+    // of a type or of a macro.
+    !is_a_type(name)
+        && matches!(previous, Some(Token::Punct('|' | '(' | ',' | '<')))
         && matches!(next, Some(Token::Punct('|' | ')' | ',' | '>')))
 }
 
@@ -154,10 +162,7 @@ fn is_a_use(name: &str, previous: Option<Token<'_>>, next: Option<Token<'_>>) ->
     if matches!(previous, Some(Token::Punct('.' | ':'))) {
         return false;
     }
-    name.starts_with("Smelt")
-        || is_constant(name)
-        || UNPREFIXED_RUNTIME_TYPES.contains(&name)
-        || next == Some(Token::Punct('('))
+    is_a_type(name) || is_constant(name) || next == Some(Token::Punct('('))
 }
 
 /// The identifiers and punctuation of Rust text, without its comments and its
@@ -378,6 +383,15 @@ mod tests {
             ["SMELT_LIVE"],
             "the undefined constant must be named"
         );
+    }
+
+    /// Between commas a type is an argument, not the parameter of a pattern.
+    #[test]
+    fn a_type_among_arguments_is_a_use() {
+        let missing = undefined_runtime_symbols([
+            "smelt_clone_by_value!(f64, JsString, String); impl<V> T for Held<SmeltKey, V> {}",
+        ]);
+        assert_eq!(missing, ["JsString", "SmeltKey"]);
     }
 
     /// A definition in another source of the crate satisfies the use.

@@ -46,8 +46,7 @@ use indexmap::{IndexMap, map::Entry};
 use smelt_hir::{Symbol, Type, TypeId};
 use smelt_mir::{
     BodyOwner, Callee, ClosureId, Constant, FuncId, GlobalProjection, HirOrigin, LocalId, Mir,
-    MirBody, Operand, Place, Rvalue, Statement, Terminator,
-    stray_properties::{OpenKeys, mentions_param},
+    MirBody, Operand, Place, Rvalue, Statement, Terminator, stray_properties::OpenKeys,
 };
 
 use crate::classify::{
@@ -686,7 +685,7 @@ impl<'mir> Walk<'mir, '_> {
         );
         let mut found = Vec::new();
         for ty in place_type(self.mir, locals, place) {
-            if in_record && mentions_param(&self.mir.types, ty) {
+            if in_record && self.mir.types.mentions_type_param(ty) {
                 found.push(At { owner: None, ty });
                 found.extend(holder.into_iter().flat_map(|own| self.arguments(own)));
             } else {
@@ -896,7 +895,7 @@ impl<'mir> Walk<'mir, '_> {
             return;
         };
         let mut into = vec![At { owner: None, ty }];
-        if mentions_param(&self.mir.types, ty) {
+        if self.mir.types.mentions_type_param(ty) {
             into.extend(slots.iter().flat_map(|slot| self.arguments(slot.ty)));
         }
         self.hand(item, &into);

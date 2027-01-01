@@ -1,6 +1,8 @@
 //! Reading a named field: the storage and host-class rules for its type and
 //! expression, class method references, and match-result and regexp members.
 
+use smelt_hir::substituted;
+
 use super::*;
 use crate::runtime_demand::Need;
 use crate::rust::{Lending, RustExpr};
@@ -37,16 +39,12 @@ impl FunctionEmitter<'_> {
             return Ok(self.string_field_read(&RustExpr::loose(""), field)?.1);
         }
         if let Some(property) = self.host_data_property(receiver_ty, field)? {
-            return self.type_id(match property.ty {
-                smelt_stdlib::HostPrimitive::Number => Type::Float,
-                smelt_stdlib::HostPrimitive::Bool => Type::Bool,
-                smelt_stdlib::HostPrimitive::String => Type::String,
-                _ => {
-                    return Err(EmitError::new(
-                        "host data property of an unmodeled primitive type",
-                    ));
-                }
-            });
+            return self
+                .host_property_type(property.ty)
+                .ok_or_else(|| EmitError::new("host data property of an unmodeled type"));
+        }
+        if self.is_object_handle_type(receiver_ty) {
+            return self.handle_field_type(field);
         }
         // Likewise for a concrete `RegExp` receiver (see `regexp_field_expr`).
         if let Some(Type::Class { name, .. }) = self.mir.types.get(receiver_ty)
@@ -123,22 +121,22 @@ impl FunctionEmitter<'_> {
         ty: TypeId,
         substitutions: &HashMap<Symbol, TypeId>,
     ) -> TypeId {
-        let Some(kind) = self.mir.types.get(ty) else {
-            return ty;
-        };
-        if let Type::TypeParam { name } = kind {
-            return substitutions.get(name).copied().unwrap_or(ty);
-        }
-        let Some(mapped) = kind
-            .try_map_children(|child| Some(self.substitute_type_params_late(child, substitutions)))
-        else {
-            return ty;
-        };
-        let rewritten = crate::generic_bindings::flatten_packed_rest(&self.mir.types, mapped);
-        if rewritten == *kind {
-            return ty;
-        }
-        self.mir.types.intern_late(rewritten)
+        let mut table = crate::generic_bindings::Unpacked(&self.mir.types);
+        substituted(&mut table, ty, substitutions).unwrap_or(ty)
+    }
+
+    /// The type the table of host data properties names, when the program has it.
+    pub(super) fn host_property_type(&self, ty: smelt_stdlib::HostPrimitive) -> Option<TypeId> {
+        self.find_type_id(&match ty {
+            smelt_stdlib::HostPrimitive::Number => Type::Float,
+            smelt_stdlib::HostPrimitive::Bool => Type::Bool,
+            smelt_stdlib::HostPrimitive::String => Type::String,
+            smelt_stdlib::HostPrimitive::Class(class) => Type::Class {
+                name: self.mir.symbols.lookup_rendered(class, class)?,
+                args: Vec::new(),
+            },
+            _ => return None,
+        })
     }
 
     /// The modeled host data property `field` names on a `receiver_ty`
@@ -176,6 +174,9 @@ impl FunctionEmitter<'_> {
     ) -> Result<RustExpr, EmitError> {
         if let Some(property) = self.host_data_property(receiver_ty, field)? {
             return Ok(host_data_property_read(receiver_text, &property));
+        }
+        if self.is_object_handle_type(receiver_ty) {
+            return self.handle_field_expr(receiver_text, field);
         }
         if let Some(Type::Dict(key, value)) = self.mir.types.get(receiver_ty)
             && self.mir.types.get(*key).is_some_and(Type::is_text)

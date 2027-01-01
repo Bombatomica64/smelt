@@ -73,6 +73,7 @@ integers, for any number of variables. A fact is `x - y <= c`; variable 0 is the
 | `Called` | `SlotFunctions::functions` in `slot_function_names.rs` and the groups of `untyped_fields.rs`: which functions a called or converted value can be | `known_sound`: at every read of a slot, a member, an answer, or what a local or a closure took from one earlier, whatever has run before, the function found is in the set, or the set is not known. `only_sound`: so where all of the set take the arguments as the call gives them, the function called does. It is what `class_receivers.rs` leaves the receiver of a static call out by: all of the set ask for none. `unknown_refused`: where the set is not known, the answer is no. `one_item_sound`: where all of the set are values of one generic function, so is the function found; a read that finds none is not spoken of, so an absent value stays absent. `open_sound`: an object that code without types has is open at every record type it is seen as |
 | `Answer` | a whole query | `answer_proved`, `answer_unproved`, `answer_unreachable`: what each answer means |
 | `Cycle` | `traced_components` in `cycle_collection.rs`: which types carry the cycle collector | `early_only`: references made while nothing points to their source never close a cycle. `plain_sound`: an object of a type the program answers `plain` is on no cycle of references. `late_closes`: a run with a late reference can make a cycle, so the model does not rule them all out |
+| `Relate` | `Relation` in `relation.rs` of `smelt-hir`, and `known_union` in `recursive_union.rs`: does one type that is part of itself relate to another (is one assignable to the other, are they one type), when the question comes back to the same two types? | `relates_sound`: after a yes, which may rest on itself, the accepted pairs carry each other, and `depth_sound`: so the two types relate at every depth. `refused_sound`: a no has a finite reason, whatever was assumed around it. `never_both`: so each answer is the only right one. `carried_sound`: this holds after every question asked of one `Relation`, since a refused pair takes back what was accepted inside it |
 | `Endless` | `find` in `endless_params.rs` of `smelt-hir`, with `edges_on_cycles` in `strong_components.rs`: which type parameters of records and classes have no end of instances (`interface Nest<T> { next?: Nest<T[]> }`), so that they are erased | `kept_ends`: from an instance of a parameter that is kept, each step to an instance it holds grows no more often than the parameter has others below it, so it needs finitely many. `erased_grows`: an erased one comes back to itself having grown as often as one likes, so nothing is erased that Rust could write out |
 | `Default` | `fields_to_unset` and `settle_literals` in `smelt-mir`'s `unset_fields`: which class fields are options, and which are in the struct literal | `defaults_end`: when a field stays plain only if every record its default makes was finished earlier in the walk, the default of every record ends. `settled_stored`: a field stored on every way to the literal is stored in every state past it, so no default stands in for it |
 | `Promised` | `with_loaded` in `absent_reads.rs`, `takes_namespace` in `module_graph.rs`: does a read through the namespace of a module that code asks for find what the module assigns? | `promised_sound`: where nothing imports the namespace itself, code that has it finds every binding assigned that evaluating the module assigns. `imported_early`: one import of it is enough to have it before. That the walk of the body finds what it assigns is tested, not proved |
@@ -126,7 +127,8 @@ There is no axiom and no hole. Notes on the edges:
 | `Places` | what the paths of fields add to `Sharing` | `whole_valid`, `whole_reads_same`: a program that names whole variables only is asked what the model without paths asked, so what was proved for it still holds. `beside_owned`, `beside_lent`: parts beside each other are never in each other's way. `overlap_owned`, `overlap_lent`: a part and one inside it always are, whichever way round. `stored_unused`: after a store into a part nothing uses what was there. `lent_part_changed`, `lent_part_stored`, `lent_part_moved`, `moved_part_read`, `stored_through`, `moved_through`: without the clash named, a program that reads a wrong value would pass, for any two paths that overlap |
 | `Fewest` | what a right answer costs at least | `at_least`: conflicts with no site in common add up, for any weights. `fewest`: an answer that costs as much is the cheapest of its class. `clash_stays`: a clash is there under every answer that makes the same choices |
 | `Objects` | `object_equality.rs`: what Python's `==` says of two values of different types where one is an instance of a class, so that no erased copy of the two is compared | `pair_sound`: what the classes of two objects say of them is so, whatever their `__eq__` returns, whichever is asked first. `decide_sound`: so is the verdict on two slots, for any objects of the classes below theirs. `never` means unequal, `object` equal exactly when they are one object, and `asks` says nothing. `inside_sound`: the same in a container, where one object equals itself. `itself_sound`: an object held by handle equals itself by its own `==`, unless `may_differ_from_itself` says it may not, so a search of a list needs no other test |
-| `Crossed` | the casts of `for_each_erased_flow` in `classify.rs`, asked by `elements_crossing_from` in `list_links.rs`: which lists are taken out of erased values | `crosses_sound`: a value whose type is made of nothing erased gives up no erased array, and every list that is taken out of another value is recorded. `plan_sound`: the same for all casts of a program |
+| `Unread` | `void_results.rs` in `smelt-ts-types`: may a program drop what its functions answer through a type that says `void`? | `quiet_sound`: functions whose returns give nothing, or what another of them answers, answer nothing, however they call each other. `unread_sound`: where every call of type `void` that is read runs such a function, the program shows the same without the answers. `reading_differs`: one other read is enough for the two to differ. Which calls are read, and that a name holds the function it was declared with, are tested, not proved |
+| `Crossed` | what `for_each_erased_crossing` in `classify.rs` hands from one type to another, asked by `elements_crossing_from` in `list_links.rs`: which lists are taken out of erased values | `crosses_sound`: a value whose type is made of nothing erased gives up no erased array, and every list that is taken out of another value is recorded. `plan_sound`: the same for all that a program hands on |
 
 ## What stays trusted
 
@@ -294,10 +296,14 @@ The proofs do not show that the Rust is correct. Trusted are:
   The front end says of a written `__eq__` that it takes nothing for equal but related classes
   (`asks_only_relatives`), and marks a `TypedDict` and a named tuple. That a slot of a class type holds no object
   of a class that is not below it, a named tuple or an `IntEnum` included. A mistake there is a **wrong value**;
-- for `Crossed`: that the type of a cast's operand is the type of the place it was stored in (`stored_type`), and that the
-  parts of a type are its arguments, its children and the fields of its record. Only casts are proved. A value that
-  is *moved* to a slot of another record type counts as erased only where the whole of it is, so a list in an
-  erased field of it is copied: `const tight: Tight = loose as Tight` loses a push;
+- for `Crossed`: that the type of a value that is handed on is the type of the place it was stored in (`stored_type`),
+  that the parts of a type are its arguments, its children and the fields of its record, and that
+  `for_each_value_flow_into_parts` names every place a value goes to. A value that goes from a union to one of its own
+  arms, or back, is not taken apart (`is_arm_of`), so no list is taken out of it. Nor is one where the
+  two types are the same once a type parameter of either stands for what the other has in its place
+  (`is_an_instance_of`): what a body does with those is asked of each body (`elements_of_type_parameters`). A function is
+  not proved: its parameters cross the other way (`Crossing::turned`), and the array of a rest parameter is new at each
+  call, so only its items cross, both of which `tests/list_crossing_tests.rs` pins;
 - **AnTT**: its kernel, its elaborator, and its native big-number arithmetic (the extension `nat`).
   It is a young tool, and its own documents list known ways to a false statement;
 - that the statements say what we mean. Review them as you would a specification.
@@ -383,6 +389,20 @@ has sorted `thresholds`. A Rust test skips `mul` until `Interval` has one.
 - `endless`: those without an end of instances. One missing is a **compiler that does not stop**.
 
 The Rust test is `the_endless_parameters_are_those_of_the_shared_cases` in `endless_params/tests.rs`.
+
+### `relations.json`
+
+```json
+{"name": "taken_back_with_what_it_rests_on", "pairs": {"A-B": ["all", "C-D", false], "C-D": "A-B"},
+ "asks": [["A-B", "refused"], ["C-D", "refused"]]}
+```
+
+- `pairs`: what each pair of types needs to relate: `true`, `false`, another pair, or `["all", x, y]` (every arm) and
+  `["any", x, y]` (one of the arms) of such needs.
+- `asks`: questions put to one `Relation`, one after the other, and the answers. `"relates"` for a pair that does not is a
+  value read **as a type it is not**; `"refused"` for one that does refuses a program that is right.
+
+The Rust test is `the_answers_are_those_of_the_shared_cases` in `relation.rs`.
 
 ### `defaults.json`
 
@@ -740,9 +760,10 @@ The Rust test is `the_groups_are_those_of_the_proof` in `untyped_names/tests.rs`
 {"name": "held_by_value", "classes": {"A": [], "B": ["A"]}, "by_value": ["A", "B"], "pair": ["A", "B"], "answer": "asks"}
 ```
 
-- `classes` gives the bases of each class, `says` its own `__eq__` where it has one: `fields` (a dataclass), `relatives` (a
-  written one that takes only related classes for equal), `written` (any other), or `int`, `tuple`, `dict` (an `IntEnum`,
-  a named tuple, a `TypedDict`).
+- `classes` gives the bases of each class, where `int` and `tuple` make it an `IntEnum` or a named tuple.
+- `says` gives the `__eq__` of its own, where it has one: `fields` (a dataclass), `relatives` (a written one that takes only
+  related classes for equal), `written` (any other), or `int`, `tuple`, `dict` (an `IntEnum`, a named tuple, a `TypedDict`).
+  What `relatives` declines in an `IntEnum` or a named tuple is left to the builtin type, so there it counts as `written`.
 - `by_value` names the classes whose instances a slot holds by value.
 - `pair`: the types of the two values, classes or `int`, `tuple`, `dict`.
 - `answer`: `"never"` if no two such values are equal, `"object"` if they are when they are one object, else `"asks"`.
@@ -761,11 +782,11 @@ The Rust test is `the_groups_are_those_of_the_proof` in `untyped_names/tests.rs`
 
 - `types`: `"erased"`, `{"list": item}`, `{"record": [part, ..]}` or `{"union": [part, ..]}`. A name that is not there is a type
   without parts.
-- `casts`: the type of each value that is cast, and the type it is cast to.
+- `casts`: the type of each value that is handed on, by a cast or by a plain assignment, and the type it gets there.
 - `answer`: `"linked"` if a list of items of the type `ask` is taken out of an erased value, else `"copied"`. `"copied"` where the
   file says `"linked"` loses a write: a **wrong value**.
 
-`tests/list_crossing_tests.rs` writes the types as a TypeScript program and adds the casts to its MIR.
+`tests/list_crossing_tests.rs` writes the types as a TypeScript program and adds to its MIR the casts, then the assignments.
 
 ## How to write one
 

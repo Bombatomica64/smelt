@@ -63,3 +63,10 @@ fn methods_the_class_does_not_write() -> TestResult {
 fn operators_of_classes_of_two_modules() -> TestResult {
     verified_modules("operators_across_modules")
 }
+
+/// Behaviour, against `CPython`: `+` and `*` of a named tuple are those of its tuple,
+/// unless a class writes its own.
+#[test]
+fn named_tuples_added() -> TestResult {
+    verified_program("named_tuples_added").map(drop)
+}

@@ -591,7 +591,9 @@ impl FunctionEmitter<'_> {
                     }
                 }
             }
-            if !found.forward.is_answer_fixed {
+            if !found.forward.is_answer_fixed
+                && self.mir.types.get(self.own_answer()) != Some(&Type::UNDEFINED)
+            {
                 moves.push((found.forward.answer, self.own_answer()));
             }
         }
@@ -1120,6 +1122,8 @@ impl FunctionEmitter<'_> {
         let own_answer = self.own_answer();
         let answer = if forward.answer == own_answer {
             call
+        } else if self.mir.types.get(own_answer) == Some(&Type::UNDEFINED) {
+            format!("{{ let _ = {call}; }}")
         } else if forward.is_answer_fixed && !of_view {
             self.at_fixed_type(&RustExpr::atom(call), own_answer)?
         } else {

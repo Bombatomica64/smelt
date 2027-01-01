@@ -24,7 +24,7 @@
 
 use smelt_hir::moves::{LIST, Moved, T};
 use smelt_hir::{Type, TypeId};
-use smelt_mir::{Mir, Operand, Rvalue, stray_properties::mentions_param};
+use smelt_mir::{Mir, Operand, Rvalue};
 
 use super::{At, Names, Walk, arms, strip_optionals};
 
@@ -62,7 +62,7 @@ pub(super) fn differs(names: &mut Names<'_>, one: At, other: At) -> bool {
         ..at
     };
     let (left, right) = (bare(one), bare(other));
-    let same_params = left.owner == right.owner || !mentions_param(&mir.types, left.ty);
+    let same_params = left.owner == right.owner || !mir.types.mentions_type_param(left.ty);
     if left.ty == right.ty && same_params {
         return false;
     }

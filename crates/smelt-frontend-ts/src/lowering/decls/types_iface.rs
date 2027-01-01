@@ -167,7 +167,10 @@ impl ModuleBuilder<'_> {
             _ => Ok(false),
         };
         self.pop_type_parameter_scope();
-        let ty = result?;
+        let mut ty = result?;
+        if type_params.is_empty() {
+            ty = self.ctx.krate.types.close_recursion(name, ty);
+        }
         let names_brand_class = names_brand_class?;
         if is_callable_object {
             self.types.mark_callable_object_alias(name);
@@ -1025,7 +1028,7 @@ impl ModuleBuilder<'_> {
                         let return_ty = method
                             .return_type
                             .as_ref()
-                            .map(|annotation| self.ts_type_to_hir(&annotation.type_annotation))
+                            .map(|annotation| self.answered_type(&annotation.type_annotation))
                             .transpose()?
                             .ok_or_else(|| {
                                 SmeltError::unsupported(
@@ -1201,7 +1204,7 @@ impl ModuleBuilder<'_> {
                         let return_ty = signature
                             .return_type
                             .as_ref()
-                            .map(|annotation| self.ts_type_to_hir(&annotation.type_annotation))
+                            .map(|annotation| self.answered_type(&annotation.type_annotation))
                             .transpose()?
                             .unwrap_or_else(|| self.erase(ErasureReason::MissingAnnotation));
                         let mut params = Vec::new();
