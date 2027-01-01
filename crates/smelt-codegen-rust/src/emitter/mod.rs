@@ -393,8 +393,8 @@ pub(crate) struct EmitContext {
     /// Every (subclass, ancestor method) pair a `super` call reaches, found
     /// once per crate; see [`Self::super_calls`].
     super_calls: std::cell::OnceCell<Vec<(Symbol, FuncId)>>,
-    /// The answer of [`Self::initializes_again`].
-    initializes_again: std::cell::OnceCell<bool>,
+    /// The answer of [`Self::initializers_called_again`].
+    initializers_called_again: std::cell::OnceCell<HashSet<FuncId>>,
     /// The value type that stores the records of each ([`crate::record_storage`]).
     record_storages: std::cell::OnceCell<HashMap<TypeId, TypeId>>,
     /// Whether the program builds through `new value.constructor()` anywhere
@@ -698,11 +698,10 @@ impl EmitContext {
             .get_or_init(|| crate::classes::super_calls(mir, &self.class_layouts))
     }
 
-    /// [`crate::classes::initializes_again`], scanned once.
-    pub(crate) fn initializes_again(&self, mir: &Mir) -> bool {
-        *self
-            .initializes_again
-            .get_or_init(|| crate::classes::initializes_again(mir))
+    /// [`crate::classes::initializers_called_again`], scanned once.
+    pub(crate) fn initializers_called_again(&self, mir: &Mir) -> &HashSet<FuncId> {
+        self.initializers_called_again
+            .get_or_init(|| crate::classes::initializers_called_again(mir, &self.class_layouts))
     }
 
     /// Builds crate-level name and signature indexes for Rust emission.
@@ -828,7 +827,7 @@ impl EmitContext {
             nested_slot_levels: crate::classes::ClassMemberMemo::default(),
             class_type_names: std::cell::OnceCell::new(),
             super_calls: std::cell::OnceCell::new(),
-            initializes_again: std::cell::OnceCell::new(),
+            initializers_called_again: std::cell::OnceCell::new(),
             record_storages: std::cell::OnceCell::new(),
             constructs_like: ::std::cell::OnceCell::new(),
             class_constructors: ::std::cell::OnceCell::new(),

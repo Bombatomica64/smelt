@@ -151,6 +151,7 @@ impl ProgramClasses {
             }
         }
         program.add_copied_stores();
+        program.read_base_initializers();
         program.mark_declining_methods();
         program
     }

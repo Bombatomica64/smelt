@@ -629,9 +629,10 @@ impl FunctionEmitter<'_> {
             return Ok(Vec::new());
         }
         // Every call of a Python `__init__` names its body, unless the source
-        // calls one again on a finished instance.
+        // calls it again on a finished instance.
+        let called_again = self.context.initializers_called_again(self.mir);
         if crate::classes::is_python_initializer(self.mir, self.function)
-            && !self.context.initializes_again(self.mir)
+            && !called_again.contains(&self.function.id)
         {
             return Ok(Vec::new());
         }
