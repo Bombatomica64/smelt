@@ -493,6 +493,7 @@ pub fn to_hir_with_options(
     let text = distinct.text_of(path, source);
     let mut module_ast = parse_module(text, file_id)?;
     chained_assignment::split(&mut module_ast.body);
+    second_names::resolve(&mut module_ast.body);
     command_line::declare(&mut module_ast.body, &options_record(&ctx.krate));
     exits::raise(&mut module_ast.body);
     dict_slots::declare_held_classes(&mut module_ast.body);
@@ -545,6 +546,7 @@ pub(crate) mod name_resolution;
 pub(crate) mod package_shims;
 pub(crate) mod param_bounds;
 pub(crate) mod protocol_accessors;
+mod second_names;
 pub mod stub;
 #[doc(hidden)]
 pub mod test_support;

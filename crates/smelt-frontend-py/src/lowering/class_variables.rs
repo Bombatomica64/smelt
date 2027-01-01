@@ -119,7 +119,10 @@ impl ProgramClasses {
     #[must_use]
     pub fn read(modules: Vec<(String, String)>, project: &Path) -> Self {
         let mut program = Self::default();
-        let parsed = modules.iter().map(|(_, source)| ruff_python_parser::parse_module(source).ok().map(ruff_python_parser::Parsed::into_syntax)).collect::<Vec<_>>();
+        let mut parsed = modules.iter().map(|(_, source)| ruff_python_parser::parse_module(source).ok().map(ruff_python_parser::Parsed::into_syntax)).collect::<Vec<_>>();
+        for module in parsed.iter_mut().flatten() {
+            crate::second_names::resolve(&mut module.body);
+        }
         let mut typed_dicts = TypedDicts::read(parsed.iter().flatten());
         let found = crate::ty_resolve::ResolvedTypes::of_program(&modules, project);
         for (module, types) in parsed.iter().zip(&found).filter_map(|(module, types)| Some((module.as_ref()?, types))) {
