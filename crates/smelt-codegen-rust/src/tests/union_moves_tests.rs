@@ -133,13 +133,21 @@ const COMPARED: &[&str] = &[
 /// neither the types nor another operation of the program ask for the runtime.
 const BY_VALUE: &[&str] = &[
     // Into a dictionary of a function and of the module, given to a method.
-    "def f(x: list[int] | list[str], ys: dict[str, Sequence[int | str]]) -> None:\n    ys['a'] = x\n    print(len(ys))\n\nf([1], {})",
-    "ys: dict[str, Sequence[int | str]] = {}\n\ndef f(x: list[int] | list[str]) -> None:\n    ys['a'] = x\n    print(len(ys))\n\nf([1])",
+    "def f(x: Animal | int, ys: dict[str, Dog | Cat]) -> None:\n    if isinstance(x, (Dog, Cat)):\n        ys['a'] = x\n    print(len(ys))\n\nf(Dog('a'), {})",
+    "ys: dict[str, Dog | Cat] = {}\n\ndef f(x: Animal | int) -> None:\n    if isinstance(x, (Dog, Cat)):\n        ys['a'] = x\n    print(len(ys))\n\nf(Dog('a'))",
     "class A:\n    def go(self, k: Sequence[int | str]) -> int:\n        return len(k)\n\nclass B:\n    def go(self, k: Sequence[int | str]) -> int:\n        return 2\n\ndef f(o: A | B, x: list[int] | list[str]) -> None:\n    print(o.go(x))\n\nf(A(), [1])\nf(B(), ['a'])",
     // The values of a dictionary that is copied.
+    "def f(x: dict[str, tuple[int, ...] | tuple[str, int]]) -> None:\n    y: dict[str, tuple[int | str, ...]] = {**x}\n    print(len(y))\n\nf({})",
+];
+
+/// Places of an abstract collection, which hold the list they are given: none is
+/// copied, erased or not.
+const KEPT: &[&str] = &[
+    // Into a dictionary of a function and of the module.
+    "def f(x: list[int] | list[str], ys: dict[str, Sequence[int | str]]) -> None:\n    ys['a'] = x\n    print(len(ys))\n\nf([1], {})",
+    "ys: dict[str, Sequence[int | str]] = {}\n\ndef f(x: list[int] | list[str]) -> None:\n    ys['a'] = x\n    print(len(ys))\n\nf([1])",
+    // The values of a dictionary that is copied.
     "def f(x: dict[str, list[int] | list[str]]) -> None:\n    y: dict[str, Sequence[int | str]] = {**x}\n    print(len(y))\n\nf({'a': [1]})",
-    // Two classes below one arm.
-    "def f(x: Animal | int, ys: dict[str, Dog | Cat]) -> None:\n    if isinstance(x, (Dog, Cat)):\n        ys['a'] = x\n    print(len(ys))\n\nf(Dog('a'), {})",
 ];
 
 #[test]
@@ -147,6 +155,16 @@ fn a_value_told_by_its_erased_copy_brings_the_runtime() {
     for place in BY_VALUE {
         let mir = lowered(Source::Py, &format!("{DECLARED}{place}\n"));
         assert!(carries_the_runtime(&mir), "{place}");
+        let emitted = emit_source(&mir);
+        assert!(emitted.is_ok(), "{emitted:?}\n{place}");
+    }
+}
+
+#[test]
+fn a_list_kept_by_its_place_brings_no_runtime() {
+    for place in KEPT {
+        let mir = lowered(Source::Py, &format!("{DECLARED}{place}\n"));
+        assert!(!carries_the_runtime(&mir), "{place}");
         let emitted = emit_source(&mir);
         assert!(emitted.is_ok(), "{emitted:?}\n{place}");
     }

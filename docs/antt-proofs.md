@@ -59,6 +59,7 @@ integers, for any number of variables. A fact is `x - y <= c`; variable 0 is the
 | `Integers` | `Range` in `integer_range/arithmetic.rs` | On top of `Int32`: `quotient_sound`: the integer division is `Math.floor(a / b)` for `0 <= a < 2^53` and `b >= 1`. `imul_sound`, `shifted_left_sound`, `or_sound`, `xor_sound`, `shifted_right_sound`: the range holds what JavaScript gives. `imul_exact`, `shl_exact`: where the exact result is an int32, nothing wraps. `unsigned_form`: `(x & 4294967295) >> c` is `x >>> c` |
 | `Copies` | `integer_range/allocated.rs`: which locals hold the same number, and what `new Array(n)` says of `n` | `copy_sound`, `forget_sound`, `merge_sound_left`, `merge_sound_right`: locals known to be equal are. `allocated_length`: once the allocation has returned, `n` is a whole number up to 2^32 - 1. `sum_same`, `difference_same`: a sum of `n` and a constant other than 0 is that of its length, for `-0` too |
 | `Turns` | `callbacks` in `integer_range/callbacks.rs`: which callbacks get their index from a list operation alone, and what the parameter holds | `position_sound`: where the answer is `position`, every call gives a whole number from 0 to 2^32 - 2, never `-0`, whatever order the statements run in and however often. Nothing is said of the length the list has at the call, which the callback may have changed. `parameter_sound`: that range joined with what is known of the values the body assigns holds every value of the parameter. The Rust asks for more: each local that holds the closure is read once |
+| `Counted` | `integer_range/counters.rs`: a counter that nothing compares, bounded by how often its steps can run | `visits_of_sound`: where a clock steps one way on every turn and is between two numbers whenever it does, the head of the loop runs at most once more than there are numbers between them. `runs_of_sound`: in loops in loops these counts multiply. `stretched_sound`: what the rule claims of the counter is so at every point of every run, in doubles, whichever steps run and in what order. `before_sound`: where it is about to step there is room for that step. `down_is_up`: `c - d` is `c + -d`, for 0 too. The values, the length of a list that grows while it is walked and the end of a loop are any at run time. That the graph has the shape the rule asks for (a step on every turn, one way into each loop) is tested, not proved |
 | `Exact` | `integer_range/related.rs`: ranges from bounds between `number`s that are only integers if those bounds hold | `stays_exact`: if every step makes an exact integer wherever the bounds hold, then no step of a machine that computes in doubles makes anything else, and the bounds hold all along |
 | `View` | `absent_edges_refused` in `structural_views.rs`, `keep_undeclared` in `stray_storage.rs`, `read_kept_values` in `wide_reads.rs` | `answers_sound`: where a record is seen as one with a property the record does not declare, every object that gets there was built with a type that the property's type widens, if it had one, and whatever was written to it through a type since is of a type that fits: one of the two widens the other. Where code without a type may have written it, the view keeps the value. `loose_is_read`: a use that takes any value then reads the value the object holds, of whatever type. `narrow_reads_it`, `narrow_throws`: a use that needs the declared type gets such a value, or throws |
 | `Handles` | `viewed_handles` and `built_handles` in `viewed_handles.rs`: which handles of a generic class are read as the object itself | `viewed_sound`: a place whose type no conversion ends at never holds a view. `built_sound`: nor does one that only gets objects built here, or what another such place holds. `record_sound`: so where the answer is `record_itself`, no run leaves a view in the place, whatever the order of its assignments. For `instance_writes` in `instance_writes.rs` and `find_in_instances` in `stray_storage.rs`, `written_sound`: where a property is not marked for the objects of an instantiation (`Holder<number>`), whatever handle the program writes it through (`Holder<unknown>`), the value is of a kind the property has there |
@@ -86,6 +87,7 @@ integers, for any number of variables. A fact is `x - y <= c`; variable 0 is the
 | `Moved` | `move_to_row` and `giving_back` in `py_wide.rs`: a dictionary with no static type that is read as a `TypedDict` leaves its entries in the struct and works on them there | `one_sound`: whatever is read and written, through either name, both find the entries CPython's one dictionary has, and a write that raises changes nothing. `row_sound`: the struct always holds a value of the declared type for each required key, so a typed read needs no check |
 | `Installed` | when a call of a member added to a built-in's prototype needs no check: `early_reads` and `uninstalled_reads` in `module_graph.rs` | `installed_sound`: if `early` has every function named before the assignment, and what those name, then code that can call any other function finds the member. `direct_sound`: `decide` says `direct` only for such a function, in every run and at each point of it |
 | `Receiver` | `Graph::clearing` in `this_channel/entered.rs`: which frames clear the channel that carries `this` to a call | `takes_its_own`: a function that reads `this` finds what the call that entered it supplied, a receiver (its own frame's, handed on, too) or none, whatever calls came before and however they ended. The sets the rule reads are not trusted: the theorem holds for any that `settled` accepts |
+| `Rows` | `columns.rs` in `smelt-mir`: which lists of records are stored as one array for each field | `run_once`: no object is in two places of a list or two lists. `run_same`: each stored record is what JavaScript's object is, whatever is made, moved, dropped and written. `name_reads`: a name that holds the position of an element finds its object. `copy_reads`: a copy of an element answers every read as the object does, as long as nothing writes that object. Conditions 1 to 3 of [the rule](design/columns.md) are what makes a program such a run without a write; the split into fields itself is `soa-rs`'s and is trusted |
 | `Requests` | `grows_from` and `embeds` in `instances.rs`: a body that asks for its own function at a type one asked for before is embedded in does not get it | `asking_ends`: every way of asking ends, whatever the bodies ask for. `taken_sound`: what the check takes is what the theorem calls taken |
 
 `close`, `step`, `merge`, `implies`, `covers` and `answer` are programs. The theorems are about
@@ -749,6 +751,16 @@ The Rust test is `the_groups_are_those_of_the_proof` in `untyped_names/tests.rs`
 
 `tests/object_equality_tests.rs` writes each case as a Python program.
 
+### `counted.json`
+
+```json
+{"name": "loops_multiply", "starts": [0, 0], "steps": [{"adds": [1, 1], "clocks": [[0, 3], [1, 2]]}], "result": [0, 15]}
+```
+
+What a counter can hold that is set to a number in `starts` and changed by `steps`. Each step adds a number in
+`adds`, in loops whose clocks are in `clocks` before each of their steps, the outermost first. `result` is the
+range of the counter, or `null` where it may pass 2^53. `integer_range/counters/tests.rs` runs the cases.
+
 ### `crossed.json`
 
 ```json
@@ -1004,6 +1016,17 @@ For what is written through a handle (2026-12-31). Refused by the lemma under `w
 
 And in the Rust, by the shared cases: a copy that always counts as built (6 cases), and an assignment in a closure
 of a closure that is not seen (2).
+
+In `Counted` (2027-01-01). Each was refused by the theorem or lemma named; those marked `*` by a shared case too.
+
+| Planted | Refused at |
+| --- | --- |
+| a head that runs no more often than its clock steps `*` | `visits_of_sound` |
+| a step that counts by its smallest amount upwards `*` | `step_above` |
+| steps down that do not count `*` | `step_below` |
+| a range past 2^53 `*` | `stretched_sound` |
+| loops in loops that do not multiply `*` | `product_nonneg` |
+| a clock that may stand still | `seen` |
 
 In `Tuples` (2026-12-25). Each was refused by the theorem named; those marked `*` by a shared case too.
 

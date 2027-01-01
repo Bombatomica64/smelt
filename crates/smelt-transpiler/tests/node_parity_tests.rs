@@ -396,6 +396,13 @@ fn regexp_semantics() -> TestResult {
     verify_node_parity("regexp_semantics")
 }
 
+/// Searches with `u` or `v` that start between the halves of a surrogate pair,
+/// and back references to one half.
+#[test]
+fn regexp_start_inside_a_pair() -> TestResult {
+    verify_node_parity("regexp_start_inside_a_pair")
+}
+
 /// Date parsing, setters and ISO output, and URL host accessors.
 #[test]
 fn date_semantics() -> TestResult {
@@ -6841,10 +6848,87 @@ fn number_remainder() -> TestResult {
     verified_program("number_remainder", &[]).map(drop)
 }
 
+/// Lists of records marked `@columns`, stored as one array per field:
+/// every kind of loop, a list that grows while it is walked, a second name of one, and
+/// the same lists beside conversions, clones, classes and other types.
+#[test]
+fn record_columns() -> TestResult {
+    for (name, record) in [
+        ("record_columns", "Reading"),
+        ("record_columns_conversions", "Sample"),
+        ("record_columns_classes", "Hit"),
+        ("record_columns_marks", "Step"),
+        ("record_columns_strings", "Reading"),
+        ("record_columns_ends", "Row"),
+    ] {
+        let source = verified_program(name, &[])?;
+        ensure(
+            source.contains(&format!("SmeltColumns<{record}>")),
+            format!("{name}: the lists of `{record}` keep whole records"),
+        )?;
+    }
+    Ok(())
+}
+
+/// Lists whose records are sorted, removed, copied, compared or given to a generic
+/// function keep whole records, marked or not.
+#[test]
+fn record_columns_kept_whole() -> TestResult {
+    let source = verified_program("record_columns_kept_whole", &[])?;
+    ensure(
+        !source.contains("SmeltColumns"),
+        "a list whose records are used whole is stored by field",
+    )
+}
+
 /// A call that answers its own receiver does the same with its answer unused.
 #[test]
 fn unused_receivers() -> TestResult {
     verified_program("unused_receivers", &[]).map(drop)
+}
+
+/// Every kind of value cast to a text (`value as T`), in each kind of use.
+#[test]
+fn cast_to_string() -> TestResult {
+    verify_decided_difference("cast_to_string")
+}
+
+/// Every kind of value cast to a number (`value as T`), in each kind of use.
+#[test]
+fn cast_to_number() -> TestResult {
+    verify_decided_difference("cast_to_number")
+}
+
+/// Every kind of value cast to a truth value (`value as T`), in each kind of use.
+#[test]
+fn cast_to_boolean() -> TestResult {
+    verified_program("cast_to_boolean", &[]).map(drop)
+}
+
+/// A `const` that holds a cast throws for `null` at the first read that needs the type, not
+/// where it is declared: a loop, a closure, a branch or a throw may come before it.
+#[test]
+fn cast_read_later() -> TestResult {
+    verified_program("cast_read_later", &[]).map(drop)
+}
+
+/// A method that changes a list, called on a cast of an untyped name of it, changes the
+/// list every name has, and a value without the method throws.
+#[test]
+fn cast_list_changed() -> TestResult {
+    verified_program("cast_list_changed", &[]).map(drop)
+}
+
+/// Every kind of value cast to a list (`value as T`), in each kind of use.
+#[test]
+fn cast_to_list() -> TestResult {
+    verify_decided_difference("cast_to_list")
+}
+
+/// Every kind of value cast to a object (`value as T`), in each kind of use.
+#[test]
+fn cast_to_object() -> TestResult {
+    verify_decided_difference("cast_to_object")
 }
 
 /// The value a `Map` has for a key, with the `Map` written in each way and by each

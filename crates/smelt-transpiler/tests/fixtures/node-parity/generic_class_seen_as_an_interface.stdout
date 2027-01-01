@@ -1,0 +1,6 @@
+5 5 true
+8 8
+9 9 10 10 true
+free free {"count":"free","value":1}
+12 12 12 true
+20 21 21 {"count":21,"value":"b","name":"named"}

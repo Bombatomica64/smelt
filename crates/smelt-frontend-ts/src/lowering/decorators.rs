@@ -44,9 +44,10 @@
 //! ([`DecoratedClasses::accessor`]), decorated or not. Its decorator is handed
 //! the two functions and answers any of `get`, `set` and `init`.
 //!
-//! A decorator of the class itself is called when the checker says that it returns
-//! nothing; what another returns takes the place of the class, which the run at
-//! build time still does ([`smelt_specialize::calls_decorators_in_place`]):
+//! A decorator of the class itself is called here when it returns nothing or the
+//! class it got. What another returns takes the place of the class
+//! ([`crate::replaced_classes`]); the run at build time does that where its function
+//! is not known ([`smelt_specialize::calls_decorators_in_place`]):
 //!
 //! ```ts
 //! @sealed class Point { static origin = zero(); }
@@ -102,6 +103,8 @@ const HELD: &str = "decorator_";
 const STORED: &str = "accessor_";
 /// The name of the list of what the decorators of the class itself add.
 const ADDED: &str = "added_to_class";
+/// What the text calls a class whose name it cannot say.
+const CLASS: &str = "$class";
 /// What a private name of the class itself starts with in the text. Any other in
 /// it is one of this module's.
 const DECLARED: &str = "declared_";
@@ -111,7 +114,8 @@ pub(in crate::lowering) type Unwritten = (Span, String);
 
 /// Write the decorated classes of `program`, the module `source` at `path`, as
 /// classes that call their decorators ([module docs](self)). `initializers`
-/// says whether the program names `addInitializer`. Answers those that could not
+/// says whether the program names `addInitializer`, and `same` where the class
+/// decorators start that answer the class they got. Answers those that could not
 /// be written, which would lose their members: a text that does not parse is an
 /// error of this module's.
 pub(in crate::lowering) fn call_decorators<'a>(
@@ -120,6 +124,7 @@ pub(in crate::lowering) fn call_decorators<'a>(
     (source, path): (&str, &str),
     facts: Option<&TsTypeFacts>,
     initializers: AddInitializer,
+    same: Option<&HashSet<u32>>,
 ) -> Vec<Unwritten> {
     if !source.contains('@') && !source.contains("accessor") {
         return Vec::new();
@@ -129,6 +134,7 @@ pub(in crate::lowering) fn call_decorators<'a>(
         path,
         facts,
         initializers,
+        same,
         free: u32::try_from(source.len()).unwrap_or(u32::MAX),
         unwritten: Vec::new(),
     };
@@ -146,6 +152,8 @@ struct DecoratedClasses<'s, 'a> {
     facts: Option<&'s TsTypeFacts>,
     /// Whether a decorator can add an initializer.
     initializers: AddInitializer,
+    /// Where the class decorators start that answer the class they got.
+    same: Option<&'s HashSet<u32>>,
     /// The first place after the file no added node stands at.
     free: u32,
     /// The classes that could not be written.
@@ -348,16 +356,20 @@ impl<'a> VisitMut<'a> for DecoratedClasses<'_, 'a> {
         walk_mut::walk_class(self, class);
         let in_place = smelt_specialize::calls_decorators_in_place(class, &|decorator| {
             self.returned(decorator.span) == Returned::Nothing
+                || (self.same).is_some_and(|same| same.contains(&decorator.span.start))
         });
         let members = || class.body.body.iter().enumerate();
         let written = !class.decorators.is_empty()
             || members().any(|(position, element)| Member::of(position, element).is_some());
         // A class run while the program is built is written there.
         if written && (in_place || !smelt_specialize::has_decorators(class)) {
-            let name = class
-                .id
-                .as_ref()
-                .map_or_else(|| "this".to_owned(), |id| id.name.to_string());
+            let name = match &class.id {
+                // No text can say the name of one that another takes the place of
+                // (`crate::replaced_classes`).
+                Some(id) if id.name.contains('#') => CLASS.to_owned(),
+                Some(id) => id.name.to_string(),
+                None => "this".to_owned(),
+            };
             self.rewrite(class, &name);
         }
     }
@@ -1013,6 +1025,7 @@ impl<'a> DecoratedClasses<'_, 'a> {
             allocator: self.allocator,
             after: self.free,
             class: class.span.start,
+            name: class.id.as_ref().map(|id| id.name.as_str()),
             holes: written.holes,
         };
         placed.visit_class(parsed_class);
@@ -1228,6 +1241,8 @@ struct Placed<'a> {
     after: u32,
     /// The start of the class.
     class: u32,
+    /// The name of the class.
+    name: Option<&'a str>,
     /// The class's nodes.
     holes: Holes<'a>,
 }
@@ -1245,6 +1260,16 @@ impl<'a> VisitMut<'a> for Placed<'a> {
             span.start.saturating_add(self.after),
             span.end.saturating_add(self.after),
         );
+    }
+
+    fn visit_identifier_reference(
+        &mut self,
+        identifier: &mut oxc::ast::ast::IdentifierReference<'a>,
+    ) {
+        walk_mut::walk_identifier_reference(self, identifier);
+        if let Some(name) = self.name.filter(|_| identifier.name == CLASS) {
+            identifier.name = name.into();
+        }
     }
 
     fn visit_private_identifier(&mut self, identifier: &mut PrivateIdentifier<'a>) {

@@ -35,6 +35,13 @@ pub enum PyCallStep {
     /// as `Describe` said, or through `otherwise`, which takes what `whole`
     /// does and knows only the function's type. Answers what `otherwise` does.
     Held,
+    /// Call a method of a value of no static type with arguments only the run
+    /// tells: `[receiver, items: list[Any], names: list[dict[str, Any]]]`. A call
+    /// of the value itself is its `__call__`.
+    Method {
+        /// The method.
+        method: String,
+    },
 }
 
 /// The parameter list of a Python function, as a call binds it.
@@ -76,6 +83,7 @@ impl PyCallStep {
             Self::Arguments(_) => "arguments",
             Self::Describe { .. } => "describe",
             Self::Held => "held",
+            Self::Method { .. } => "method",
         }
     }
 

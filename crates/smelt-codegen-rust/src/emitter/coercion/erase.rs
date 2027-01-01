@@ -316,17 +316,15 @@ impl FunctionEmitter<'_> {
                 self.carrier_format(self.carrier()?, format_args!(".into_smelt_unknown()")),
             ));
         }
-        let adapter = match self.rest_vector_unknown_adapter(operand)? {
-            Some(adapter) => adapter,
-            None => RustExpr::loose(self.carrier_format(self.carrier()?, format_args!("::std::rc::Rc::new(move |_smelt_args: Vec<SmeltUnknown>| Ok::<SmeltUnknown, {ERROR_BOX}>(SmeltUnknown::Null))"))),
-        };
-        Ok(RustExpr::atom(self.carrier_format(
-            self.carrier()?,
-            format_args!(
-                "SmeltUnknown::Function({adapter})",
-                adapter = adapter.delimited()
+        let erased = match self.erased_typed_function(operand)? {
+            Some(erased) => erased.delimited().to_owned(),
+            None => format!(
+                "SmeltUnknown::Function(::std::rc::Rc::new(move |_smelt_args: Vec<SmeltUnknown>| Ok::<SmeltUnknown, {ERROR_BOX}>(SmeltUnknown::Null)))"
             ),
-        )))
+        };
+        Ok(RustExpr::atom(
+            self.carrier_format(self.carrier()?, format_args!("{erased}")),
+        ))
     }
 
     /// Preserve constructibility when erasing an inline function expression.
@@ -516,7 +514,11 @@ impl FunctionEmitter<'_> {
         &self,
         value: &RenderedValue,
     ) -> Result<RustExpr, EmitError> {
-        Ok(value.expr().converted_to(self.erased_text(value)?))
+        let erased = match self.columns_as_rows(value) {
+            Some(rows) => self.erased_text(&rows)?,
+            None => self.erased_text(value)?,
+        };
+        Ok(value.expr().converted_to(erased))
     }
 
     /// The text of [`Self::erase_value`].

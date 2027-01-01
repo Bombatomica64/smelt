@@ -34,6 +34,10 @@ pub const VALUE_ERASURE_HELPER_PREFIX: &str = "__smelt_erase_value_";
 /// (`EmitContext::record_adapter_helpers`).
 pub const RECORD_ADAPTER_HELPER_PREFIX: &str = "__smelt_adapt_record_";
 
+/// Name prefix of the functions that show a record at other type arguments, for one that
+/// holds itself (`EmitContext::record_view_helpers`).
+pub const RECORD_VIEW_HELPER_PREFIX: &str = "__smelt_view_record_";
+
 /// Name of the prelude helper that reads an optional erased value at the
 /// erased carrier: `Option<SmeltUnknown>` to `SmeltUnknown`, absence becoming
 /// `undefined`.

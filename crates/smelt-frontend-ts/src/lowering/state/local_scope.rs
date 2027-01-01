@@ -345,6 +345,23 @@ impl LocalScope {
             .collect()
     }
 
+    /// Puts back what [`Self::alias_snapshot`] gave, for each name that is no local
+    /// again.
+    pub(in crate::lowering) fn restore_aliases(&mut self, saved: Vec<(String, FrameAlias)>) {
+        for (name, alias) in saved {
+            if self.lookup(&name).is_none() {
+                self.bind_alias(name, alias);
+            }
+        }
+    }
+
+    /// Those of `names` that are bound to a frame field.
+    pub(in crate::lowering) fn aliases_of(&self, names: &[String]) -> Vec<(String, FrameAlias)> {
+        (names.iter())
+            .filter_map(|name| Some((name.clone(), self.alias(name)?)))
+            .collect()
+    }
+
     /// Return the local bound to `name` in the current scope.
     pub(in crate::lowering) fn lookup(&self, name: &str) -> Option<LocalId> {
         self.bindings.locals.get(name).copied()

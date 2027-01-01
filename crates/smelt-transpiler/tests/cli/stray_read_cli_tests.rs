@@ -181,7 +181,7 @@ const NARROWED_PLACES: &str = concat!(
     "argument TypeError\n",
     "inferred TypeError\n",
     "method TypeError\n",
-    "list TypeError\n",
+    "list 1\n",
     "literal TypeError\n",
 );
 

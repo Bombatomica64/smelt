@@ -388,6 +388,7 @@ impl FunctionEmitter<'_> {
                         .borrow_mut()
                         .entry(key)
                         .or_insert_with(|| erased_function.into_string());
+                    self.keep_class_item(key, id, dest_ty)?;
                     return Ok(RustExpr::chain(format!("__smelt_fn_erased_{key}()")));
                 }
                 return Ok(erased_function);
@@ -749,7 +750,12 @@ impl FunctionEmitter<'_> {
                     let needs_mut = emitter.local_binding_needs_mut(*param);
                     let mutability = if needs_mut { "mut " } else { "" };
                     let name = RustExpr::path(emitter.local_name(*param)?.into_owned());
-                    let local_ty_text = emitter.rendered_type(local.ty)?;
+                    let own_ty_text = emitter.rendered_type(local.ty)?;
+                    let local_ty_text = if emitter.has_columns(local.ty) {
+                        Self::row_type(&own_ty_text)
+                    } else {
+                        own_ty_text
+                    };
                     // Only re-type a parameter when the contextual function
                     // dropped an optional wrapper the closure's own local kept
                     // flat (source `target?: V` lowers the destination param to

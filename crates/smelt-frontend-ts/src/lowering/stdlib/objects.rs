@@ -354,6 +354,13 @@ impl ModuleBuilder<'_> {
         if !typed_values {
             dict = self.inspected_value(body, dict);
         }
+        // `Object.keys(undefined)` throws, and no kind of value says so later.
+        if self.ctx.krate.types.get(Self::expr_ty(body, dict)) == Some(&Type::Unknown)
+            && let Some(object_use) = self
+                .object_position(self.span(dict_argument.span().start, dict_argument.span().end))
+        {
+            dict = self.checked_present(dict, object_use, body);
+        }
         let dict_ty = Self::expr_ty(body, dict);
         // A CONCRETE typed-array view answers its own enumeration: its own
         // properties are exactly its element indices, and both the indices and

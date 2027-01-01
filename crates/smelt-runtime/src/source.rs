@@ -260,6 +260,10 @@ static EMBEDDED_MODULES: &[RuntimeModule] = &[
         source: include_str!("runtime/js_map.rs"),
     },
     RuntimeModule {
+        name: "seen_container",
+        source: include_str!("runtime/seen_container.rs"),
+    },
+    RuntimeModule {
         name: "live_container",
         source: include_str!("runtime/live_container.rs"),
     },
@@ -302,6 +306,10 @@ static EMBEDDED_MODULES: &[RuntimeModule] = &[
     RuntimeModule {
         name: "variants",
         source: include_str!("runtime/variants.rs"),
+    },
+    RuntimeModule {
+        name: "columns",
+        source: include_str!("runtime/columns.rs"),
     },
     RuntimeModule {
         name: "list",
@@ -1277,8 +1285,8 @@ mod tests {
     #[test]
     fn item_names_match_a_declaration_in_their_text() {
         for name in item_names() {
-            // A region can open with an `impl`, which declares no name of its own.
-            if name.starts_with("impl_") || name == "use_hash" {
+            // A region can open with an `impl` or a `use`, which declare no name of their own.
+            if name.starts_with("impl_") || name.starts_with("use_") {
                 continue;
             }
             let text = item_source(name).expect("indexed item must resolve");

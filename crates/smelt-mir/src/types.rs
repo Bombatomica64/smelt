@@ -117,6 +117,9 @@ pub struct Mir {
     /// [`smelt_hir::Crate::literal_texts`].
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub literal_texts: smelt_hir::literal_texts::LiteralTextNotes,
+    /// [`smelt_hir::Crate::column_marks`].
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub column_marks: smelt_hir::column_marks::ColumnMarks,
     /// Those a function declares to return, or its promise to settle to.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub literal_answers: std::collections::BTreeMap<FuncId, smelt_hir::literal_texts::LiteralTexts>,
@@ -278,6 +281,7 @@ impl Mir {
             symbols,
             names,
             literal_texts: Vec::new(),
+            column_marks: smelt_hir::column_marks::ColumnMarks::new(),
             literal_answers: std::collections::BTreeMap::new(),
             variants: Vec::new(),
             accessor_fields: Vec::new(),
@@ -435,6 +439,9 @@ pub struct MirClosure {
     /// identity (`===`). The `ItemId` index is crate-unique, so it is a safe
     /// accessor key across all references.
     pub function_item_key: Option<usize>,
+    /// The class this closure is the value of, where its item is a class.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub class_item: Option<Symbol>,
     /// JavaScript `Function.prototype.name` of this closure value: the HIR
     /// closure's name, or its function item's name for an item wrapper. `None`
     /// is the empty name.

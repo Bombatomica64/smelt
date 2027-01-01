@@ -141,6 +141,13 @@ impl<'mir> ItemUse<'mir> {
             | Rvalue::GeneratorCompleted { .. }
             | Rvalue::GeneratorFromProtocol { .. } => makes(),
 
+            // A function is noted, or called, as it is. The other steps bind values
+            // of no static type.
+            Rvalue::PyCallBinding { step, args } => match (step, args.first()) {
+                (smelt_hir::PyCallStep::Describe { .. } | smelt_hir::PyCallStep::Held, Some(function)) => moves(function),
+                _ => Self::new(Answer::Reads),
+            },
+
             // What a called function does with a value is judged in its body,
             // and whether its signature takes one as it is by the signature.
             Rvalue::ClosureCall { callee, .. }
@@ -539,7 +546,6 @@ impl<'mir> ItemUse<'mir> {
             | Rvalue::JsonParse { .. }
             | Rvalue::PyFormat { .. }
             | Rvalue::PyFormatDynamic { .. }
-            | Rvalue::PyCallBinding { .. }
             | Rvalue::PyLibraryCall { .. }
             | Rvalue::PyBytesLiteral { .. }
             | Rvalue::GlobalTextPush { .. } => Self::new(Answer::Reads),
@@ -600,6 +606,7 @@ impl<'mir> ItemUse<'mir> {
             | PyCollectionMethod::Clear
             | PyCollectionMethod::Len
             | PyCollectionMethod::GetIndex
+            | PyCollectionMethod::DeleteIndex
             | PyCollectionMethod::Reverse
             | PyCollectionMethod::Copy
             | PyCollectionMethod::MaxLen
