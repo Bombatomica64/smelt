@@ -9,6 +9,7 @@ pub mod Closure
 pub mod Compared
 pub mod Complete
 pub mod Copies
+pub mod Counted
 pub mod Crossed
 pub mod Cycle
 pub mod Default

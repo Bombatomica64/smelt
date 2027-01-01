@@ -41,6 +41,7 @@ OBJECTS = [COMPARED, {**COMPARED, "name": "b", "answer": "never"}, {**COMPARED, 
            {**ITSELF, "name": "d", "answer": "differs"}, {**ITSELF, "name": "e", "answer": "itself"}]
 CAST = {"name": "a", "types": {"any": "erased", "rows": {"list": "n"}, "Row": {"record": ["rows"]}}, "casts": [["any", "Row"]],
         "ask": "n", "answer": "linked"}
+COUNTED = {"name": "counter", "starts": [0, 1], "steps": [{"adds": [-1, 1], "clocks": [[0, 3]]}], "result": None}
 CASTS = [CAST, {**CAST, "name": "b", "answer": "copied"}]
 GENERIC = {"name": "a", "does": {"f": ["read", ["g"]], "g": ["keep"]}, "ask": "f", "answer": "erased"}
 GENERICS = [GENERIC, {**GENERIC, "name": "b", "answer": "generic"}]
@@ -131,7 +132,7 @@ def rendered(**changes):
              "type_tests": TYPE_TESTS, "requests": REQUESTS, "called": CALLED,
              "installed": INSTALLED, "open": OPENED, "turns": CALLBACKS, "presence": PRESENCE,
              "loans": LOANS, "names": NAMES, "sharing": SHARED, "variants": MODES, "endless": [NEST], "receiver": [RECEIVER],
-             "objects": OBJECTS, "crossed": CASTS}
+             "objects": OBJECTS, "crossed": CASTS, "counted": [COUNTED]}
     cases = {**valid, **changes}
     return check_proofs.render(*(cases.pop(name) for name in check_proofs.CASE_FILES), *cases)
 
@@ -328,6 +329,14 @@ class Render(unittest.TestCase):
         for change in ({"answer": "maybe"}, {"absent": "none"}, {"test": "map"}, {"test": ["and", "truth"]}, {"outcome": 1}):
             with self.subTest(change), self.assertRaises((check_proofs.CaseError, KeyError)):
                 check_proofs.render_presence({**TESTED, **change})
+
+    def test_a_counted_case_names_the_clocks_around_each_step(self):
+        self.assertEqual(
+            check_proofs.render_counted(COUNTED),
+            "Counted.stretched (Int32.range (of_nat 0) (of_nat 1)) (Counted.site (neg_of_nat 1) (of_nat 1) "
+            "(Counted.runs_of ((Int32.range (of_nat 0) (of_nat 3)) ∷ [])) ∷ []) ≡ none")
+        with self.assertRaises(check_proofs.CaseError):
+            check_proofs.render_counted({**COUNTED, "loops": 1})
 
     def test_a_turns_case_numbers_its_locals(self):
         self.assertEqual(
