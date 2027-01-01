@@ -125,7 +125,7 @@ impl ModuleBuilder<'_> {
             return false;
         }
         family.classes.iter().filter_map(|related| self.program_classes.sketches.get(related)?.own_equality()).any(|own| match own {
-            OwnEquality::Written(_) => is_related || !own_never_equals_another(Some(&own), &family),
+            OwnEquality::Written(_) => is_related || !self.program_classes.own_never_equals_another(Some(&own), &family),
             OwnEquality::Fields => false,
         })
     }

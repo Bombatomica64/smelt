@@ -60,7 +60,7 @@ enum Handed {
 /// Make the second parameter of each `cast` function of `mir` the first one.
 fn hand_the_first_parameters_on(mir: &mut Mir, handed: Handed) {
     for function in &mut mir.functions {
-        let &[value, read] = function.params.as_slice() else {
+        let &[taken, read] = function.params.as_slice() else {
             continue;
         };
         let slot = usize::try_from(read.0)
@@ -70,7 +70,7 @@ fn hand_the_first_parameters_on(mir: &mut Mir, handed: Handed) {
         else {
             continue;
         };
-        let value = smelt_mir::Operand::Copy(smelt_mir::Place::Local(value));
+        let value = smelt_mir::Operand::Copy(smelt_mir::Place::Local(taken));
         let given = smelt_mir::Statement::Assign {
             dest: read,
             value: match handed {

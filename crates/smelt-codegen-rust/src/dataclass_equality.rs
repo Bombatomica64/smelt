@@ -278,7 +278,7 @@ pub(crate) fn object_equality(
     own_type: &str,
 ) -> Result<String, EmitError> {
     let Some(method) = equality_method(mir, class) else {
-        return Ok("|_, _| None".to_owned());
+        return Ok("|_, _| SmeltPyAsked::Unwritten".to_owned());
     };
     let smelt_mir::HirOrigin::ClassMethod { class: owner, .. } = method.origin else {
         return Err(EmitError::new("a Python `==` is not an instance method"));
@@ -313,15 +313,15 @@ pub(crate) fn object_equality(
                 mir.types.get(function.return_ty),
                 Some(smelt_hir::Type::Optional(..))
             ) {
-                call
+                format!("{call}.map_or(SmeltPyAsked::Declined, SmeltPyAsked::Answer)")
             } else {
-                format!("Some({call})")
+                format!("SmeltPyAsked::Answer({call})")
             }
         }
-        None => "None".to_owned(),
+        None => "SmeltPyAsked::Unwritten".to_owned(),
     };
     Ok(format!(
-        "|smelt_value, smelt_other| {{ if let Some(smelt_right) = <{related} as SmeltPyTyped>::from_py_value(smelt_other) {{ let smelt_left = {left}; return Some({compared}); }} {other} }}"
+        "|smelt_value, smelt_other| {{ if let Some(smelt_right) = <{related} as SmeltPyTyped>::from_py_value(smelt_other) {{ let smelt_left = {left}; return SmeltPyAsked::Answer({compared}); }} {other} }}"
     ))
 }
 

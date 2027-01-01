@@ -146,6 +146,8 @@ struct KnownOperand<'a> {
     class: Option<&'a str>,
     /// The classes related to the one that compares.
     family: &'a std::collections::BTreeSet<String>,
+    /// The classes of the program.
+    program: &'a ProgramClasses,
 }
 
 impl KnownOperand<'_> {
@@ -177,12 +179,24 @@ impl KnownOperand<'_> {
     /// Whether it is an instance of `classes`, a class or a tuple of some.
     fn is_instance_of(&self, classes: &Expr) -> Option<bool> {
         match (classes, self.class) {
-            (Expr::Tuple(tuple), Some(_)) => tuple.elts.iter().any(|class| self.is_instance_of(class) == Some(true)).then_some(true),
-            (Expr::Tuple(tuple), None) => tuple.elts.iter().all(|class| self.is_instance_of(class) == Some(false)).then_some(false),
-            (Expr::Name(name), Some(class)) => (name.id.as_str() == class).then_some(true),
+            (Expr::Tuple(tuple), _) => {
+                let mut answers = tuple.elts.iter().map(|class| self.is_instance_of(class));
+                let is_one = answers.clone().any(|answer| answer == Some(true));
+                (is_one || answers.all(|answer| answer == Some(false))).then_some(is_one)
+            }
+            (Expr::Name(name), Some(class)) => {
+                let is_own = name.id.as_str() == class;
+                (is_own || self.is_unrelated(name.id.as_str())).then_some(is_own)
+            }
             (Expr::Name(name), None) => self.family.contains(name.id.as_str()).then_some(false),
             _ => None,
         }
+    }
+
+    /// Whether no instance of `class` is one of a class of the family: a class below both
+    /// would be of the family, and `class` with it. A protocol takes any object.
+    fn is_unrelated(&self, class: &str) -> bool {
+        !self.family.contains(class) && self.program.sketches.get(class).is_some_and(|sketch| !sketch.is_protocol())
     }
 
     /// Whether `left` and `right` are the classes of the two operands, one of
@@ -338,24 +352,24 @@ impl ProgramClasses {
 }
 
 impl ProgramClasses {
+    /// Whether `own` answers no value that is of no class of `family` with anything
+    /// but `False` or `NotImplemented`, which then says that they are not equal.
+    fn own_never_equals_another(&self, own: Option<&OwnEquality<'_>>, family: &EqualityFamily) -> bool {
+        let Some(OwnEquality::Written(function)) = own else {
+            return true;
+        };
+        let name = function.parameters.args.last().map_or("", |param| param.parameter.name.as_str());
+        !family.is_builtin_value && !ModuleBuilder::rebinds(name, &function.body) && KnownOperand { name, class: None, family: &family.classes, program: self }.never_equal(&function.body)
+    }
+
     /// Whether the `__eq__` for an operand of `family` is all its classes say:
     /// none takes another kind of value for equal, and the program names no
     /// `__eq__`. The one a generic class (`is_generic`) writes for any object
     /// cannot say what the items of `other` are, so naming it gives none.
     fn asks_only_relatives(&self, family: &EqualityFamily, is_generic: bool) -> bool {
         (is_generic || !self.names_equality)
-            && family.classes.iter().filter_map(|class| self.sketches.get(class)).all(|sketch| own_never_equals_another(sketch.own_equality().as_ref(), family))
+            && family.classes.iter().filter_map(|class| self.sketches.get(class)).all(|sketch| self.own_never_equals_another(sketch.own_equality().as_ref(), family))
     }
-}
-
-/// Whether `own` answers no value that is of no class of `family` with anything
-/// but `False` or `NotImplemented`, which then says that they are not equal.
-fn own_never_equals_another(own: Option<&OwnEquality<'_>>, family: &EqualityFamily) -> bool {
-    let Some(OwnEquality::Written(function)) = own else {
-        return true;
-    };
-    let name = function.parameters.args.last().map_or("", |param| param.parameter.name.as_str());
-    !family.is_builtin_value && !ModuleBuilder::rebinds(name, &function.body) && KnownOperand { name, class: None, family: &family.classes }.never_equal(&function.body)
 }
 
 /// The other operand of a class's comparison methods.
@@ -504,7 +518,7 @@ impl ModuleBuilder<'_> {
         if let Some(class) = operands.class.as_deref()
             && !Self::rebinds(&name, &typed.body)
         {
-            typed.body = KnownOperand { name: &name, class: Some(class), family: &family.classes }.reachable(&typed.body).into();
+            typed.body = KnownOperand { name: &name, class: Some(class), family: &family.classes, program: &self.program_classes }.reachable(&typed.body).into();
         }
         let declines = Declines(std::cell::Cell::new(false));
         ruff_python_ast::visitor::transformer::Transformer::visit_body(&declines, &mut typed.body);
