@@ -3787,7 +3787,7 @@ fn logs_a_value_where(
 
 /// Whether `place` is a property of a declared object at a text key that no set of texts
 /// bounds.
-fn class_with_a_text_key(mir: &Mir, locals: &[LocalDecl], place: &Place) -> bool {
+pub(crate) fn class_with_a_text_key(mir: &Mir, locals: &[LocalDecl], place: &Place) -> bool {
     let Place::Index { base, index, .. } = place else {
         return false;
     };

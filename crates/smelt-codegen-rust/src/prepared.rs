@@ -44,6 +44,7 @@ use smelt_hir::{Symbol, Type, TypeId, TypeInterner};
 use smelt_mir::Mir;
 use smelt_mir::stray_properties::{PropertyKey, StrayProperties, receiver_types};
 
+use crate::added_properties::Writes;
 use crate::emitter::call_attribution::{self, CallAttributions};
 use crate::emitter::erasure_view::{self, ErasureView, Lowered};
 use crate::emitter::plan::{ProvisionalPlan, RepresentationPlan, references};
@@ -359,7 +360,8 @@ pub struct OpenRecords {
 ///
 /// * when it was built with it, from a value without a type or a literal;
 /// * when it is of a wider record, seen as this one;
-/// * when code without its type adds it (`crate::added_properties`).
+/// * when code without its type adds it, or, for a list of what it owns, a write at a key
+///   that may be any text (`crate::added_properties`).
 ///
 /// What is read at such a key may be anything, although it goes on as what the declared
 /// properties hold, so the records those hold are named too.
@@ -375,8 +377,8 @@ pub fn open_records(mir: &Mir) -> OpenRecords {
         mir,
         &crate::json_extras::literal_targets(mir),
     ));
-    open.extend(crate::added_properties::records(mir));
-    let wide = |record: Symbol| {
+    open.extend(crate::added_properties::records(mir, Writes::Untyped));
+    let wide = |open: &HashSet<Symbol>, record: Symbol| {
         views.implementors(record).iter().any(|seen| {
             open.contains(seen)
                 || crate::structural_views::view_source_fields(mir, *seen)
@@ -385,14 +387,22 @@ pub fn open_records(mir: &Mir) -> OpenRecords {
                     .any(|own| crate::classify::record_field_type(mir, record, own.name).is_none())
         })
     };
-    let is_open = |record: Symbol| open.contains(&record) || wide(record);
+    let is_open = |record: Symbol| open.contains(&record) || wide(&open, record);
+    // A list of what an object owns has the properties kept for a text key too.
+    let keeping =
+        if !mir.listed_records.is_empty() && crate::added_properties::writes_text_keys(mir) {
+            crate::added_properties::records(mir, Writes::AtTextKeys)
+        } else {
+            HashSet::new()
+        };
+    let keeps = |record: Symbol| keeping.contains(&record) || wide(&keeping, record);
     let named = |record: Symbol| mir.symbols.get(record).map(str::to_owned);
     let listed = listed_otherwise(mir, &views)
         .chain(
             mir.listed_records
                 .iter()
                 .copied()
-                .filter(|own| is_open(*own)),
+                .filter(|own| is_open(*own) || keeps(*own)),
         )
         .filter_map(named)
         .collect();

@@ -63,3 +63,18 @@ fn the_keys_are_the_names_of_the_source() -> TestResult {
 fn a_type_finds_the_members_it_names() -> TestResult {
     verified_program("members_named_in_types", &[]).map(drop)
 }
+
+/// Rule (#716): a record written at a key that may be any text is asked what it owns, and
+/// one written only at names of its own lists its fields.
+///
+/// Behaviour, against Node: an interface, a class, that class seen as an interface and a
+/// union keep the property; `toString` and `constructor` are listed only where the object
+/// has its own.
+#[test]
+fn a_record_written_at_a_text_key_lists_what_it_kept() -> TestResult {
+    let source = verified_program("listed_kept_keys", &[])?;
+    ensure(
+        source.contains("vec![plain.a, plain.b]"),
+        format!("a record written at its own names lost its types:\n{source}"),
+    )
+}

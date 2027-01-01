@@ -29,6 +29,10 @@
 //!
 //! A write through a value that has no record type marks its group. A record is named
 //! when a value of its type is in a marked group, or is held by one that is.
+//!
+//! A write of a record at a key that may be any text adds a property too
+//! (`Need::KeptKeys`). A read at such a key asks the object for it, so only who lists what
+//! an object owns has to know ([`Writes::AtTextKeys`]).
 #![expect(
     clippy::redundant_pub_crate,
     reason = "the records it finds are read by the preparation of the program"
@@ -36,15 +40,36 @@
 
 use std::collections::{HashMap, HashSet};
 
+use crate::runtime_demand::class_with_a_text_key;
 use smelt_hir::{Symbol, Type, TypeId};
 use smelt_mir::{
     BasicBlock, BodyOwner, Callee, GlobalProjection, LocalId, Mir, MirBody, MirGlobalInit, Operand,
     Place, Rvalue, Statement, Terminator,
 };
 
-/// The records of `mir` that code without their type may add a property to.
-pub(crate) fn records(mir: &Mir) -> HashSet<Symbol> {
-    let mut groups = Groups::of(mir);
+/// The writes that may add a property.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Writes {
+    /// Those through a value that has no record type.
+    Untyped,
+    /// Those, and the ones of a record at a key that may be any text.
+    AtTextKeys,
+}
+
+/// Whether `mir` writes a record at a key that may be any text.
+pub(crate) fn writes_text_keys(mir: &Mir) -> bool {
+    mir.bodies().any(|body| {
+        let mut statements = body.blocks.iter().flat_map(|block| &block.statements);
+        statements.any(|statement| {
+            matches!(statement, Statement::AssignPlace { place, .. }
+                if class_with_a_text_key(mir, body.locals, place))
+        })
+    })
+}
+
+/// The records of `mir` that `writes` may add a property to.
+pub(crate) fn records(mir: &Mir, writes: Writes) -> HashSet<Symbol> {
+    let mut groups = Groups::of(mir, writes);
     groups.initial_globals();
     groups.join_methods();
     for body in mir.bodies() {
@@ -151,6 +176,8 @@ struct BodyValues {
 struct Groups<'mir> {
     /// The program.
     mir: &'mir Mir,
+    /// What marks a group.
+    writes: Writes,
     /// The groups.
     sets: Sets,
     /// The values of each body.
@@ -174,7 +201,7 @@ struct Call {
 
 impl<'mir> Groups<'mir> {
     /// Each value of `mir` in a group of its own.
-    fn of(mir: &'mir Mir) -> Self {
+    fn of(mir: &'mir Mir, writes: Writes) -> Self {
         let mut sets = Sets::default();
         let bodies = mir.bodies().map(|body| {
             let values = BodyValues {
@@ -185,6 +212,7 @@ impl<'mir> Groups<'mir> {
         });
         Self {
             mir,
+            writes,
             bodies: bodies.collect(),
             globals: mir.globals.iter().map(|_| sets.value()).collect(),
             thrown: sets.value(),
@@ -452,6 +480,12 @@ impl<'mir> Groups<'mir> {
             Statement::AssignPlace { place, value } => {
                 if let Place::Field { base, .. } | Place::Index { base, .. } = place {
                     self.write(body, *base);
+                    if self.writes == Writes::AtTextKeys
+                        && class_with_a_text_key(self.mir, body.locals, place)
+                        && let Some(changed) = self.local(body, *base)
+                    {
+                        self.sets.mark(changed.itself);
+                    }
                 }
                 let root = self.root(body, place);
                 let (Rvalue::Use(stored) | Rvalue::StoreBack(stored)) = value else {

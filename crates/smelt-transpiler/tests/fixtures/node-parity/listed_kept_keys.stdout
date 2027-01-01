@@ -1,0 +1,7 @@
+[ 'id', 'label', 'extra' ] [ 5, 'one', 7 ] [ [ 'id', 5 ], [ 'label', 'one' ], [ 'extra', 7 ] ] {"id":5,"label":"one","extra":7}
+[ 'width', 'height', 'extra' ] [ 1, 2, 3 ] [ [ 'width', 1 ], [ 'height', 2 ], [ 'extra', 3 ] ] {"width":1,"height":2,"extra":3}
+[ 'width', 'height', 'extra' ] [ 1, 2, 3 ]
+[ 'x', 'extra' ] {"x":1,"extra":4}
+[ 'a', 'b' ] [ 9, 3 ] [ [ 'a', 9 ], [ 'b', 3 ] ] {"a":9,"b":3}
+[ 'n' ] [ 'n', 'toString' ] 1
+[ 'n' ] [ 'n' ]
