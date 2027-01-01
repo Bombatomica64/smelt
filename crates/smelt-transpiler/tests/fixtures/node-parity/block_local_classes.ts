@@ -20,3 +20,13 @@ console.log(t1(), t2());
 function thrower(): string { class Oops extends Error {} try { throw new Oops("x"); } catch (e) { return e instanceof Oops ? "yes" : "no"; } }
 function thrower2(): string { class Oops extends Error {} try { throw new Error("y"); } catch (e) { return e instanceof Oops ? "yes" : "no"; } }
 console.log(thrower(), thrower2());
+// the stack of an error is written when its object is complete
+function stacks(): string[] {
+  class Plain extends TypeError {}
+  class Coded extends Error { static made = 0; code = 7; constructor(text: string) { super(text); Coded.made++; } }
+  class Named extends Coded { constructor(text: string) { super(text + "!"); this.name = "Named"; } }
+  const first = (error: Error): string => (error.stack ?? "none").split("\n")[0];
+  const coded = new Coded("b");
+  return [first(new Plain("a")), first(coded), first(new Named("c")), String(coded.code + Coded.made)];
+}
+console.log(stacks());
