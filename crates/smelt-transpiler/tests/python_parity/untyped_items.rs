@@ -2,7 +2,7 @@
 //!
 //! Each is read as what it holds, and raises what `CPython` raises.
 
-use crate::common::TestResult;
+use crate::common::{TestResult, ensure};
 use crate::verified_program;
 
 /// Behaviour, against `CPython`: `deque`, `Counter`, `dict` and `sum` of an `Any`, with the
@@ -33,7 +33,17 @@ fn extra_keywords_are_a_dictionary() -> TestResult {
 
 /// Behaviour, against `CPython`: items read by a key, by a place, in a loop and unpacked,
 /// with the errors of each, and `is None`, of values that change under the read.
+///
+/// Cost: a dictionary of any values is read at its own type, and `is None` makes no value.
 #[test]
 fn any_items_read_directly() -> TestResult {
-    verified_program("any_items_read_directly").map(drop)
+    let program = verified_program("any_items_read_directly")?;
+    ensure(
+        program.contains("matches!(value, SmeltPyValue::None)"),
+        "`is None` of an untyped value does more than look at it",
+    )?;
+    ensure(
+        program.contains("row.is_none()"),
+        "`is None` of an optional makes a value of it",
+    )
 }
