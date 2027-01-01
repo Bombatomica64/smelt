@@ -62,7 +62,6 @@ impl<'v> Runs<'v> {
             | Rvalue::ExternalClassInstance { .. }
             | Rvalue::Await(_)
             | Rvalue::GeneratorYield { .. }
-            | Rvalue::GeneratorDelegate { .. }
             | Rvalue::AccessorSet { .. }
             | Rvalue::KeyedAccessorSet { .. }
             | Rvalue::Construct { .. }

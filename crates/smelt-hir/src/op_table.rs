@@ -326,16 +326,6 @@ macro_rules! op_group_transcribed {
                         |value| format!("completed {value}"),
                     )
                 );
-            // Resume a delegated generator, forwarding each suspension to the caller.
-            // A throw from a delegate generator reaches the `try` around the
-            // `yield*`.
-            GeneratorDelegate {
-                // Generator whose suspension points are forwarded.
-                generator: one,
-            }
-                fallible(true)
-                call("@generator_delegate".to_owned())
-                => (format!("yield* {generator}"));
             // Read the JavaScript `this` receiver installed by the active call.
             //
             // A plain function or function expression has no lexical receiver: in

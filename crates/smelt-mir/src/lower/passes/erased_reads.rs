@@ -791,10 +791,7 @@ impl GuardedBody<'_> {
 
 /// Whether `value` suspends the body, so that its text cannot run in a closure.
 const fn suspends(value: &Rvalue) -> bool {
-    matches!(
-        value,
-        Rvalue::GeneratorYield { .. } | Rvalue::GeneratorDelegate { .. } | Rvalue::Await(_)
-    )
+    matches!(value, Rvalue::GeneratorYield { .. } | Rvalue::Await(_))
 }
 
 #[cfg(test)]

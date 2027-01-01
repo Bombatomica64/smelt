@@ -17,7 +17,7 @@
 //   `StopIteration` (its `args` the return value when there is one) or
 //   answering the default once it is exhausted;
 // - `yield from g` inside another generator, forwarding each value and each
-//   `send` (`ExprKind::GeneratorDelegate`, JavaScript's `yield*`), and
+//   `send` (`ExprKind::GeneratorYieldDelegated`, JavaScript's `yield*`), and
 //   evaluating to `g`'s return value; `yield from` of a list yields each item;
 // - `zip`, `enumerate`, `any` and `all` over a generator object, through the
 //   same per-iteration loop (`lowering/lazy_iteration.rs`), so a value is
@@ -219,37 +219,56 @@ impl ModuleBuilder<'_> {
         }))
     }
 
-    /// `yield from source` where the items of `source` go to this generator's type one by
-    /// one: a loop that yields each. It answers what a generator returns, else `None`.
+    /// `yield from source` where `source` is no generator: a loop that yields each item. The
+    /// sent values are discarded, and the expression is `None`.
     fn yield_each(&mut self, source: smelt_hir::ExprId, range: TextRange, body: &mut Body) -> Result<smelt_hir::ExprId, SmeltError> {
-        let (span, ty) = (self.span(range), Self::expr_ty(body, source));
+        let span = self.span(range);
         let block = body.push_block(span);
         let held = self.bind_temporary(source, span, body, block);
+        self.inline_template("for __smelt_item in __smelt_items:\n    yield __smelt_item\n", &[("__smelt_items", held)], range, body, block)?;
+        let none_ty = self.intern_type(Type::UNDEFINED);
+        let none = body.push_expr(HirExpr { kind: ExprKind::Literal(Literal::None), ty: none_ty, span });
+        Self::block_result(Some(block), none, body)
+    }
+
+    /// `yield from source` where `source` is a generator, as PEP 380 states it:
+    ///
+    /// ```text
+    /// step = next(source)
+    /// while step is not done: step = yield step's value, resuming source
+    /// step's value
+    /// ```
+    ///
+    /// Each `yield` hands `source` what this generator is resumed with: a value that is
+    /// sent, and an exception that is thrown in (`throw`, `close`), which `source` may
+    /// handle and which otherwise is raised here.
+    fn delegate_to(&mut self, source: smelt_hir::ExprId, yielded: smelt_hir::TypeId, span: Span, body: &mut Body) -> Result<smelt_hir::ExprId, SmeltError> {
+        let ty = Self::expr_ty(body, source);
         let Some(Type::Generator { yield_ty, return_ty, .. }) = self.ctx.krate.types.get(ty).cloned() else {
-            self.inline_template("for __smelt_item in __smelt_items:\n    yield __smelt_item\n", &[("__smelt_items", held)], range, body, block)?;
-            let none_ty = self.intern_type(Type::UNDEFINED);
-            let none = body.push_expr(HirExpr { kind: ExprKind::Literal(Literal::None), ty: none_ty, span });
-            return Self::block_result(Some(block), none, body);
+            return Err(SmeltError::unsupported(span, "internal error: expected a generator"));
         };
         let (bool_ty, step_ty) = (self.intern_type(Type::Bool), self.intern_type(Type::GeneratorResult { yield_ty, return_ty }));
         let push = |owner: &mut Body, kind, held_ty| owner.push_expr(HirExpr { kind, ty: held_ty, span });
-        let resumed = |owner: &mut Body| {
-            let generator = push(owner, ExprKind::Local(held), ty);
-            push(owner, ExprKind::GeneratorNext { generator, value: None, kind: smelt_hir::GeneratorResumeKind::Next, builtin: false }, step_ty)
-        };
+        let block = body.push_block(span);
+        let held = self.bind_temporary(source, span, body, block);
         let step = body.push_local(self.synthetic_local("__smelt_step", step_ty, true, span));
-        let (pat, first) = (body.push_pattern(HirPattern::Binding(step)), resumed(body));
+        let resumed = push(body, ExprKind::Local(held), ty);
+        let first = push(body, ExprKind::GeneratorNext { generator: resumed, value: None, kind: smelt_hir::GeneratorResumeKind::Next, builtin: false }, step_ty);
+        let pat = body.push_pattern(HirPattern::Binding(step));
         body.push_stmt_to_block(block, HirStmt::Let { pat, ty: step_ty, value: Some(first) });
         let tested = push(body, ExprKind::Local(step), step_ty);
         let done = push(body, ExprKind::GeneratorDone { result: tested }, bool_ty);
         let cond = push(body, ExprKind::UnaryOp { op: UnaryOp::Not, operand: done }, bool_ty);
         let each = body.push_block(span);
         let suspended = push(body, ExprKind::Local(step), step_ty);
-        let produced = push(body, ExprKind::GeneratorValue { result: suspended }, yield_ty);
-        let item = self.bind_temporary(produced, span, body, each);
-        self.inline_template("yield __smelt_item\n", &[("__smelt_item", item)], range, body, each)?;
-        let (target, value) = (push(body, ExprKind::Local(step), step_ty), resumed(body));
-        body.push_stmt_to_block(each, HirStmt::Assign { target, value });
+        let item = push(body, ExprKind::GeneratorValue { result: suspended }, yield_ty);
+        let value = self
+            .read_at_type(item, yielded, body)?
+            .ok_or_else(|| SmeltError::unsupported(span, "`yield from` needs items of the generator's yield type"))?;
+        let delegate = push(body, ExprKind::Local(held), ty);
+        let next = push(body, ExprKind::GeneratorYieldDelegated { delegate, value }, step_ty);
+        let target = push(body, ExprKind::Local(step), step_ty);
+        body.push_stmt_to_block(each, HirStmt::Assign { target, value: next });
         body.push_stmt_to_block(block, HirStmt::While { cond, body: each });
         let result = push(body, ExprKind::Local(step), step_ty);
         let returned = push(body, ExprKind::GeneratorValue { result }, return_ty);
@@ -258,12 +277,10 @@ impl ModuleBuilder<'_> {
 
     /// `yield from source` in a generator function.
     ///
-    /// A generator source is delegated to (`ExprKind::GeneratorDelegate`):
-    /// each value it yields is yielded on, each value sent in is forwarded to
-    /// it, and the expression evaluates to its return value. Its yield type
-    /// must be this generator's, and what this generator is sent must be what
-    /// it accepts. A list source yields each item in turn (a `str` each
-    /// character) and evaluates to `None`.
+    /// A generator source is delegated to ([`Self::delegate_to`]), and the expression
+    /// evaluates to its return value. What this generator is sent must be what the source
+    /// accepts, unless it is sent nothing. Any other source yields each item in turn (a
+    /// `str` each character) and evaluates to `None`.
     fn yield_from_expression(
         &mut self,
         yield_from: &ruff_python_ast::ExprYieldFrom,
@@ -279,53 +296,19 @@ impl ModuleBuilder<'_> {
         let written = self.expression(&yield_from.value, body)?;
         let source = self.stepped_through(written, yield_from.range, body)?;
         let source_ty = Self::expr_ty(body, source);
-        let is_delegate = match self.ctx.krate.types.get(source_ty) {
-            Some(Type::List(item) | Type::Generator { yield_ty: item, .. }) => *item == generator.yielded,
-            Some(Type::PyStr) => source_ty == generator.yielded,
-            _ => false,
-        };
-        // Only a generator of this one's own type is sent what this one is.
         let takes_none = matches!(self.ctx.krate.types.get(generator.sent), Some(Type::None(_)));
-        if !is_delegate && takes_none && self.itertools_item_ty(source_ty).is_some_and(|item| self.is_value_of(item, generator.yielded)) {
-            return self.yield_each(source, yield_from.range, body);
-        }
-        match self.ctx.krate.types.get(source_ty).cloned() {
-            Some(Type::Generator {
-                is_async: false,
-                yield_ty,
-                return_ty,
-                next_ty,
-            }) => {
-                if yield_ty != generator.yielded || next_ty != generator.sent {
+        let fits = self.itertools_item_ty(source_ty).is_some_and(|item| item == generator.yielded || self.is_value_of(item, generator.yielded));
+        match self.ctx.krate.types.get(source_ty) {
+            Some(Type::Generator { is_async: false, next_ty, .. }) if fits => {
+                if !takes_none && *next_ty != generator.sent {
                     return Err(SmeltError::unsupported(
                         span,
-                        "`yield from` needs a generator with this generator's yield and send types",
+                        "`yield from` needs a generator that accepts what this generator is sent",
                     ));
                 }
-                Ok(body.push_expr(HirExpr {
-                    kind: ExprKind::GeneratorDelegate { generator: source },
-                    ty: return_ty,
-                    span,
-                }))
+                self.delegate_to(source, generator.yielded, span, body)
             }
-            // Each item (each character of a `str`), its sent values
-            // discarded; the expression is `None`.
-            Some(Type::List(item)) if item == generator.yielded => {
-                let none_ty = self.intern_type(Type::UNDEFINED);
-                Ok(body.push_expr(HirExpr {
-                    kind: ExprKind::GeneratorDelegate { generator: source },
-                    ty: none_ty,
-                    span,
-                }))
-            }
-            Some(Type::PyStr) if source_ty == generator.yielded => {
-                let none_ty = self.intern_type(Type::UNDEFINED);
-                Ok(body.push_expr(HirExpr {
-                    kind: ExprKind::GeneratorDelegate { generator: source },
-                    ty: none_ty,
-                    span,
-                }))
-            }
+            Some(_) if fits => self.yield_each(source, yield_from.range, body),
             _ => Err(SmeltError::unsupported(
                 span,
                 "`yield from` needs a generator, or a list (or `str`) of the generator's yield type",
