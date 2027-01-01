@@ -141,27 +141,40 @@ stores globally) and P3 (document and warn). P1 was chosen and is in force. P2 w
 
 ### The algorithm
 
-`crates/smelt-runtime/src/runtime/cycle_collector.rs`: Bacon–Rajan trial deletion, the algorithm CPython and
-`bacon-rajan-cc` use, over plain `std::rc::Rc`. No handle type changes, so `Rc<dyn View>`, the `Weak` back-edges
-of §2, `Rc::new_cyclic`, downcasts and identity by address all keep working.
+`crates/smelt-runtime/src/runtime/cycle_collector.rs`: a registry of the objects that may sit on a cycle, and
+trial deletion (Bacon and Rajan; CPython does the same) over plain `std::rc::Rc`. No handle type changes, so `Rc<dyn View>`, the
+`Weak` back-edges of §2, `Rc::new_cyclic`, downcasts and identity by address all keep working.
 
-* **Candidates.** A traced reference cell becomes a candidate root when one of its handles is dropped while
-  others remain (`smelt_cc_release`, from the record handle's `Drop`, or `SmeltObject`/`SmeltArray`'s for erased
-  cycles). A closure with a traced capture registers itself when it is built (`smelt_cc_closure`), keyed by
-  its address and holding a `Weak` that reserves it.
-* **Collection** runs when the work since the last one passes a threshold (at least 4096, then twice the
-  traced cells and closures that survived), so its cost is amortized against the allocations that fed it. Only a
-  release that adds a candidate counts: survivors stay queued, and releasing a cell already queued is skipped
-  (Bacon and Rajan's "buffered" flag), so a loop cloning and dropping handles on live values (every element read
-  of an erased list) does not re-scan the live heap every few thousand reads. It
-  discovers the subgraph reachable from the candidates through `SmeltCcTrace` edges, holding one strong handle
-  per node; a node's *external* count is `strong_count - 1 - internal edges`. Nodes with external references,
-  and everything they reach, are live. The rest is garbage: each garbage cell's traced fields are taken out
-  (`smelt_cc_clear`) into a sink, and the sink and the held handles are dropped, which frees the cycle.
-* **Safe points.** A collection starts only inside a handle `Drop`, never while user code holds a borrow it
-  observes: a cell that is borrowed (`try_borrow` fails) counts as live, clearing touches only garbage (no live
-  value can reach it), and the drop cascade runs only generated or runtime `Drop`s. A reentrant release during
-  the cascade queues a candidate for the next collection instead of starting one.
+* **The registry.** An object of a collected record type is registered when it is made (`smelt_cc_new`): a `Weak`
+  handle in a vector of its thread. The object keeps the number of its slot beside its `RefCell`
+  (`smelt_slot` in `record_cell.rs`), so an edge to it is read while it is borrowed. When the object dies, the slot's own
+  `Drop` gives it back: no memory is held for a dead object, and free slots are chained inside the vector. The
+  handles have no `Drop`, so following, copying and dropping them costs what plain `Rc` does.
+* **What has no slot.** A closure (`Rc<dyn Fn>`) has no room for one: a closure with a traced capture is registered by its
+  address where it is built (`smelt_cc_closure`), with a `Weak` that reserves the address. An erased object or array becomes a
+  candidate, by address too, when one of its handles is dropped while others remain (`smelt_cc_release`), in programs
+  with an erased cycle only. Recording every one where it is made was not built: with no collector work on a drop
+  at all, Hono would save 7.3 % of its instructions and 0.6 % of its cycles, and an array has nowhere to keep a slot (its buffer is a typed
+  list's `Rc<RefCell<Vec<..>>>`).
+* **Lists and maps** are neither registered nor bigger. In a collection, a buffer or store with one handle is part of the
+  value that owns the handle: its edges are its owner's. One with several handles is a node of its own, found
+  by address, as is a cell that a closure captures (a closure cannot be cleared, so what it holds has to be). A graph of
+  records with lists of their own is therefore collected with plain vectors and no hash map.
+* **Collection** runs when the objects made since the last one, less those that died, reach a threshold: 4096, or the
+  number of objects that survived, or half the slots, whichever is most. A program whose objects die by counting never gets there.
+  Closures and candidates do not say when they die, so they are swept first, and if that halves the count nothing else is done.
+  A collection numbers the registered objects, the closures and the shared cells; takes each strong count; and subtracts the
+  edges the nodes report. What has a count left, or cannot be read because it is borrowed, is live with everything it reaches.
+  The rest is garbage: each garbage cell's traced fields are taken out (`smelt_cc_clear`) into a sink, and dropping the
+  sink and the held handles frees the cycle.
+* **Safe points.** A collection starts only where an object is made or a closure registered, or where an erased handle is
+  dropped. The object being made is held by the frame that makes it, and so is what it was given. A cell that is borrowed
+  (`try_borrow` fails) counts as live, clearing touches only garbage (no live value can reach it), and the drop cascade runs only
+  generated or runtime `Drop`s. Nothing made or dropped during the cascade starts another collection.
+* **The proof.** `proofs/src/Registry.antt` states both directions over any heap and any run: nothing is freed that a reference from
+  outside, or one an object does not report, leads to (`freed_is_unreached`); every object nothing leads to is in the registry and is
+  freed (`garbage_is_found`); a slot used again never names two live objects (`slots_name_one`). The shared cases are
+  `proofs/cases/registry.json`.
 * **Closures are verified, not trusted.** A closure's edges are recorded once, at creation, from its
   captures; the runtime keeps them only if the captured cells' strong counts rose by exactly the number of
   recorded edges (otherwise the closure is opaque: it keeps its targets live). An emitter that captured through
@@ -201,12 +214,9 @@ what is traced; everything else stays exactly as before (byte-identical output).
   options, functions `Rc<F>` of any signature, erased values and erased function values, primitives as leaves).
   A garbage record is cleared by taking its whole inner value (`mem::take`, leaving the record's `Default`):
   every field at once, a bare function field included, with no field type spelled a second time.
-* **Roots** = cyclic, non-generic reference records: their handle's `Drop` releases candidates. Registered
-  closures are roots by construction; erased objects are when the program has an erased cycle.
+* **Registered** = cyclic reference records, generic ones included, and the closures above.
 
-Limits, each a leak (never an unsafety): generic reference records are traced but not roots (a `Drop` impl
-cannot add the `'static` bound the release needs; a cycle through one is still found from another root);
-structural views, polymorphic class hierarchies and value structs are not traced; `Set`, tuples and unions are
+Limits, each a leak (never an unsafety): structural views, polymorphic class hierarchies and value structs are not traced; `Set`, tuples and unions are
 leaves; mutual recursion between two local closures is found only when one of them leaves its frame. A closure
 that captures a callback parameter its generic function only borrows (`&F`) is not registered: it cannot
 outlive the frame the borrow lives in, and naming the borrowed capture would cost the function its generics

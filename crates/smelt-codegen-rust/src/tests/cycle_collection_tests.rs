@@ -154,7 +154,8 @@ fn a_constructor_that_shares_this_is_traced() {
 }
 
 /// Parent <-> child links make a record that reaches itself through a
-/// mutable list: it is traced, and its handle releases candidates.
+/// mutable list: it is traced, and its objects are registered when they are made. Its handle
+/// has no `Drop`.
 #[test]
 fn a_parent_child_record_is_a_collected_root() {
     let source = source_for(
@@ -173,12 +174,9 @@ console.log(root.children.length);
         source.contains("impl SmeltCcTrace for TreeNodeInner"),
         "{source}"
     );
-    assert!(
-        source.contains(
-            "impl Drop for TreeNode { fn drop(&mut self) { smelt_cc_release(&self.0); } }"
-        ),
-        "{source}"
-    );
+    assert!(source.contains("TreeNode(smelt_cc_new(TreeNodeShared {"), "{source}");
+    assert!(source.contains("smelt_slot: SmeltCcSlot,"), "{source}");
+    assert!(!source.contains("impl Drop for TreeNode"), "{source}");
 }
 
 /// A constructor storing a closure that captures `this` into `this` is a

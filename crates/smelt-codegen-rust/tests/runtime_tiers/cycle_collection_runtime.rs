@@ -407,6 +407,92 @@ const COMPUTED_ROWS: &str = r#"
         stays_flat("a field written under a computed key", &|n| total(computed_key(n)));
 "#;
 
+/// Records that the collector registers when they are made: a generic one, objects made while
+/// a collection runs, and many short-lived ones beside a large live set.
+const REGISTERED: &str = r#"
+import { test, expect } from "vitest";
+
+class Ring<T> {
+  next: Ring<T> | null = null; value: T;
+  constructor(value: T) { this.value = value; }
+  link(other: Ring<T>): void { this.next = other; }
+}
+export function genericRing(n: number): number {
+  let total = 0;
+  for (let i = 0; i < n; i++) {
+    const a = new Ring<string>("a"); const b = new Ring<string>("bc");
+    a.link(b); b.link(a);
+    const c = new Ring<number>(i); c.link(c);
+    total += (a.next?.next === a ? 1 : 0) + (c.next?.value === i ? 1 : 0) + b.value.length;
+  }
+  return total;
+}
+
+class Part { owner: Assembly | null = null; size: number; constructor(size: number) { this.size = size; } }
+class Assembly {
+  parts: Part[] = []; main: Part;
+  constructor(size: number) {
+    this.main = new Part(size);
+    for (let i = 0; i < 3; i++) { const part = new Part(i); part.owner = this; this.parts.push(part); }
+    this.main.owner = this;
+  }
+  weight(): number { let sum = this.main.size; for (const part of this.parts) { if (part.owner === this) sum += part.size; } return sum; }
+}
+export function madeWhileCollecting(n: number): number {
+  const recent: Assembly[] = [];
+  let total = 0;
+  for (let i = 0; i < n; i++) {
+    recent[i % 50] = new Assembly(i % 7);
+    total += recent[(i * 13) % recent.length].weight() > 2 ? 1 : 0;
+  }
+  return total;
+}
+
+class Station { next: Station | null = null; stops: Station[] = []; id: number; constructor(id: number) { this.id = id; } }
+function line(length: number): Station[] {
+  const all: Station[] = [];
+  for (let i = 0; i < length; i++) { const made = new Station(i); if (i > 0) { all[i - 1].next = made; made.stops.push(all[i - 1]); } all.push(made); }
+  all[length - 1].next = all[0];
+  return all;
+}
+export function walk(n: number): number {
+  const all = line(100);
+  let at: Station = all[0]; let total = 0;
+  for (let i = 0; i < n; i++) { const next = at.next; if (next === null) break; for (const stop of next.stops) total += stop.id; at = next; }
+  return total;
+}
+export function shortLived(n: number): number {
+  const all = line(10000);
+  let total = 0;
+  for (let i = 0; i < n; i++) { const visit = new Station(i); visit.next = all[i % 10000]; total += visit.next.id; }
+  return total;
+}
+
+test("every shape computes its value", () => {
+  expect(genericRing(10)).toBe(40);
+  expect(madeWhileCollecting(100)).toBe(100);
+  expect(walk(250)).toBe(10927);
+  expect(shortLived(10001)).toBe(49995000);
+});
+"#;
+
+/// The rows [`PROBE`] runs for [`REGISTERED`], and what its programs may ask of the collector.
+const REGISTERED_ROWS: &str = r#"
+        stays_flat("a generic record", &|n| total(generic_ring(n)));
+        stays_flat("objects made while a collection runs", &|n| total(made_while_collecting(n)));
+        // Following and copying handles is no work, whatever the number of steps.
+        let collections = |run: &dyn Fn(f64) -> f64, n: f64| { let (_, before) = smelt_cc_stats(); let _ = run(n); smelt_cc_stats().1 - before };
+        assert_eq!(collections(&|n| total(walk(n)), 400_000.0), 0, "a walk over live objects starts no collection");
+        // Only the live set, which is made first, is work; what comes and goes by counting is not.
+        let _ = smelt_cc_collect();
+        let few = collections(&|n| total(short_lived(n)), 1_000.0);
+        let _ = smelt_cc_collect();
+        let many = collections(&|n| total(short_lived(n)), 400_000.0);
+        assert_eq!(few, many, "short-lived objects start no collection");
+        let slots = SMELT_CC.with(|state| state.borrow().slots.len());
+        assert!(slots <= 10_100, "{slots} slots for 10,000 live objects: one given back is used again");
+"#;
+
 /// [`PROBE`] with `rows` in place of its own shapes.
 fn probe_of(rows: &str) -> String {
     let (head, _) = PROBE
@@ -432,6 +518,16 @@ fn generated_programs_collect_the_cycles_of_a_computed_write() {
         COMPUTED_WRITE,
         "cycle_computed_write_runtime",
         &probe_of(COMPUTED_ROWS),
+    );
+}
+
+#[test]
+#[ignore = "slow: emits and runs a generated test crate; run in CI via --ignored"]
+fn generated_programs_register_their_objects_once() {
+    run_fixture(
+        REGISTERED,
+        "cycle_registered_runtime",
+        &probe_of(REGISTERED_ROWS),
     );
 }
 
