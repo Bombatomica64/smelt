@@ -125,15 +125,16 @@ function more(xs: Row[], o: Record<string, number>, g: (x: number) => number): v
   console.log(xs.slice(1).map(function () { return arguments.length; }).join());
 }
 
-// A row seen as a record keyed by name is still the row, and a new record is not one.
+// A row seen as a record keyed by name is still the row.
 function byName(xs: Row[]): Record<string, number> {
   const view = xs[1] as unknown as Record<string, number>;
   xs.filter((r) => r.qty > 1).forEach((r) => { view["qty"] = 0; console.log(r.id); });
   console.log(xs.map((r) => r.qty).join());
   const sums: Record<string, number> = {};
-  for (const r of xs.filter((r) => r.qty > 0)) sums[r.name] = (sums[r.name] ?? 0) + r.qty;
+  console.log(xs.filter((r) => r.qty > 0).map((r) => { sums[r.name] = (sums[r.name] ?? 0) + r.qty; return r.id; }).join());
   let list = [1, 2, 3];
   console.log(list.map((x) => { list = [7]; return x; }).map((x) => x * 2).join(), list);
+  console.log(list.filter((x) => x > 1).map((x) => { list = [8]; return x; }).join(), list);
   return sums;
 }
 

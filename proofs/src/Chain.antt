@@ -37,7 +37,7 @@ pub data Outcome (R : Type 0) : Type 0 where
 abbrev pub Step : Type 0 → Type 0 → Type 0
 Step X V = V → World X → Option (List V) × World X
 
--- The last method, or the body of a loop
+-- The last method
 abbrev pub Last : Type 0 → Type 0 → Type 0 → Type 0
 Last X V R = V → R → World X → Outcome R × World X
 
