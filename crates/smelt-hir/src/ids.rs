@@ -39,7 +39,7 @@ pub struct BlockId(pub u32);
 pub struct PatternId(pub u32);
 
 /// Unique identifier for a symbol (interned string).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub struct Symbol(pub u32);
 
 /// Unique identifier for a type.

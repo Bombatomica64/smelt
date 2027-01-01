@@ -105,12 +105,13 @@ fn smelt_output_written(written: ::std::io::Result<()>, stderr: bool, console: b
 // @smelt:prelude-end — generated program below
 
 #[allow(dead_code)]
-struct Counter(::std::rc::Rc<::std::cell::RefCell<CounterInner>>);
-#[derive(Debug, Default)]
+struct Counter(::std::rc::Rc<CounterShared>);
 #[allow(dead_code)]
-struct CounterInner {
-    value: f64,
+struct CounterShared {
+    value: ::std::cell::Cell<f64>,
 }
+impl Default for CounterShared { fn default() -> Self { Self { value: ::std::cell::Cell::new(0.0) } } }
+impl ::std::fmt::Debug for CounterShared { fn fmt(&self, formatter: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result { formatter.debug_struct("Counter").field("value", &self.value.get()).finish() } }
 impl Clone for Counter {
     fn clone(&self) -> Self {
         Counter(::std::rc::Rc::clone(&self.0))
@@ -123,12 +124,12 @@ impl PartialEq for Counter {
 }
 impl Default for Counter {
     fn default() -> Self {
-        Counter(::std::rc::Rc::new(::std::cell::RefCell::new(CounterInner::default())))
+        Counter(::std::rc::Rc::new(CounterShared::default()))
     }
 }
 impl ::std::fmt::Debug for Counter {
     fn fmt(&self, formatter: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
-        ::std::fmt::Debug::fmt(&*self.0.borrow(), formatter)
+        ::std::fmt::Debug::fmt(&*self.0, formatter)
     }
 }
 
@@ -143,13 +144,13 @@ fn main() {
 
 impl Counter {
     fn new(value: f64) -> Self {
-    let mut this: Self = Counter(::std::rc::Rc::new(::std::cell::RefCell::new(CounterInner { value: 0.0 })));
-    this.0.borrow_mut().value = value;
+    let mut this: Self = Counter(::std::rc::Rc::new(CounterShared { value: ::std::cell::Cell::new(0.0) }));
+    this.0.value.set(value);
     return this;
     }
     fn inc(&self, delta: f64) -> f64 {
-    let _smelt_tmp_2: f64 = self.0.borrow().value + delta;
-    self.0.borrow_mut().value = _smelt_tmp_2;
-    return self.0.borrow().value;
+    let _smelt_tmp_2: f64 = self.0.value.get() + delta;
+    self.0.value.set(_smelt_tmp_2);
+    return self.0.value.get();
     }
 }

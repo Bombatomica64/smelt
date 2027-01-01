@@ -216,7 +216,7 @@ impl FunctionEmitter<'_> {
             .list_borrow_facts(self.mir)
             .stored_reads(body, dest)
             .is_some_and(|reads| reads.contains(&(*base, *field)))
-            && self.place_is_reference_class_field(place)
+            && self.place_borrows_an_object(place)
     }
 
     /// `read`, a field read of an object that may be stored into, scoped so
@@ -250,6 +250,7 @@ impl FunctionEmitter<'_> {
         };
         if self.local_is_vec_list(*base)
             || self.element_borrow(*base) != Some(ElementBorrow::Hold)
+            || self.has_columns(*item_ty)
             || !self.copy_costs(*item_ty)
             || self.place_reads_through_shared_capture(place)
             || self.local_is_maybe_unbound(*base)?
@@ -290,6 +291,9 @@ impl FunctionEmitter<'_> {
         let base_text = self.local_value(base)?;
         let normalized =
             self.normalized_read_index_expr(&base_text.postfix(".len()"), index, negative)?;
+        if self.has_columns(item_ty) {
+            return self.row_view((&base_text, &normalized), bounds, item_ty);
+        }
         let index_text = normalized.delimited();
         if *bounds == IndexBounds::ProvenInBounds {
             return Ok(RustExpr::chain(format!(
@@ -479,6 +483,10 @@ impl FunctionEmitter<'_> {
                 self.rendered_type(*held)?
             ))));
         }
+        if self.has_columns(ty) {
+            let record = self.rendered_type(ty)?;
+            return Ok(Some(RustType::raw(format!("SmeltRow<'_, {record}>"))));
+        }
         let guard = if view.may_hold {
             "SmeltElementRef"
         } else {
@@ -564,6 +572,14 @@ impl FunctionEmitter<'_> {
                 .filter_map(|(local, view)| {
                     let is_looked_up = self.binds_looked_up(*local, view).unwrap_or(false);
                     let binds = |list: &LocalId| self.binds_element_view(*local, *list);
+                    // A row stands for an element, never for a missing one or a copy.
+                    let is_whole = self
+                        .local_decl(*local)
+                        .is_ok_and(|decl| self.has_columns(decl.ty))
+                        && (!view.copied.is_empty() || self.element_read_answers_missing(*local));
+                    if is_whole {
+                        return None;
+                    }
                     (is_looked_up || view.lists.iter().all(|list| binds(list).unwrap_or(false)))
                         .then_some((local, view, is_looked_up))
                 })

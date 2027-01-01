@@ -40,6 +40,7 @@ use std::{fs, path::Path};
 
 use common::{
     TempProject, TestResult, ensure, ensure_node_agrees, ensure_program_prints, smelt_in,
+    some_record_stores,
 };
 
 /// Writes a one-entry project at `root` around the files of `sources`.
@@ -516,7 +517,7 @@ fn upcasts_share_one_object() -> TestResult {
             "an intermediate class is polymorphic too",
         ),
         (
-            "struct Square(::std::rc::Rc<::std::cell::RefCell<SquareInner>>);",
+            "struct Square(::std::rc::Rc<SquareShared>);",
             "a leaf class stays a concrete cell",
         ),
         (
@@ -543,7 +544,7 @@ fn upcasts_share_one_object() -> TestResult {
         ensure(all.contains(needle), what)?;
     }
     ensure(
-        !all.contains("RefCell::new(BaseInner { count: smelt_struct_value"),
+        !all.contains("count: ::std::cell::Cell::new(smelt_struct_value"),
         "an upcast never copies the instance into a new base cell",
     )
 }
@@ -612,7 +613,7 @@ fn overridden_methods_keep_their_generics() -> TestResult {
         "`Box<T>.wrap<U>` keeps both parameters",
     )?;
     ensure(
-        all.contains("downcast::<::std::cell::RefCell<BInner>>()"),
+        all.contains("downcast::<BShared>()"),
         "`A.map` forwards to `B`'s override",
     )?;
     ensure(
@@ -784,7 +785,7 @@ fn class_bodies_capture_enclosing_bindings() -> TestResult {
     // Type preservation: each captured binding is a typed field of the
     // evaluation's frame.
     ensure(
-        all.contains("__smelt_capture_calls: f64,"),
+        some_record_stores(&all, "__smelt_capture_calls: f64,"),
         "`calls` is a typed frame field",
     )?;
     ensure(
@@ -792,7 +793,7 @@ fn class_bodies_capture_enclosing_bindings() -> TestResult {
         "`label` is a typed frame field",
     )?;
     ensure(
-        all.contains("__smelt_capture_total: f64,"),
+        some_record_stores(&all, "__smelt_capture_total: f64,"),
         "`total` is a typed frame field",
     )
 }

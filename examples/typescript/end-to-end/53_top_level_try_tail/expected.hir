@@ -136,9 +136,8 @@ interned types
   t1 = Bool
   t2 = Future<String>
   t3 = async fn(Bool) -> Future<String>
-  t4 = Unknown
-  t5 = Dict<String, Unknown>
-  t6 = async fn(Bool) -> Future<String>
-  t7 = None
-  t8 = Float
-  t9 = Future<None>
+  t4 = Error
+  t5 = async fn(Bool) -> Future<String>
+  t6 = None
+  t7 = Float
+  t8 = Future<None>

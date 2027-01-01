@@ -5,6 +5,7 @@
 //! parameters, or erased host shapes) continue to use `SmeltUnknown`.
 
 use super::carrier_use::Moves;
+use super::local_binding::PlaceTarget;
 use super::render_scope::UnionReturn;
 use super::*;
 use crate::emitter::counted_calls::can_hold;
@@ -940,7 +941,7 @@ impl FunctionEmitter<'_> {
         }
         self.symbol_source_name(*name)
             .ok()
-            .and_then(super::instance_of::host_instance_markers)
+            .and_then(instance_of::host_instance_markers)
             .unwrap_or_default()
     }
 
@@ -1381,7 +1382,8 @@ impl FunctionEmitter<'_> {
                     && self.union_member_unknown_pattern(*ty)
                         == self.union_member_unknown_pattern(member)
             });
-            if !host_adapter || !shares_tag {
+            // A handle is the object itself, which has no other origin.
+            if !host_adapter || !shares_tag || self.is_object_handle_type(member) {
                 continue;
             }
             let member_text = self.rust_type(member, false, substitution)?.into_string();
@@ -2007,14 +2009,14 @@ impl FunctionEmitter<'_> {
             .collect::<Option<Vec<_>>>()?;
         if presence
             .iter()
-            .any(|arm| matches!(arm, ArmFieldPresence::Optional(_)))
+            .any(|arm| matches!(arm, ArmFieldPresence::Asked(_)))
         {
             let arms = members
                 .iter()
                 .zip(&presence)
                 .enumerate()
                 .map(|(index, (member, arm))| match arm {
-                    ArmFieldPresence::Optional(test) => {
+                    ArmFieldPresence::Asked(test) => {
                         format!("{union_enum_name}::M{index}(smelt_union_arm) => {test}")
                     }
                     ArmFieldPresence::ByTag => format!(
@@ -2124,9 +2126,9 @@ impl FunctionEmitter<'_> {
                 write
             } else if let Some(field_ty) = self.union_arm_field_ty(*member, field) {
                 format!(
-                    "{} = {};",
-                    self.union_arm_write_place(*member, field)?,
-                    self.rvalue_expr_for_dest(value, field_ty)?.delimited()
+                    "{};",
+                    self.union_arm_write_target(*member, field)?
+                        .assign(&self.rvalue_expr_for_dest(value, field_ty)?)
                 )
             } else {
                 return Ok(None);
@@ -2248,14 +2250,18 @@ impl FunctionEmitter<'_> {
     /// The property `field` of the arm bound as `smelt_union_arm`, an object of
     /// type `member`, for writing. A reference class keeps its fields in its
     /// shared cell.
-    fn union_arm_write_place(&self, member: TypeId, field: Symbol) -> Result<String, EmitError> {
+    fn union_arm_write_target(
+        &self,
+        member: TypeId,
+        field: Symbol,
+    ) -> Result<PlaceTarget, EmitError> {
         if self.is_reference_class_type(member) {
-            return self.reference_field_write_place("smelt_union_arm", member, field);
+            return self.reference_field_write_target("smelt_union_arm", None, member, field);
         }
-        Ok(format!(
+        Ok(PlaceTarget::Direct(RustExpr::chain(format!(
             "smelt_union_arm.{}",
             self.context.names().field_text(self.mir, field)
-        ))
+        ))))
     }
 
     /// The union `base` as the scrutinee of a `match` whose arms write a
@@ -2302,7 +2308,7 @@ impl FunctionEmitter<'_> {
                 self.keyed_entry_write(*member, (key_ty, item_ty), written)?
             } else {
                 self.keyed_field_write_match(*member, written, |field| {
-                    self.union_arm_write_place(*member, field)
+                    self.union_arm_write_target(*member, field)
                 })?
             };
             let Some(write) = keyed else {
@@ -3337,11 +3343,19 @@ impl FunctionEmitter<'_> {
     }
 
     /// How an `in` test answers for union arm `member` and the property
-    /// spelled `field` (source name): by the arm's tag, or, for an interface
+    /// spelled `field` (source name): by the arm's tag, by asking the object of a handle,
+    /// or, for an interface
     /// field stored as an `Option` (an optional property), by reading that
     /// field as `smelt_union_arm`. `None` when the read cannot be spelled,
     /// which declines the presence check.
     fn union_arm_field_presence(&self, member: TypeId, field: &str) -> Option<ArmFieldPresence> {
+        // A handle is any object its class is above: an `Error` may be an instance of
+        // a subclass, or have been given the property.
+        if self.is_object_handle_type(member) {
+            return Some(ArmFieldPresence::Asked(format!(
+                "smelt_has_property(smelt_union_arm.value(), {field:?})"
+            )));
+        }
         let Some(Type::Class { name, .. }) = self.mir.types.get(member) else {
             return Some(ArmFieldPresence::ByTag);
         };
@@ -3364,7 +3378,7 @@ impl FunctionEmitter<'_> {
             } else {
                 ""
             };
-            return Some(ArmFieldPresence::Optional(format!(
+            return Some(ArmFieldPresence::Asked(format!(
                 "smelt_union_arm{cell}.{}.is_present()",
                 self.context.names().field_text(self.mir, declared.name)
             )));
@@ -3378,7 +3392,7 @@ impl FunctionEmitter<'_> {
                 self.context.names().field_text(self.mir, declared.name)
             )
         };
-        Some(ArmFieldPresence::Optional(format!("{read}.is_some()")))
+        Some(ArmFieldPresence::Asked(format!("{read}.is_some()")))
     }
 
     /// Return whether a named MIR interface declares a field (own or inherited).
@@ -3803,10 +3817,6 @@ pub(super) enum UnionArmIndexRead {
 /// How one arm of a concrete union answers a named property read; see
 /// [`FunctionEmitter::concrete_union_member_reads`].
 #[derive(Clone, Copy)]
-#[expect(
-    variant_size_differences,
-    reason = "a 24-byte `Copy` value; boxing `Host` would cost `Copy` and an allocation to save ~16 bytes"
-)]
 pub(super) enum UnionArmRead {
     /// A record arm's declared field, of this type.
     Field(TypeId),
@@ -3823,10 +3833,10 @@ pub(super) enum UnionArmRead {
 enum ArmFieldPresence {
     /// The arm's tag decides: the arm always has the property, or never does.
     ByTag,
-    /// The arm stores the property as an optional field; this boolean test
-    /// of `smelt_union_arm` decides (`is_some()` on an `Option`,
-    /// `is_present()` on a field stored with its presence).
-    Optional(String),
+    /// This boolean test of `smelt_union_arm` decides: `is_some()` on a property
+    /// stored as an `Option`, `is_present()` on one stored with its presence, and
+    /// for a handle the question to its object.
+    Asked(String),
 }
 
 /// A union in a `match` that reads a field, and the arms it is read from.

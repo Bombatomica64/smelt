@@ -231,7 +231,7 @@ fn smelt_own_property_descriptor(value: &SmeltUnknown, key: &SmeltUnknown) -> Op
 /// `Object.getOwnPropertyDescriptors(value)`: the descriptor of each own property.
 #[allow(dead_code)]
 fn smelt_own_property_descriptors(value: &SmeltUnknown) -> SmeltUnknown {
-    let described = smelt_own_property_keys(value).into_iter().filter_map(|key| Some((smelt_property_key(&key).to_string(), SmeltUnknown::Object(SmeltObject::from_unknown_record(smelt_own_property_descriptor(value, &key)?)))));
+    let described = smelt_own_property_keys(value).into_iter().filter_map(|key| Some((smelt_property_key(&key), SmeltUnknown::Object(SmeltObject::from_unknown_record(smelt_own_property_descriptor(value, &key)?)))));
     SmeltUnknown::Object(SmeltObject::new(described.collect::<Vec<_>>()))
 }
 // @smelt:item-end

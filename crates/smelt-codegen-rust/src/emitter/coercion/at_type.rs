@@ -8,7 +8,7 @@
 
 use super::optional_step::OptionalStep;
 use super::*;
-use crate::rust::RustType;
+use crate::rust::{FieldInit, RustType};
 
 impl FunctionEmitter<'_> {
     /// Render a collected container's target type so it names what the element
@@ -244,10 +244,9 @@ impl FunctionEmitter<'_> {
             };
             // A slot keeps the ABI its declaration gave it (`record_slot_abi`).
             let stored = self.record_field_value_at_slot_abi(value.into_string(), target, field)?;
-            field_text.push(format!(
-                "{}: {stored}",
+            field_text.push(FieldInit::new(
                 self.context.names().field_text(self.mir, field.name),
-                stored = stored.delimited()
+                stored.delimited(),
             ));
         }
         self.callable_record_literal(field_text, *name, args.len())

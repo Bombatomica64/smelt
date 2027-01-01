@@ -1,6 +1,6 @@
 //! Unions of string literals.
 
-use crate::common::{TestResult, ensure};
+use crate::common::{TestResult, ensure, some_record_stores};
 use crate::{verified_program, verify_decided_difference, verify_node_parity};
 
 /// Behaviour, against Node: variables of a union of string literals, with texts from
@@ -63,7 +63,7 @@ fn literal_unions() -> TestResult {
         "fn turns() -> SmeltGenerator<Mode, (), SmeltUnknown> {",
     ] {
         ensure(
-            program.contains(line),
+            program.contains(line) || some_record_stores(&program, line),
             format!("the program lacks `{line}`"),
         )?;
     }

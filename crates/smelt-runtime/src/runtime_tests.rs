@@ -1304,6 +1304,20 @@ mod number_family {
 mod regexp_family {
     use super::*;
 
+    /// A match, and a replacement that finds nothing, share the searched text:
+    /// a copy for each match would make a scan of a long text quadratic.
+    #[test]
+    fn a_search_does_not_copy_its_text() {
+        let text = JsString::from("a1 b2");
+        let same = |other: &JsString| std::ptr::eq(text.units(), other.units());
+        let digits = SmeltRegExp::new("\\d", "g");
+        assert!(digits.exec(&text).is_some_and(|found| same(&found.input_owned())));
+        assert!(digits.match_string(&text).is_some_and(|found| same(&found.input_owned())));
+        assert!(digits.match_all_indices(&text).iter().all(|found| same(&found.input_owned())));
+        digits.replace_with(&text, |found| { assert!(same(&found.input_owned())); JsString::new() });
+        assert!(same(&SmeltRegExp::new("x", "g").replace_string(&text, JsString::from("-"))));
+    }
+
     /// `lastIndex` advances on a global regexp, which is what makes `exec` loop.
     #[test]
     fn a_global_regexp_matches_every_occurrence() {

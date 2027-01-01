@@ -1133,16 +1133,7 @@ impl SmeltInspect for SmeltUnknown {
                 if let Some(text) = smelt_inspect_class(object, ctx, depth) { return text; }
 // @smelt:end
                 /*@if live_containers*/smelt_live_container_refresh(object);/*@end*/
-                if let Some(Self::Array(members)) = object.get("__smelt_set") {
-                    let members = members.iter().collect::<Vec<_>>();
-                    let entries = members.iter().map(|member| (member as &dyn SmeltInspect, None)).collect::<Vec<_>>();
-                    return smelt_inspect_collection(ctx, depth, Some(object.id), "Set", &entries);
-                }
-                if let Some(Self::Array(items)) = object.get("__smelt_map") {
-                    let pairs = items.iter().filter_map(|item| match item { Self::Array(pair) => Some((pair.get(0).unwrap_or(Self::Undefined), pair.get(1).unwrap_or(Self::Undefined))), _ => None }).collect::<Vec<_>>();
-                    let entries = pairs.iter().map(|(key, value)| (key as &dyn SmeltInspect, Some(value as &dyn SmeltInspect))).collect::<Vec<_>>();
-                    return smelt_inspect_collection(ctx, depth, Some(object.id), "Map", &entries);
-                }
+                if let Some(text) = smelt_inspect_erased_collection(object, ctx, depth) { return text; }
                 //~ A class instance prints as Node prints it, `Name { own: .. }`:
                 //~ its class tag names the constructor, and its prototype
                 //~ members (`__smelt_method:`/`__smelt_proto:` entries) are not
@@ -1182,6 +1173,23 @@ impl SmeltInspect for SmeltUnknown {
             _ => self.smelt_inspect(&mut SmeltInspectContext::default(), 0),
         }
     }
+}
+// @smelt:item-end
+
+// @smelt:item smelt_inspect_erased_collection when unknown
+/// A `Set` or a `Map` whose type is not known. `None` for any other object.
+fn smelt_inspect_erased_collection(object: &SmeltObject, ctx: &mut SmeltInspectContext, depth: usize) -> Option<String> {
+    if let Some(SmeltUnknown::Array(members)) = object.get("__smelt_set") {
+        let members = members.iter().collect::<Vec<_>>();
+        let entries = members.iter().map(|member| (member as &dyn SmeltInspect, None)).collect::<Vec<_>>();
+        return Some(smelt_inspect_collection(ctx, depth, Some(object.id), "Set", &entries));
+    }
+    if let Some(SmeltUnknown::Array(items)) = object.get("__smelt_map") {
+        let pairs = items.iter().filter_map(|item| match item { SmeltUnknown::Array(pair) => Some((pair.get(0).unwrap_or(SmeltUnknown::Undefined), pair.get(1).unwrap_or(SmeltUnknown::Undefined))), _ => None }).collect::<Vec<_>>();
+        let entries = pairs.iter().map(|(key, value)| (key as &dyn SmeltInspect, Some(value as &dyn SmeltInspect))).collect::<Vec<_>>();
+        return Some(smelt_inspect_collection(ctx, depth, Some(object.id), "Map", &entries));
+    }
+    None
 }
 // @smelt:item-end
 

@@ -222,6 +222,12 @@ impl Config {
         self.rust.release_profile
     }
 
+    /// Whether a generated program is built with AVX2 on x86-64.
+    #[must_use]
+    pub fn rust_avx2(&self) -> bool {
+        self.rust.avx2.unwrap_or(true)
+    }
+
     /// Get the generated Rust crate target kind.
     #[must_use]
     pub fn output_kind(&self) -> OutputKind {
@@ -251,6 +257,17 @@ impl Config {
     /// command line replaces the manifest's value, as a later `--define` does.
     pub fn extend_defines(&mut self, defines: impl IntoIterator<Item = (String, String)>) {
         self.build.define.extend(defines);
+    }
+
+    /// Whether each generated module names the file it comes from.
+    #[must_use]
+    pub fn source_comments(&self) -> bool {
+        self.output.source_comments.unwrap_or(true)
+    }
+
+    /// Put the command line's `--source-comments`, if given, over the manifest's.
+    pub(crate) fn override_source_comments(&mut self, given: Option<bool>) {
+        self.output.source_comments = given.or(self.output.source_comments);
     }
 
     /// The `[erasure]` table's settings in application order, none when the
@@ -555,6 +572,11 @@ pub struct Output {
     kind: OutputKind,
     /// Whether to build the generated crate.
     build: Option<bool>,
+    /// Whether each generated module starts with a `// source:` comment that names
+    /// the file it comes from, relative to `Smelt.toml`; true when absent.
+    /// `smelt build --source-comments` decides for one run.
+    #[serde(rename = "source-comments")]
+    source_comments: Option<bool>,
 }
 
 /// Build configuration from the [build] section.
@@ -620,6 +642,10 @@ pub struct Rust {
     /// `[profile.release]` the generated crate carries.
     #[serde(default, rename = "release-profile")]
     release_profile: ReleaseProfile,
+    /// Whether a generated program is built with AVX2 on x86-64 (`x86-64-v3`),
+    /// which processors have had since about 2013; true when absent. On one
+    /// without it the program stops at the start and says so.
+    avx2: Option<bool>,
 }
 
 /// `[profile.release]` the generated crate carries.
@@ -649,12 +675,11 @@ pub enum ReleaseProfile {
 #[derive(Clone, Copy, Default, Deserialize, Debug, Eq, JsonSchema, PartialEq)]
 #[serde(rename_all = "lowercase")]
 pub enum Allocator {
-    /// Leave the platform allocator in place. The default: see
-    /// `smelt_codegen_rust::GeneratedAllocator` for why Smelt does not choose
-    /// an allocator on the application author's behalf.
-    #[default]
+    /// Leave the platform allocator in place: no C compiler is needed.
     System,
-    /// Install `mimalloc`, which suits this workload's small short-lived values.
+    /// Install `mimalloc`, which suits this workload's small short-lived
+    /// values. The default. It is C code, built with the program.
+    #[default]
     Mimalloc,
 }
 

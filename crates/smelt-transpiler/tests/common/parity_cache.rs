@@ -70,14 +70,14 @@ use sha2::{Digest as _, Sha256};
 
 mod pieces;
 
-use super::{TestResult, nested_rustc};
+use super::{TestResult, nested_rustc, run_records};
 
 /// Schema version mixed into generated-crate cache keys.
 ///
 /// Bump this whenever the test harness changes how generated crates are built
 /// or invoked (`build_generated_artifacts`, `BuildSlot`, `CARGO_INCREMENTAL`,
 /// default flags or environment in `tests/common/mod.rs`).
-const CRATE_CACHE_SCHEMA: &str = "smelt-parity-crate-v4";
+const CRATE_CACHE_SCHEMA: &str = "smelt-parity-crate-v5";
 
 /// The helpers that build and run generated crates, hashed into the manifest
 /// header: a pull request that edits them reads no result `main` recorded with
@@ -350,6 +350,8 @@ pub(crate) struct ParityStores {
     stats_file: Option<PathBuf>,
     /// Whether a check no store lists is an error instead of a run.
     known_only: bool,
+    /// Whether each program has to run, to be recorded (`run_records`).
+    records: bool,
     /// Pieces of programs that passed, by the files that list them.
     passed_pieces: OnceLock<HashSet<String>>,
     /// Pieces this process has added to those files or found there.
@@ -386,6 +388,7 @@ impl ParityStores {
             record: path("SMELT_PARITY_MANIFEST_WRITE"),
             stats_file: path("SMELT_PARITY_CACHE_STATS_FILE"),
             known_only: var("SMELT_PARITY_KNOWN_ONLY").is_some_and(|value| value == "1"),
+            records: path("SMELT_PARITY_RECORDS").is_some(),
             ..Self::default()
         }
     }
@@ -462,7 +465,14 @@ impl ParityStores {
         verify: impl FnOnce() -> TestResult,
     ) -> TestResult {
         let program = key();
-        let result = self.check(CheckKind::Crate, || program.clone(), verify);
+        let repeats = program.as_ref().is_some_and(|run| run.repeatable);
+        let result = run_records::checking(repeats, || {
+            self.check(CheckKind::Crate, || program.clone(), verify)
+        });
+        if self.known_only {
+            let manifest = input.crate_dir.join("Cargo.toml");
+            run_records::add(&manifest, None, &run_records::Runs::Unknown);
+        }
         let beside = |file: &PathBuf| file.with_extension("pieces");
         let cached = self.cache.as_ref().map(|root| root.join("passed.pieces"));
         if result.is_err() {
@@ -535,7 +545,8 @@ impl ParityStores {
             self.count(kind, Outcome::Uncacheable);
             return verify();
         };
-        let passed = (check_key.repeatable || self.known_only) && self.has_passed(kind, &check_key);
+        let may_skip = check_key.repeatable && !(self.records && kind == CheckKind::Crate);
+        let passed = (may_skip || self.known_only) && self.has_passed(kind, &check_key);
         let outcome = match (check_key.repeatable, passed) {
             (false, _) => Outcome::Uncacheable,
             (true, true) => Outcome::Hit,
@@ -1481,6 +1492,14 @@ mod tests {
         ensure(
             k1 != test_key(p1.path(), "UTC", "node-parity-zone"),
             "dependency feature change must miss",
+        )?;
+
+        fs::write(p1.path().join("dist/Cargo.toml"), cargo_a)?;
+        fs::create_dir(p1.path().join("dist/.cargo"))?;
+        fs::write(p1.path().join("dist/.cargo/config.toml"), "[build]\n")?;
+        ensure(
+            k1 != test_key(p1.path(), "UTC", "node-parity-zone"),
+            "a change of the build flags must miss",
         )
     }
 

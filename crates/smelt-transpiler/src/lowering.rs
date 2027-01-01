@@ -665,6 +665,8 @@ fn lower_prepared(
             lowering.krate_mut(),
         );
         lowering.krate_mut().drain_promises_at_exit();
+        let marks = smelt_hir::column_marks::read(lowering.krate_mut(), |file| sources.text(file));
+        lowering.krate_mut().column_marks = marks;
         let awaiting = importers_of_awaiting(&graph, &source_modules, lowering.krate_mut());
         mark_on_demand(&graph, &awaiting, &source_modules, lowering.krate_mut());
         Ok(LoweredCrate {

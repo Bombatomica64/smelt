@@ -40,7 +40,6 @@ SETTINGS = {
     "CARGO_PROFILE_DEV_DEBUG": "0",
     "CARGO_BUILD_JOBS": "1",
     "CARGO_INCREMENTAL": "0",
-    "RUSTFLAGS": "-Awarnings",
 }
 # More copies than this that change the output are one fault, not many.
 MANY = 12
