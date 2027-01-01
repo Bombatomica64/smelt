@@ -328,7 +328,7 @@ fn decide(
     found
         .into_iter()
         .map(|candidate| {
-            let mut reading = Reading::new(mir, is_direct);
+            let reading = Reading::new(mir, is_direct);
             match candidate.found {
                 Ok(natural) => reading.blocks(&Region::of(candidate.body, natural)),
                 Err(result) => reading.method(candidate.body, result),

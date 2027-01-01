@@ -5,11 +5,14 @@
 -- worker runs the turns of its piece on a value of its own, and the main thread joins what the pieces
 -- give, in order. `split_loops.rs` decides which loops have turns as `Fits` asks.
 from Prim.Native.Nat use suc
-from native.Int use linear, ℤ, 𝟘, ◌+◌
+from native.Int use
+    abs, abs-add-≤, abs_nonneg, leb, leb-eq-false_iff, leb-eq-true_iff, linear, ltb, ltb-eq-false_iff, ltb-eq-true_iff, ℤ, ≤_total, 𝟘, 𝟙, ◌+◌, ◌<◌, ◌≤◌
 from std.Bool use Bool, cond, false, true
 from std.List use List, append-nil, append_assoc, [], ◌∷◌, ◌++◌
+from std.Logic use inl, inr, ◌⊎◌, ◌≢◌
 from std.Option use Option, none, some
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+from smelt.Interval use exact_limit
 
 pub data Out (A : Type 0) : Type 0 where
   goes : A → Out A
@@ -177,3 +180,428 @@ append = record { start = []; put = λ a p. a ++ p; Fine = λ p. Unit {0}; start
 pub append_fold : {E : Type 0} (x : List E) → Joins append (λ p q. p ++ q) x
 unfolding append
 append_fold x a p h = (append_assoc a p x, tt)
+
+-- writes of elements, which the main thread does in order; `set` is any way to write one
+unfoldable pub written : {S W : Type 0} → (S → W → S) → S → List W → S
+written set s [] = s
+written set s (w ∷ ws) = written set (set s w) ws
+
+pub store : {S W : Type 0} → (S → W → S) → Fold S (List W)
+unfolding written
+store set = record { start = []; put = written set; Fine = λ p. Unit {0}; start_fine = tt; start_same = λ a. refl }
+
+written_then : {S W : Type 0} (set : S → W → S) (s : S) (p q : List W)
+    → written set (written set s p) q ≡ written set s (p ++ q)
+unfolding written
+written_then set s [] q = refl
+written_then set s (w ∷ ws) q = written_then set (set s w) ws q
+
+pub store_fold : {S W : Type 0} (set : S → W → S) (x : List W) → Joins (store set) (λ p q. p ++ q) x
+unfolding store
+store_fold set x a p h = (written_then set a p x, tt)
+
+-- Two variables are added to each on its own.
+pub both : {A B P Q : Type 0} → Fold A P → Fold B Q → Fold (A × B) (P × Q)
+both f g = record {
+    start = (f.start, g.start);
+    put = λ a p. (f.put a.0 p.0, g.put a.1 p.1);
+    Fine = λ p. f.Fine p.0 × g.Fine p.1;
+    start_fine = (f.start_fine, g.start_fine);
+    start_same = λ a i. (f.start_same a.0 i, g.start_same a.1 i) }
+
+pub both_fold : {A B P Q : Type 0} (f : Fold A P) (g : Fold B Q) (mix : P → P → P) (mix' : Q → Q → Q) (x : P) (y : Q)
+    → Joins f mix x → Joins g mix' y → Joins (both f g) (λ p q. (mix p.0 q.0, mix' p.1 q.1)) (x, y)
+unfolding both
+both_fold f g mix mix' x y j k a p h =
+    let l = j a.0 p.0 h.0 in
+    let r = k a.1 p.1 h.1 in
+    ((λ i. (l.0 i, r.0 i)), (l.1, r.1))
+
+-- ── The best value
+-- One of two values is kept, as `up` says: `up x a` if `x` takes the place of `a`.
+unfoldable pub kept : {V : Type 0} → (V → V → Bool) → V → V → V
+kept up a x = cond (up x a) x a
+
+-- What `up` must be for that, where a worker starts with `low` and its value is always `Fine`.
+pub record Order (V : Type 0) : Type 1 where
+  up : V → V → Bool
+  low : V
+  Fine : V → Type 0
+  low_fine : Fine low
+  low_same : (a : V) → up low a ≡ true → low ≡ a
+  up_fine : (x p : V) → Fine p → up x p ≡ true → Fine x
+  both_up : (a p x : V) → Fine p → up p a ≡ true → up x p ≡ true → up x a ≡ true
+  none_up : (a p x : V) → Fine p → up p a ≡ false → up x p ≡ false → up x a ≡ false
+
+kept_start : {V : Type 0} (o : Order V) (a : V) → kept o.up a o.low ≡ a
+unfolding kept
+kept_start o a = go (o.up o.low a) refl
+  where
+    go : (b : Bool) → o.up o.low a ≡ b → cond b o.low a ≡ a
+    go true e = o.low_same a e
+    go false e = refl
+
+pub best : {V : Type 0} → Order V → Fold V V
+best o = record { start = o.low; put = kept o.up; Fine = o.Fine; start_fine = o.low_fine; start_same = kept_start o }
+
+kept_twice : {V : Type 0} (up : V → V → Bool) (a p x : V) (b c d : Bool) → up p a ≡ b → up x p ≡ c → up x a ≡ d
+    → (b ≡ true → c ≡ true → d ≡ true) → (b ≡ false → c ≡ false → d ≡ false)
+    → kept up (kept up a p) x ≡ kept up a (kept up p x)
+unfolding kept
+kept_twice up a p x b c d i j k l m = grind
+
+kept_fine : {V : Type 0} (o : Order V) (p x : V) → o.Fine p → o.Fine (kept o.up p x)
+unfolding kept
+kept_fine o p x h = go (o.up x p) refl
+  where
+    go : (b : Bool) → o.up x p ≡ b → o.Fine (cond b x p)
+    go true e = o.up_fine x p h e
+    go false e = h
+
+pub best_fold : {V : Type 0} (o : Order V) (x : V) → Joins (best o) (kept o.up) x
+unfolding best
+best_fold o x a p h =
+    (kept_twice o.up a p x (o.up p a) (o.up x p) (o.up x a) refl refl refl (o.both_up a p x h) (o.none_up a p x h),
+     kept_fine o p x h)
+
+-- A number of the program: not a number, the lowest one, or one at a place in the order. 0 and -0 compare
+-- as equal and are two values, so a number has a mark beside its place. For the smallest the order is the
+-- other way round.
+pub data Num : Type 0 where
+  nan : Num
+  low : Num
+  at : ℤ → ℤ → Num
+
+unfoldable pub is_number : Num → Type 0
+is_number nan = ⊥
+is_number low = Unit
+is_number (at x i) = Unit
+
+-- `if (x > best) best = x`
+unfoldable pub above : Num → Num → Bool
+above nan a = false
+above low a = false
+above (at x i) nan = false
+above (at x i) low = true
+above (at x i) (at y j) = ltb y x
+
+-- `if (x >= best) best = x`
+unfoldable pub reaches : Num → Num → Bool
+reaches nan a = false
+reaches low nan = false
+reaches low low = true
+reaches low (at y j) = false
+reaches (at x i) nan = false
+reaches (at x i) low = true
+reaches (at x i) (at y j) = leb y x
+
+lt_both : (i j k : ℤ) → ltb i j ≡ true → ltb j k ≡ true → ltb i k ≡ true
+lt_both i j k e f = (ltb-eq-true_iff i k).1 (omega (linear, (ltb-eq-true_iff i j).0 e, (ltb-eq-true_iff j k).0 f))
+
+lt_none : (i j k : ℤ) → ltb i j ≡ false → ltb j k ≡ false → ltb i k ≡ false
+lt_none i j k e f = (ltb-eq-false_iff i k).1 (omega (linear, (ltb-eq-false_iff i j).0 e, (ltb-eq-false_iff j k).0 f))
+
+le_both : (i j k : ℤ) → leb i j ≡ true → leb j k ≡ true → leb i k ≡ true
+le_both i j k e f = (leb-eq-true_iff i k).1 (omega (linear, (leb-eq-true_iff i j).0 e, (leb-eq-true_iff j k).0 f))
+
+le_none : (i j k : ℤ) → leb i j ≡ false → leb j k ≡ false → leb i k ≡ false
+le_none i j k e f = (leb-eq-false_iff i k).1 (omega (linear, (leb-eq-false_iff i j).0 e, (leb-eq-false_iff j k).0 f))
+
+pub first : Order Num
+unfolding above is_number
+first = record {
+    up = above; low = low; Fine = is_number; low_fine = tt;
+    low_same = λ a e. grind_qf e;
+    up_fine = fine; both_up = two; none_up = no }
+  where
+    fine : (x p : Num) → is_number p → above x p ≡ true → is_number x
+    fine nan p h e = grind_qf e
+    fine low p h e = tt
+    fine (at x i) p h e = tt
+    two : (a p x : Num) → is_number p → above p a ≡ true → above x p ≡ true → above x a ≡ true
+    two a nan x h e f = absurd h
+    two a low x h e f = grind_qf e
+    two a (at y j) nan h e f = grind_qf f
+    two a (at y j) low h e f = grind_qf f
+    two nan (at y j) (at z k) h e f = grind_qf e
+    two low (at y j) (at z k) h e f = refl
+    two (at x i) (at y j) (at z k) h e f = lt_both x y z e f
+    no : (a p x : Num) → is_number p → above p a ≡ false → above x p ≡ false → above x a ≡ false
+    no a nan x h e f = absurd h
+    no a p nan h e f = refl
+    no a p low h e f = refl
+    no a low (at z k) h e f = grind_qf f
+    no nan (at y j) (at z k) h e f = refl
+    no low (at y j) (at z k) h e f = grind_qf e
+    no (at x i) (at y j) (at z k) h e f = lt_none x y z e f
+
+pub last_best : Order Num
+unfolding reaches is_number
+last_best = record {
+    up = reaches; low = low; Fine = is_number; low_fine = tt;
+    low_same = same; up_fine = fine; both_up = two; none_up = no }
+  where
+    same : (a : Num) → reaches low a ≡ true → low ≡ a
+    same nan e = grind_qf e
+    same low e = refl
+    same (at x i) e = grind_qf e
+    fine : (x p : Num) → is_number p → reaches x p ≡ true → is_number x
+    fine nan p h e = grind_qf e
+    fine low p h e = tt
+    fine (at x i) p h e = tt
+    two : (a p x : Num) → is_number p → reaches p a ≡ true → reaches x p ≡ true → reaches x a ≡ true
+    two a nan x h e f = absurd h
+    two a p nan h e f = grind_qf f
+    two nan low x h e f = grind_qf e
+    two nan (at y j) x h e f = grind_qf e
+    two low low x h e f = f
+    two (at x i) low z h e f = grind_qf e
+    two low (at y j) low h e f = refl
+    two low (at y j) (at z k) h e f = refl
+    two (at x i) (at y j) low h e f = grind_qf f
+    two (at x i) (at y j) (at z k) h e f = le_both x y z e f
+    no : (a p x : Num) → is_number p → reaches p a ≡ false → reaches x p ≡ false → reaches x a ≡ false
+    no a nan x h e f = absurd h
+    no a p nan h e f = refl
+    no a low low h e f = grind_qf f
+    no a low (at z k) h e f = grind_qf f
+    no nan (at y j) low h e f = refl
+    no nan (at y j) (at z k) h e f = refl
+    no low (at y j) x h e f = grind_qf e
+    no (at x i) (at y j) low h e f = refl
+    no (at x i) (at y j) (at z k) h e f = le_none x y z e f
+
+-- `Math.max`: not a number takes every place, and 0 and -0 have two places, so what is at one is the same.
+unfoldable pub over : Num → Num → Bool
+over nan a = true
+over low a = false
+over (at x i) nan = false
+over (at x i) low = true
+over (at x i) (at y j) = ltb y x
+
+pub largest : Order Num
+unfolding over
+largest = record {
+    up = over; low = low; Fine = λ x. Unit {0}; low_fine = tt;
+    low_same = λ a e. grind_qf e;
+    up_fine = λ x p h e. tt; both_up = two; none_up = no }
+  where
+    two : (a p x : Num) → Unit {0} → over p a ≡ true → over x p ≡ true → over x a ≡ true
+    two a p nan h e f = refl
+    two a nan low h e f = grind_qf f
+    two a nan (at z k) h e f = grind_qf f
+    two a low x h e f = grind_qf e
+    two a (at y j) low h e f = grind_qf f
+    two nan (at y j) (at z k) h e f = grind_qf e
+    two low (at y j) (at z k) h e f = refl
+    two (at x i) (at y j) (at z k) h e f = lt_both x y z e f
+    no : (a p x : Num) → Unit {0} → over p a ≡ false → over x p ≡ false → over x a ≡ false
+    no a p nan h e f = grind_qf f
+    no a p low h e f = refl
+    no a nan (at z k) h e f = grind_qf e
+    no a low (at z k) h e f = grind_qf f
+    no nan (at y j) (at z k) h e f = refl
+    no low (at y j) (at z k) h e f = grind_qf e
+    no (at x i) (at y j) (at z k) h e f = lt_none x y z e f
+
+-- ── Sums of whole numbers, as the program adds them
+-- A float holds every whole number below 2^53 and rounds the larger ones, and a term may be infinite or no
+-- number, here `none`. So each piece also adds up how large its terms are, and the sum is taken from the
+-- pieces only if all of it stays below 2^53.
+pub record Rounding : Type 0 where
+  to : ℤ → ℤ
+  exact : (x : ℤ) → abs x ≤ exact_limit → to x ≡ x
+  ordered : (x y : ℤ) → x ≤ y → to x ≤ to y
+
+unfoldable pub plus : Rounding → Option ℤ → Option ℤ → Option ℤ
+plus r none y = none
+plus r (some x) none = none
+plus r (some x) (some y) = some (r.to (x + y))
+
+-- what the program has after the terms `ts`
+unfoldable pub adding : Rounding → Option ℤ → List (Option ℤ) → Option ℤ
+adding r a [] = a
+adding r a (t ∷ ts) = adding r (plus r a t) ts
+
+unfoldable pub size : Option ℤ → Option ℤ
+size none = none
+size (some t) = some (abs t)
+
+unfoldable pub sizes : Rounding → Option ℤ → List (Option ℤ) → Option ℤ
+sizes r c [] = c
+sizes r c (t ∷ ts) = sizes r (plus r c (size t)) ts
+
+-- and what it would have without rounding
+unfoldable pub value : Option ℤ → ℤ
+value none = 𝟘
+value (some t) = t
+
+unfoldable pub total : List (Option ℤ) → ℤ
+total [] = 𝟘
+total (t ∷ ts) = value t + total ts
+
+unfoldable pub reach : List (Option ℤ) → ℤ
+reach [] = 𝟘
+reach (t ∷ ts) = abs (value t) + reach ts
+
+reach_low : (ts : List (Option ℤ)) → 𝟘 ≤ reach ts
+unfolding reach
+reach_low [] = omega linear
+reach_low (t ∷ ts) = omega (linear, reach_low ts, abs_nonneg (value t))
+
+-- every term is a number that is not infinite
+unfoldable pub finite : List (Option ℤ) → Type 0
+finite [] = Unit
+finite (none ∷ ts) = ⊥
+finite (some t ∷ ts) = finite ts
+
+some_same : {A : Type 0} {x y : A} → some x ≡ some y → x ≡ y
+some_same e = grind_qf e
+
+none_stays : (r : Rounding) (ts : List (Option ℤ)) (e : ℤ) → sizes r none ts ≡ some e → ⊥
+unfolding sizes plus
+none_stays r [] e h = grind_qf h
+none_stays r (t ∷ ts) e h = none_stays r ts e h
+
+sized_finite : (r : Rounding) (c : Option ℤ) (ts : List (Option ℤ)) (e : ℤ) → sizes r c ts ≡ some e → finite ts
+unfolding sizes plus size finite
+sized_finite r c [] e h = tt
+sized_finite r none (t ∷ ts) e h = absurd (none_stays r ts e h)
+sized_finite r (some c) (none ∷ ts) e h = absurd (none_stays r ts e h)
+sized_finite r (some c) (some t ∷ ts) e h = sized_finite r (some (r.to (c + abs t))) ts e h
+
+limit_low : 𝟘 ≤ exact_limit
+limit_low = omega linear
+
+-- once it is too large it stays so
+large_stays : (r : Rounding) (c : ℤ) (ts : List (Option ℤ)) (e : ℤ) → exact_limit ≤ c → sizes r (some c) ts ≡ some e
+    → exact_limit ≤ e
+unfolding sizes plus size
+large_stays r c [] e l h = subst (λ x. exact_limit ≤ x) (some_same h) l
+large_stays r c (none ∷ ts) e l h = absurd (none_stays r ts e h)
+large_stays r c (some t ∷ ts) e l h =
+    large_stays r (r.to (c + abs t)) ts e
+      (subst (λ x. x ≤ r.to (c + abs t)) (r.exact exact_limit (omega linear)) (r.ordered exact_limit (c + abs t) (omega (linear, l, abs_nonneg t))))
+      h
+
+size_exact : (r : Rounding) (c : ℤ) (ts : List (Option ℤ)) (e : ℤ) → 𝟘 ≤ c → sizes r (some c) ts ≡ some e → e < exact_limit
+    → e ≡ c + reach ts
+unfolding sizes plus size reach value
+size_exact r c [] e n h k = omega (linear, some_same h)
+size_exact r c (none ∷ ts) e n h k = absurd (none_stays r ts e h)
+size_exact r c (some t ∷ ts) e n h k = go (≤_total exact_limit (c + abs t)) (λ m. size_exact r (c + abs t) ts e m)
+  where
+    go : (exact_limit ≤ c + abs t) ⊎ (c + abs t ≤ exact_limit)
+        → (𝟘 ≤ c + abs t → sizes r (some (c + abs t)) ts ≡ some e → e < exact_limit → e ≡ c + abs t + reach ts)
+        → e ≡ c + (abs t + reach ts)
+    go (inl l) again =
+        let more = subst (λ x. x ≤ r.to (c + abs t)) (r.exact exact_limit (omega linear)) (r.ordered exact_limit (c + abs t) l) in
+        absurd (omega (linear, large_stays r (r.to (c + abs t)) ts e more h, k))
+    go (inr l) again =
+        let same = r.exact (c + abs t) (omega (linear, l, n, abs_nonneg t)) in
+        let rest = again (omega (linear, n, abs_nonneg t)) (subst (λ x. sizes r (some x) ts ≡ some e) same h) k in
+        omega (linear, rest)
+
+-- where the sum of the sizes stays below the limit, no step rounds
+adding_exact : (r : Rounding) (a : ℤ) (ts : List (Option ℤ)) → finite ts → abs a + reach ts < exact_limit
+    → adding r (some a) ts ≡ some (a + total ts)
+unfolding adding plus reach value total finite
+adding_exact r a [] f k = ap some (omega linear)
+adding_exact r a (none ∷ ts) f k = absurd f
+adding_exact r a (some t ∷ ts) f k =
+    let near = abs-add-≤ a t in
+    let same = r.exact (a + t) (omega (linear, near, k, reach_low ts)) in
+    let rest = adding_exact r (a + t) ts f (omega (linear, near, k)) in
+    ap (λ x. adding r (some x) ts) same ∙ rest ∙ ap some (omega linear)
+
+-- The pieces, each with what it added up and how large that was
+pub data Added (r : Rounding) : List (List (Option ℤ)) → List (Option ℤ) → List (Option ℤ) → Type 0 where
+  none_left : Added r [] [] []
+  one_more : {ts : List (Option ℤ)} {c : ℤ} {ps : List (List (Option ℤ))} {sums cs : List (Option ℤ)}
+      → sizes r (some 𝟘) ts ≡ some c → Added r ps sums cs
+      → Added r (ts ∷ ps) (adding r (some 𝟘) ts ∷ sums) (some c ∷ cs)
+
+unfoldable pub flat : List (List (Option ℤ)) → List (Option ℤ)
+flat [] = []
+flat (p ∷ ps) = p ++ flat ps
+
+reach_both : (p q : List (Option ℤ)) → reach (p ++ q) ≡ reach p + reach q
+unfolding reach
+reach_both [] q = omega linear
+reach_both (t ∷ p) q = omega (linear, reach_both p q)
+
+total_both : (p q : List (Option ℤ)) → total (p ++ q) ≡ total p + total q
+unfolding total
+total_both [] q = omega linear
+total_both (t ∷ p) q = omega (linear, total_both p q)
+
+finite_both : (p q : List (Option ℤ)) → finite p → finite q → finite (p ++ q)
+unfolding finite
+finite_both [] q f g = g
+finite_both (none ∷ p) q f g = absurd f
+finite_both (some t ∷ p) q f g = finite_both p q f g
+
+total_near : (ts : List (Option ℤ)) → abs (total ts) ≤ reach ts
+unfolding total reach
+total_near [] = omega linear
+total_near (t ∷ ts) = omega (linear, total_near ts, abs-add-≤ (value t) (total ts))
+
+-- what the pieces have is what their terms have, and no piece rounded
+record Same (ps : List (List (Option ℤ))) (sums cs : List (Option ℤ)) : Type 0 where
+  all_finite : finite (flat ps)
+  sums_finite : finite sums
+  same_total : total sums ≡ total (flat ps)
+  same_reach : reach (flat ps) ≡ reach cs
+  sums_near : reach sums ≤ reach cs
+
+pieces_same : (r : Rounding) (ps : List (List (Option ℤ))) (sums cs : List (Option ℤ)) → Added r ps sums cs
+    → reach cs < exact_limit → Same ps sums cs
+unfolding flat total reach finite value
+pieces_same r [] [] [] none_left k =
+    record { all_finite = tt; sums_finite = tt; same_total = refl; same_reach = refl; sums_near = omega linear }
+pieces_same r [] [] (c ∷ cs) w k = elim w [ ]
+pieces_same r [] (s ∷ sums) cs w k = elim w [ ]
+pieces_same r (ts ∷ ps) [] cs w k = elim w [ ]
+pieces_same r (ts ∷ ps) (s ∷ sums) [] w k = elim w [ ]
+pieces_same r (ts ∷ ps) (s ∷ sums) (none ∷ cs) w k = elim w [ ]
+pieces_same r (ts ∷ ps) (s ∷ sums) (some c ∷ cs) (one_more h w) k =
+    let small : abs c < exact_limit = omega (linear, k, reach_low cs) in
+    let here : c ≡ 𝟘 + reach ts = size_exact r 𝟘 ts c (omega linear) h (omega (linear, small)) in
+    let sum : adding r (some 𝟘) ts ≡ some (𝟘 + total ts) =
+        adding_exact r 𝟘 ts (sized_finite r (some 𝟘) ts c h) (omega (linear, here, small)) in
+    let rest = pieces_same r ps sums cs w (omega (linear, k, abs_nonneg c)) in
+    record {
+      all_finite = finite_both ts (flat ps) (sized_finite r (some 𝟘) ts c h) rest.all_finite;
+      sums_finite = subst (λ x. finite (x ∷ sums)) (sym sum) rest.sums_finite;
+      same_total = subst (λ x. value x + total sums ≡ total (ts ++ flat ps)) (sym sum)
+        (omega (linear, rest.same_total, total_both ts (flat ps)));
+      same_reach = omega (linear, here, rest.same_reach, reach_both ts (flat ps), reach_low ts);
+      sums_near = subst (λ x. abs (value x) + reach sums ≤ abs c + reach cs) (sym sum)
+        (omega (linear, here, rest.sums_near, total_near ts, reach_low ts)) }
+
+-- Where the size of it all, as the program adds that up, is below 2^53, the sums of the pieces give what the
+-- ordinary loop gives, which rounds at every step.
+pub whole_sound : (r : Rounding) (a e : ℤ) (ps : List (List (Option ℤ))) (sums cs : List (Option ℤ)) → Added r ps sums cs
+    → sizes r (some (abs a)) cs ≡ some e → e < exact_limit
+    → adding r (some a) sums ≡ adding r (some a) (flat ps)
+whole_sound r a e ps sums cs w h k =
+    let all : e ≡ abs a + reach cs = size_exact r (abs a) cs e (abs_nonneg a) h k in
+    let same = pieces_same r ps sums cs w (omega (linear, all, k, abs_nonneg a)) in
+    adding_exact r a sums same.sums_finite (omega (linear, all, k, same.sums_near))
+    ∙ ap (λ x. some (a + x)) same.same_total
+    ∙ sym (adding_exact r a (flat ps) same.all_finite (omega (linear, all, k, same.same_reach)))
+
+-- Without that question they may differ: with a rounding that takes 2^53 + 1 to 2^53, as that of a float
+-- does, two turns that add 1 to 2^53 leave 2^53, and a piece of the two gives 2.
+pub rounds_apart : (r : Rounding) → r.to (exact_limit + 𝟙) ≡ exact_limit → r.to (exact_limit + 𝟙 + 𝟙) ≡ exact_limit + 𝟙 + 𝟙
+    → adding r (some exact_limit) (adding r (some 𝟘) (some 𝟙 ∷ some 𝟙 ∷ []) ∷ [])
+      ≢ adding r (some exact_limit) (some 𝟙 ∷ some 𝟙 ∷ [])
+unfolding adding plus
+rounds_apart r one two same =
+    let real : adding r (some exact_limit) (some 𝟙 ∷ some 𝟙 ∷ []) ≡ some exact_limit =
+        ap (λ x. some (r.to (x + 𝟙))) one ∙ ap some one in
+    let piece : adding r (some 𝟘) (some 𝟙 ∷ some 𝟙 ∷ []) ≡ some (𝟙 + 𝟙) =
+        ap (λ x. some (r.to (x + 𝟙))) (r.exact (𝟘 + 𝟙) (omega linear)) ∙ ap some (r.exact (𝟘 + 𝟙 + 𝟙) (omega linear) ∙ omega linear) in
+    let split : adding r (some exact_limit) (adding r (some 𝟘) (some 𝟙 ∷ some 𝟙 ∷ []) ∷ []) ≡ some (exact_limit + 𝟙 + 𝟙) =
+        ap (plus r (some exact_limit)) piece ∙ ap some (ap r.to (omega linear) ∙ two) in
+    absurd (omega (linear, some_same (sym split ∙ same ∙ real)))

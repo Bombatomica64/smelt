@@ -24,13 +24,12 @@ pub(super) fn naturals(body: MirBody<'_>) -> Vec<Natural> {
     let graph = FlowGraph::of_terminators(body.blocks, body.entry.index());
     let predecessors = graph.predecessors();
     let dominators = graph.dominators();
-    let back_to = |head: usize| {
-        let before = predecessors.get(head).into_iter().flatten().copied();
-        before.filter(move |block| dominators.reached(*block) && dominators.dominates(head, *block))
-    };
     (0..body.blocks.len())
         .filter_map(|head| {
-            let latches: Vec<usize> = back_to(head).collect();
+            let before = predecessors.get(head).into_iter().flatten().copied();
+            let latches: Vec<usize> = before
+                .filter(|block| dominators.reached(*block) && dominators.dominates(head, *block))
+                .collect();
             let inner = latches.iter().flat_map(|latch| {
                 let mut blocks = if *latch == head {
                     HashSet::new()

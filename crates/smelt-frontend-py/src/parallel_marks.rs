@@ -9,8 +9,9 @@
 )]
 
 use ruff_python_ast::visitor::{self, Visitor};
+use ruff_python_ast::token::TokenKind;
 use ruff_python_ast::{Expr, Stmt};
-use ruff_python_parser::{Parsed, TokenKind};
+use ruff_python_parser::Parsed;
 use ruff_text_size::{Ranged, TextRange};
 use smelt_hir::FileId;
 use smelt_hir::marks::{MarkedLoop, ParallelMark, ParallelMarks};
