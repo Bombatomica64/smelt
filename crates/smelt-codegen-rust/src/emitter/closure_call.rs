@@ -350,21 +350,21 @@ impl FunctionEmitter<'_> {
         let Some(held) = closure.captures.first() else {
             return Ok(function);
         };
+        let Some(Type::Class { name: frame, .. }) = self.mir.types.get(held.ty) else {
+            return Ok(function);
+        };
         // A class value that cannot construct is no function: code without types could
         // not call what it gets then.
-        let constructs = match self.mir.types.get(held.ty) {
-            Some(Type::Class { name, .. }) => crate::classes::find_class(self.mir, *name)
-                .and_then(|frame| frame.statics_of)
-                .map(|owner| self.statics_frame_constructor(owner))
-                .transpose()?
-                .flatten()
-                .is_some(),
-            _ => false,
-        };
+        let constructs = crate::classes::find_class(self.mir, *frame)
+            .and_then(|found| found.statics_of)
+            .map(|owner| self.statics_frame_constructor(*frame, owner))
+            .transpose()?
+            .flatten()
+            .is_some();
         if !constructs {
             return Ok(function);
         }
-        let class = self.erase(&Operand::Copy(Place::Local(held.source_local)))?;
+        let class = Operand::Copy(Place::Local(held.source_local));
         let callback = match self.mir.types.get(dest_ty) {
             Some(Type::Function(_)) if self.is_erased_callable(dest_ty)? => "smelt_class.callback",
             Some(Type::Function(_))
@@ -375,12 +375,12 @@ impl FunctionEmitter<'_> {
             }
             // It is no allocation of its own that could have an identity.
             Some(Type::Function(_)) => return Ok(function),
-            _ => return Ok(class),
+            _ => return self.erase(&class),
         };
+        let identity = self.made_class_identity(*frame, &self.operand_expr(&class)?.tight())?;
         // Read before the closure takes the class it holds.
         Ok(RustExpr::atom(format!(
-            "{{ let smelt_identity = smelt_class_identity({class}); let smelt_class = {function}; smelt_join_function_identity(&{callback}, &smelt_identity); smelt_class }}",
-            class = class.delimited(),
+            "{{ let smelt_identity = {identity}; let smelt_class = {function}; smelt_join_function_identity(&{callback}, &smelt_identity); smelt_class }}",
             function = function.delimited(),
         )))
     }

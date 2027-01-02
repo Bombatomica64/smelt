@@ -213,9 +213,19 @@ fn each_chosen_class_has_its_statics() -> TestResult {
 
 /// Behaviour: a class made at each evaluation is still that class in a variable, a list
 /// or a parameter of a constructor type, whatever arguments the type says.
+///
+/// Lifetime, on the same source: the identity such a function shares does not hold the
+/// class value, which holds its constructor and so the identity: nothing would free the
+/// class of an evaluation.
 #[test]
 fn an_evaluated_class_is_itself_at_a_constructor_type() -> TestResult {
-    verify_node_parity_with("evaluated_classes_at_constructor_slots", &[])
+    let program = verified_program("evaluated_classes_at_constructor_slots", &[])?;
+    let holds =
+        |line: &str| line.contains("smelt_class_identity(") && line.contains("__smelt_class_frame");
+    ensure(
+        program.contains("smelt_made_class_identity(&") && !program.lines().any(holds),
+        "the identity of a made class holds its class value",
+    )
 }
 
 /// Behaviour: an object may have a class that `Object.defineProperty` gave it, and the

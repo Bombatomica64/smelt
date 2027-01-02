@@ -101,7 +101,7 @@ impl SmeltErasedFunction {
         //~ same callback, so it is a true hit. Callable objects
         //~ (`object: Some(_)`) are per-instance and skip the cache.
         if self.object.is_none() {
-            /*@if class_value*/if let Some(class) = smelt_read_callable(&self.callback, SmeltCallableMeta::class) { return class; }/*@end*/
+            /*@if class_value*/if let Some(class) = smelt_class_of_function(&self.callback) { return class; }/*@end*/
             if let Some(callable) = smelt_read_callable(&self.callback, |meta| meta.erased_value.as_ref().and_then(::std::rc::Weak::upgrade)) {
                 return SmeltUnknown::Function(callable);
             }

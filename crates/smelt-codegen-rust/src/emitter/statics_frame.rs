@@ -37,7 +37,7 @@ use crate::class_identity::class_tag;
 use crate::rust::RustExpr;
 
 use super::taken_arguments::{self, REMAINING};
-use super::{EmitContext, EmitError, FunctionEmitter};
+use super::{EmitContext, EmitError, FunctionEmitter, Need};
 
 impl FunctionEmitter<'_> {
     /// The class-value markers an erased object of class `class` carries when
@@ -231,7 +231,7 @@ impl FunctionEmitter<'_> {
              smelt_object_entries.push((\"{SMELT_METHOD}:{SMELT_CLASS_FRAME}\".to_owned(), SmeltUnknown::Number(smelt_reference_object_identity(&smelt_struct_value.0) as f64))); "
         )));
         markers.push_str(&self.statics_frame_hooks(frame_class)?);
-        if let Some(constructor) = self.statics_frame_constructor(owner)? {
+        if let Some(constructor) = self.statics_frame_constructor(frame, owner)? {
             markers.push_str(&format!(
                 "smelt_object_entries.push((\"__smelt_call\".to_owned(), {constructor})); ",
                 constructor = constructor.delimited()
@@ -376,6 +376,7 @@ impl FunctionEmitter<'_> {
     /// instantiation (`decls::evaluation_statics::new_through_statics_frame`).
     pub(super) fn statics_frame_constructor(
         &self,
+        frame: Symbol,
         owner: Symbol,
     ) -> Result<Option<RustExpr>, EmitError> {
         let Some(class) = crate::classes::find_class(self.mir, owner) else {
@@ -458,14 +459,36 @@ impl FunctionEmitter<'_> {
         let rust_class = crate::class_proto::static_receiver_path(self.mir, self.context, owner)?;
         let try_operator = if function.can_throw { "?" } else { "" };
         let built = self.erase_rendered(&RustExpr::path("smelt_built"), self_ty)?;
+        // A function of a constructor type made from the class value is that class too.
+        let joined = if self.context.demand().has(Need::ClassValue) {
+            format!(
+                "smelt_join_function_identity(&smelt_method, &{}); ",
+                self.made_class_identity(frame, "smelt_struct_value")?
+            )
+        } else {
+            String::new()
+        };
         Ok(Some(RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
-            "{{ let smelt_frame = smelt_struct_value.clone(); let smelt_method: ::std::rc::Rc<dyn Fn(Vec<SmeltUnknown>) -> Result<SmeltUnknown, Box<dyn std::error::Error>>> = ::std::rc::Rc::new(move |smelt_args: Vec<SmeltUnknown>| {{ let _ = &smelt_args; {taken}let smelt_built = {rust_class}::new({args}){try_operator}; Ok({built}) }}); {register}(&smelt_method, {length}.0); SmeltUnknown::Function(smelt_method) }}",
+            "{{ let smelt_frame = smelt_struct_value.clone(); let smelt_method: ::std::rc::Rc<dyn Fn(Vec<SmeltUnknown>) -> Result<SmeltUnknown, Box<dyn std::error::Error>>> = ::std::rc::Rc::new(move |smelt_args: Vec<SmeltUnknown>| {{ let _ = &smelt_args; {taken}let smelt_built = {rust_class}::new({args}){try_operator}; Ok({built}) }}); {register}(&smelt_method, {length}.0); {joined}SmeltUnknown::Function(smelt_method) }}",
             register = smelt_stdlib::runtime_symbols::function_length::REGISTER_ONCE,
             length = crate::class_proto::method_length(function),
             taken = taken_arguments::take(taken),
             args = args.join(", "),
             built = built.delimited()
         )))))
+    }
+
+    /// The identity of every function that is the class whose statics the value `held` of
+    /// the frame class `frame` holds.
+    pub(super) fn made_class_identity(
+        &self,
+        frame: Symbol,
+        held: &str,
+    ) -> Result<String, EmitError> {
+        let path = crate::class_proto::static_receiver_path(self.mir, self.context, frame)?;
+        Ok(format!(
+            "smelt_made_class_identity(&{held}.0, |smelt_cell| {path}(smelt_cell).into_smelt_unknown())"
+        ))
     }
 }
 
