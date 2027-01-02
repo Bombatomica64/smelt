@@ -65,6 +65,7 @@ use crate::{
 };
 
 use super::super::LoweringFacts;
+use crate::constant_tables::ConstantTables;
 use crate::sharing::Held;
 
 /// Per temporary that holds a narrowed read, a wider type of the place: the
@@ -150,6 +151,7 @@ fn read_as(
                 yielded: yielded_type(program, *owner),
                 reads: DeclaredTypes::new(),
                 kept: KeptValues::NONE,
+                constants: HashSet::new(),
                 asks: how.0,
             };
             let wide = candidates(&uses, body.blocks, &reads.narrowed);
@@ -320,6 +322,7 @@ pub(super) fn accepted_reads(
         yielded: yielded_type(mir, owner),
         reads,
         kept,
+        constants: kept.constants.held_in(body),
         asks: Asks::Value,
     };
     taken_reads(uses, body.blocks, HashSet::new()).0
@@ -629,6 +632,7 @@ pub(super) fn conversions(mir: &Mir, records: &Records<'_>, owner: BodyOwner) ->
         yielded: yielded_type(mir, owner),
         reads: DeclaredTypes::new(),
         kept: KeptValues::NONE,
+        constants: HashSet::new(),
         asks: Asks::Value,
     };
     let mut found = Vec::new();
@@ -756,6 +760,8 @@ pub struct KeptValues<'mir> {
     pub properties: &'mir dyn Fn(TypeId, Symbol) -> bool,
     /// Asked by the type of a `Map` or a dictionary, about its entries.
     pub entries: &'mir dyn Fn(TypeId) -> bool,
+    /// The containers that nothing writes to, whatever their type says.
+    pub constants: &'mir ConstantTables,
 }
 
 impl KeptValues<'_> {
@@ -763,6 +769,7 @@ impl KeptValues<'_> {
     pub(super) const NONE: Self = Self {
         properties: &|_, _| false,
         entries: &|_| false,
+        constants: ConstantTables::NONE,
     };
 }
 
@@ -823,6 +830,8 @@ pub(super) struct Uses<'mir> {
     pub(super) reads: DeclaredTypes,
     /// What may hold another value than one of its type.
     pub(super) kept: KeptValues<'mir>,
+    /// The locals that hold one of the constant tables it names.
+    pub(super) constants: HashSet<LocalId>,
     /// What the uses of `reads` are to ask for.
     pub(super) asks: Asks,
 }
@@ -1649,15 +1658,19 @@ impl Uses<'_> {
     /// Whether `operation` reads one entry of a `Map` or a dictionary that may hold it at
     /// another type than its own, be it to put a default in its place (`d.k ?? 0`).
     pub(super) fn reads_kept_entry(&self, operation: &Rvalue) -> bool {
+        let written = |local: &LocalId| !self.constants.contains(local);
+        let type_of = |own: &Operand| {
+            self.operand_type(own)
+                .filter(|_| own.local().is_none_or(|local| written(&local)))
+        };
         let container = if let Rvalue::OptionalIndex { receiver, .. } = operation {
-            self.operand_type(receiver)
+            type_of(receiver)
         } else if let Some(Place::Index { base, .. }) =
             tested_operand(operation).and_then(|(tested, _)| tested.place())
         {
-            self.local_type(*base)
+            self.local_type(*base).filter(|_| written(base))
         } else {
-            super::map_entries::entry_read(self.mir, operation)
-                .and_then(|map| self.operand_type(map))
+            super::map_entries::entry_read(self.mir, operation).and_then(type_of)
         };
         container.is_some_and(|ty| (self.kept.entries)(self.present(ty)))
     }

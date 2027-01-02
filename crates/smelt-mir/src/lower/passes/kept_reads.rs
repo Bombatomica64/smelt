@@ -178,6 +178,7 @@ fn uses_of<'mir>(
         yielded: yielded_type(mir, body.owner),
         reads: DeclaredTypes::new(),
         kept,
+        constants: kept.constants.held_in(body),
         asks: Asks::Value,
     })
 }

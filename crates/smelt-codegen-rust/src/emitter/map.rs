@@ -528,7 +528,7 @@ impl FunctionEmitter<'_> {
     pub(super) fn entries_kept(&self, container: &Operand) -> Result<RustExpr, EmitError> {
         let (held_ty, undefined, null) =
             peel_optional(&self.mir.types, self.operand_ty(container)?);
-        if !self.may_hold_elsewhere(held_ty) {
+        if !self.may_hold_elsewhere(held_ty) || self.is_constant_table(container) {
             return Ok(RustExpr::atom("false"));
         }
         self.context.note_emitted_need(Need::HeldEntries);
@@ -571,7 +571,10 @@ impl FunctionEmitter<'_> {
         };
         let scope = self.render_scope();
         let looked_up = self.rendered_at_type(&read(found_ty)?, found_ty, dest_ty, &scope)?;
-        if !self.may_hold_elsewhere(held_ty) || self.is_untyped_key_of(key, *key_ty)? {
+        if !self.may_hold_elsewhere(held_ty)
+            || self.is_constant_table(container)
+            || self.is_untyped_key_of(key, *key_ty)?
+        {
             return Ok(Some(looked_up));
         }
         self.context.note_emitted_need(Need::HeldEntries);

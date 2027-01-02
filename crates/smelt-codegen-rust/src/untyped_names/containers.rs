@@ -68,12 +68,14 @@ impl SeenContainers {
             open,
         };
         for ty in seen {
-            mir.types.for_each_part(*ty, |part, kind| match kind {
-                Type::JsMap(..) if mir.types.mentions_type_param(part) => self.every_map = true,
-                Type::JsMap(..) => {
+            mir.types.for_each_part(*ty, |part, kind| {
+                if !matches!(kind, Type::JsMap(..)) {
+                    self.set |= matches!(kind, Type::Set(_));
+                } else if mir.types.mentions_type_param(part) {
+                    self.every_map = true;
+                } else {
                     group.maps.insert(part);
                 }
-                _ => self.set |= matches!(kind, Type::Set(_)),
             });
         }
         if group.maps.is_empty() {

@@ -118,3 +118,18 @@ fn arithmetic_converts_a_value_of_another_type() -> TestResult {
 fn an_object_is_a_dictionary_in_a_try() -> TestResult {
     verified_program("object_as_a_dictionary_in_a_try", &[]).map(drop)
 }
+
+/// A table that nothing writes to has no entry of another type, and no method that looks
+/// for one.
+#[test]
+fn a_constant_table_beside_a_foreign_entry() -> TestResult {
+    let program = verified_program("constant_table_beside_a_foreign_entry", &[])?;
+    for table in ["name_of", "size_of"] {
+        let body = generated_fn(&program, table)?;
+        ensure(
+            !body.contains("SmeltUnknown") && !body.contains("elsewhere"),
+            format!("`{table}` looks for another type in a constant table:\n{body}"),
+        )?;
+    }
+    Ok(())
+}

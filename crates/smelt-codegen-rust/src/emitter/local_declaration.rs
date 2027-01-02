@@ -39,6 +39,13 @@ impl FunctionEmitter<'_> {
         })
     }
 
+    /// Whether `container` is one, which holds what its type says and nothing else.
+    pub(super) fn is_constant_table(&self, container: &Operand) -> bool {
+        container
+            .local()
+            .is_some_and(|local| self.constant_table_of(local).is_some())
+    }
+
     /// Whether a list local is emitted as a plain `Vec<T>`; see
     /// [`vec_list_locals`].
     pub(super) fn local_is_vec_list(&self, local: LocalId) -> bool {

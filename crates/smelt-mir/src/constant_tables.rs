@@ -22,7 +22,7 @@
 //! numbers or booleans, each of exactly the type the container holds.
 //! The rule is `table_answers` in `proofs/src/Constant.antt`.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use crate::int_bools::operand_ty;
 use crate::{
@@ -91,6 +91,9 @@ pub struct ConstantTable {
 pub struct ConstantTables(BTreeMap<u32, ConstantTable>);
 
 impl ConstantTables {
+    /// No table.
+    pub(crate) const NONE: &'static Self = &Self(BTreeMap::new());
+
     /// The tables of `mir`.
     #[must_use]
     pub fn of(mir: &Mir) -> Self {
@@ -120,6 +123,26 @@ impl ConstantTables {
     #[must_use]
     pub fn get(&self, global: u32) -> Option<&ConstantTable> {
         self.0.get(&global)
+    }
+
+    /// The locals of `body` that hold one of these.
+    pub(crate) fn held_in(&self, body: MirBody<'_>) -> HashSet<LocalId> {
+        if self.0.is_empty() {
+            return HashSet::new();
+        }
+        let statements = body.blocks.iter().flat_map(|block| &block.statements);
+        statements
+            .filter_map(|statement| match statement {
+                Statement::Assign {
+                    dest,
+                    value: Rvalue::GlobalGet { global },
+                } => self.get(*global).map(|_| *dest),
+                Statement::Assign { .. }
+                | Statement::AssignPlace { .. }
+                | Statement::DictEntryUpdate { .. }
+                | Statement::StorageLive(_) => None,
+            })
+            .collect()
     }
 
     /// Whether `function` made the container of a table, which nothing calls now.

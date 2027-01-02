@@ -41,6 +41,7 @@ use std::collections::{BTreeSet, HashSet};
 use std::rc::Rc;
 
 use smelt_hir::{Symbol, Type, TypeId, TypeInterner};
+use smelt_mir::constant_tables::ConstantTables;
 use smelt_mir::stray_properties::{PropertyKey, StrayProperties, receiver_types};
 use smelt_mir::{KeptValues, Mir};
 
@@ -212,9 +213,11 @@ impl<'mir> SettledProgram<'mir> {
                 })
             })
         };
+        let constants = ConstantTables::of(&copy);
         let kept_values = KeptValues {
             properties: &properties,
             entries: &|container| entries.holds(&types, container),
+            constants: &constants,
         };
         smelt_mir::read_kept_values(&mut copy, kept_values).map_err(EmitError::new)?;
         Ok(Cow::Owned(copy))

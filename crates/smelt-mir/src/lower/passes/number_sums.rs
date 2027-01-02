@@ -28,13 +28,13 @@ type Numbers = HashMap<LocalId, Rvalue>;
 
 /// Adds as numbers the sums whose value the program still checks to be one.
 pub(in crate::lower) fn add_as_numbers(mir: &mut Mir, facts: &LoweringFacts) {
-    let mut found: Vec<(BodyOwner, Numbers, TypeId)> = Vec::new();
+    let Some(number) = mir.types.lookup(&Type::Float) else {
+        return;
+    };
+    let mut found: Vec<(BodyOwner, Numbers)> = Vec::new();
     for (owner, reads) in &facts.reads {
         let Some(body) = mir.body(*owner).filter(|_| !reads.narrowed.is_empty()) else {
             continue;
-        };
-        let Some(number) = mir.types.lookup(&Type::Float) else {
-            return;
         };
         let sums = Sums {
             mir,
@@ -52,10 +52,10 @@ pub(in crate::lower) fn add_as_numbers(mir: &mut Mir, facts: &LoweringFacts) {
             }
         }
         if !numbers.is_empty() {
-            found.push((*owner, numbers, number));
+            found.push((*owner, numbers));
         }
     }
-    for (owner, numbers, number) in found {
+    for (owner, numbers) in found {
         if let Some((locals, blocks)) = body_mut(mir, owner) {
             write(locals, blocks, &numbers, number);
         }
@@ -107,24 +107,26 @@ impl Sums<'_> {
     /// How to make `value`, a sum of numbers held without their type, as a number.
     fn as_numbers(&self, value: &Operand) -> Option<Numbers> {
         let local = value.local()?;
-        let (sides, kept) = match self.made.get(&local)? {
-            sum @ Rvalue::Binary {
-                op: BinOp::Add,
-                lhs,
-                rhs,
-            } => ([Some(lhs), Some(rhs)], (*sum).clone()),
-            Rvalue::UnknownCast { value: held, .. } => {
-                let ty = operand_ty(self.mir, self.body, held)?;
-                if self.is_number(peel_optional(&self.mir.types, ty).0) {
-                    return Some(Numbers::from([(local, self.number_of(held, ty))]));
-                }
-                ([Some(held), None], Rvalue::Use(held.clone()))
+        let made = *self.made.get(&local)?;
+        let (sides, kept) = if let Rvalue::Binary {
+            op: BinOp::Add,
+            lhs,
+            rhs,
+        } = made
+        {
+            ([Some(lhs), Some(rhs)], made.clone())
+        } else if let Rvalue::UnknownCast { value: held, .. } = made {
+            let ty = operand_ty(self.mir, self.body, held)?;
+            if self.is_number(peel_optional(&self.mir.types, ty).0) {
+                return Some(Numbers::from([(local, self.number_of(held, ty))]));
             }
-            _ => return None,
+            ([Some(held), None], Rvalue::Use(held.clone()))
+        } else {
+            return None;
         };
         let mut numbers = Numbers::from([(local, kept)]);
-        let sides = sides.into_iter().flatten();
-        for side in sides.filter(|side| !matches!(side, Operand::Const(Constant::Float(_)))) {
+        let is_literal = |side: &&Operand| matches!(side, Operand::Const(Constant::Float(_)));
+        for side in sides.into_iter().flatten().filter(|side| !is_literal(side)) {
             let ty = operand_ty(self.mir, self.body, side)?;
             if !self.is_number(ty) {
                 numbers.extend(self.as_numbers(side)?);
