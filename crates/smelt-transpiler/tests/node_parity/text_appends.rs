@@ -59,3 +59,11 @@ fn text_from_codes_needs_no_list() -> TestResult {
 fn an_appended_piece_may_change_the_list_it_is_read_from() -> TestResult {
     verify_node_parity("text_append_changes_the_list")
 }
+
+/// Behaviour, against Node: numbers as text around 2^53 and 1e21, and JSON, UTF-8 and
+/// UTF-16 of text whose runs of plain characters end at each awkward one: an escape, a
+/// control, U+2028, a lone surrogate, a pair.
+#[test]
+fn text_by_runs() -> TestResult {
+    verified_program("text_by_runs", &[]).map(drop)
+}

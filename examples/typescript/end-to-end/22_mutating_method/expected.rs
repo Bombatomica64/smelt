@@ -24,6 +24,10 @@ fn smelt_missing<T: Default + 'static>() -> T {
 fn smelt_number_to_string<N: ::std::borrow::Borrow<f64>>(value: N) -> String {
     let value = *value.borrow();
     if smelt_is_number_hole(value) { return "undefined".to_owned(); }
+    #[allow(clippy::cast_possible_truncation)]
+    let whole = value as i64;
+    #[allow(clippy::cast_precision_loss, clippy::float_cmp)]
+    if whole.unsigned_abs() < 1 << 53 && whole as f64 == value { return whole.to_string(); }
     ::ryu_js::Buffer::new().format(value).to_owned()
 }
 

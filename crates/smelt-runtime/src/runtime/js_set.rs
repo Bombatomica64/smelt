@@ -138,7 +138,10 @@ struct SmeltJsSlotIndex {
 }
 
 impl SmeltJsSlotIndex {
+    #[allow(dead_code)]
     fn new() -> Self { Self { hashed: SmeltPreHashedMap::default(), unhashed: Vec::new() } }
+    //~ With room for `count` slots, so that it does not grow while it is filled.
+    fn with_capacity(count: usize) -> Self { Self { hashed: SmeltPreHashedMap::with_capacity_and_hasher(count, ::std::hash::BuildHasherDefault::default()), unhashed: Vec::new() } }
     //~ Index the freshly pushed slot `slot` under its entry's hash key.
     fn remember(&mut self, slot: usize, key: Option<u64>) { match key { Some(key) => match self.hashed.entry(key) { ::std::collections::hash_map::Entry::Occupied(mut bucket) => bucket.get_mut().push(slot), ::std::collections::hash_map::Entry::Vacant(bucket) => { bucket.insert(SmeltSlotList::One(slot)); } }, None => self.unhashed.push(slot) } }
     //~ Drop `slot`, whose entry has the hash key `key`, from the index.
@@ -156,6 +159,8 @@ impl SmeltJsSlotIndex {
 enum SmeltSetIndex {
     General(SmeltJsSlotIndex),
     Dense { first: i32, words: Vec<u64> },
+    //~ No table, as `SmeltMapIndex::Scanned`.
+    Scanned,
 }
 
 /// The members of a `SmeltJsSet` plus the membership index over them.
@@ -170,7 +175,7 @@ struct SmeltJsSetStore<T> {
 }
 
 impl<T> SmeltJsSetStore<T> {
-    fn new() -> Self { Self { entries: SmeltSlots::new(), index: SmeltSetIndex::General(SmeltJsSlotIndex::new())/*@if live_containers*/, seen: None/*@end*/ } }
+    const fn new() -> Self { Self { entries: SmeltSlots::new(), index: SmeltSetIndex::Scanned/*@if live_containers*/, seen: None/*@end*/ } }
 }
 
 impl<T: SmeltKey + Clone> SmeltJsSetStore<T> {
@@ -221,10 +226,13 @@ impl<T: SmeltKey + Clone> SmeltJsSetStore<T> {
         true
     }
 
+    //~ Whether `count` members can do without a table (`SmeltJsMapStore::is_scanned`).
+    const fn is_scanned(&self, count: usize) -> bool { T::SCANNED && count <= SMELT_SLOT_SCAN_LIMIT && !matches!(self.index, SmeltSetIndex::General(_)) }
+
     //~ A deletion needs slot numbers. So does insertion outside the bitmap.
     fn writable_index(&mut self) -> &mut SmeltJsSlotIndex {
-        if matches!(self.index, SmeltSetIndex::Dense { .. }) {
-            let mut index = SmeltJsSlotIndex::new();
+        if !matches!(self.index, SmeltSetIndex::General(_)) {
+            let mut index = SmeltJsSlotIndex::with_capacity(self.entries.len());
             for (slot, item) in self.entries.iter().enumerate() {
                 index.remember(slot, item.key_hash());
             }
@@ -243,6 +251,8 @@ impl<T: SmeltKey + Clone> SmeltJsSetStore<T> {
                 let offset = first.abs_diff(key) as usize;
                 words.get(offset / 64).is_some_and(|word| word & (1_u64 << (offset % 64)) != 0)
             }
+            //~ A key that is not searched for has no members here, and may have no hash.
+            SmeltSetIndex::Scanned => if T::SCANNED { self.entries.find_slot(|member| member.same_key(value)).is_some() } else { hash(); false },
         }
     }
 
@@ -252,6 +262,7 @@ impl<T: SmeltKey + Clone> SmeltJsSetStore<T> {
             SmeltSetIndex::General(index) => index.slots(hash).iter().copied().find(|slot| self.entries.get(*slot).is_some_and(|member| member.same_key(value))),
             //~ The bitmap knows no slots, and the delete that asks turns it into
             //~ an index. Scan only on a hit.
+            SmeltSetIndex::Scanned => self.entries.find_slot(|member| member.same_key(value)),
             SmeltSetIndex::Dense { .. } => self.contains(value, || hash).then(|| self.entries.find_slot(|item| item.same_key(value))).flatten(),
         }
     }
@@ -303,7 +314,7 @@ impl<T> SmeltJsSet<T> {
     const fn is_weak(&self) -> bool { self.weak }
     //~ Drop every member, in the shared store: every handle sees the set empty.
     //~ Needs no `T: Clone` and never copies the members it is about to drop.
-    fn clear(&self) { /*@if py_wide*/if let Some(wide) = self.wide_set() { let mut held = wide.members; return held.clear(); } /*@end*//*@if live_containers*/if let Some(answer) = self.when_seen(|wide| wide.members.clear()) { return answer; } /*@end*/let mut store = self.store.borrow_mut(); store.entries.clear(); store.index = SmeltSetIndex::General(SmeltJsSlotIndex::new()); }
+    fn clear(&self) { /*@if py_wide*/if let Some(wide) = self.wide_set() { let mut held = wide.members; return held.clear(); } /*@end*//*@if live_containers*/if let Some(answer) = self.when_seen(|wide| wide.members.clear()) { return answer; } /*@end*/let mut store = self.store.borrow_mut(); store.entries.clear(); store.index = SmeltSetIndex::Scanned; }
     fn len(&self) -> usize { /*@if py_wide*/if let Some(wide) = self.wide_set() { return wide.members.len(); } /*@end*/let found = self.store.borrow().entries.len(); /*@if live_containers*/if found == 0 && let Some(answer) = self.when_seen(|wide| wide.members.len()) { return answer; } /*@end*/found }
     fn is_empty(&self) -> bool { /*@if py_wide*/if let Some(wide) = self.wide_set() { return wide.members.is_empty(); } /*@end*/let found = self.store.borrow().entries.is_empty(); /*@if live_containers*/if found && let Some(answer) = self.when_seen(|wide| wide.members.is_empty()) { return answer; } /*@end*/found }
 }
@@ -333,7 +344,7 @@ impl<T: SmeltKey + Clone> SmeltJsSet<T> {
 //=         Self { id: smelt_next_object_id(), weak: false, store: ::std::rc::Rc::new(::std::cell::RefCell::new(store)) }
 // @smelt:end
     }
-    fn contains(&self, value: &T) -> bool { /*@if py_wide*/if let Some(wide) = self.wide_set() { return wide.contains(value); } /*@end*/let store = self.store.borrow(); /*@if live_containers*/if matches!(store.index, SmeltSetIndex::General(_)) && store.seen.is_some() { let own = value.clone(); return self.answer_seen(store, move |wide| wide.contains(&own)).unwrap_or(false); } /*@end*/store.contains(value, || Self::member_key(value)) }
+    fn contains(&self, value: &T) -> bool { /*@if py_wide*/if let Some(wide) = self.wide_set() { return wide.contains(value); } /*@end*/let store = self.store.borrow(); /*@if live_containers*/if matches!(store.index, SmeltSetIndex::Scanned) && store.seen.is_some() { let own = value.clone(); return self.answer_seen(store, move |wide| wide.contains(&own)).unwrap_or(false); } /*@end*/store.contains(value, || Self::member_key(value)) }
     fn insert(&self, value: T) -> bool {
         // @smelt:if py_wide
         if let Some(wide) = self.wide_set() { return wide.insert(&value); }
@@ -346,7 +357,11 @@ impl<T: SmeltKey + Clone> SmeltJsSet<T> {
         // @smelt:end
         if !store.try_append_dense(&value) {
             let slot = store.entries.slot_count();
-            store.writable_index().remember(slot, key.unwrap_or_else(|| Self::member_key(&value)));
+            if store.is_scanned(slot + 1) {
+                store.index = SmeltSetIndex::Scanned;
+            } else {
+                store.writable_index().remember(slot, key.unwrap_or_else(|| Self::member_key(&value)));
+            }
         }
         store.entries.push(value);
         true
@@ -361,6 +376,11 @@ impl<T: SmeltKey + Clone> SmeltJsSet<T> {
         let key = Self::member_key(value);
         let Some(slot) = self.store.borrow().position(value, key) else { return false };
         let mut store = self.store.borrow_mut();
+        if store.is_scanned(store.entries.slot_count()) {
+            store.index = SmeltSetIndex::Scanned;
+            let _removed = store.entries.take(slot);
+            return true;
+        }
         store.writable_index().forget(slot, key);
         let (_removed, moves) = store.entries.take(slot);
         store.writable_index().renumber(&moves);
