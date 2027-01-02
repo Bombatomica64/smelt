@@ -41,15 +41,13 @@ pub(super) fn drop_unmentioned(krate: &smelt_hir::Crate, mir: &mut Mir) {
     let mut pending = Vec::new();
     mir.visit_types(&mut |ty| pending.push(ty));
     // A record that the program asked for too is there without the try.
-    let is_declared = |ty: &Type| match ty {
-        Type::Union(_) => true,
-        Type::Class { name, .. } => tried.contains(name),
-        _ => false,
+    let is_declared = |ty: &Type| {
+        matches!(ty, Type::Union(_))
+            || matches!(ty, Type::Class { name, .. } if tried.contains(name))
     };
-    let types = (0..).map(TypeId).zip(mir.types.all());
+    let all = (0..).map(TypeId).zip(mir.types.all());
     pending.extend(
-        types
-            .filter(|(id, ty)| is_declared(ty) && !mir.types.is_only_tried(*id))
+        all.filter(|(id, ty)| is_declared(ty) && !mir.types.is_only_tried(*id))
             .map(|(id, _)| id),
     );
     let mut named = Vec::new();
@@ -87,8 +85,8 @@ fn number_item_values(mir: &mut Mir) {
         .collect();
     let numbers: HashMap<usize, usize> = keys.into_iter().zip(0..).collect();
     for closure in &mut mir.closures {
-        let key = closure.function_item_key;
-        closure.function_item_key = key.and_then(|key| numbers.get(&key).copied());
+        let item = closure.function_item_key;
+        closure.function_item_key = item.and_then(|key| numbers.get(&key).copied());
     }
     let constructible = mir.constructible_function_items.iter();
     mir.constructible_function_items = constructible
@@ -113,7 +111,7 @@ fn put_where_asked_for(mut records: Vec<MirInterface>, mir: &mut Mir) {
     for record in records {
         let before = |known: &MirInterface| place(known) < place(&record) && place(known).is_some();
         let last = mir.interfaces.iter().rposition(before);
-        let at = last.map_or(0, |last| last.saturating_add(1));
+        let at = last.map_or(0, |index| index.saturating_add(1));
         mir.interfaces.insert(at, record);
     }
 }

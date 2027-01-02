@@ -121,16 +121,18 @@ fn written_at_a_text_key(mir: &Mir) -> std::collections::HashSet<Symbol> {
                 continue;
             };
             let object = crate::runtime_demand::object_at_a_text_key(mir, body.locals, place);
-            let arms = match object {
-                Some(Type::Union(arms)) => {
-                    arms.iter().filter_map(|arm| mir.types.get(*arm)).collect()
-                }
-                Some(object) => vec![object],
-                None => Vec::new(),
+            let Some(whole) = object else { continue };
+            let arms = if let Type::Union(arms) = whole {
+                arms.iter().filter_map(|arm| mir.types.get(*arm)).collect()
+            } else {
+                vec![whole]
             };
-            written.extend(arms.into_iter().filter_map(|arm| match arm {
-                Type::Class { name, .. } => Some(*name),
-                _ => None,
+            written.extend(arms.into_iter().filter_map(|arm| {
+                if let Type::Class { name, .. } = arm {
+                    Some(*name)
+                } else {
+                    None
+                }
             }));
         }
     }

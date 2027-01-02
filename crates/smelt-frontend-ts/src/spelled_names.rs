@@ -15,6 +15,10 @@ use smelt_hir::{Symbol, SynthesizedName};
 
 /// The structure of a type, part by part.
 #[derive(Debug, Default)]
+#[expect(
+    clippy::redundant_pub_crate,
+    reason = "`unreachable_pub` asks for the visibility this lint calls redundant"
+)]
 pub(crate) struct Spelling {
     /// The hash of the parts, with a name as its text.
     hasher: DefaultHasher,
@@ -36,6 +40,10 @@ impl Spelling {
     }
 
     /// Keep `part` among the parts.
+    #[expect(
+        clippy::use_debug,
+        reason = "two parts that differ are written differently, and nobody reads them"
+    )]
     fn keep(&mut self, part: &(impl Debug + ?Sized)) {
         let written = write!(self.parts, "{part:?};");
         debug_assert!(written.is_ok(), "a `String` takes any text");
@@ -44,6 +52,10 @@ impl Spelling {
 
 /// The names given so far, each with the structure it is of.
 #[derive(Debug, Default)]
+#[expect(
+    clippy::redundant_pub_crate,
+    reason = "`unreachable_pub` asks for the visibility this lint calls redundant"
+)]
 pub(crate) struct SpelledNames(HashMap<String, String>);
 
 impl SpelledNames {
