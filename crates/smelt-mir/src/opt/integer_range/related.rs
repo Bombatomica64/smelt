@@ -37,6 +37,10 @@ pub(super) struct Related {
     pub(super) integers: LocalSet,
     /// The bounds.
     relations: Relations,
+    /// The range of all values of a local. A difference can be about one that
+    /// nothing reads any more, and of those the states say nothing (`Flow.ever` in
+    /// `proofs/src/Flow.antt`).
+    ranges: Hulls,
 }
 
 /// What is known at a point: the range of each candidate, and how they differ.
@@ -93,13 +97,15 @@ impl Related {
                 .index
                 .get(&local)
                 .and_then(|position| known.values.get(*position))
-                .filter(|value| value.whole)
                 .map_or((None, None), |value| {
+                    let range = if value.whole {
+                        value.range
+                    } else {
+                        let all = self.ranges.get(&local).copied();
+                        all.unwrap_or(Interval { lo: None, hi: None })
+                    };
                     let bound = |end: Option<i128>| end.and_then(|most| i64::try_from(most).ok());
-                    (
-                        bound(value.range.lo.and_then(i128::checked_neg)),
-                        bound(value.range.hi),
-                    )
+                    (bound(range.lo.and_then(i128::checked_neg)), bound(range.hi))
                 })
         };
         let longest = i64::try_from(MAX_LENGTH).unwrap_or(i64::MAX);
@@ -146,12 +152,14 @@ pub(super) fn is_wanted(indexed: &LocalSet, prepared: &Prepared, accepted: &Loca
 }
 
 /// The largest set of candidates it finds that are integers if all of them are.
+/// `ranges` are those the candidates have without it.
 pub(super) fn settle(
     body: &BodyMut<'_>,
     types: &TypeInterner,
     prepared: &Prepared,
     analysis: &Analysis<'_>,
     states: &[State],
+    ranges: &Hulls,
 ) -> Option<Settled> {
     let mut integers: LocalSet = prepared.candidates.locals.iter().copied().collect();
     for _ in 0..MAX_ROUNDS {
@@ -168,6 +176,7 @@ pub(super) fn settle(
         let related = Related {
             integers,
             relations,
+            ranges: ranges.clone(),
         };
         let (hulls, mut forms) =
             analysis.definition_hulls(states, &prepared.definitions, Some(&related));

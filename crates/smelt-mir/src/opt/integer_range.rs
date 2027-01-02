@@ -812,7 +812,7 @@ impl Plan {
         let depths = loops::depths(blocks, &graph.predecessors(), &graph.reverse_post_order());
         let stepped = stepped_locals(blocks, definitions, &depths);
         let related = if related::is_wanted(&indexed, prepared, &accepted)
-            && let Some(settled) = related::settle(body, types, prepared, &analysis, states)
+            && let Some(settled) = related::settle(body, types, prepared, &analysis, states, &hulls)
             && settled.accepted.len() > accepted.len()
         {
             (hulls, forms, accepted) = (settled.hulls, settled.forms, settled.accepted);
@@ -2921,6 +2921,29 @@ mod tests {
         let errors = validate(&mir);
         assert!(errors.is_empty(), "invalid MIR: {errors:?}");
         format_compact(&mir)
+    }
+
+    /// Only the length says how far `index` goes where it steps, and nothing reads
+    /// that length any more there.
+    #[test]
+    fn index_below_a_length_that_is_no_longer_read_is_usize() {
+        let output = optimized(
+            "function f(data: number[], keep: (item: number) => boolean): number { let index = 0; \
+             while (index < data.length && keep(data[index]!)) { index += 1; } return index; }",
+        );
+        assert_eq!(binding_type(&output, "f", "index"), "usize", "{output}");
+    }
+
+    /// The same walk up to a bound that can be any number: its range has no end to
+    /// give.
+    #[test]
+    fn index_below_an_unknown_bound_that_is_no_longer_read_stays_float() {
+        let output = optimized(
+            "export function f(data: number[], end: number, keep: (item: number) => boolean): \
+             number { let index = 0; \
+             while (index < end * 2 && keep(data[index]!)) { index += 1; } return index; }",
+        );
+        assert_eq!(binding_type(&output, "f", "index"), "Float", "{output}");
     }
 
     /// A retyped local read twice by one multi-argument op (`out.push(j, j)`)
