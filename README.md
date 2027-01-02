@@ -112,15 +112,15 @@ calls get a concrete Rust type, a real Rust generic, or an erased type
 | examples, 190 programs ([`typedness-baseline.json`](blocker-logs/typedness-baseline.json)) | values | 9371 | 191 | 57 | 0.6% |
 |  | reads | 1005 | 48 | 20 | 1.9% |
 |  | calls | 2621 | 17 | 2 | 0.1% |
-| es-toolkit, 744 programs ([`typedness-baseline-es-toolkit.json`](blocker-logs/typedness-baseline-es-toolkit.json)) | values | 14869 | 653 | 5921 | 27.6% |
-|  | reads | 501 | 74 | 846 | 59.5% |
+| es-toolkit, 744 programs ([`typedness-baseline-es-toolkit.json`](blocker-logs/typedness-baseline-es-toolkit.json)) | values | 14747 | 653 | 5914 | 27.7% |
+|  | reads | 502 | 74 | 846 | 59.5% |
 |  | calls | 2330 | 96 | 1028 | 29.8% |
-| remeda, 390 programs ([`typedness-baseline-remeda.json`](blocker-logs/typedness-baseline-remeda.json)) | values | 14973 | 671 | 6095 | 28.0% |
+| remeda, 390 programs ([`typedness-baseline-remeda.json`](blocker-logs/typedness-baseline-remeda.json)) | values | 14768 | 671 | 6096 | 28.3% |
 |  | reads | 304 | 42 | 777 | 69.2% |
 |  | calls | 2933 | 73 | 1624 | 35.1% |
-| hono, 76 programs ([`typedness-baseline-hono.json`](blocker-logs/typedness-baseline-hono.json)) | values | 14719 | 355 | 3228 | 17.6% |
+| hono, 76 programs ([`typedness-baseline-hono.json`](blocker-logs/typedness-baseline-hono.json)) | values | 14669 | 355 | 3226 | 17.7% |
 |  | reads | 2215 | 114 | 677 | 22.5% |
-|  | calls | 2113 | 22 | 1448 | 40.4% |
+|  | calls | 2111 | 23 | 1449 | 40.4% |
 <!-- results:typedness:end -->
 
 The examples corpus is almost fully typed. The libraries are not: see the
@@ -146,7 +146,7 @@ narrowing guards) or avoidable erasure (everything else). Methodology:
 | examples ([`smelt-unknown-baseline.json`](blocker-logs/smelt-unknown-baseline.json)) | 190 | 162785 | 3554 | 0 | blocking, must stay 0 |
 | es-toolkit ([`smelt-unknown-baseline-es-toolkit.json`](blocker-logs/smelt-unknown-baseline-es-toolkit.json)) | 682 | 3612 | 12329 | 10334 | blocking, may only fall |
 | remeda ([`smelt-unknown-baseline-remeda.json`](blocker-logs/smelt-unknown-baseline-remeda.json)) | 354 | 2966 | 14773 | 11506 | blocking, may only fall |
-| hono ([`smelt-unknown-baseline-hono.json`](blocker-logs/smelt-unknown-baseline-hono.json)) | 56 | 3301 | 13832 | 5906 | blocking, may only fall |
+| hono ([`smelt-unknown-baseline-hono.json`](blocker-logs/smelt-unknown-baseline-hono.json)) | 56 | 3308 | 13841 | 5914 | blocking, may only fall |
 <!-- results:unknown:end -->
 
 Every erasure site in the frontends names an `ErasureReason`
