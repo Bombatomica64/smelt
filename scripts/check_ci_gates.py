@@ -68,8 +68,9 @@ MANIFEST_READ_IF = "if: ${{ github.event_name == 'pull_request' && needs.build.o
 MANIFEST_SAVE_IF = "if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}"
 MANIFEST_JOB = "parity-manifest"
 
-# scripts/kept_programs.py: the nightly run, and a dispatched one on request, compile all.
-KEPT_FETCH_IF = "if: ${{ github.event_name != 'schedule' && !inputs.compile-everything }}"
+# The nightly run, and a dispatched one on request, compile all (scripts/kept_programs.py),
+# and start `smelt` for each test (tests/common/smelt_server/pool.rs).
+NOT_NIGHTLY_IF = "if: ${{ github.event_name != 'schedule' && !inputs.compile-everything }}"
 
 # The selector of the one test binary that holds every runtime tier.
 TIER_FILTER = "binary_id(smelt-codegen-rust::runtime_tiers)"
@@ -211,15 +212,18 @@ def parity_manifest_violations(name, text):
 
 
 def kept_program_violations(name, text):
-    """Where a run could take a program that main did not compile, or none ever be compiled again."""
+    """Where a run could take what main did not compile, or the nightly run not start afresh."""
     found = []
     for job, block in job_blocks(text).items():
         for step in re.split(r"(?m)^      - ", block)[1:]:
             if "upload-artifact" in step and "kept-programs" in step and MANIFEST_SAVE_IF not in step:
                 found.append(f"{name}: job `{job}` stores programs outside a push to main (`{MANIFEST_SAVE_IF}`)")
-            if "kept_programs.py fetch" in step and KEPT_FETCH_IF not in step:
+            if "kept_programs.py fetch" in step and NOT_NIGHTLY_IF not in step:
                 found.append(f"{name}: job `{job}` reuses programs in the run that compiles everything "
-                             f"(`{KEPT_FETCH_IF}`)")
+                             f"(`{NOT_NIGHTLY_IF}`)")
+            if "SMELT_SHARED_SERVERS" in step and NOT_NIGHTLY_IF not in step:
+                found.append(f"{name}: job `{job}` shares servers in the run that shows what depends on them "
+                             f"(`{NOT_NIGHTLY_IF}`)")
     return found
 
 

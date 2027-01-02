@@ -5,7 +5,7 @@
 //! an idle server, or starts one, and gives it back for the next test. Where each test
 //! has a process of its own, the servers can outlive it ([`pool`]).
 
-#[cfg(unix)]
+#[cfg(target_os = "linux")]
 mod pool;
 
 use std::{
@@ -48,7 +48,7 @@ static IDLE: Mutex<Vec<Server>> = Mutex::new(Vec::new());
 /// Runs `bin` with `args` in `directory`, as a process of its own would.
 pub(crate) fn run(bin: &Path, directory: &Path, args: &[&str]) -> TestResult<Ran> {
     // The command-line tests are about the process too.
-    #[cfg(unix)]
+    #[cfg(target_os = "linux")]
     if let Some(shared) = std::env::var_os("SMELT_SHARED_SERVERS").filter(|name| !name.is_empty())
         && env!("CARGO_CRATE_NAME") != "cli"
     {

@@ -627,17 +627,26 @@ class CiGates(unittest.TestCase):
     def test_kept_programs_outside_their_conditions_are_refused(self):
         store = (f"  package:\n    steps:\n      - {check_ci_gates.MANIFEST_SAVE_IF}\n"
                  "        uses: actions/upload-artifact@v7\n        with: {name: kept-programs-1}\n"
-                 f"      - {check_ci_gates.KEPT_FETCH_IF}\n"
+                 f"      - {check_ci_gates.NOT_NIGHTLY_IF}\n"
                  "        run: python3 scripts/kept_programs.py fetch kept-programs-1\n")
         good = GOOD_CI.replace("  package:\n    steps:\n", store, 1)
         self.assertEqual(check_ci_gates.workflow_violations("ci.yml", good), [])
         for old, new, said in (
                 (check_ci_gates.MANIFEST_SAVE_IF, "if: ${{ always() }}", "outside a push to main"),
-                (check_ci_gates.KEPT_FETCH_IF, "if: ${{ always() }}", "compiles everything")):
+                (check_ci_gates.NOT_NIGHTLY_IF, "if: ${{ always() }}", "compiles everything")):
             with self.subTest(said=said):
                 (found,) = check_ci_gates.workflow_violations("ci.yml", store.replace(old, new, 1).join(
                     good.split(store)))
                 self.assertIn(said, found)
+
+    def test_shared_servers_in_the_nightly_run_are_refused(self):
+        share = (f"  package:\n    steps:\n      - {check_ci_gates.NOT_NIGHTLY_IF}\n"
+                 "        run: echo SMELT_SHARED_SERVERS=x\n")
+        good = GOOD_CI.replace("  package:\n    steps:\n", share, 1)
+        self.assertEqual(check_ci_gates.workflow_violations("ci.yml", good), [])
+        (found,) = check_ci_gates.workflow_violations(
+            "ci.yml", good.replace(check_ci_gates.NOT_NIGHTLY_IF, "if: ${{ always() }}", 1))
+        self.assertIn("shares servers", found)
 
     def test_literal_pins_are_refused(self):
         for text in ("run: npm install --global typescript@5.9.3\n",

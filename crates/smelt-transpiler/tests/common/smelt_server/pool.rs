@@ -87,11 +87,16 @@ impl Shared {
         self.requests().is_ok()
     }
 
-    /// Ends the process.
+    /// Ends the process and those it started: they hold the pipe too.
     fn end(&self) -> TestResult {
         while self.is_alive() {
-            let process = fs::read_to_string(self.file("process"))?;
-            Command::new("kill").args(["-KILL", &process]).output()?;
+            // A server that has just started has not written its number yet.
+            if let Ok(process) = fs::read_to_string(self.file("process")) {
+                let group = format!("-{}", process.trim());
+                Command::new("kill")
+                    .args(["-KILL", "--", &group])
+                    .output()?;
+            }
             std::thread::sleep(Duration::from_millis(1));
         }
         Ok(())
@@ -99,7 +104,7 @@ impl Shared {
 
     /// Starts a process.
     fn start(&self, bin: &Path) -> TestResult {
-        for name in ["in", "busy", "asked"] {
+        for name in ["in", "busy", "asked", "process"] {
             match fs::remove_file(self.file(name)) {
                 Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(error.into()),
                 _ => {}
@@ -118,8 +123,10 @@ impl Shared {
             let mut options = fs::File::options();
             options.create(true).append(true).open(self.file(name))
         });
-        let child = Command::new(bin)
-            .arg("serve")
+        // It writes its number itself: this test can be killed at any time.
+        Command::new("sh")
+            .args(["-c", r#"echo $$ > process; exec "$0" serve"#])
+            .arg(bin)
             // Not in the group of this test, which ends with it.
             .process_group(0)
             .current_dir(&self.folder)
@@ -127,7 +134,6 @@ impl Shared {
             .stdout(out?)
             .stderr(err?)
             .spawn()?;
-        fs::write(self.file("process"), child.id().to_string())?;
         Ok(())
     }
 

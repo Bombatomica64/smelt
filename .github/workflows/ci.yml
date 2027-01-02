@@ -410,6 +410,13 @@ jobs:
         if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
         run: echo "SMELT_PARITY_RECORDS=$GITHUB_WORKSPACE/target/parity/keys-${{ matrix.shard }}.records" >> "$GITHUB_ENV"
 
+      # A `smelt` that starts reads the TypeScript standard library, the largest part of
+      # most tests. The nightly run has none: it would show a result that depends on what
+      # the same `smelt` built before.
+      - name: Let the tests share smelt servers
+        if: ${{ github.event_name != 'schedule' && !inputs.compile-everything }}
+        run: echo "SMELT_SHARED_SERVERS=$GITHUB_WORKSPACE/target/smelt-servers" >> "$GITHUB_ENV"
+
       - name: Tests (nextest partition)
         env:
           SMELT_PARITY_CACHE_STATS_FILE: ${{ github.workspace }}/target/parity/stats.txt
