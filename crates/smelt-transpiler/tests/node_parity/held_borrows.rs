@@ -180,7 +180,8 @@ fn lists_walked_while_their_object_changes() -> TestResult {
     for name in ["second_first", "call_first", "item_one"] {
         let body = generated_fn(&program, name)?;
         ensure(
-            body.contains("smelt_step_1") && body.contains("let smelt_list ="),
+            body.split_once("let smelt_step_1")
+                .is_some_and(|(before, _)| before.trim_end().ends_with(".clone();")),
             format!("`{name}` must walk a handle on the list:\n{body}"),
         )?;
     }

@@ -8061,10 +8061,10 @@ smelt_local.block_on(&smelt_runtime, async move {
     order = _smelt_tmp_8;
     _smelt_tmp_9 = order.note.is_none();
     let _ = { smelt_console_log(format_args!("{} {} {}", smelt_console_number(order.id), order.priority, _smelt_tmp_9)); };
-    _smelt_tmp_13 = { let smelt_step_1 = ::std::rc::Rc::new(|closure_arg_0: Option<Option<SmeltUnion4>>| {
+    _smelt_tmp_13 = { let smelt_list = order.shapes.clone(); let smelt_step_1 = ::std::rc::Rc::new(|closure_arg_0: Option<Option<SmeltUnion4>>| {
     let _smelt_tmp_1: f64 = area(closure_arg_0);
     _smelt_tmp_1
-    }); JsString::join(order.shapes.borrow().iter().map(|smelt_item| { (smelt_step_1)(Some(Some(smelt_item.clone()))) }).map(|smelt_item| { let smelt_item = &smelt_item; if smelt_is_number_hole(*smelt_item) { String::new() } else { smelt_number_to_string(*smelt_item) } }).map(JsString::from), smelt_text!(",")) };
+    }); let smelt_value = JsString::join(smelt_list.borrow().iter().map(|smelt_item| { (smelt_step_1)(Some(Some(smelt_item.clone()))) }).map(|smelt_item| { let smelt_item = &smelt_item; if smelt_is_number_hole(*smelt_item) { String::new() } else { smelt_number_to_string(*smelt_item) } }).map(JsString::from), smelt_text!(",")); smelt_value };
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_13)); };
     _smelt_tmp_15 = Into::<SmeltList<_>>::into(order.totals.keys().filter(|smelt_key| smelt_is_for_in_record_key(&order.totals, smelt_key)).collect::<Vec<_>>());
     _smelt_tmp_16 = JsString::join(_smelt_tmp_15.borrow().iter(), smelt_text!("+"));
