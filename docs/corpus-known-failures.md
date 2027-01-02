@@ -26,6 +26,8 @@ The pins and README table carry the counts; this file carries the reasons.
 | `zipWith` zips multiple arrays with the given combine function | outside the subset | `arr[i]` past the end passed to a combine callback whose parameter is `string`; expects the text `'undefined'`. Same family. |
 | `isBrowser` should return true in browser environment | outside the subset | the spec runs under `@vitest-environment happy-dom` (a DOM `window`/`document`); the target is not a browser. |
 | `isPlainObject` should return true for cross-realm plain objects | outside the subset | `runInNewContext('({})')` from `node:vm` evaluates source text in a new realm. |
+| `set/filter` (×2), `set/keyBy`, `set/map` (×2), `map/filter`, `map/keyBy`: seven tests whose result holds objects | Smelt gap | `toEqual` on a `Set` or a `Map` compares the objects inside by identity; deep equality (`SmeltDeepEq`) has no rule for either collection. |
+| `set/forEach` should work with various value types | Smelt gap | `new Set(['hello', 42, true, obj, arr])` takes its element type from the first element alone, so the other values are converted to text. |
 
 Fixed since: `memoize` should work with an immutable cache implementation. A class
 instance at a method-bearing interface slot converts to the interface's record with
