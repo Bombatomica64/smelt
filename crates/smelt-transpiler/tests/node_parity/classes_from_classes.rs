@@ -168,7 +168,7 @@ fn a_function_chooses_the_class_it_is_given() -> TestResult {
     let program = verified_program("classes_chosen_when_it_runs", &["mixins.ts"])?;
     let copies = declared(&program, &["tagged_", "loud_", "twice_", "maybe_"]);
     ensure(
-        copies == 11 && generated_fn(&program, "tagged_a")?.contains("Tagged__smelt_statics"),
+        copies == 12 && generated_fn(&program, "tagged_a")?.contains("Tagged__smelt_statics"),
         format!("{copies} copies, not one for each class, in:\n{program}"),
     )
 }
@@ -216,4 +216,11 @@ fn each_chosen_class_has_its_statics() -> TestResult {
 #[test]
 fn an_evaluated_class_is_itself_in_an_untyped_slot() -> TestResult {
     verify_node_parity_with("evaluated_classes_at_untyped_slots", &[])
+}
+
+/// Behaviour: an object may have a class that `Object.defineProperty` gave it, and the
+/// function still extends that one.
+#[test]
+fn a_function_chooses_a_class_of_a_defined_property() -> TestResult {
+    verify_node_parity_with("classes_chosen_from_defined_properties", &[])
 }

@@ -67,23 +67,15 @@ for (const name of ["a", "b"]) {
   console.log(new Made(8).show(), Made.loud, Made.name);
 }
 
-// Classes that an object gets later, and in a way that says nothing of them.
+// Classes that an object gets later.
 class D {
   show() {
     return "d";
   }
 }
-class E {
-  show() {
-    return "e";
-  }
-}
 const later: Record<string, any> = { a: A };
 Object.assign(later, { d: D }, { b: B });
 for (const name of Object.keys(later)) console.log(new (Tagged(later[name]))(1).twice());
-const defined: Record<string, any> = { a: A };
-Object.defineProperty(defined, "e", { value: E, enumerable: true });
-for (const name in defined) console.log(new (Tagged(defined[name]))(2).twice());
 
 // No class at all.
 for (const one of [A, undefined, C]) {
