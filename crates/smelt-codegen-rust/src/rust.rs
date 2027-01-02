@@ -1035,12 +1035,14 @@ impl FieldInit {
 /// A read of an untyped value does both; a name, a constant, a copy and a new closure do
 /// neither. It answers `true` where the text does not tell.
 pub(crate) fn may_act(text: &str) -> bool {
-    const QUIET: [&str; 8] = [
+    const QUIET: [&str; 10] = [
         "::std::default::Default::default()",
         "JsString::new()",
         "smelt_text!(",
         "Some(",
         ".to_owned()",
+        ".or(",
+        ".smelt_cells()",
         ".borrow()",
         ".clone()",
         ".get()",

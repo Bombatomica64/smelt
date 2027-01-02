@@ -108,7 +108,7 @@ pub(crate) use list_writes::{ListWrites, looked_up_in};
 pub use method_walk::{MethodWalk, method_walks_that_write};
 
 use record_stores::{RecordStores, StoredReads, members};
-use smelt_hir::{Language, Symbol, Type, TypeId};
+use smelt_hir::{Language, Runs, Symbol, Type, TypeId};
 pub(crate) use spread_reads::{SpreadRead, Taking, record_name, spread_reads};
 
 use crate::list_escape::{
@@ -116,7 +116,7 @@ use crate::list_escape::{
     rvalue_called_operands, rvalue_mints_fresh_list, rvalue_mutated_list_operands,
     rvalue_passed_through_operands,
 };
-use crate::program_code::{ProgramCode, Runs, Scope, may_be_callable};
+use crate::program_code::{ProgramCode, Scope};
 use crate::{
     BasicBlock, BuiltinFn, Callee, ClosureId, FuncId, GlobalProjection, LocalDecl, LocalId,
     LocalKind, Mir, Operand, Place, Read, Rvalue, Statement, Terminator,
@@ -1211,9 +1211,9 @@ impl<'mir> Analysis<'mir> {
         }
         let converted = site_value(statement_at, terminator_at)
             .into_iter()
-            .flat_map(Runs::by)
+            .flat_map(Rvalue::runs)
             .flat_map(|code| {
-                if let Runs::Converts(read) = code {
+                if let Runs::Converts(_, read) = code {
                     read
                 } else {
                     Vec::new()
@@ -1586,7 +1586,7 @@ impl<'mir> Analysis<'mir> {
             // The target may be the erased form of any record.
             effect.top.insert(HazardRoute::SharedState);
         }
-        for code in Runs::by(value) {
+        for code in value.runs() {
             if let Runs::Invokes(callee, args) = code {
                 let bound = args.map(|given| Bound {
                     frame: &frame,
@@ -1595,11 +1595,14 @@ impl<'mir> Analysis<'mir> {
                 self.invoke(frame, callee, bound, effect);
             } else if let Runs::Calls(called) = code {
                 for operand in called {
-                    if may_be_callable(self.scope(frame.body), operand) {
+                    if self
+                        .code
+                        .may_run(self.scope(frame.body), &Runs::calls([operand]))
+                    {
                         self.invoke(frame, operand, None, effect);
                     }
                 }
-            } else if self.code.is_run(self.scope(frame.body), value, &code) {
+            } else if self.code.may_run(self.scope(frame.body), &code) {
                 effect.top.insert(HazardRoute::Dynamic);
             }
         }

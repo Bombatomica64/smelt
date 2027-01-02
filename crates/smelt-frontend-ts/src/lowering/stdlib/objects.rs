@@ -3,6 +3,7 @@
 use crate::SmeltError;
 use crate::lowering::ModuleBuilder;
 use crate::lowering::erasure::NotNewErasure;
+use crate::lowering::expr::operators::KeyOrder;
 use oxc::ast::ast::{Argument, Expression};
 use oxc::span::GetSpan;
 use smelt_hir::{
@@ -78,7 +79,8 @@ impl ModuleBuilder<'_> {
                 "Reflect.has does not take spread arguments",
             ));
         };
-        self.key_in_expression(key, target, span, body).map(Some)
+        self.key_in_expression(key, target, KeyOrder::Last, span, body)
+            .map(Some)
     }
 
     /// Lower `Reflect.get(target, key)`, `Reflect.set(target, key, value)` and

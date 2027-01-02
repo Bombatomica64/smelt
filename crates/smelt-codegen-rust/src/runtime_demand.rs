@@ -1677,7 +1677,7 @@ impl RuntimeDemand {
         known: Self,
     ) -> Self {
         let mut demand = known;
-        if mir.objects_convert_themselves {
+        if mir.object_protocols.convert {
             demand.add(Need::ObjectToPrimitive);
         }
         // A structural view that converts a property may store a value the

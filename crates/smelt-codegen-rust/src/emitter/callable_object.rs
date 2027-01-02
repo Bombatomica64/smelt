@@ -215,16 +215,14 @@ impl FunctionEmitter<'_> {
                 self.erase(&Operand::Copy(Place::Local(base)))?.delimited()
             ),
             ErasedCallReceiver::TypedBase(base) => {
-                let base_ty = self.local_decl(base)?.ty;
+                let base_ty = self.operand_ty(&base)?;
                 let lazy_erase = self.lazy_receiver_erasure(
                     &RustExpr::path("smelt_bound_receiver").cloned_value(),
                     base_ty,
                 )?;
                 format!(
                     "smelt_push_this_lazy({}, |smelt_bound_receiver| {})",
-                    self.operand_expr(&Operand::Copy(Place::Local(base)))?
-                        .cloned_value()
-                        .delimited(),
+                    self.operand_expr(&base)?.cloned_value().delimited(),
                     lazy_erase.delimited()
                 )
             }
@@ -285,6 +283,46 @@ impl FunctionEmitter<'_> {
         Ok(call_text)
     }
 
+    /// The function and the receiver that the temporary `bound` joins, when the next
+    /// thing its block does is to call it: the call installs the receiver itself, so
+    /// no function that does so is made.
+    pub(super) fn bound_for_one_call(&self, bound: LocalId) -> Option<(&Operand, &Operand)> {
+        let (block, at) = self.function.blocks.iter().find_map(|block| {
+            let binds = |statement: &Statement| {
+                statement.defs() == Some(bound)
+                    && matches!(statement.value(), Some(Rvalue::BindThis { .. }))
+            };
+            Some((block, block.statements.iter().position(binds)?))
+        })?;
+        let Some(Rvalue::BindThis { callee, receiver }) = block.statements.get(at)?.value() else {
+            return None;
+        };
+        let called = match block.statements.get(at.checked_add(1)?) {
+            Some(next) => match next.value() {
+                Some(Rvalue::ClosureCall { callee: called, .. }) => called,
+                _ => return None,
+            },
+            None => match &block.terminator {
+                Some(Terminator::Call {
+                    callee: Callee::Indirect(called),
+                    ..
+                }) => called,
+                _ => return None,
+            },
+        };
+        let function = self.local_decl(callee.local()?).ok()?.ty;
+        (called.local() == Some(bound)
+            && matches!(self.mir.types.get(function), Some(Type::Function(_)))
+            && !self.has_dynamic_shape(self.operand_ty(receiver).ok()?)
+            && self.function.is_single_use_temp(bound))
+        .then_some((callee, receiver))
+    }
+
+    /// The function that the call through `callee` binds to a receiver of its own.
+    pub(super) fn function_bound_for(&self, callee: &Operand) -> Option<&Operand> {
+        Some(self.bound_for_one_call(callee.local()?)?.0)
+    }
+
     /// The receiver a call through `callee` supplies.
     ///
     /// A callee that is (or forwards from) a field or index read of an erased
@@ -315,7 +353,7 @@ impl FunctionEmitter<'_> {
                     // object (`router.match(..)` on an interface view) supplies
                     // that object as its receiver too; it is erased only if the
                     // callee reads `this`.
-                    ErasedCallReceiver::TypedBase(*base)
+                    ErasedCallReceiver::TypedBase(Operand::Copy(Place::Local(*base)))
                 } else {
                     ErasedCallReceiver::Unresolved
                 }
@@ -659,6 +697,9 @@ impl FunctionEmitter<'_> {
         if depth >= MAX_DEPTH {
             return ErasedCallReceiver::Unresolved;
         }
+        if let Some((_, receiver)) = self.bound_for_one_call(local) {
+            return ErasedCallReceiver::TypedBase(receiver.clone());
+        }
         if self.member_read_receiver(local).is_some() {
             return ErasedCallReceiver::Snapshot(local);
         }
@@ -821,7 +862,7 @@ enum ErasedCallReceiver {
     Base(LocalId),
     /// A member call through a function-valued field of a TYPED object: `this`
     /// is that object, erased only when the callee reads it.
-    TypedBase(LocalId),
+    TypedBase(Operand),
     /// A member call through a temporary: `this` is that temporary's
     /// receiver snapshot (`FunctionEmitter::receiver_snapshot_slots`).
     Snapshot(LocalId),

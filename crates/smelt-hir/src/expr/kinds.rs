@@ -3,6 +3,7 @@
 
 use super::{BinOp, ClosureExpr, Literal, UnaryOp};
 use crate::ids::{BlockId, BodyId, ExprId, ItemId, LocalId, Symbol, TypeId};
+use crate::runs::{Conversion, Runs};
 use serde::{Deserialize, Serialize};
 
 /// Protocol operation used to resume or abruptly complete a generator.
@@ -296,77 +297,108 @@ macro_rules! define_expr_is_fallible {
 
 crate::for_each_op!(define_expr_is_fallible);
 
-/// Generates [`ExprKind::runs_code_or_stores`] from the op table's `mutates`
-/// and `side_effect` facts.
-macro_rules! define_expr_runs_code_or_stores {
+/// Generates [`ExprKind::runs`] and [`ExprKind::writes`] from the op table's facts, and
+/// refuses an op that does not say what it changes.
+macro_rules! define_expr_changes {
     ($(
         $name:ident $({ $($field:ident : $kind:tt $(@ $role:tt)?),* $(,)? })?
         $($fact:ident $fact_value:tt)*
         => $display:tt;
     )*) => {
+        $( $crate::op_says_what_it_changes!($name $($fact $fact_value)*); )*
+
         impl ExprKind {
-            /// Whether evaluating this expression itself (not its children) can
-            /// run source code, suspend, or store in place: a read of a field or
-            /// element before it can see a different value than before.
-            ///
-            /// An op answers from its `mutates` and `side_effect` facts, so a new
-            /// op states it in the table. A function-typed operand the op is
-            /// handed (an array callback) is the caller's to check.
+            /// The program code that evaluating this expression itself (not its
+            /// children) may run. Whether a type lets it run is the caller's to ask.
             #[must_use]
             #[expect(
                 unused_variables,
                 reason = "each arm binds every field; a fact reads the ones it needs"
             )]
-            pub const fn runs_code_or_stores(&self) -> bool {
+            pub fn runs(&self) -> Vec<Runs<'_, ExprId>> {
                 match self {
                     $(
-                        Self::$name $({ $($field,)* })? => {
-                            let mutated: Option<&ExprId> = $crate::op_mutates!($($fact $fact_value)*);
-                            mutated.is_some() || $crate::op_side_effect!($($fact $fact_value)*)
-                        }
+                        Self::$name $({ $($field,)* })? => $crate::op_runs!($($fact $fact_value)*),
                     )*
-                    // The hand-written variants outside the op table. Listed,
-                    // not `_`, so a new variant must state its effect here.
-                    Self::GlobalSet { .. }
-                    | Self::Call { .. }
+                    // The hand-written variants outside the op table. Listed, not
+                    // `_`, so a new variant must state here what it runs.
+                    Self::Call { .. }
                     | Self::GeneratorYield { .. }
                     | Self::GeneratorYieldDelegated { .. }
                     | Self::Method { .. }
                     | Self::Block(_)
                     | Self::New { .. }
                     | Self::BaseConstructorInit { .. }
-                    | Self::Await(_) => true,
-                    Self::Literal(_)
+                    | Self::Await(_) => vec![Runs::Anything],
+                    Self::Field { receiver, field } => vec![Runs::Member(receiver, *field)],
+                    Self::Index { receiver, index } => {
+                        vec![Runs::Element(receiver, index), Runs::Names(receiver, index)]
+                    }
+                    Self::BinOp { op, lhs, rhs } => Runs::binary(*op, lhs, rhs),
+                    Self::UnaryOp { op, operand } => Runs::unary(*op, operand),
+                    Self::SetLit(items) => vec![Runs::compares(items)],
+                    Self::DictLit(entries) => Runs::entries(entries),
+                    Self::GlobalSet { .. }
+                    | Self::Literal(_)
                     | Self::Local(_)
                     | Self::Item(..)
                     | Self::GlobalGet { .. }
                     | Self::Closure(_)
-                    | Self::Field { .. }
-                    | Self::Index { .. }
                     | Self::TypeAssert { .. }
                     | Self::MethodReceiver { .. }
-                    | Self::BinOp { .. }
-                    | Self::UnaryOp { .. }
                     | Self::Conditional { .. }
                     | Self::Lambda { .. }
                     | Self::ListLit(_)
-                    | Self::SetLit(_)
-                    | Self::DictLit(_)
-                    | Self::TupleLit(_) => false,
+                    | Self::TupleLit(_) => Vec::new(),
+                }
+            }
+
+            /// Whether evaluating this expression itself writes an object that exists, or
+            /// state of the program: its receiver in place, or what a handle shares.
+            #[must_use]
+            #[expect(
+                unused_variables,
+                reason = "each arm binds every field; a fact reads the ones it needs"
+            )]
+            pub const fn writes(&self) -> bool {
+                match self {
+                    $(
+                        Self::$name $({ $($field,)* })? => {
+                            let mutated: Option<&ExprId> = $crate::op_mutates!($($fact $fact_value)*);
+                            mutated.is_some() || $crate::op_stores!($($fact $fact_value)*)
+                        }
+                    )*
+                    Self::GlobalSet { .. } => true,
+                    _ => false,
                 }
             }
         }
     };
 }
 
-crate::for_each_op!(define_expr_runs_code_or_stores);
+crate::for_each_op!(define_expr_changes);
+
+impl ExprKind {
+    /// Whether evaluating this expression itself (not its children) writes,
+    /// calls code or suspends, whatever the types of its operands: a getter, a
+    /// conversion or a comparison of the program is not counted.
+    #[must_use]
+    pub fn runs_code_or_stores(&self) -> bool {
+        self.writes()
+            || self
+                .runs()
+                .iter()
+                .any(|code| matches!(code, Runs::Invokes(..) | Runs::Calls(_) | Runs::Anything))
+    }
+}
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
     /// `runs_code_or_stores` reads the op table: every in-place mutator
-    /// (`mutates`) and every op that calls code (`side_effect`) answers true,
+    /// (`mutates`), every op that calls code (`runs`) or writes what a handle shares
+    /// (`stores`) answers true,
     /// a pure read false. The hand-kept list it replaced missed the `Set` and
     /// most `Dict` mutators, so a field read before `s.add(x)` was not ordered.
     #[test]
@@ -394,6 +426,17 @@ mod tests {
                 args: Vec::new(),
             },
             ExprKind::Block(BlockId(0)),
+            ExprKind::GeneratorNext {
+                generator: id,
+                value: None,
+                kind: crate::GeneratorResumeKind::Next,
+                builtin: false,
+            },
+            ExprKind::ByteArrayOp {
+                op: crate::ByteArrayOp::Fill,
+                bytes: id,
+                args: vec![id],
+            },
         ] {
             assert!(effectful.runs_code_or_stores(), "{effectful:?}");
         }
@@ -407,6 +450,11 @@ mod tests {
                 mutate: false,
             },
             ExprKind::Local(LocalId(0)),
+            ExprKind::ByteArrayOp {
+                op: crate::ByteArrayOp::Length,
+                bytes: id,
+                args: Vec::new(),
+            },
         ] {
             assert!(!pure.runs_code_or_stores(), "{pure:?}");
         }

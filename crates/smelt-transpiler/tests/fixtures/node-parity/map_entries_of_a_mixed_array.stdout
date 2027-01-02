@@ -1,0 +1,18 @@
+a=9,b=2 a=1,b=2 2
+a=1,b=20,c=3
+z=0,a=9,b=2
+c=3 c=3,d=4 c=3
+a=1,b=2,t="text"
+a=1,b=2,n=null null undefined
+1={"x":1},2={"x":2},7={"x":7},3={"x":3}
+2={"x":2},7={"x":8},3={"x":3} true
+made one
+made three
+made one
+one=3,two=2,three=5
+c=3 a=1,b=2 k=1,l=2
+0 c=3
+NaN=3,0=2 1="1",2="2"
+x8 false
+1="p",2="q",3="q"
+u=1,v=[2] u=1,v=[2],w=3

@@ -13,6 +13,15 @@ use crate::module_graph::runs_code;
 use oxc::span::GetSpan;
 use smelt_hir::{ErasureReason, PropertyLookup};
 
+/// When a property test evaluates its key.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(in crate::lowering) enum KeyOrder {
+    /// Before the object: `key in object`.
+    First,
+    /// After the object: `Reflect.has(object, key)`.
+    Last,
+}
+
 impl ModuleBuilder<'_> {
     /// Lower a binary expression.
     pub(in crate::lowering) fn binary_expression(
@@ -632,7 +641,7 @@ impl ModuleBuilder<'_> {
         body: &mut Body,
     ) -> Result<smelt_hir::ExprId, SmeltError> {
         let span = self.span(binary.span.start, binary.span.end);
-        self.key_in_expression(&binary.left, &binary.right, span, body)
+        self.key_in_expression(&binary.left, &binary.right, KeyOrder::First, span, body)
     }
 
     /// `value` as the untyped value it is, when its type says that such a value may
@@ -687,11 +696,13 @@ impl ModuleBuilder<'_> {
     }
 
     /// Lower `key in receiver`: whether `receiver` (or its prototype chain) has
-    /// the property `key`. Shared by the `in` operator and `Reflect.has`.
+    /// the property `key`. Shared by the `in` operator and `Reflect.has`, which
+    /// evaluate the two in the `order` each has.
     pub(in crate::lowering) fn key_in_expression(
         &mut self,
         key_expr: &Expression<'_>,
         receiver_expr: &Expression<'_>,
+        order: KeyOrder,
         span: Span,
         body: &mut Body,
     ) -> Result<smelt_hir::ExprId, SmeltError> {
@@ -778,9 +789,44 @@ impl ModuleBuilder<'_> {
         }
 
         let receiver = self.expression(receiver_expr, body)?;
+        let key = self.expression(key_expr, body)?;
+        // The test takes the object first. A key that has to come before it is
+        // bound before it.
+        let is_literal = body
+            .expr_at(key)
+            .is_some_and(|value| matches!(value.kind, ExprKind::Literal(_)));
+        let may_swap = is_literal
+            || [(key_expr, key), (receiver_expr, receiver)]
+                .into_iter()
+                .all(|(read, value)| {
+                    self.is_plain_read(read) && !self.read_may_run_code(value, body)
+                });
+        if order == KeyOrder::Last || may_swap {
+            return self.key_in_value((key_expr, key), (receiver_expr, receiver), span, body);
+        }
+        let key_ty = Self::expr_ty(body, key);
+        let (block, held) = Self::bound_block(key, key_ty, span, body);
+        let first = body.push_expr(Expr {
+            kind: ExprKind::Local(held),
+            ty: key_ty,
+            span,
+        });
+        let found = self.key_in_value((key_expr, first), (receiver_expr, receiver), span, body)?;
+        Ok(Self::finish_block(block, found, bool_ty, span, body))
+    }
+
+    /// Whether the evaluated `receiver` has the property the evaluated `key`
+    /// names, each beside its source.
+    fn key_in_value(
+        &mut self,
+        (key_expr, key): (&Expression<'_>, smelt_hir::ExprId),
+        (receiver_expr, receiver): (&Expression<'_>, smelt_hir::ExprId),
+        span: Span,
+        body: &mut Body,
+    ) -> Result<smelt_hir::ExprId, SmeltError> {
+        let bool_ty = self.ctx.krate.types.intern(Type::Bool);
         let receiver = self.inspected_value(body, receiver);
-        let key_value = self.expression(key_expr, body)?;
-        let mut key = self.bare_untyped_value(key_value, body);
+        let mut key = self.bare_untyped_value(key, body);
         let receiver = self.bare_untyped_value(receiver, body);
         let receiver = self.present_in_receiver(receiver, span, body);
         let mut receiver = self.keyed_receiver(receiver, None, body)?;
@@ -794,11 +840,17 @@ impl ModuleBuilder<'_> {
         ) && let Expression::StringLiteral(name) = &key_expr
         {
             let present = name.value == "done" || name.value == "value";
-            return Ok(body.push_expr(Expr {
+            let answer = body.push_expr(Expr {
                 kind: ExprKind::Literal(Literal::Bool(present)),
                 ty: bool_ty,
                 span,
-            }));
+            });
+            return Ok(Self::after_named_operand(
+                receiver,
+                receiver_expr,
+                answer,
+                body,
+            ));
         }
         // Every array owns `length`, so `"length" in list` is true whatever the
         // elements are. Answering it here keeps the list typed: the dynamic

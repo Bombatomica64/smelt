@@ -240,7 +240,7 @@ The proofs do not show that the Rust is correct. Trusted are:
   A store that a runtime function makes on its own counts as one without a type. That a captured local gets one value is
   `SharedLocals` and `single_write`: a second write that they miss would give the older function;
 - for `Receiver`, the facts: that `BodyReader` exposes every value it puts where a call with a receiver could find it, that
-  the operations of `called_plainly` install none and keep nothing, that `Runs::by` names every operation that runs code, and
+  the operations of `called_plainly` install none and keep nothing, that the fact `runs` of the operation table names all the code that an operation runs, and
   that a guard puts back what the channel held. A function of the runtime which resumes a body that is past its entry
   clears the channel itself; the untyped `next`, `return` and `throw` of a generator are the only ones. A function that the
   runtime keeps and calls later (a listener, a timer, a mock) was a value when it was given, so it takes or clears for itself,

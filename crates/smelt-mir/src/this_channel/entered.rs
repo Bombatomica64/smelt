@@ -1,10 +1,9 @@
 //! Which frames a call that installs a receiver can enter, and which hand on what
 //! they find in the channel: the two sets behind [`super`]'s rule.
 
-use smelt_hir::{ClosureThis, StaticMember};
+use smelt_hir::{ClosureThis, Runs, StaticMember};
 
 use super::blocks_read_frame_this;
-use crate::program_code::Runs;
 use crate::shared_storage::is_scalar;
 use crate::{
     BodyOwner, Callee, ClosureId, HirOrigin, LocalId, Mir, MirBody, MirGlobalInit, Operand, Place,
@@ -316,7 +315,7 @@ impl<'m> BodyReader<'_, 'm> {
 
     /// Adds what an operation calls, and that it can keep what it is given.
     fn add_operation(&mut self, value: &'m Rvalue) {
-        let runs_unknown = Runs::by(value).iter().any(|code| match code {
+        let runs_unknown = value.runs().iter().any(|code| match code {
             Runs::Invokes(..) => true,
             Runs::Calls(values) => values.iter().any(|called| self.may_be_function(called)),
             // The class that a static method runs on is a value.
@@ -330,13 +329,17 @@ impl<'m> BodyReader<'_, 'm> {
             // A getter, a setter, a conversion or a comparison is called on the object
             // it was found in.
             Runs::OwnGetters(_)
+            | Runs::Extracts(..)
+            | Runs::Iterates(_)
             | Runs::Spreads(_)
             | Runs::Accessors(_)
             | Runs::Member(..)
             | Runs::Element(..)
-            | Runs::Converts(_)
+            | Runs::Length(_)
+            | Runs::Converts(..)
             | Runs::Compares(_)
-            | Runs::Names(..) => false,
+            | Runs::Names(..)
+            | Runs::Keys(..) => false,
         });
         if runs_unknown {
             self.call(UNKNOWN);

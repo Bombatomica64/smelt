@@ -1080,6 +1080,36 @@ fn operand_before_running_code() -> TestResult {
     verify_python_parity("operand_before_running_code")
 }
 
+#[test]
+fn reads_before_operations_that_run_code() -> TestResult {
+    verify_python_parity("reads_before_operations_that_run_code")
+}
+
+#[test]
+fn reads_before_conversions() -> TestResult {
+    verify_python_parity("reads_before_conversions")
+}
+
+/// The operations that state `changes(nothing)` in the op table, each given an object
+/// that changes `o` in whatever it is asked. `src/quiet_operations.rs` asks that none
+/// is left out.
+#[test]
+fn quiet_operations() -> TestResult {
+    verify_python_parity("quiet_operations")
+}
+
+/// `in` evaluates its item before the container it asks.
+#[test]
+fn in_asks_its_item_first() -> TestResult {
+    verify_python_parity("in_asks_its_item_first")
+}
+
+/// A draw keeps its place among the draws and the seeds around it.
+#[test]
+fn draws_in_order() -> TestResult {
+    verify_python_parity("draws_in_order")
+}
+
 /// Generator expressions are lazy generator objects (eager lists before:
 /// `islice` over a filtered `count` never ended): an infinite source cut by
 /// `islice`, a printing guard interleaved with the consuming loop and

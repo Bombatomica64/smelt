@@ -2,9 +2,9 @@
   "version": 1,
   "total": {
     "values": {
-      "concrete": 14719,
+      "concrete": 14669,
       "generic": 355,
-      "erased": 3228
+      "erased": 3226
     },
     "reads": {
       "concrete": 2215,
@@ -12,9 +12,9 @@
       "erased": 677
     },
     "calls": {
-      "concrete": 2113,
-      "generic": 22,
-      "erased": 1448
+      "concrete": 2111,
+      "generic": 23,
+      "erased": 1449
     }
   },
   "test_files": [
@@ -49,7 +49,7 @@
       "values": {
         "concrete": 1036,
         "generic": 0,
-        "erased": 277
+        "erased": 271
       },
       "reads": {
         "concrete": 127,
@@ -166,7 +166,7 @@
     },
     "src/helper/ssg/utils.ts": {
       "values": {
-        "concrete": 142,
+        "concrete": 141,
         "generic": 1,
         "erased": 3
       },
@@ -183,9 +183,9 @@
     },
     "src/hono-base.ts": {
       "values": {
-        "concrete": 309,
-        "generic": 71,
-        "erased": 104
+        "concrete": 308,
+        "generic": 69,
+        "erased": 109
       },
       "reads": {
         "concrete": 66,
@@ -270,7 +270,7 @@
       "values": {
         "concrete": 3364,
         "generic": 0,
-        "erased": 1004
+        "erased": 1006
       },
       "reads": {
         "concrete": 676,
@@ -278,9 +278,9 @@
         "erased": 1
       },
       "calls": {
-        "concrete": 373,
+        "concrete": 372,
         "generic": 0,
-        "erased": 688
+        "erased": 689
       }
     },
     "src/middleware/cors/index.ts": {
@@ -421,7 +421,7 @@
     },
     "src/middleware/serve-static/path.ts": {
       "values": {
-        "concrete": 24,
+        "concrete": 23,
         "generic": 0,
         "erased": 0
       },
@@ -472,7 +472,7 @@
     },
     "src/middleware/trailing-slash/index.test.ts": {
       "values": {
-        "concrete": 1192,
+        "concrete": 1186,
         "generic": 0,
         "erased": 128
       },
@@ -489,7 +489,7 @@
     },
     "src/middleware/trailing-slash/index.ts": {
       "values": {
-        "concrete": 141,
+        "concrete": 137,
         "generic": 0,
         "erased": 2
       },
@@ -542,7 +542,7 @@
       "values": {
         "concrete": 118,
         "generic": 21,
-        "erased": 60
+        "erased": 58
       },
       "reads": {
         "concrete": 43,
@@ -642,7 +642,7 @@
     },
     "src/router/pattern-router/router.ts": {
       "values": {
-        "concrete": 75,
+        "concrete": 72,
         "generic": 11,
         "erased": 4
       },
@@ -693,7 +693,7 @@
     },
     "src/router/reg-exp-router/node.ts": {
       "values": {
-        "concrete": 165,
+        "concrete": 162,
         "generic": 0,
         "erased": 4
       },
@@ -710,9 +710,9 @@
     },
     "src/router/reg-exp-router/prepared-router.ts": {
       "values": {
-        "concrete": 226,
+        "concrete": 224,
         "generic": 25,
-        "erased": 51
+        "erased": 50
       },
       "reads": {
         "concrete": 50,
@@ -761,7 +761,7 @@
     },
     "src/router/reg-exp-router/trie.ts": {
       "values": {
-        "concrete": 78,
+        "concrete": 77,
         "generic": 0,
         "erased": 2
       },
@@ -813,7 +813,7 @@
     "src/router/smart-router/router.ts": {
       "values": {
         "concrete": 32,
-        "generic": 19,
+        "generic": 21,
         "erased": 11
       },
       "reads": {
@@ -822,8 +822,8 @@
         "erased": 3
       },
       "calls": {
-        "concrete": 3,
-        "generic": 0,
+        "concrete": 2,
+        "generic": 1,
         "erased": 2
       }
     },
@@ -863,7 +863,7 @@
     },
     "src/router/trie-router/node.ts": {
       "values": {
-        "concrete": 166,
+        "concrete": 165,
         "generic": 56,
         "erased": 9
       },
@@ -1033,7 +1033,7 @@
     },
     "src/utils/cookie.test.ts": {
       "values": {
-        "concrete": 453,
+        "concrete": 452,
         "generic": 0,
         "erased": 2
       },
@@ -1050,7 +1050,7 @@
     },
     "src/utils/cookie.ts": {
       "values": {
-        "concrete": 242,
+        "concrete": 239,
         "generic": 0,
         "erased": 33
       },
@@ -1084,7 +1084,7 @@
     },
     "src/utils/crypto.ts": {
       "values": {
-        "concrete": 57,
+        "concrete": 56,
         "generic": 0,
         "erased": 9
       },
@@ -1186,7 +1186,7 @@
     },
     "src/utils/html.ts": {
       "values": {
-        "concrete": 151,
+        "concrete": 150,
         "generic": 0,
         "erased": 31
       },
@@ -1288,7 +1288,7 @@
     },
     "src/utils/url.ts": {
       "values": {
-        "concrete": 330,
+        "concrete": 309,
         "generic": 0,
         "erased": 5
       },

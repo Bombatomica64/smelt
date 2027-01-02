@@ -183,8 +183,6 @@ impl FunctionEmitter<'_> {
                 _ => emitter.is_erased_class_type(ty),
             }
         }
-        self.mir.objects_convert_themselves
-            && self.indexes_utf16()
-            && may_be_erased_object(self, ty)
+        self.mir.object_protocols.convert && self.indexes_utf16() && may_be_erased_object(self, ty)
     }
 }

@@ -374,7 +374,7 @@ pub fn lower_hir(source: &smelt_hir::Crate) -> Result<Mir, Vec<LowerError>> {
     mir.setter_names = crate::GetterNames::setters(krate);
     mir.keyed_record_reads.clone_from(&krate.keyed_record_reads);
     mir.open_keyed_records.clone_from(&krate.open_keyed_records);
-    mir.objects_convert_themselves = object_conversion::objects_convert_themselves(krate);
+    mir.object_protocols = object_conversion::object_protocols(krate);
     mir.constructible_function_items = krate
         .constructible_functions
         .iter()
@@ -395,7 +395,7 @@ pub fn lower_hir(source: &smelt_hir::Crate) -> Result<Mir, Vec<LowerError>> {
     let volatile = volatile_locals::VolatileLocals::of(
         krate,
         |span| context::language_of(&languages, span),
-        mir.objects_convert_themselves,
+        mir.object_protocols,
     );
     let shared_helpers = HelperTypes {
         none: mir.types.intern(Type::UNDEFINED),
@@ -472,7 +472,7 @@ pub fn lower_hir(source: &smelt_hir::Crate) -> Result<Mir, Vec<LowerError>> {
     let element_absences = element_absences(krate, &mut mir.types);
     let tables = LoweringTables {
         element_absences: &element_absences,
-        objects_convert_themselves: mir.objects_convert_themselves,
+        objects_convert_themselves: mir.object_protocols.convert,
         descriptions_are_read: unread_descriptions::descriptions_are_read(krate),
         item_functions: &item_functions,
         volatile_locals: &volatile,
@@ -639,7 +639,7 @@ struct LoweringTables<'hir> {
     /// Source language of every file in the crate, keyed by the `FileId` that
     /// each expression's span carries.
     languages: &'hir HashMap<smelt_hir::FileId, smelt_hir::Language>,
-    /// See [`Mir::objects_convert_themselves`].
+    /// See [`crate::ObjectProtocols::convert`].
     objects_convert_themselves: bool,
     /// See [`unread_descriptions`].
     descriptions_are_read: bool,

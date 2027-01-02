@@ -106,8 +106,9 @@ where a part ends is a promise of the translation:
 - a store counts unless the type of what it is made through rules a list out: `any`, `unknown`, a union, a tuple and
   an interface that an array fits may all name one (`Analysis::may_be_list`, a match over every type);
 - each operation says which program code it may run: a generator's step, the callback of `replace`, a getter that a
-  spread or `Object.values` reads, a listener (`Runs::by` in `program_code/operations.rs`, a match over every
-  operation, so one added later does not compile until it answers);
+  spread or `Object.values` reads, a listener. That is the fact `runs` of the operation table (`smelt-hir/src/op_table.rs`),
+  which an operation added later does not compile without. The lowering asks the same fact when it decides which reads
+  cannot wait for a later operand, and `code_rules.rs` says for both whether the types let it run;
 - two variables may hold one list unless what made each says that they do not. Their types are not asked: a push into
   `row`, an element of `rows`, counts as a write of `rows` too, so `row` is a copy there (of the handle, not of the list).
 
@@ -131,8 +132,8 @@ The random programs check the same promise on shapes nobody wrote down (`tests/r
 | `ListWrites`: a write by an operation that is assigned | 13 | 30 |
 | `ListWrites`: the list's variable is replaced | 2 | 30 |
 | `ListWrites`: a store into the list | 0 (2 of 1,024) | 309 |
-| `Runs::by`: a closure is called | 3 | 111 |
-| `Runs::by`: a callback is called | 3 | 53 |
+| `runs`: a closure is called | 3 | 111 |
+| `runs`: a callback is called | 3 | 53 |
 | `give_back_before` | 13 | 29 |
 | `give_back_after` | 3 | 29 |
 | `arm_fields`: the arm is read once | 1 | 78 |

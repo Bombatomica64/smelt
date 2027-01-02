@@ -35,7 +35,7 @@
 //! # What does nothing else
 //!
 //! [`Effects::none`] lists it; anything not listed stays. An op without a
-//! `side_effect` fact in the op table is no proof: a file write and a date
+//! `runs` fact in the op table is no proof: a file write and a date
 //! setter have none.
 //!
 //! * A copy or move of another local **of the same type**. Between two types the

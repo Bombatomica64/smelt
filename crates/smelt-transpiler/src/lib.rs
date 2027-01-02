@@ -56,6 +56,8 @@ mod package_sources;
 mod pipeline;
 mod probe;
 mod python;
+#[cfg(test)]
+mod quiet_operations;
 pub mod report;
 mod scaffold;
 mod serve;

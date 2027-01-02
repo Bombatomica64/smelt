@@ -1,0 +1,24 @@
+join 1|t,t 3|t-t
+json 5|"j" 6|["j"]
+jsonget 7|{"g":7,"k":1} 8|{"g":7,"k":1}
+template 9|t 10|t
+spread 11|7 12|1
+values 13|2 14|2
+keys 15|2
+optional 15|7 16|7
+index 17|7 18|7
+sort 19|2 21|2
+clone 23|1 23|7
+key 24|5 25|true
+number 26|NaN 27|true 28|t1
+concat 29|xt 30|3
+math 31|NaN 32|NaN
+search 33|ttt 34|t
+nested 35|{"deep":["j"]}
+descriptor 36|1
+structured 37|1
+request 38|PUT
+response 39|201
+search 40|a=1
+headers 41|1
+locale 42|l 43|l 44|l

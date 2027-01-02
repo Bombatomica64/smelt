@@ -44,6 +44,8 @@ pub mod capture_paths;
 mod claimed_answers;
 /// Closure construction sites, the source of capture `source_local`s.
 mod closure_sites;
+/// Whether the types of a program let an operation run its code.
+mod code_rules;
 /// Which lists of records can be stored as one array per field.
 pub mod columns;
 /// Which converted lists are compared once and gone.

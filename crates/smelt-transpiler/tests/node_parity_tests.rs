@@ -1203,6 +1203,46 @@ fn operand_before_running_code() -> TestResult {
     verify_node_parity("operand_before_running_code")
 }
 
+#[test]
+fn reads_before_operations_that_run_code() -> TestResult {
+    verify_node_parity("reads_before_operations_that_run_code")
+}
+
+#[test]
+fn reads_before_conversions() -> TestResult {
+    verify_node_parity("reads_before_conversions")
+}
+
+/// The operations that state `changes(nothing)` in the op table, each given an object
+/// that changes `o` in whatever it is asked. `src/quiet_operations.rs` asks that none
+/// is left out.
+#[test]
+fn quiet_operations() -> TestResult {
+    verify_node_parity("quiet_operations")
+}
+
+/// `in` evaluates its key before the object it asks.
+#[test]
+fn in_asks_its_key_first() -> TestResult {
+    verify_node_parity("in_asks_its_key_first")
+}
+
+/// A draw keeps its place among the draws and the seeds around it.
+#[test]
+fn draws_in_order() -> TestResult {
+    verify_node_parity("draws_in_order")
+}
+
+#[test]
+fn reads_before_writes_in_place() -> TestResult {
+    verify_node_parity("reads_before_writes_in_place")
+}
+
+#[test]
+fn reads_before_untyped_operands() -> TestResult {
+    verify_node_parity("reads_before_untyped_operands")
+}
+
 /// A spread fills a rest parameter element by element through a function value.
 #[test]
 fn spread_into_rest() -> TestResult {

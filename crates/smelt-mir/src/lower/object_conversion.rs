@@ -4,21 +4,39 @@
 use smelt_hir::{
     Crate, Expr, ExprId, ExprKind, Item, Literal, PrimitiveCastOp, Stmt, Symbol, Type,
 };
+use smelt_stdlib::runtime_symbols::markers::SMELT_SYMBOL_ITERATOR;
 
 use super::LowerError;
 use super::context::LoweringCtx;
-use crate::program_code::makes_primitive;
-use crate::{Operand, Rvalue};
+use crate::code_rules::makes_primitive;
+use crate::{ObjectProtocols, Operand, Rvalue};
 
-/// Whether some object of `krate` may answer `ToPrimitive` itself: a class or
+/// What the runtime may call on an object of `krate`.
+///
+/// Some object may answer `ToPrimitive` itself where a class or
 /// interface declares a `toString`, a `valueOf` or a `[Symbol.toPrimitive]`,
 /// or a string literal or a member write names one (an object literal's key,
 /// `Object.defineProperty`, `o.toString = f`).
 ///
 /// A program with none cannot tell the erased conversion from the inherited
 /// one: no object it builds has a member the conversion would call.
-pub(super) fn objects_convert_themselves(krate: &Crate) -> bool {
-    let named = |symbol: Symbol| krate.symbols.source(symbol).is_some_and(makes_primitive);
+///
+/// Iterating an untyped value may run code of `krate` where it has a generator, or
+/// where some object may have a method that makes an iterator.
+pub(super) fn object_protocols(krate: &Crate) -> ObjectProtocols {
+    ObjectProtocols {
+        convert: spells_member(krate, makes_primitive),
+        iterate: krate.bodies.iter().any(smelt_hir::Body::is_generator)
+            || spells_member(krate, |name| {
+                matches!(name, SMELT_SYMBOL_ITERATOR | "__iter__" | "__getitem__")
+            }),
+    }
+}
+
+/// Whether a class or an interface of `krate` declares a member that `counts`, or a
+/// string literal or a member write names one.
+fn spells_member(krate: &Crate, counts: fn(&str) -> bool) -> bool {
+    let named = |symbol: Symbol| krate.symbols.source(symbol).is_some_and(counts);
     let declared = krate.items.iter().any(|item| {
         if let Item::Class(class) = item {
             class.fields.iter().any(|field| named(field.name))
@@ -44,7 +62,7 @@ pub(super) fn objects_convert_themselves(krate: &Crate) -> bool {
                     .and_then(|index| body.exprs.get(index))
             };
             body.exprs.iter().any(
-            |held| matches!(&held.kind, ExprKind::Literal(Literal::String(text)) if makes_primitive(text)),
+            |held| matches!(&held.kind, ExprKind::Literal(Literal::String(text)) if counts(text)),
         ) || body.stmts.iter().any(|stmt| {
             matches!(stmt, Stmt::Assign { target, .. }
             if expr(*target).is_some_and(

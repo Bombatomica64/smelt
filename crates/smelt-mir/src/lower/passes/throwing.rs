@@ -144,7 +144,7 @@ pub(in crate::lower) fn propagate_throwing_functions(mir: &mut Mir) {
             if function.can_throw {
                 continue;
             }
-            let bound = projected_bind_locals(&function.blocks, &function.locals, &facts.types);
+            let bound = projected_callee_locals(&function.blocks, &function.locals, &facts.types);
             let can_throw = function.blocks.iter().any(|block| {
                 block.statements.iter().any(|statement| {
                     statement_can_throw(statement, &function.locals, &bound, &facts)
@@ -186,7 +186,7 @@ pub(in crate::lower) fn propagate_throwing_functions(mir: &mut Mir) {
             if closure.can_throw {
                 continue;
             }
-            let bound = projected_bind_locals(&closure.blocks, &closure.locals, &facts.types);
+            let bound = projected_callee_locals(&closure.blocks, &closure.locals, &facts.types);
             let can_throw = closure.blocks.iter().any(|block| {
                 block.statements.iter().any(|statement| {
                     statement_can_throw(statement, &closure.locals, &bound, &facts)
@@ -207,19 +207,20 @@ pub(in crate::lower) fn propagate_throwing_functions(mir: &mut Mir) {
     }
 }
 
-/// Locals holding a receiver bind of a callee read through a projection
-/// (`%t = bind_this obj.field, obj`).
+/// Locals holding a callee read through a projection ahead of its call
+/// (`%t = copy obj.field`), or a receiver bind of one (`%t = bind_this obj.field, obj`).
 ///
 /// A call through such a local is the call `obj.field(..)`, and a call through
 /// a projected callee is conservatively throwing (see the `ClosureCall` rule in
 /// [`statement_can_throw`]): what the field holds is decided at run time. The
-/// bind only installs `this`, so it must not change that answer.
+/// bind only installs `this`, and the read only comes before the arguments, so neither
+/// may change that answer.
 ///
 /// Only a TYPED callee (a concrete `Type::Function`, the shape the frontend
 /// binds at a call through a function-valued class field) is collected. An
 /// erased callee's bind — an `unknown` read or the variadic erased-function
 /// spelling — keeps the answer its local's type gives.
-fn projected_bind_locals(
+fn projected_callee_locals(
     blocks: &[crate::BasicBlock],
     locals: &[LocalDecl],
     types: &smelt_hir::TypeInterner,
@@ -237,30 +238,41 @@ fn projected_bind_locals(
                     if matches!(types.get(*item), Some(Type::Unknown | Type::TypeParam { .. } | Type::Never))));
         !erased_rest
     };
-    blocks
-        .iter()
-        .flat_map(|block| &block.statements)
-        .filter_map(|statement| {
-            if let Statement::Assign {
-                dest,
-                value: Rvalue::BindThis { callee, .. } | Rvalue::BindOwnThis { callee },
-            } = statement
-                && callee.local().is_none()
-                && typed_callable(*dest)
-            {
-                Some(*dest)
+    let is_temp = |local: crate::LocalId| {
+        local_index(local)
+            .and_then(|index| locals.get(index))
+            .is_some_and(|decl| decl.kind == crate::LocalKind::Temp)
+    };
+    let is_member = |read: &crate::Operand| {
+        matches!(
+            read.place(),
+            Some(crate::Place::Field { .. } | crate::Place::Index { .. })
+        )
+    };
+    let mut found = std::collections::HashSet::new();
+    for statement in blocks.iter().flat_map(|block| &block.statements) {
+        let Statement::Assign { dest, value } = statement else {
+            continue;
+        };
+        let reads_ahead =
+            if let Rvalue::BindThis { callee, .. } | Rvalue::BindOwnThis { callee } = value {
+                // One read ahead of the bind, which comes after it in the body, counts too.
+                callee.local().is_none_or(|read| found.contains(&read))
             } else {
-                None
-            }
-        })
-        .collect()
+                matches!(value, Rvalue::Use(read) if is_temp(*dest) && is_member(read))
+            };
+        if reads_ahead && typed_callable(*dest) {
+            found.insert(*dest);
+        }
+    }
+    found
 }
 
 /// Returns whether a MIR statement can throw through an expression-level call.
 fn statement_can_throw(
     statement: &Statement,
     locals: &[LocalDecl],
-    projected_binds: &std::collections::HashSet<crate::LocalId>,
+    projected_callees: &std::collections::HashSet<crate::LocalId>,
     facts: &CrateThrowFacts<'_>,
 ) -> bool {
     let types = &facts.types;
@@ -324,7 +336,7 @@ fn statement_can_throw(
     let Some(local) = callee.local() else {
         return true;
     };
-    if projected_binds.contains(&local) {
+    if projected_callees.contains(&local) {
         return true;
     }
     local_index(local)
