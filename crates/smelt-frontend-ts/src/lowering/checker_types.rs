@@ -1118,8 +1118,7 @@ impl ModuleBuilder<'_> {
             return None;
         }
         let return_type = signature.return_type;
-        if !wanted(facts, return_type)
-            || checker_type_joins_null_and_undefined(facts, return_type, 0)
+        if !wanted(facts, return_type) || checker_type_joins_null_and_undefined(facts, return_type)
         {
             return None;
         }
@@ -2838,8 +2837,8 @@ impl ModuleBuilder<'_> {
     ) -> Option<TypeId> {
         let facts = self.ts_facts?;
         let id = facts.type_id_at(&self.path, start, end)?;
-        if checker_type_joins_null_and_undefined(facts, id, 0)
-            || checker_type_has_present_undefined_property(facts, id, 0)
+        if checker_type_joins_null_and_undefined(facts, id)
+            || checker_type_has_present_undefined_property(facts, id)
         {
             return None;
         }
@@ -2963,7 +2962,7 @@ impl ModuleBuilder<'_> {
     /// of object literals no value tells apart. Leaves no erasure record.
     pub(in crate::lowering) fn checker_type_spelled(&mut self, id: TsTypeId) -> Option<TypeId> {
         let facts = self.ts_facts?;
-        if checker_type_has_placeholder_property(facts, id, 0) {
+        if checker_type_has_placeholder_property(facts, id) {
             return None;
         }
         if matches!(
@@ -4145,25 +4144,19 @@ enum LinkedSlot {
 /// returns `null` to mean something else than returning nothing) would lose
 /// the difference if a checker answer were adopted for it. Such answers are
 /// declined and the value keeps its own lowering.
-fn checker_type_joins_null_and_undefined(facts: &TsTypeFacts, id: TsTypeId, depth: usize) -> bool {
-    if depth > MAX_DEPTH {
-        return false;
-    }
-    if let Some(TsTypeKind::Union { members, .. }) = facts.types.get(id).map(|ty| &ty.kind) {
+fn checker_type_joins_null_and_undefined(facts: &TsTypeFacts, id: TsTypeId) -> bool {
+    checker_type_holds(facts, id, |kind| {
+        let TsTypeKind::Union { members, .. } = kind else {
+            return false;
+        };
         let has = |wanted: fn(&TsTypeKind) -> bool| {
             members
                 .iter()
                 .any(|member| facts.types.get(*member).is_some_and(|ty| wanted(&ty.kind)))
         };
-        if has(|kind| matches!(kind, TsTypeKind::Null))
-            && has(|kind| matches!(kind, TsTypeKind::Undefined | TsTypeKind::Void))
-        {
-            return true;
-        }
-    }
-    checker_type_children(facts, id)
-        .into_iter()
-        .any(|child| checker_type_joins_null_and_undefined(facts, child, depth + 1))
+        has(|member| matches!(member, TsTypeKind::Null))
+            && has(|member| matches!(member, TsTypeKind::Undefined | TsTypeKind::Void))
+    })
 }
 
 /// Whether checker type `id` is a tuple, a promise or a lib container of them
@@ -4199,25 +4192,47 @@ fn checker_type_holds_tuple(facts: &TsTypeFacts, id: TsTypeId, depth: usize) -> 
 /// source` holds), while a struct field holding `Option<T>` erases an empty
 /// value by omitting the key, so a literal of that shape is declined. An
 /// optional property (`b?: T`) is absent-or-valued and representable.
-fn checker_type_has_present_undefined_property(
+fn checker_type_has_present_undefined_property(facts: &TsTypeFacts, id: TsTypeId) -> bool {
+    checker_type_holds_property(facts, id, |property| {
+        !property.optional && checker_type_admits_undefined(facts, property.ty)
+    })
+}
+
+/// Whether the checker type `id`, or one inside it, is as `asked`.
+///
+/// Each type is looked at once, where it is least deep: types that name each other, as
+/// those of a library do, are on more ways than can be walked.
+fn checker_type_holds(
     facts: &TsTypeFacts,
     id: TsTypeId,
-    depth: usize,
+    asked: impl Fn(&TsTypeKind) -> bool,
 ) -> bool {
-    if depth > MAX_DEPTH {
-        return false;
-    }
-    if let Some(TsTypeKind::Object(object)) = facts.types.get(id).map(|ty| &ty.kind)
-        && object
-            .properties
+    let mut seen = HashSet::from([id]);
+    let mut level = vec![id];
+    for _ in 0..=MAX_DEPTH {
+        let mut kinds = level.iter().filter_map(|ty| facts.types.get(*ty));
+        if kinds.any(|ty| asked(&ty.kind)) {
+            return true;
+        }
+        let inside = level
             .iter()
-            .any(|property| !property.optional && checker_type_admits_undefined(facts, property.ty))
-    {
-        return true;
+            .flat_map(|ty| checker_type_children(facts, *ty));
+        level = inside.filter(|part| seen.insert(*part)).collect();
     }
-    checker_type_children(facts, id)
-        .into_iter()
-        .any(|child| checker_type_has_present_undefined_property(facts, child, depth + 1))
+    false
+}
+
+/// [`checker_type_holds`] of an object with a property that is as `asked`.
+fn checker_type_holds_property(
+    facts: &TsTypeFacts,
+    id: TsTypeId,
+    asked: impl Fn(&TsProperty) -> bool,
+) -> bool {
+    checker_type_holds(
+        facts,
+        id,
+        |kind| matches!(kind, TsTypeKind::Object(object) if object.properties.iter().any(&asked)),
+    )
 }
 
 /// Whether checker type `id` holds an object with an optional property that is
@@ -4226,27 +4241,11 @@ fn checker_type_has_present_undefined_property(
 /// TypeScript adds those to the arms of a union of object literals (`[{ a: 1 },
 /// { b: 2 }]`) so either name may be read. They describe no property of the
 /// value, and records holding them all convert from the same erased value.
-fn checker_type_has_placeholder_property(facts: &TsTypeFacts, id: TsTypeId, depth: usize) -> bool {
-    if depth > MAX_DEPTH {
-        return false;
-    }
-    let placeholder = |member| {
-        matches!(
-            facts.types.get(member).map(|ty| &ty.kind),
-            Some(TsTypeKind::Never | TsTypeKind::Undefined)
-        )
-    };
-    if let Some(TsTypeKind::Object(object)) = facts.types.get(id).map(|ty| &ty.kind)
-        && object
-            .properties
-            .iter()
-            .any(|property| property.optional && placeholder(property.ty))
-    {
-        return true;
-    }
-    checker_type_children(facts, id)
-        .into_iter()
-        .any(|child| checker_type_has_placeholder_property(facts, child, depth + 1))
+fn checker_type_has_placeholder_property(facts: &TsTypeFacts, id: TsTypeId) -> bool {
+    checker_type_holds_property(facts, id, |property| {
+        let held = facts.types.get(property.ty).map(|ty| &ty.kind);
+        property.optional && matches!(held, Some(TsTypeKind::Never | TsTypeKind::Undefined))
+    })
 }
 
 /// The type the checker's type of a receiver declares a member with: a
