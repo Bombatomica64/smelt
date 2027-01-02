@@ -2,7 +2,11 @@
 //!
 //! A `smelt` that starts parses the TypeScript standard library, which costs as much
 //! as building most fixtures. `smelt serve` keeps it, so each test thread takes
-//! an idle server, or starts one, and gives it back for the next test.
+//! an idle server, or starts one, and gives it back for the next test. Where each test
+//! has a process of its own, the servers can outlive it ([`pool`]).
+
+#[cfg(unix)]
+mod pool;
 
 use std::{
     fs,
@@ -43,6 +47,13 @@ static IDLE: Mutex<Vec<Server>> = Mutex::new(Vec::new());
 
 /// Runs `bin` with `args` in `directory`, as a process of its own would.
 pub(crate) fn run(bin: &Path, directory: &Path, args: &[&str]) -> TestResult<Ran> {
+    // The command-line tests are about the process too.
+    #[cfg(unix)]
+    if let Some(shared) = std::env::var_os("SMELT_SHARED_SERVERS").filter(|name| !name.is_empty())
+        && env!("CARGO_CRATE_NAME") != "cli"
+    {
+        return pool::Shared::take(Path::new(&shared), bin)?.answer(&request(directory, args)?);
+    }
     let idle = IDLE.lock().unwrap_or_else(PoisonError::into_inner).pop();
     let mut server = match idle {
         Some(server) => server,
@@ -55,6 +66,15 @@ pub(crate) fn run(bin: &Path, directory: &Path, args: &[&str]) -> TestResult<Ran
             .push(server);
     }
     Ok(ran)
+}
+
+/// The line that asks for the command `args` in `directory`.
+fn request(directory: &Path, args: &[&str]) -> TestResult<String> {
+    let start_in = directory.to_str().ok_or("a directory that is not UTF-8")?;
+    let words: Vec<&str> = std::iter::once(start_in)
+        .chain(args.iter().copied())
+        .collect();
+    Ok(serde_json::to_string(&words)?)
 }
 
 impl Server {
@@ -86,11 +106,7 @@ impl Server {
     /// Runs one command, and says whether the server can take another: a command
     /// that panics takes its server with it.
     fn answer(&mut self, directory: &Path, args: &[&str]) -> TestResult<(Ran, bool)> {
-        let start_in = directory.to_str().ok_or("a directory that is not UTF-8")?;
-        let request: Vec<&str> = std::iter::once(start_in)
-            .chain(args.iter().copied())
-            .collect();
-        writeln!(self.requests, "{}", serde_json::to_string(&request)?)?;
+        writeln!(self.requests, "{}", request(directory, args)?)?;
         let mut stdout = String::new();
         let served = loop {
             let start = stdout.len();
