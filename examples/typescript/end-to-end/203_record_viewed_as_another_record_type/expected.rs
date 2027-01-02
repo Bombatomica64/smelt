@@ -8085,21 +8085,21 @@ impl SmeltFromUnknown for Annotated {
 }
 
 thread_local! {
-    static SMELT_GLOBAL_KEPT_NAMED_0: ::std::cell::RefCell<Named> = ::std::cell::RefCell::new(smelt_global_init__kept_named__9());
-    static SMELT_GLOBAL_KEPT_SPOT_1: ::std::cell::RefCell<Spot> = ::std::cell::RefCell::new(smelt_global_init__kept_spot__10());
-    static SMELT_GLOBAL_ROSTER_2: ::std::cell::RefCell<SmeltList<Named>> = ::std::cell::RefCell::new(smelt_global_init__roster__11());
+    static SMELT_GLOBAL_KEPT_NAMED_0: ::std::cell::RefCell<Named> = ::std::cell::RefCell::new(smelt_global_init__kept_named__0());
+    static SMELT_GLOBAL_KEPT_SPOT_1: ::std::cell::RefCell<Spot> = ::std::cell::RefCell::new(smelt_global_init__kept_spot__0());
+    static SMELT_GLOBAL_ROSTER_2: ::std::cell::RefCell<SmeltList<Named>> = ::std::cell::RefCell::new(smelt_global_init__roster__0());
 }
-fn smelt_global_init__kept_named__9() -> Named {
+fn smelt_global_init__kept_named__0() -> Named {
     let _smelt_tmp_0: Named = Named(NamedSmeltView::Named(::std::rc::Rc::new(::std::cell::RefCell::new(NamedInner { label: smelt_text!("nobody").clone() }))));
     return _smelt_tmp_0;
 }
 
-fn smelt_global_init__kept_spot__10() -> Spot {
+fn smelt_global_init__kept_spot__0() -> Spot {
     let _smelt_tmp_0: Spot = Spot(SpotSmeltView::Spot(::std::rc::Rc::new(SpotShared { x: ::std::cell::Cell::new(0.0), smelt_rest: ::std::cell::RefCell::new(SpotInner { label: smelt_text!("nowhere").clone() }) })));
     return _smelt_tmp_0;
 }
 
-fn smelt_global_init__roster__11() -> SmeltList<Named> {
+fn smelt_global_init__roster__0() -> SmeltList<Named> {
     let _smelt_tmp_0: SmeltList<Named> = SmeltList::from({ let smelt_list_items: Vec<Named> = vec![]; smelt_list_items });
     return _smelt_tmp_0;
 }

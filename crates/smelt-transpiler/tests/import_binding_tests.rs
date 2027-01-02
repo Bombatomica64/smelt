@@ -1094,7 +1094,7 @@ fn exported_copies_of_imported_bindings() -> TestResult {
     // (`_T`) or not, is one slot of the declaration's static type (`OBJ`'s is
     // the struct of `{ v: number }`).
     for (kind, ty) in [
-        ("OBJ", "::std::cell::RefCell<SmeltRecord6a113f18551fd6bb>"),
+        ("OBJ", "::std::cell::RefCell<SmeltRecordc8e5594c2d711104>"),
         ("ARR", "::std::cell::RefCell<SmeltList<f64>>"),
         ("INST", "::std::cell::RefCell<Box_>"),
         ("FN", "::std::cell::RefCell<::std::rc::Rc<dyn Fn() -> f64>>"),
@@ -1178,12 +1178,12 @@ fn exported_bindings_are_initialized_once() -> TestResult {
         ("S", "::std::cell::RefCell<JsString>"),
         (
             "SMELT_IDENTITY__O",
-            "::std::cell::RefCell<SmeltRecord708c88751cb8083e>",
+            "::std::cell::RefCell<SmeltRecordc8e5594c2d711104>",
         ),
         ("SMELT_IDENTITY__XS", "::std::cell::RefCell<SmeltList<f64>>"),
         (
             "DEFAULT",
-            "::std::cell::RefCell<SmeltRecordefdb45b0b578550a>",
+            "::std::cell::RefCell<SmeltRecord674293f434337a7f>",
         ),
         ("N_A", "::std::cell::RefCell<SmeltList<f64>>"),
         ("LEVEL", "::std::cell::Cell<f64>"),
@@ -1244,7 +1244,7 @@ fn self_imports_share_their_declaration_slot(text: &str) -> TestResult {
     for (names, ty) in [
         (
             ["OBJ", "O2"],
-            "::std::cell::RefCell<SmeltRecord0f8f4eda01efa67f>",
+            "::std::cell::RefCell<SmeltRecord4c0300b2af28bb1b>",
         ),
         (["LIST", "L2"], "::std::cell::RefCell<SmeltList<f64>>"),
         (
@@ -1306,9 +1306,9 @@ fn exported_awaited_binding_is_stored_by_the_module_body() -> TestResult {
     ensure(
         slots("STORE")
             .iter()
-            .any(|line| line.contains("SmeltRecord7590633ea3aa0d5b"))
+            .any(|line| line.contains("SmeltRecord674293f434337a7f"))
             && text.contains(
-                "struct SmeltRecord7590633ea3aa0d5bInner {\n    items: SmeltList<f64>,\n}",
+                "struct SmeltRecord674293f434337a7fInner {\n    items: SmeltList<f64>,\n}",
             ),
         "the awaited export is one slot of the struct of `{ items: number[] }`",
     )?;
@@ -1345,7 +1345,7 @@ fn exported_any_values_are_made_once() -> TestResult {
     for (slot, ty) in [
         ("AS_ANY", "RefCell<SmeltUnknown>"),
         ("AS_UNKNOWN", "RefCell<SmeltUnknown>"),
-        ("VIA_METHOD", "RefCell<SmeltRecordac140f540d8c3b67>"),
+        ("VIA_METHOD", "RefCell<SmeltRecordd4761ca84f5d700b>"),
         ("CONSTRUCTED", "RefCell<Made>"),
         (
             "SMELT_IDENTITY__LITERAL",
@@ -1553,11 +1553,11 @@ fn exported_binding_read_from_a_body_above_it() -> TestResult {
     })?;
     let text = generated_text("exported-read-above")?;
     for (slot, ty) in [
-        ("OBJ", "::std::cell::RefCell<SmeltRecord588eebb19150d038>"),
+        ("OBJ", "::std::cell::RefCell<SmeltRecord424fc5b20decb497>"),
         ("ARR", "::std::cell::RefCell<SmeltList<f64>>"),
         (
             "NS_ONLY",
-            "::std::cell::RefCell<SmeltRecord806a8ece36d1f09e>",
+            "::std::cell::RefCell<SmeltRecord152b9da39f6adb6e>",
         ),
     ] {
         let slots = text

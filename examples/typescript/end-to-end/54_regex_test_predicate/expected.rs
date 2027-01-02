@@ -1170,44 +1170,44 @@ fn smelt_output_written(written: ::std::io::Result<()>, stderr: bool, console: b
 
 thread_local! {
     static SMELT_GLOBAL_SMELT_IDENTITY__REGEXP_0: ::std::cell::RefCell<SmeltRegExp> = ::std::cell::RefCell::new(smelt_global_init__regexp__0());
-    static SMELT_GLOBAL_SMELT_IDENTITY__REGEXP_1: ::std::cell::RefCell<SmeltRegExp> = ::std::cell::RefCell::new(smelt_global_init__regexp__3());
-    static SMELT_GLOBAL_SMELT_IDENTITY__REGEXP_2: ::std::cell::RefCell<SmeltRegExp> = ::std::cell::RefCell::new(smelt_global_init__regexp__6());
-    static SMELT_GLOBAL_SMELT_IDENTITY__REGEXP_3: ::std::cell::RefCell<SmeltRegExp> = ::std::cell::RefCell::new(smelt_global_init__regexp__9());
-    static SMELT_GLOBAL_SMELT_IDENTITY__REGEXP_4: ::std::cell::RefCell<SmeltRegExp> = ::std::cell::RefCell::new(smelt_global_init__regexp__20());
-    static SMELT_GLOBAL_SMELT_IDENTITY__REGEXP_5: ::std::cell::RefCell<SmeltRegExp> = ::std::cell::RefCell::new(smelt_global_init__regexp__23());
-    static SMELT_GLOBAL_SMELT_IDENTITY__REGEXP_6: ::std::cell::RefCell<SmeltRegExp> = ::std::cell::RefCell::new(smelt_global_init__regexp__26());
+    static SMELT_GLOBAL_SMELT_IDENTITY__REGEXP_1: ::std::cell::RefCell<SmeltRegExp> = ::std::cell::RefCell::new(smelt_global_init__regexp__1());
+    static SMELT_GLOBAL_SMELT_IDENTITY__REGEXP_2: ::std::cell::RefCell<SmeltRegExp> = ::std::cell::RefCell::new(smelt_global_init__regexp__2());
+    static SMELT_GLOBAL_SMELT_IDENTITY__REGEXP_3: ::std::cell::RefCell<SmeltRegExp> = ::std::cell::RefCell::new(smelt_global_init__regexp__3());
+    static SMELT_GLOBAL_SMELT_IDENTITY__REGEXP_4: ::std::cell::RefCell<SmeltRegExp> = ::std::cell::RefCell::new(smelt_global_init__regexp__4());
+    static SMELT_GLOBAL_SMELT_IDENTITY__REGEXP_5: ::std::cell::RefCell<SmeltRegExp> = ::std::cell::RefCell::new(smelt_global_init__regexp__5());
+    static SMELT_GLOBAL_SMELT_IDENTITY__REGEXP_6: ::std::cell::RefCell<SmeltRegExp> = ::std::cell::RefCell::new(smelt_global_init__regexp__6());
 }
 fn smelt_global_init__regexp__0() -> SmeltRegExp {
     let _smelt_tmp_0: SmeltRegExp = smelt_regex!("^[0-9a-f]{4}$", "");
     return _smelt_tmp_0;
 }
 
-fn smelt_global_init__regexp__3() -> SmeltRegExp {
+fn smelt_global_init__regexp__1() -> SmeltRegExp {
     let _smelt_tmp_0: SmeltRegExp = smelt_regex!("^[0-9a-f]{4}$", "");
     return _smelt_tmp_0;
 }
 
-fn smelt_global_init__regexp__6() -> SmeltRegExp {
+fn smelt_global_init__regexp__2() -> SmeltRegExp {
     let _smelt_tmp_0: SmeltRegExp = smelt_regex!("ab", "i");
     return _smelt_tmp_0;
 }
 
-fn smelt_global_init__regexp__9() -> SmeltRegExp {
+fn smelt_global_init__regexp__3() -> SmeltRegExp {
     let _smelt_tmp_0: SmeltRegExp = smelt_regex!("^a.c$", "s");
     return _smelt_tmp_0;
 }
 
-fn smelt_global_init__regexp__20() -> SmeltRegExp {
+fn smelt_global_init__regexp__4() -> SmeltRegExp {
     let _smelt_tmp_0: SmeltRegExp = smelt_regex!("^[ad]", "");
     return _smelt_tmp_0;
 }
 
-fn smelt_global_init__regexp__23() -> SmeltRegExp {
+fn smelt_global_init__regexp__5() -> SmeltRegExp {
     let _smelt_tmp_0: SmeltRegExp = smelt_regex!("a", "");
     return _smelt_tmp_0;
 }
 
-fn smelt_global_init__regexp__26() -> SmeltRegExp {
+fn smelt_global_init__regexp__6() -> SmeltRegExp {
     let _smelt_tmp_0: SmeltRegExp = smelt_regex!("^z", "");
     return _smelt_tmp_0;
 }

@@ -6548,12 +6548,12 @@ fn smelt_output_written(written: ::std::io::Result<()>, stderr: bool, console: b
 // @smelt:prelude-end — generated program below
 
 #[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
-struct SmeltRecord55750ecd7df14898 {
+struct SmeltRecord39196c8b00f0db30 {
     tag: JsString,
     size: f64,
 }
-smelt_key_by_erasure!(SmeltRecord55750ecd7df14898);
-impl IntoSmeltUnknown for SmeltRecord55750ecd7df14898 {
+smelt_key_by_erasure!(SmeltRecord39196c8b00f0db30);
+impl IntoSmeltUnknown for SmeltRecord39196c8b00f0db30 {
     fn into_smelt_unknown(self) -> SmeltUnknown {
         SmeltUnknown::Object(SmeltObject::new(Vec::<(String, _)>::from([
         ("tag".to_owned(), SmeltUnknown::String(self.tag.into())),
@@ -6571,7 +6571,7 @@ impl IntoSmeltUnknown for SmeltRecord55750ecd7df14898 {
         Ok(true)
     }
 }
-impl SmeltFromUnknown for SmeltRecord55750ecd7df14898 {
+impl SmeltFromUnknown for SmeltRecord39196c8b00f0db30 {
     const HOLDS_RECORD: bool = true;
     fn smelt_from_unknown(value: SmeltUnknown) -> Self {
         let mut result = Self::default();
@@ -6580,17 +6580,17 @@ impl SmeltFromUnknown for SmeltRecord55750ecd7df14898 {
                 result.tag = SmeltFromUnknown::smelt_from_unknown(smelt_field);
             }
             else {
-                smelt_throw_missing_record_field("string", "SmeltRecord55750ecd7df14898", "tag");
+                smelt_throw_missing_record_field("string", "SmeltRecord39196c8b00f0db30", "tag");
             }
             if let Some(smelt_field) = smelt_erased_member(&object, "size") {
                 result.size = SmeltFromUnknown::smelt_from_unknown(smelt_field);
             }
             else {
-                smelt_throw_missing_record_field("number", "SmeltRecord55750ecd7df14898", "size");
+                smelt_throw_missing_record_field("number", "SmeltRecord39196c8b00f0db30", "size");
             }
         }
         else {
-            smelt_throw_not_a_record("SmeltRecord55750ecd7df14898", &value);
+            smelt_throw_not_a_record("SmeltRecord39196c8b00f0db30", &value);
         }
         result
     }
@@ -6605,7 +6605,7 @@ smelt_variants!(Mode { A = "a", B = "b" });
 fn main() {
     let same: JsString;
     let modes: SmeltList<Mode>;
-    let t: SmeltRecord55750ecd7df14898;
+    let t: SmeltRecord39196c8b00f0db30;
     let color: JsString;
     let level: f64;
     let yes: bool;
@@ -6642,7 +6642,7 @@ fn main() {
     }); modes.borrow().iter().enumerate().map(|(smelt_index, smelt_item)| { (smelt_callback)(smelt_item.clone()) }).collect::<Vec<_>>() });
     _smelt_tmp_21 = JsString::join(_smelt_tmp_20.borrow().iter(), smelt_text!(","));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_21)); };
-    let _smelt_tmp_23: SmeltRecord55750ecd7df14898 = tagged(mode);
+    let _smelt_tmp_23: SmeltRecord39196c8b00f0db30 = tagged(mode);
     t = _smelt_tmp_23;
     let _smelt_tmp_24: JsString = describe(&t.tag);
     let _ = { smelt_console_log(format_args!("{} {}", _smelt_tmp_24, smelt_console_number(t.size))); };
@@ -6710,11 +6710,11 @@ pub(crate) fn wrap(text: Mode) -> SmeltList<Mode> {
     return _smelt_tmp_1;
 }
 
-pub(crate) fn tagged(tag: Mode) -> SmeltRecord55750ecd7df14898 {
+pub(crate) fn tagged(tag: Mode) -> SmeltRecord39196c8b00f0db30 {
     let _smelt_tmp_3: JsString = tag.text();
     let _smelt_tmp_1: f64 = _smelt_tmp_3.len() as f64;
     let _smelt_tmp_4: JsString = tag.text();
-    let _smelt_tmp_2: SmeltRecord55750ecd7df14898 = SmeltRecord55750ecd7df14898 { tag: _smelt_tmp_4, size: _smelt_tmp_1 };
+    let _smelt_tmp_2: SmeltRecord39196c8b00f0db30 = SmeltRecord39196c8b00f0db30 { tag: _smelt_tmp_4, size: _smelt_tmp_1 };
     return _smelt_tmp_2;
 }
 

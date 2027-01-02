@@ -1,14 +1,14 @@
-interface SmeltRecord2257120b23142496
+interface SmeltRecordc40b03de858cde31
 interface Video
-interface SmeltRecord968560a5e083af63
+interface SmeltRecord161421e7fbd88d68
 interface Post
 
 fn main (FuncId(0)) -> None
   locals
     %0 user post: Post
-    %1 temp: SmeltRecord2257120b23142496
+    %1 temp: SmeltRecordc40b03de858cde31
     %2 temp: Video
-    %3 temp: SmeltRecord968560a5e083af63
+    %3 temp: SmeltRecord161421e7fbd88d68
     %4 temp: Post
     %5 temp: Dict<String, Unknown>
     %6 temp: List<String>

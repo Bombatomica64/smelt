@@ -65,7 +65,7 @@ fn double__module_main (FuncId(5)) -> Float
     %1 = move %0 * 2.0
     return move %1
 
-fn smelt_global_init__p__2 (FuncId(6)) -> Dict<String, (Float, String)>
+fn smelt_global_init__p__0 (FuncId(6)) -> Dict<String, (Float, String)>
   locals
     %0 temp: Float
     %1 temp: (Float, String)
@@ -84,7 +84,7 @@ fn smelt_global_init__zs__0 (FuncId(7)) -> List<Float>
     %0 = []
     return move %0
 
-fn smelt_global_init__table__3 (FuncId(8)) -> Dict<String, Float>
+fn smelt_global_init__table__0 (FuncId(8)) -> Dict<String, Float>
   locals
     %0 temp: Float
     %1 temp: Dict<String, Float>
@@ -94,7 +94,7 @@ fn smelt_global_init__table__3 (FuncId(8)) -> Dict<String, Float>
     %1 = {"four": move %0}
     return move %1
 
-fn smelt_global_init__snapshot__4 (FuncId(9)) -> Dict<String, Float>
+fn smelt_global_init__snapshot__0 (FuncId(9)) -> Dict<String, Float>
   locals
     %0 temp: Float
     %1 temp: Float

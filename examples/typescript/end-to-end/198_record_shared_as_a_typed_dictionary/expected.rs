@@ -7666,9 +7666,9 @@ impl SmeltFromUnknown for Margin {
 }
 
 thread_local! {
-    static SMELT_GLOBAL_KEPT_0: ::std::cell::RefCell<SmeltRecord<JsString, f64>> = ::std::cell::RefCell::new(smelt_global_init__kept__2());
+    static SMELT_GLOBAL_KEPT_0: ::std::cell::RefCell<SmeltRecord<JsString, f64>> = ::std::cell::RefCell::new(smelt_global_init__kept__0());
 }
-fn smelt_global_init__kept__2() -> SmeltRecord<JsString, f64> {
+fn smelt_global_init__kept__0() -> SmeltRecord<JsString, f64> {
     let _smelt_tmp_0: SmeltRecord<JsString, f64> = SmeltRecord::from([]);
     return _smelt_tmp_0;
 }

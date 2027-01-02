@@ -7288,11 +7288,11 @@ impl SmeltFromUnknown for Row {
 }
 
 thread_local! {
-    static SMELT_GLOBAL_PLAIN_0: ::std::cell::RefCell<Todo> = ::std::cell::RefCell::new(smelt_global_init__plain__3());
-    static SMELT_GLOBAL_NOTED_1: ::std::cell::RefCell<Todo> = ::std::cell::RefCell::new(smelt_global_init__noted__4());
-    static SMELT_GLOBAL_CLEARED_2: ::std::cell::RefCell<Todo> = ::std::cell::RefCell::new(smelt_global_init__cleared__5());
+    static SMELT_GLOBAL_PLAIN_0: ::std::cell::RefCell<Todo> = ::std::cell::RefCell::new(smelt_global_init__plain__0());
+    static SMELT_GLOBAL_NOTED_1: ::std::cell::RefCell<Todo> = ::std::cell::RefCell::new(smelt_global_init__noted__0());
+    static SMELT_GLOBAL_CLEARED_2: ::std::cell::RefCell<Todo> = ::std::cell::RefCell::new(smelt_global_init__cleared__0());
 }
-fn smelt_global_init__plain__3() -> Todo {
+fn smelt_global_init__plain__0() -> Todo {
     let _smelt_tmp_0: Tag = Tag(::std::rc::Rc::new(TagShared { weight: ::std::cell::Cell::new(0.5), smelt_rest: ::std::cell::RefCell::new(TagInner { name: smelt_text!("perf").clone() }) }));
     let _smelt_tmp_1: SmeltList<Tag> = SmeltList::from({ let smelt_list_items: Vec<Tag> = vec![_smelt_tmp_0]; smelt_list_items });
     let _smelt_tmp_2: (JsString, f64) = (smelt_text!("a").clone(), 2.0);
@@ -7300,7 +7300,7 @@ fn smelt_global_init__plain__3() -> Todo {
     return _smelt_tmp_3;
 }
 
-fn smelt_global_init__noted__4() -> Todo {
+fn smelt_global_init__noted__0() -> Todo {
     let __smelt_spread: Todo = SMELT_GLOBAL_PLAIN_0.with(|smelt_value| smelt_value.borrow().clone());
     let __smelt_spread_value: f64 = 2.0;
     let __smelt_spread_value_1: JsString = smelt_text!("has a note").clone();
@@ -7309,7 +7309,7 @@ fn smelt_global_init__noted__4() -> Todo {
     return _smelt_tmp_5;
 }
 
-fn smelt_global_init__cleared__5() -> Todo {
+fn smelt_global_init__cleared__0() -> Todo {
     let __smelt_spread: Todo = SMELT_GLOBAL_PLAIN_0.with(|smelt_value| smelt_value.borrow().clone());
     let __smelt_spread_value: f64 = 3.0;
     let __smelt_spread_value_1: () = ();

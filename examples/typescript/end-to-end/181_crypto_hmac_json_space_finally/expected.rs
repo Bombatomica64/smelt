@@ -7277,18 +7277,18 @@ smelt_local.block_on(&smelt_runtime, async move {
 })
 }
 
-fn __smelt_fn_identity_6() -> SmeltFunctionIdentity {
+fn __smelt_fn_identity_0() -> SmeltFunctionIdentity {
     thread_local! { static SMELT_FN_IDENTITY: SmeltFunctionIdentity = SmeltFunctionIdentity::default().named("failing"); }
     SMELT_FN_IDENTITY.with(Clone::clone)
 }
 
-type SmeltFnTyped6_0 = ::std::rc::Rc<dyn Fn() -> SmeltFuture<()>>;
-fn __smelt_fn_typed_6_0() -> SmeltFnTyped6_0 {
-    thread_local! { static SMELT_FN_TYPED: ::std::cell::OnceCell<SmeltFnTyped6_0> = ::std::cell::OnceCell::new(); }
-    SMELT_FN_TYPED.with(|smelt_cell| smelt_cell.get_or_init(|| { let smelt_function: SmeltFnTyped6_0 = ::std::rc::Rc::new(move || {
+type SmeltFnTyped0_0 = ::std::rc::Rc<dyn Fn() -> SmeltFuture<()>>;
+fn __smelt_fn_typed_0_0() -> SmeltFnTyped0_0 {
+    thread_local! { static SMELT_FN_TYPED: ::std::cell::OnceCell<SmeltFnTyped0_0> = ::std::cell::OnceCell::new(); }
+    SMELT_FN_TYPED.with(|smelt_cell| smelt_cell.get_or_init(|| { let smelt_function: SmeltFnTyped0_0 = ::std::rc::Rc::new(move || {
     let _smelt_tmp_0 = SmeltFuture::from_future_primed(Box::pin(failing__module_main()));
     _smelt_tmp_0
-    }); smelt_join_function_identity(&smelt_function, &__smelt_fn_identity_6()); smelt_function }).clone())
+    }); smelt_join_function_identity(&smelt_function, &__smelt_fn_identity_0()); smelt_function }).clone())
 }
 
 impl SmeltUnion7 {
@@ -7353,7 +7353,7 @@ pub(crate) async fn run() -> Result<(), Box<dyn std::error::Error>> {
     _smelt_tmp_27 = JsString::from(smelt_json_text(&_smelt_tmp_26).expect("JSON serialization failed"));
     _smelt_tmp_28 = JsString::from(smelt_json_indent(&_smelt_tmp_27, &(smelt_text!("--").clone()).slice(0, 10).to_string_lossy()));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_28)); };
-    _smelt_tmp_30 = __smelt_fn_typed_6_0();
+    _smelt_tmp_30 = __smelt_fn_typed_0_0();
     let _smelt_tmp_31 = SmeltFuture::from_future_primed(Box::pin(cleanup_after__module_main(_smelt_tmp_30)));
     _smelt_tmp_32 = _smelt_tmp_31.await?;
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_32)); };

@@ -6160,31 +6160,31 @@ fn smelt_inspect_string(indentation: usize, value: impl SmeltJsText) -> String {
 // @smelt:prelude-end — generated program below
 
 #[derive(Clone, Debug, Default, PartialEq)]
-struct SmeltRecord8a82cf4ec258a284 {
+struct SmeltRecord8fe6721a80ece938 {
     option: SmeltUnion10,
 }
-smelt_key_by_erasure!(SmeltRecord8a82cf4ec258a284);
-impl IntoSmeltUnknown for SmeltRecord8a82cf4ec258a284 {
+smelt_key_by_erasure!(SmeltRecord8fe6721a80ece938);
+impl IntoSmeltUnknown for SmeltRecord8fe6721a80ece938 {
     fn into_smelt_unknown(self) -> SmeltUnknown {
         SmeltUnknown::Object(SmeltObject::new(Vec::<(String, _)>::from([
         ("option".to_owned(), (self.option).into_smelt_unknown()),
         ])))
     }
 }
-impl SmeltFromUnknown for SmeltRecord8a82cf4ec258a284 {
+impl SmeltFromUnknown for SmeltRecord8fe6721a80ece938 {
     const HOLDS_RECORD: bool = true;
     fn smelt_from_unknown(value: SmeltUnknown) -> Self {
         let mut result = Self::default();
         if let SmeltUnknown::Object(object) = &value {
             if let Some(smelt_field) = smelt_erased_member(&object, "option") {
-                result.option = { let _smelt_conv_frame = smelt_conv_enter("SmeltRecord8a82cf4ec258a284", "option"); SmeltFromUnknown::smelt_from_unknown(smelt_field) };
+                result.option = { let _smelt_conv_frame = smelt_conv_enter("SmeltRecord8fe6721a80ece938", "option"); SmeltFromUnknown::smelt_from_unknown(smelt_field) };
             }
             else {
-                smelt_throw_missing_record_field("None | Some", "SmeltRecord8a82cf4ec258a284", "option");
+                smelt_throw_missing_record_field("None | Some", "SmeltRecord8fe6721a80ece938", "option");
             }
         }
         else {
-            smelt_throw_not_a_record("SmeltRecord8a82cf4ec258a284", &value);
+            smelt_throw_not_a_record("SmeltRecord8fe6721a80ece938", &value);
         }
         result
     }
@@ -6403,7 +6403,7 @@ impl Default for SmeltUnion10 {
 }
 
 fn main() {
-    let slot: SmeltRecord8a82cf4ec258a284;
+    let slot: SmeltRecord8fe6721a80ece938;
     let mut other: SmeltUnion10;
     let options: SmeltList<SmeltUnion10>;
     let _smelt_tmp_6: JsString;
@@ -6417,7 +6417,7 @@ fn main() {
     let _smelt_tmp_27: JsString;
     let _smelt_tmp_3: SmeltUnion8 = SmeltUnion8::M1(12.0);
     let _smelt_tmp_4: Some_<SmeltUnion8> = Some_::new(_smelt_tmp_3);
-    slot = SmeltRecord8a82cf4ec258a284 { option: SmeltUnion10::M1(_smelt_tmp_4) };
+    slot = SmeltRecord8fe6721a80ece938 { option: SmeltUnion10::M1(_smelt_tmp_4) };
     _smelt_tmp_6 = match slot.option.clone() { SmeltUnion10::M0(value) => value.describe(), SmeltUnion10::M1(value) => value.describe() };
     let _smelt_tmp_7: JsString = unwrap_or(slot.option, smelt_text!("-").clone());
     let _ = { smelt_console_format(false, &[SmeltFormatArg::Text(&_smelt_tmp_6), SmeltFormatArg::Text(&_smelt_tmp_7)]); };

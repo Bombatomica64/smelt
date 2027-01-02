@@ -1456,58 +1456,58 @@ fn smelt_output_written(written: ::std::io::Result<()>, stderr: bool, console: b
 // @smelt:prelude-end — generated program below
 
 #[allow(dead_code)]
-struct SmeltRecordafe31d233aec0610(::std::rc::Rc<SmeltRecordafe31d233aec0610Shared>);
+struct SmeltRecord43ab01a9716df6cc(::std::rc::Rc<SmeltRecord43ab01a9716df6ccShared>);
 #[allow(dead_code)]
-struct SmeltRecordafe31d233aec0610Shared {
+struct SmeltRecord43ab01a9716df6ccShared {
     field: ::std::cell::Cell<f64>,
 }
-impl Default for SmeltRecordafe31d233aec0610Shared { fn default() -> Self { Self { field: ::std::cell::Cell::new(0.0) } } }
-impl ::std::fmt::Debug for SmeltRecordafe31d233aec0610Shared { fn fmt(&self, formatter: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result { formatter.debug_struct("SmeltRecordafe31d233aec0610").field("field", &self.field.get()).finish() } }
-impl Clone for SmeltRecordafe31d233aec0610 {
+impl Default for SmeltRecord43ab01a9716df6ccShared { fn default() -> Self { Self { field: ::std::cell::Cell::new(0.0) } } }
+impl ::std::fmt::Debug for SmeltRecord43ab01a9716df6ccShared { fn fmt(&self, formatter: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result { formatter.debug_struct("SmeltRecord43ab01a9716df6cc").field("field", &self.field.get()).finish() } }
+impl Clone for SmeltRecord43ab01a9716df6cc {
     fn clone(&self) -> Self {
-        SmeltRecordafe31d233aec0610(::std::rc::Rc::clone(&self.0))
+        SmeltRecord43ab01a9716df6cc(::std::rc::Rc::clone(&self.0))
     }
 }
-impl PartialEq for SmeltRecordafe31d233aec0610 {
+impl PartialEq for SmeltRecord43ab01a9716df6cc {
     fn eq(&self, other: &Self) -> bool {
         ::std::rc::Rc::ptr_eq(&self.0, &other.0)
     }
 }
-impl Default for SmeltRecordafe31d233aec0610 {
+impl Default for SmeltRecord43ab01a9716df6cc {
     fn default() -> Self {
-        SmeltRecordafe31d233aec0610(::std::rc::Rc::new(SmeltRecordafe31d233aec0610Shared::default()))
+        SmeltRecord43ab01a9716df6cc(::std::rc::Rc::new(SmeltRecord43ab01a9716df6ccShared::default()))
     }
 }
-impl ::std::fmt::Debug for SmeltRecordafe31d233aec0610 {
+impl ::std::fmt::Debug for SmeltRecord43ab01a9716df6cc {
     fn fmt(&self, formatter: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
         ::std::fmt::Debug::fmt(&*self.0, formatter)
     }
 }
 
 #[allow(dead_code)]
-struct SmeltRecord4c1fc0a993eec0c2(::std::rc::Rc<SmeltRecord4c1fc0a993eec0c2Shared>);
+struct SmeltRecordedb24cd271abfbda(::std::rc::Rc<SmeltRecordedb24cd271abfbdaShared>);
 #[allow(dead_code)]
-struct SmeltRecord4c1fc0a993eec0c2Shared {
+struct SmeltRecordedb24cd271abfbdaShared {
     field: ::std::cell::Cell<Option<f64>>,
 }
-impl Default for SmeltRecord4c1fc0a993eec0c2Shared { fn default() -> Self { Self { field: ::std::cell::Cell::new(None::<f64>) } } }
-impl ::std::fmt::Debug for SmeltRecord4c1fc0a993eec0c2Shared { fn fmt(&self, formatter: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result { formatter.debug_struct("SmeltRecord4c1fc0a993eec0c2").field("field", &self.field.get()).finish() } }
-impl Clone for SmeltRecord4c1fc0a993eec0c2 {
+impl Default for SmeltRecordedb24cd271abfbdaShared { fn default() -> Self { Self { field: ::std::cell::Cell::new(None::<f64>) } } }
+impl ::std::fmt::Debug for SmeltRecordedb24cd271abfbdaShared { fn fmt(&self, formatter: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result { formatter.debug_struct("SmeltRecordedb24cd271abfbda").field("field", &self.field.get()).finish() } }
+impl Clone for SmeltRecordedb24cd271abfbda {
     fn clone(&self) -> Self {
-        SmeltRecord4c1fc0a993eec0c2(::std::rc::Rc::clone(&self.0))
+        SmeltRecordedb24cd271abfbda(::std::rc::Rc::clone(&self.0))
     }
 }
-impl PartialEq for SmeltRecord4c1fc0a993eec0c2 {
+impl PartialEq for SmeltRecordedb24cd271abfbda {
     fn eq(&self, other: &Self) -> bool {
         ::std::rc::Rc::ptr_eq(&self.0, &other.0)
     }
 }
-impl Default for SmeltRecord4c1fc0a993eec0c2 {
+impl Default for SmeltRecordedb24cd271abfbda {
     fn default() -> Self {
-        SmeltRecord4c1fc0a993eec0c2(::std::rc::Rc::new(SmeltRecord4c1fc0a993eec0c2Shared::default()))
+        SmeltRecordedb24cd271abfbda(::std::rc::Rc::new(SmeltRecordedb24cd271abfbdaShared::default()))
     }
 }
-impl ::std::fmt::Debug for SmeltRecord4c1fc0a993eec0c2 {
+impl ::std::fmt::Debug for SmeltRecordedb24cd271abfbda {
     fn fmt(&self, formatter: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
         ::std::fmt::Debug::fmt(&*self.0, formatter)
     }
@@ -1519,7 +1519,7 @@ struct Leaf {
 }
 
 fn main() {
-    let mut holder: SmeltRecordafe31d233aec0610;
+    let mut holder: SmeltRecord43ab01a9716df6cc;
     let field_value: f64;
     let numbers: SmeltRecord<JsString, f64>;
     let element_value: f64;
@@ -1527,7 +1527,7 @@ fn main() {
     let mut __smelt_logical_7: f64;
     let __smelt_logical_value_8: f64;
     let or_local: f64;
-    let mut falsy_holder: SmeltRecordafe31d233aec0610;
+    let mut falsy_holder: SmeltRecord43ab01a9716df6cc;
     let mut __smelt_logical_11: f64;
     let __smelt_logical_value_12: f64;
     let or_field: f64;
@@ -1546,7 +1546,7 @@ fn main() {
     let __smelt_logical_value_26: f64;
     let mut absent_local: Option<f64>;
     let __smelt_logical_value_28: f64;
-    let mut optional: SmeltRecord4c1fc0a993eec0c2;
+    let mut optional: SmeltRecordedb24cd271abfbda;
     let __smelt_logical_value_30: f64;
     let mut truthy: f64;
     let __smelt_logical_value_32: f64;
@@ -1641,7 +1641,7 @@ fn main() {
     let _smelt_tmp_36: JsString = JsString::from(smelt_number_to_string(local));
     let _smelt_tmp_37: JsString = _smelt_tmp_35 + &_smelt_tmp_36;
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_37)); };
-    holder = SmeltRecordafe31d233aec0610(::std::rc::Rc::new(SmeltRecordafe31d233aec0610Shared { field: ::std::cell::Cell::new(0.0) }));
+    holder = SmeltRecord43ab01a9716df6cc(::std::rc::Rc::new(SmeltRecord43ab01a9716df6ccShared { field: ::std::cell::Cell::new(0.0) }));
     holder.0.field.set(5.0);
     field_value = 5.0;
     _smelt_tmp_40 = JsString::from(smelt_number_to_string(field_value));
@@ -1684,7 +1684,7 @@ fn main() {
     _smelt_tmp_66 = JsString::from(smelt_number_to_string(falsy_local));
     _smelt_tmp_67 = _smelt_tmp_65 + &_smelt_tmp_66;
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_67)); };
-    falsy_holder = SmeltRecordafe31d233aec0610(::std::rc::Rc::new(SmeltRecordafe31d233aec0610Shared { field: ::std::cell::Cell::new(0.0) }));
+    falsy_holder = SmeltRecord43ab01a9716df6cc(::std::rc::Rc::new(SmeltRecord43ab01a9716df6ccShared { field: ::std::cell::Cell::new(0.0) }));
     _smelt_tmp_70 = falsy_holder.0.field.get() != 0.0;
     _smelt_tmp_71 = falsy_holder.0.field.get().is_nan();
     _smelt_tmp_72 = !(_smelt_tmp_71);
@@ -1786,7 +1786,7 @@ fn main() {
     _smelt_tmp_127 = JsString::from(absent_local.map_or_else(|| "undefined".to_owned(), |smelt_value| smelt_number_to_string(smelt_value)));
     _smelt_tmp_128 = smelt_text!("nullish local: ").clone() + &_smelt_tmp_127;
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_128)); };
-    optional = SmeltRecord4c1fc0a993eec0c2(::std::rc::Rc::new(SmeltRecord4c1fc0a993eec0c2Shared { field: ::std::cell::Cell::new(None::<f64>) }));
+    optional = SmeltRecordedb24cd271abfbda(::std::rc::Rc::new(SmeltRecordedb24cd271abfbdaShared { field: ::std::cell::Cell::new(None::<f64>) }));
     _smelt_tmp_131 = optional.0.field.get().is_none();
     if _smelt_tmp_131 {
     __smelt_logical_value_30 = 4.0;

@@ -1,8 +1,8 @@
 module examples/typescript/end-to-end/211_nested_record_field_shares_its_name/input.ts (ModuleId(0))
   body BodyId(0)
   items
-    interface Video fields [Public type: String, Public id: Float, Public content: SmeltRecord2257120b23142496] methods []
-    interface Post fields [Public type: String, Public id: Float, Public content: SmeltRecord968560a5e083af63] methods []
+    interface Video fields [Public type: String, Public id: Float, Public content: SmeltRecordc40b03de858cde31] methods []
+    interface Post fields [Public type: String, Public id: Float, Public content: SmeltRecord161421e7fbd88d68] methods []
   locals
     %0 const post: Post
   exprs
@@ -21,9 +21,9 @@ module examples/typescript/end-to-end/211_nested_record_field_shares_its_name/in
     #12: String = "content"
     #13: String = "src"
     #14: String = "clip.mp4"
-    #15: SmeltRecord2257120b23142496 = {#13: #14}
+    #15: SmeltRecordc40b03de858cde31 = {#13: #14}
     #16: Video = {#8: #9, #10: #11, #12: #15}
-    #17: SmeltRecord968560a5e083af63 = {#5: #6, #7: #16}
+    #17: SmeltRecord161421e7fbd88d68 = {#5: #6, #7: #16}
     #18: Post = {#0: #1, #2: #3, #4: #17}
     #19: Post = %0
     #20: Dict<String, Unknown> = unknown_cast #19 as Dict<String, Unknown>
@@ -44,9 +44,9 @@ module examples/typescript/end-to-end/211_nested_record_field_shares_its_name/in
 interned types
   t0 = String
   t1 = Float
-  t2 = SmeltRecord2257120b23142496
+  t2 = SmeltRecordc40b03de858cde31
   t3 = Video
-  t4 = SmeltRecord968560a5e083af63
+  t4 = SmeltRecord161421e7fbd88d68
   t5 = Post
   t6 = Dict<String, String>
   t7 = Unknown

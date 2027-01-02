@@ -203,8 +203,8 @@ export function contentType(): string {
         source.contains("static SMELT_GLOBAL_HEADERS_1: ::std::cell::RefCell<SmeltHeaders>"),
         "{source}"
     );
-    // Each initializer is a real function item, and its name carries the
-    // global's ITEM INDEX rather than the module's absolute path — a path in a
+    // Each initializer is a real function item, and its name carries a number that
+    // counts those of its name rather than the module's absolute path: a path in a
     // symbol both leaks the build machine's filesystem and makes any golden
     // containing it unreproducible elsewhere.
     assert!(
@@ -212,7 +212,7 @@ export function contentType(): string {
         "{source}"
     );
     assert!(
-        source.contains("fn smelt_global_init__headers__1()"),
+        source.contains("fn smelt_global_init__headers__0()"),
         "{source}"
     );
     assert!(!source.contains("__module_"), "{source}");
@@ -276,7 +276,7 @@ export function report(): number {
     );
     // The infallible initializer is untouched.
     assert!(
-        source.contains("::std::cell::RefCell::new(smelt_global_init__encoder__1());"),
+        source.contains("::std::cell::RefCell::new(smelt_global_init__encoder__0());"),
         "{source}"
     );
 

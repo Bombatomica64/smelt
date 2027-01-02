@@ -6752,25 +6752,25 @@ impl Tally {
     fn new(label: JsString) -> Self {
     let mut this: Self = Tally(::std::rc::Rc::new(TallyShared { builds: ::std::cell::Cell::new(0.0), smelt_rest: ::std::cell::RefCell::new(TallyInner { label: JsString::new(), describe: { let smelt_default_callback: ::std::rc::Rc<dyn Fn(JsString) -> JsString> = ::std::rc::Rc::new(move |smelt_arg0: JsString| -> JsString { JsString::new() }); smelt_default_callback } }) }));
     this.0.builds.set(0.0);
-    let _smelt_tmp_2 = __smelt_fn_typed_1_0();
+    let _smelt_tmp_2 = __smelt_fn_typed_0_0();
     this.0.borrow_mut().describe = _smelt_tmp_2;
     this.0.borrow_mut().label = label;
     return this;
     }
 }
 
-fn __smelt_fn_identity_1() -> SmeltFunctionIdentity {
+fn __smelt_fn_identity_0() -> SmeltFunctionIdentity {
     thread_local! { static SMELT_FN_IDENTITY: SmeltFunctionIdentity = SmeltFunctionIdentity::constructor().named("describe"); }
     SMELT_FN_IDENTITY.with(Clone::clone)
 }
 
-type SmeltFnTyped1_0 = ::std::rc::Rc<dyn Fn(JsString) -> JsString>;
-fn __smelt_fn_typed_1_0() -> SmeltFnTyped1_0 {
-    thread_local! { static SMELT_FN_TYPED: ::std::cell::OnceCell<SmeltFnTyped1_0> = ::std::cell::OnceCell::new(); }
-    SMELT_FN_TYPED.with(|smelt_cell| smelt_cell.get_or_init(|| { let smelt_function: SmeltFnTyped1_0 = ::std::rc::Rc::new(|closure_arg_0: JsString| {
+type SmeltFnTyped0_0 = ::std::rc::Rc<dyn Fn(JsString) -> JsString>;
+fn __smelt_fn_typed_0_0() -> SmeltFnTyped0_0 {
+    thread_local! { static SMELT_FN_TYPED: ::std::cell::OnceCell<SmeltFnTyped0_0> = ::std::cell::OnceCell::new(); }
+    SMELT_FN_TYPED.with(|smelt_cell| smelt_cell.get_or_init(|| { let smelt_function: SmeltFnTyped0_0 = ::std::rc::Rc::new(|closure_arg_0: JsString| {
     let _smelt_tmp_1: JsString = describe(closure_arg_0);
     _smelt_tmp_1
-    }); smelt_join_function_identity(&smelt_function, &__smelt_fn_identity_1()); smelt_function }).clone())
+    }); smelt_join_function_identity(&smelt_function, &__smelt_fn_identity_0()); smelt_function }).clone())
 }
 
 // ==== source_main.rs

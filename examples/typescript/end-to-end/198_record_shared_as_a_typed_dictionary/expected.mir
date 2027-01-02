@@ -148,7 +148,7 @@ fn main_ (FuncId(4)) -> None
   bb14:
     return undefined
 
-fn smelt_global_init__kept__2 (FuncId(5)) -> Dict<String, Float>
+fn smelt_global_init__kept__0 (FuncId(5)) -> Dict<String, Float>
   locals
     %0 temp: Dict<String, Float>
   bb0:

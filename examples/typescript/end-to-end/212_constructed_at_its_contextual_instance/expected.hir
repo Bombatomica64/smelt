@@ -6,7 +6,7 @@ module examples/typescript/end-to-end/212_constructed_at_its_contextual_instance
     type Option = Some<T> | None
     fn unwrap_or owner Module
   locals
-    %0 const slot: SmeltRecord8a82cf4ec258a284
+    %0 const slot: SmeltRecord8fe6721a80ece938
     %1 let other: None | Some<String | Float>
     %2 const options: List<None | Some<String | Float>>
   exprs
@@ -14,14 +14,14 @@ module examples/typescript/end-to-end/212_constructed_at_its_contextual_instance
     #1: Float = 12.0
     #2: String | Float = assert_type #1
     #3: Some<String | Float> = new Some<#13 = type 7>(#2)
-    #4: SmeltRecord8a82cf4ec258a284 = {#0: #3}
-    #5: SmeltRecord8a82cf4ec258a284 = %0
+    #4: SmeltRecord8fe6721a80ece938 = {#0: #3}
+    #5: SmeltRecord8fe6721a80ece938 = %0
     #6: None | Some<String | Float> = #5.option
     #7: fn() -> String = #6.describe
-    #8: SmeltRecord8a82cf4ec258a284 = %0
+    #8: SmeltRecord8fe6721a80ece938 = %0
     #9: None | Some<String | Float> = #8.option
     #10: String = #9.describe()
-    #11: SmeltRecord8a82cf4ec258a284 = %0
+    #11: SmeltRecord8fe6721a80ece938 = %0
     #12: None | Some<String | Float> = #11.option
     #13: String = "-"
     #14: fn(None | Some<String | Float>, String) -> String = @5(unwrap_or)
@@ -68,7 +68,7 @@ module examples/typescript/end-to-end/212_constructed_at_its_contextual_instance
     #55: None = @16(console_log)
     #56: None = call #55(#54)
   stmts
-    s0: let %0: SmeltRecord8a82cf4ec258a284 = #4
+    s0: let %0: SmeltRecord8fe6721a80ece938 = #4
     s1: #17
     s2: let %1: None | Some<String | Float> = #20
     s3: #26
@@ -89,7 +89,7 @@ interned types
   t8 = String | Float
   t9 = Some<String | Float>
   t10 = None | Some<String | Float>
-  t11 = SmeltRecord8a82cf4ec258a284
+  t11 = SmeltRecord8fe6721a80ece938
   t12 = Unknown
   t13 = Optional<Unknown>
   t14 = List<None | Some<String | Float>>

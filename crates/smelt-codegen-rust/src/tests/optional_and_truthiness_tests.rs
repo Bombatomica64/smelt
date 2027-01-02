@@ -155,7 +155,7 @@ return <TDefault as SmeltFromUnknown>::smelt_from_unknown((value).into_smelt_unk
     );
     assert_eq!(
         rust_fn(&source, "or_held"),
-        r"fn or_held<TDefault: SmeltRecordacfcf51f0cb339dbLike + Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(value: SmeltUnknown, default_value: Option<TDefault>) -> TDefault {
+        r"fn or_held<TDefault: SmeltRecordeb67716e93399bccLike + Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(value: SmeltUnknown, default_value: Option<TDefault>) -> TDefault {
 let _smelt_tmp_2: bool = matches!(value, SmeltUnknown::Null);
 if _smelt_tmp_2 {
 return default_value.unwrap_or_else(|| <TDefault as SmeltFromUnknown>::smelt_undefined());

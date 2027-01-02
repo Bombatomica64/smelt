@@ -4,52 +4,52 @@ module examples/typescript/end-to-end/194_structural_record_names_keep_source_ke
     fn snake owner Module
     fn camel owner Module
   locals
-    %0 const out: SmeltRecordeb2c9e7c403ea014
-    %1 const back: SmeltRecordb0f9eed1febccdc3
+    %0 const out: SmeltRecord1cfe23465d3a02ce
+    %1 const back: SmeltRecord801b6bee81d7f93b
   exprs
     #0: String = "userId"
     #1: Float = 7.0
     #2: String = "firstName"
     #3: String = "Ada"
-    #4: SmeltRecordb0f9eed1febccdc3 = {#0: #1, #2: #3}
-    #5: fn(SmeltRecordb0f9eed1febccdc3) -> SmeltRecordeb2c9e7c403ea014 = @2(snake)
-    #6: SmeltRecordeb2c9e7c403ea014 = call #5(#4)
-    #7: SmeltRecordeb2c9e7c403ea014 = %0
+    #4: SmeltRecord801b6bee81d7f93b = {#0: #1, #2: #3}
+    #5: fn(SmeltRecord801b6bee81d7f93b) -> SmeltRecord1cfe23465d3a02ce = @2(snake)
+    #6: SmeltRecord1cfe23465d3a02ce = call #5(#4)
+    #7: SmeltRecord1cfe23465d3a02ce = %0
     #8: String = json_stringify #7
-    #9: SmeltRecordeb2c9e7c403ea014 = %0
+    #9: SmeltRecord1cfe23465d3a02ce = %0
     #10: Float = #9.user_id
     #11: Float = 1.0
     #12: Float = Add #10, #11
-    #13: SmeltRecordeb2c9e7c403ea014 = %0
+    #13: SmeltRecord1cfe23465d3a02ce = %0
     #14: String = #13.first_name
     #15: Float = len #14
     #16: None = @4(console_format)
     #17: None = call #16(#8, #12, #15)
-    #18: SmeltRecordeb2c9e7c403ea014 = %0
-    #19: fn(SmeltRecordeb2c9e7c403ea014) -> SmeltRecordb0f9eed1febccdc3 = @3(camel)
-    #20: SmeltRecordb0f9eed1febccdc3 = call #19(#18)
-    #21: SmeltRecordb0f9eed1febccdc3 = %1
+    #18: SmeltRecord1cfe23465d3a02ce = %0
+    #19: fn(SmeltRecord1cfe23465d3a02ce) -> SmeltRecord801b6bee81d7f93b = @3(camel)
+    #20: SmeltRecord801b6bee81d7f93b = call #19(#18)
+    #21: SmeltRecord801b6bee81d7f93b = %1
     #22: String = json_stringify #21
-    #23: SmeltRecordb0f9eed1febccdc3 = %1
+    #23: SmeltRecord801b6bee81d7f93b = %1
     #24: Float = #23.user_id
     #25: Float = 2.0
     #26: Float = Mul #24, #25
     #27: None = @5(console_format)
     #28: None = call #27(#22, #26)
   stmts
-    s0: let %0: SmeltRecordeb2c9e7c403ea014 = #6
+    s0: let %0: SmeltRecord1cfe23465d3a02ce = #6
     s1: #17
-    s2: let %1: SmeltRecordb0f9eed1febccdc3 = #20
+    s2: let %1: SmeltRecord801b6bee81d7f93b = #20
     s3: #28
 
 interned types
   t0 = Unknown
   t1 = Float
   t2 = String
-  t3 = SmeltRecordb0f9eed1febccdc3
-  t4 = SmeltRecordeb2c9e7c403ea014
-  t5 = fn(SmeltRecordb0f9eed1febccdc3) -> SmeltRecordeb2c9e7c403ea014
-  t6 = fn(SmeltRecordeb2c9e7c403ea014) -> SmeltRecordb0f9eed1febccdc3
-  t7 = fn(SmeltRecordb0f9eed1febccdc3) -> SmeltRecordeb2c9e7c403ea014
+  t3 = SmeltRecord801b6bee81d7f93b
+  t4 = SmeltRecord1cfe23465d3a02ce
+  t5 = fn(SmeltRecord801b6bee81d7f93b) -> SmeltRecord1cfe23465d3a02ce
+  t6 = fn(SmeltRecord1cfe23465d3a02ce) -> SmeltRecord801b6bee81d7f93b
+  t7 = fn(SmeltRecord801b6bee81d7f93b) -> SmeltRecord1cfe23465d3a02ce
   t8 = None
-  t9 = fn(SmeltRecordeb2c9e7c403ea014) -> SmeltRecordb0f9eed1febccdc3
+  t9 = fn(SmeltRecord1cfe23465d3a02ce) -> SmeltRecord801b6bee81d7f93b

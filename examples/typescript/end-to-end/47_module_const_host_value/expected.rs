@@ -1886,27 +1886,27 @@ fn smelt_output_written(written: ::std::io::Result<()>, stderr: bool, console: b
 
 thread_local! {
     static SMELT_GLOBAL_ENCODER_0: ::std::cell::RefCell<SmeltTextEncoder> = ::std::cell::RefCell::new(smelt_global_init__encoder__0());
-    static SMELT_GLOBAL_DECODER_1: ::std::cell::RefCell<SmeltTextDecoder> = ::std::cell::RefCell::new(smelt_global_init__decoder__1());
-    static SMELT_GLOBAL_HEADERS_2: ::std::cell::RefCell<SmeltHeaders> = ::std::cell::RefCell::new(smelt_global_init__headers__2());
-    static SMELT_GLOBAL_PARAMS_3: ::std::cell::RefCell<SmeltUrlSearchParams> = ::std::cell::RefCell::new(smelt_global_init__params__3());
+    static SMELT_GLOBAL_DECODER_1: ::std::cell::RefCell<SmeltTextDecoder> = ::std::cell::RefCell::new(smelt_global_init__decoder__0());
+    static SMELT_GLOBAL_HEADERS_2: ::std::cell::RefCell<SmeltHeaders> = ::std::cell::RefCell::new(smelt_global_init__headers__0());
+    static SMELT_GLOBAL_PARAMS_3: ::std::cell::RefCell<SmeltUrlSearchParams> = ::std::cell::RefCell::new(smelt_global_init__params__0());
 }
 fn smelt_global_init__encoder__0() -> SmeltTextEncoder {
     let _smelt_tmp_0: SmeltTextEncoder = SmeltTextEncoder::new();
     return _smelt_tmp_0;
 }
 
-fn smelt_global_init__decoder__1() -> SmeltTextDecoder {
+fn smelt_global_init__decoder__0() -> SmeltTextDecoder {
     let _smelt_tmp_0: SmeltTextDecoder = SmeltTextDecoder::new();
     return _smelt_tmp_0;
 }
 
-fn smelt_global_init__headers__2() -> SmeltHeaders {
+fn smelt_global_init__headers__0() -> SmeltHeaders {
     let _smelt_tmp_0: SmeltRecord<JsString, JsString> = SmeltRecord::from([(smelt_text!("content-type").clone(), smelt_text!("text/plain").clone())]);
     let _smelt_tmp_1: SmeltHeaders = SmeltHeaders::from_pairs(_smelt_tmp_0.iter().map(|(smelt_name, smelt_value)| (smelt_name.clone(), smelt_value.clone())).collect::<Vec<_>>());
     return _smelt_tmp_1;
 }
 
-fn smelt_global_init__params__3() -> SmeltUrlSearchParams {
+fn smelt_global_init__params__0() -> SmeltUrlSearchParams {
     let _smelt_tmp_0: SmeltUrlSearchParams = SmeltUrlSearchParams::from_query(smelt_text!("a=1&b=2"));
     return _smelt_tmp_0;
 }

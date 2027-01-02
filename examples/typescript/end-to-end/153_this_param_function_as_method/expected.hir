@@ -131,7 +131,7 @@ module examples/typescript/end-to-end/153_this_param_function_as_method/input.ts
     #110: fn(String) -> String = closure BodyId(16) captures 0 -> String
     #111: String = "prefix"
     #112: String = "hi "
-    #113: SmeltRecord24754b52e541c7b2 = {#111: #112}
+    #113: SmeltRecord00257f5a4da0ac9b = {#111: #112}
     #114: fn(String) -> String = bind_this #110, #113
     #115: fn(String) -> String = closure BodyId(17) captures 1 -> String
     #116: fn(String) -> String = block BlockId(19)
@@ -143,7 +143,7 @@ module examples/typescript/end-to-end/153_this_param_function_as_method/input.ts
     #122: fn(String) -> String = closure BodyId(18) captures 0 -> String
     #123: String = "prefix"
     #124: String = "yo "
-    #125: SmeltRecord24754b52e541c7b2 = {#123: #124}
+    #125: SmeltRecord00257f5a4da0ac9b = {#123: #124}
     #126: fn(String) -> String = bind_this #122, #125
     #127: String = "amy"
     #128: fn() -> String = closure BodyId(19) captures 2 -> String
@@ -242,5 +242,5 @@ interned types
   t29 = Never
   t30 = List<Never>
   t31 = List<List<String>>
-  t32 = SmeltRecord24754b52e541c7b2
+  t32 = SmeltRecord00257f5a4da0ac9b
   t33 = Dict<String, String>

@@ -249,7 +249,7 @@ fn first_two (FuncId(3)) -> String
     %10 = string_join move %9, "|"
     return move %10
 
-fn smelt_global_init__regexp__4 (FuncId(4)) -> RegExp
+fn smelt_global_init__regexp__0 (FuncId(4)) -> RegExp
   locals
     %0 temp: RegExp
   bb0:

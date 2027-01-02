@@ -1,7 +1,7 @@
 module examples/typescript/end-to-end/199_record_shared_as_a_structural_subset/input.ts (ModuleId(0))
   body BodyId(4)
   items
-    global mut last: SmeltRecord4accbc50f2f669fd
+    global mut last: SmeltRecord232bbd380a5befda
     interface Point fields [Public x: Float, Public y: Float] methods []
     fn nudge owner Module
     fn remember owner Module
@@ -16,13 +16,13 @@ module examples/typescript/end-to-end/199_record_shared_as_a_structural_subset/i
 
 interned types
   t0 = Float
-  t1 = SmeltRecord4accbc50f2f669fd
+  t1 = SmeltRecord232bbd380a5befda
   t2 = None
-  t3 = fn(SmeltRecord4accbc50f2f669fd) -> None
-  t4 = fn(SmeltRecord4accbc50f2f669fd) -> SmeltRecord4accbc50f2f669fd
+  t3 = fn(SmeltRecord232bbd380a5befda) -> None
+  t4 = fn(SmeltRecord232bbd380a5befda) -> SmeltRecord232bbd380a5befda
   t5 = fn() -> None
   t6 = Point
   t7 = String
-  t8 = fn(SmeltRecord4accbc50f2f669fd) -> None
-  t9 = fn(SmeltRecord4accbc50f2f669fd) -> SmeltRecord4accbc50f2f669fd
+  t8 = fn(SmeltRecord232bbd380a5befda) -> None
+  t9 = fn(SmeltRecord232bbd380a5befda) -> SmeltRecord232bbd380a5befda
   t10 = fn() -> None

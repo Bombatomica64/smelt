@@ -82,14 +82,14 @@ fn smelt_global_init__encoder__0 (FuncId(7)) -> TextEncoder
     %0 = text_encoder_new
     return move %0
 
-fn smelt_global_init__decoder__1 (FuncId(8)) -> TextDecoder
+fn smelt_global_init__decoder__0 (FuncId(8)) -> TextDecoder
   locals
     %0 temp: TextDecoder
   bb0:
     %0 = text_decoder_new
     return move %0
 
-fn smelt_global_init__headers__2 (FuncId(9)) -> Headers
+fn smelt_global_init__headers__0 (FuncId(9)) -> Headers
   locals
     %0 temp: Dict<String, String>
     %1 temp: Headers
@@ -98,7 +98,7 @@ fn smelt_global_init__headers__2 (FuncId(9)) -> Headers
     %1 = headers_new move %0
     return move %1
 
-fn smelt_global_init__params__3 (FuncId(10)) -> URLSearchParams
+fn smelt_global_init__params__0 (FuncId(10)) -> URLSearchParams
   locals
     %0 temp: URLSearchParams
   bb0:

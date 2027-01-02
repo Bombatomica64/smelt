@@ -1,4 +1,4 @@
-fn smelt_global_init__regexp__9 (FuncId(0)) -> RegExp
+fn smelt_global_init__regexp__0 (FuncId(0)) -> RegExp
   locals
     %0 temp: RegExp
   bb0:

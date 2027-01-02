@@ -308,7 +308,7 @@ console.log(second(["a", "b"], { tag: "s" }));
     )?;
     for signature in [
         r"pub(crate) fn pluck<K: SmeltToPropKey + Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(obj: &SmeltUnknown, key: &K) -> SmeltUnknown {",
-        r"pub(crate) fn second<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static, K: SmeltRecordcb775fd63c8ea67eLike + Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(items: &SmeltList<T>, _label: &K) -> T {",
+        r"pub(crate) fn second<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static, K: SmeltRecord420e7407180fb8c1Like + Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(items: &SmeltList<T>, _label: &K) -> T {",
     ] {
         ensure(
             generated.contains(signature),

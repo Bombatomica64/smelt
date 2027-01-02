@@ -6318,15 +6318,15 @@ fn smelt_output_written(written: ::std::io::Result<()>, stderr: bool, console: b
 // @smelt:prelude-end — generated program below
 
 thread_local! {
-    static SMELT_GLOBAL_PATHS_0: ::std::cell::RefCell<SmeltRecord<JsString, (f64, SmeltList<(JsString, f64)>)>> = ::std::cell::RefCell::new(smelt_global_init__paths__4());
-    static SMELT_GLOBAL_SMELT_IDENTITY__REPLACEMENT_1: ::std::cell::RefCell<SmeltList<f64>> = ::std::cell::RefCell::new(smelt_global_init__replacement__11());
+    static SMELT_GLOBAL_PATHS_0: ::std::cell::RefCell<SmeltRecord<JsString, (f64, SmeltList<(JsString, f64)>)>> = ::std::cell::RefCell::new(smelt_global_init__paths__0());
+    static SMELT_GLOBAL_SMELT_IDENTITY__REPLACEMENT_1: ::std::cell::RefCell<SmeltList<f64>> = ::std::cell::RefCell::new(smelt_global_init__replacement__0());
 }
-fn smelt_global_init__replacement__11() -> SmeltList<f64> {
+fn smelt_global_init__replacement__0() -> SmeltList<f64> {
     let _smelt_tmp_0: SmeltList<f64> = SmeltList::from({ let smelt_list_items: Vec<f64> = vec![3.0, 1.0, 2.0]; smelt_list_items });
     return _smelt_tmp_0;
 }
 
-fn smelt_global_init__paths__4() -> SmeltRecord<JsString, (f64, SmeltList<(JsString, f64)>)> {
+fn smelt_global_init__paths__0() -> SmeltRecord<JsString, (f64, SmeltList<(JsString, f64)>)> {
     let _smelt_tmp_0: (JsString, f64) = (smelt_text!("id").clone(), 0.0);
     let _smelt_tmp_1: (JsString, f64) = (smelt_text!("post").clone(), 1.0);
     let _smelt_tmp_2: SmeltList<(JsString, f64)> = SmeltList::from({ let smelt_list_items: Vec<(JsString, f64)> = vec![_smelt_tmp_0, _smelt_tmp_1]; smelt_list_items });

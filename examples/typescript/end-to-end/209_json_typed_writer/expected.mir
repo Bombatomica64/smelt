@@ -43,7 +43,7 @@ fn encode (FuncId(1)) -> Optional<String>
     %1 = json_stringify move %0
     return move %1
 
-fn smelt_global_init__plain__3 (FuncId(2)) -> Todo
+fn smelt_global_init__plain__0 (FuncId(2)) -> Todo
   locals
     %0 temp: Tag
     %1 temp: List<Tag>
@@ -56,7 +56,7 @@ fn smelt_global_init__plain__3 (FuncId(2)) -> Todo
     %3 = {"id": 1.0, "title": "write the serializer", "done": false, "owner": none, "tags": move %1, "pair": move %2}
     return move %3
 
-fn smelt_global_init__noted__4 (FuncId(3)) -> Todo
+fn smelt_global_init__noted__0 (FuncId(3)) -> Todo
   locals
     %0 user __smelt_spread: Todo
     %1 user __smelt_spread_value: Float
@@ -72,7 +72,7 @@ fn smelt_global_init__noted__4 (FuncId(3)) -> Todo
     %5 = record_spread {Symbol(3): move %1, Symbol(4): copy %0.field4, Symbol(5): copy %0.field5, Symbol(6): move %3, Symbol(7): copy %0.field7, Symbol(8): copy %0.field8, Symbol(12): move %2} copies [] sources [copy %0] written [None, Some(Symbol(3)), Some(Symbol(12)), Some(Symbol(6))]
     return move %5
 
-fn smelt_global_init__cleared__5 (FuncId(4)) -> Todo
+fn smelt_global_init__cleared__0 (FuncId(4)) -> Todo
   locals
     %0 user __smelt_spread: Todo
     %1 user __smelt_spread_value: Float

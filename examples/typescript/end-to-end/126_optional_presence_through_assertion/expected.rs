@@ -7062,10 +7062,10 @@ impl SmeltFromUnknown for Table {
 }
 
 thread_local! {
-    static SMELT_GLOBAL_BASE_0: ::std::cell::RefCell<HandlerSet> = ::std::cell::RefCell::new(smelt_global_init__base__2());
+    static SMELT_GLOBAL_BASE_0: ::std::cell::RefCell<HandlerSet> = ::std::cell::RefCell::new(smelt_global_init__base__1());
 }
 
-fn smelt_global_init__base__2() -> HandlerSet {
+fn smelt_global_init__base__1() -> HandlerSet {
     let _smelt_tmp_0: HandlerSet = HandlerSet(::std::rc::Rc::new(HandlerSetShared { score: ::std::cell::Cell::new(1.0), smelt_rest: ::std::cell::RefCell::new(HandlerSetInner { handler: smelt_text!("h").clone() }) }));
     return _smelt_tmp_0;
 }

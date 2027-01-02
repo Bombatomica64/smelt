@@ -22,7 +22,7 @@ module examples/typescript/end-to-end/201_primitive_bounded_type_parameter/input
     %0 const mode: String
     %1 const same: String
     %2 const modes: List<String>
-    %3 const t: SmeltRecord55750ecd7df14898
+    %3 const t: SmeltRecord39196c8b00f0db30
     %4 const color: String
     %5 const level: Float
     %6 const yes: Bool
@@ -65,13 +65,13 @@ module examples/typescript/end-to-end/201_primitive_bounded_type_parameter/input
     #33: None = @27(console_log)
     #34: None = call #33(#32)
     #35: String = %0
-    #36: fn(String) -> SmeltRecord55750ecd7df14898 = @10(tagged)<#12 = dropped-by-lowering>
-    #37: SmeltRecord55750ecd7df14898 = call #36(#35)
-    #38: SmeltRecord55750ecd7df14898 = %3
+    #36: fn(String) -> SmeltRecord39196c8b00f0db30 = @10(tagged)<#12 = dropped-by-lowering>
+    #37: SmeltRecord39196c8b00f0db30 = call #36(#35)
+    #38: SmeltRecord39196c8b00f0db30 = %3
     #39: String = #38.tag
     #40: fn(String) -> String = @13(describe)
     #41: String = call #40(#39)
-    #42: SmeltRecord55750ecd7df14898 = %3
+    #42: SmeltRecord39196c8b00f0db30 = %3
     #43: Float = #42.size
     #44: None = @28(console_format)
     #45: None = call #44(#41, #43)
@@ -177,7 +177,7 @@ module examples/typescript/end-to-end/201_primitive_bounded_type_parameter/input
     s4: #24
     s5: let %2: List<String> = #27
     s6: #34
-    s7: let %3: SmeltRecord55750ecd7df14898 = #37
+    s7: let %3: SmeltRecord39196c8b00f0db30 = #37
     s8: #45
     s9: let %4: String = #48
     s10: #54
@@ -208,8 +208,8 @@ interned types
   t10 = S
   t11 = fn(String) -> List<String>
   t12 = S
-  t13 = SmeltRecord55750ecd7df14898
-  t14 = fn(String) -> SmeltRecord55750ecd7df14898
+  t13 = SmeltRecord39196c8b00f0db30
+  t14 = fn(String) -> SmeltRecord39196c8b00f0db30
   t15 = N
   t16 = fn(Float) -> Float
   t17 = B
@@ -232,7 +232,7 @@ interned types
   t34 = K
   t35 = List<T>
   t36 = fn(List<T>, String) -> List<String>
-  t37 = fn(String) -> SmeltRecord55750ecd7df14898
+  t37 = fn(String) -> SmeltRecord39196c8b00f0db30
   t38 = Optional<Float>
   t39 = None
   t40 = fn(T, Float, List<T>) -> String

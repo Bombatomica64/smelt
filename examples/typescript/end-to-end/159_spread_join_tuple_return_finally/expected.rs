@@ -7290,10 +7290,10 @@ impl SmeltFromUnknown for Failure {
 
 thread_local! {
     static SMELT_GLOBAL_CLEANUPS_0: ::std::cell::Cell<f64> = const { ::std::cell::Cell::new(0.0) };
-    static SMELT_GLOBAL_SMELT_IDENTITY__REGEXP_1: ::std::cell::RefCell<SmeltRegExp> = ::std::cell::RefCell::new(smelt_global_init__regexp__13());
+    static SMELT_GLOBAL_SMELT_IDENTITY__REGEXP_1: ::std::cell::RefCell<SmeltRegExp> = ::std::cell::RefCell::new(smelt_global_init__regexp__0());
 }
 
-fn smelt_global_init__regexp__13() -> SmeltRegExp {
+fn smelt_global_init__regexp__0() -> SmeltRegExp {
     let _smelt_tmp_0: SmeltRegExp = smelt_regex!("multiple times", "");
     return _smelt_tmp_0;
 }

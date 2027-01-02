@@ -869,7 +869,7 @@ fn main() {
     let _smelt_tmp_2 = ::std::rc::Rc::new(|| {
     let mut _smelt_tmp_0: SmeltList<JsString> = SMELT_GLOBAL_REM_0.with(|smelt_value| smelt_value.borrow().clone());
     let _smelt_tmp_1: f64 = { let smelt_push_item = smelt_text!("first").clone(); _smelt_tmp_0.borrow_mut().push(smelt_push_item); _smelt_tmp_0.len() as f64 };
-    let _smelt_tmp_2 = __smelt_fn_typed_2_0();
+    let _smelt_tmp_2 = __smelt_fn_typed_0_0();
     let _ = take(&*_smelt_tmp_2);
     ()
     });
@@ -881,10 +881,10 @@ fn main() {
     return;
 }
 
-type SmeltFnTyped2_0 = ::std::rc::Rc<dyn Fn() -> ()>;
-fn __smelt_fn_typed_2_0() -> SmeltFnTyped2_0 {
-    thread_local! { static SMELT_FN_TYPED: ::std::cell::OnceCell<SmeltFnTyped2_0> = ::std::cell::OnceCell::new(); }
-    SMELT_FN_TYPED.with(|smelt_cell| smelt_cell.get_or_init(|| { let smelt_function: SmeltFnTyped2_0 = ::std::rc::Rc::new(|| {
+type SmeltFnTyped0_0 = ::std::rc::Rc<dyn Fn() -> ()>;
+fn __smelt_fn_typed_0_0() -> SmeltFnTyped0_0 {
+    thread_local! { static SMELT_FN_TYPED: ::std::cell::OnceCell<SmeltFnTyped0_0> = ::std::cell::OnceCell::new(); }
+    SMELT_FN_TYPED.with(|smelt_cell| smelt_cell.get_or_init(|| { let smelt_function: SmeltFnTyped0_0 = ::std::rc::Rc::new(|| {
     let _smelt_tmp_0: () = second__module_main();
     ()
     }); smelt_function }).clone())

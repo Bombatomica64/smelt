@@ -207,7 +207,7 @@ fn #insert_path (FuncId(4)) -> None throws
   bb10:
     throw move %14
 
-fn smelt_global_init__regexp__7 (FuncId(5)) -> RegExp
+fn smelt_global_init__regexp__0 (FuncId(5)) -> RegExp
   locals
     %0 temp: RegExp
   bb0:

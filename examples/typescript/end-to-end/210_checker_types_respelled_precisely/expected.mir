@@ -1,4 +1,4 @@
-interface SmeltRecord386ec0d793bf9f3f
+interface SmeltRecord40adfb39a3071a6d
 
 fn keep (FuncId(0)) -> T
   locals
@@ -75,7 +75,7 @@ fn tally (FuncId(4)) -> Dict<String, Float>
 
 fn run (FuncId(5)) -> None
   locals
-    %0 user labelled: SmeltRecord386ec0d793bf9f3f
+    %0 user labelled: SmeltRecord40adfb39a3071a6d
     %1 user counts: Dict<String, Float>
     %2 temp: List<Float>
     %3 temp: Float
@@ -89,7 +89,7 @@ fn run (FuncId(5)) -> None
     %11 temp: None
     %12 temp: String
     %13 temp: String
-    %14 temp: SmeltRecord386ec0d793bf9f3f
+    %14 temp: SmeltRecord40adfb39a3071a6d
     %15 temp: Float
     %16 temp: None
     %17 temp: List<String>

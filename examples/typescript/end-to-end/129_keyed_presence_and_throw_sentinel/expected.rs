@@ -7420,10 +7420,10 @@ impl SmeltFromUnknown for Router {
 }
 
 thread_local! {
-    static SMELT_GLOBAL_SMELT_IDENTITY__REGEXP_0: ::std::cell::RefCell<SmeltRegExp> = ::std::cell::RefCell::new(smelt_global_init__regexp__7());
+    static SMELT_GLOBAL_SMELT_IDENTITY__REGEXP_0: ::std::cell::RefCell<SmeltRegExp> = ::std::cell::RefCell::new(smelt_global_init__regexp__0());
 }
 
-fn smelt_global_init__regexp__7() -> SmeltRegExp {
+fn smelt_global_init__regexp__0() -> SmeltRegExp {
     let _smelt_tmp_0: SmeltRegExp = smelt_regex!("\\((?!\\?:)", "");
     return _smelt_tmp_0;
 }

@@ -1453,11 +1453,11 @@ fn smelt_output_written(written: ::std::io::Result<()>, stderr: bool, console: b
 thread_local! {
     static SMELT_GLOBAL_ZS_0: ::std::cell::RefCell<SmeltList<f64>> = ::std::cell::RefCell::new(smelt_global_init__zs__0());
     static SMELT_GLOBAL_SEED_1: ::std::cell::Cell<f64> = const { ::std::cell::Cell::new(1.0) };
-    static SMELT_GLOBAL_P_2: ::std::cell::RefCell<SmeltRecord<JsString, (f64, JsString)>> = ::std::cell::RefCell::new(smelt_global_init__p__2());
-    static SMELT_GLOBAL_TABLE_3: ::std::cell::RefCell<SmeltRecord<JsString, f64>> = ::std::cell::RefCell::new(smelt_global_init__table__3());
-    static SMELT_GLOBAL_SNAPSHOT_4: ::std::cell::RefCell<SmeltRecord<JsString, f64>> = ::std::cell::RefCell::new(smelt_global_init__snapshot__4());
+    static SMELT_GLOBAL_P_2: ::std::cell::RefCell<SmeltRecord<JsString, (f64, JsString)>> = ::std::cell::RefCell::new(smelt_global_init__p__0());
+    static SMELT_GLOBAL_TABLE_3: ::std::cell::RefCell<SmeltRecord<JsString, f64>> = ::std::cell::RefCell::new(smelt_global_init__table__0());
+    static SMELT_GLOBAL_SNAPSHOT_4: ::std::cell::RefCell<SmeltRecord<JsString, f64>> = ::std::cell::RefCell::new(smelt_global_init__snapshot__0());
 }
-fn smelt_global_init__p__2() -> SmeltRecord<JsString, (f64, JsString)> {
+fn smelt_global_init__p__0() -> SmeltRecord<JsString, (f64, JsString)> {
     let _smelt_tmp_1: (f64, JsString);
     let _smelt_tmp_2: SmeltRecord<JsString, (f64, JsString)>;
     let _smelt_tmp_0: f64 = zero();
@@ -1471,14 +1471,14 @@ fn smelt_global_init__zs__0() -> SmeltList<f64> {
     return _smelt_tmp_0;
 }
 
-fn smelt_global_init__table__3() -> SmeltRecord<JsString, f64> {
+fn smelt_global_init__table__0() -> SmeltRecord<JsString, f64> {
     let _smelt_tmp_1: SmeltRecord<JsString, f64>;
     let _smelt_tmp_0: f64 = double__module_main(2.0);
     _smelt_tmp_1 = SmeltRecord::from([(smelt_text!("four").clone(), _smelt_tmp_0)]);
     return _smelt_tmp_1;
 }
 
-fn smelt_global_init__snapshot__4() -> SmeltRecord<JsString, f64> {
+fn smelt_global_init__snapshot__0() -> SmeltRecord<JsString, f64> {
     let _smelt_tmp_2: SmeltRecord<JsString, f64>;
     let _smelt_tmp_0: f64 = SMELT_GLOBAL_SEED_1.with(::std::cell::Cell::get);
     let _smelt_tmp_1: f64 = double__module_main(_smelt_tmp_0);

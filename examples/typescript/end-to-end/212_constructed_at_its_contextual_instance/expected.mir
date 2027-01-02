@@ -1,6 +1,6 @@
 class Some fields [Public value: T] constructor Some(FuncId(1)) methods [FuncId(2)]
 class None fields [] constructor Some(FuncId(4)) methods [FuncId(3)]
-interface SmeltRecord8a82cf4ec258a284
+interface SmeltRecord8fe6721a80ece938
 
 fn unwrap_or (FuncId(0)) -> String
   locals
@@ -59,12 +59,12 @@ fn new (FuncId(4)) -> None
 
 fn main (FuncId(5)) -> None
   locals
-    %0 user slot: SmeltRecord8a82cf4ec258a284
+    %0 user slot: SmeltRecord8fe6721a80ece938
     %1 user other: None | Some<String | Float>
     %2 user options: List<None | Some<String | Float>>
     %3 temp: String | Float
     %4 temp: Some<String | Float>
-    %5 temp: SmeltRecord8a82cf4ec258a284
+    %5 temp: SmeltRecord8fe6721a80ece938
     %6 temp: String
     %7 temp: String
     %8 temp: None

@@ -6196,9 +6196,9 @@ fn smelt_inspect_string(indentation: usize, value: impl SmeltJsText) -> String {
 // @smelt:prelude-end — generated program below
 
 thread_local! {
-    static SMELT_GLOBAL_SMELT_IDENTITY__REGEXP_0: ::std::cell::RefCell<SmeltRegExp> = ::std::cell::RefCell::new(smelt_global_init__regexp__4());
+    static SMELT_GLOBAL_SMELT_IDENTITY__REGEXP_0: ::std::cell::RefCell<SmeltRegExp> = ::std::cell::RefCell::new(smelt_global_init__regexp__0());
 }
-fn smelt_global_init__regexp__4() -> SmeltRegExp {
+fn smelt_global_init__regexp__0() -> SmeltRegExp {
     let _smelt_tmp_0: SmeltRegExp = smelt_regex!("^\\/a(?:\\/b()|\\/c())$", "");
     return _smelt_tmp_0;
 }

@@ -37,7 +37,7 @@ interned types
   t20 = fn(List<T>, T) -> T
   t21 = fn(Float) -> String
   t22 = fn(T, fn(T) -> String) -> String
-  t23 = SmeltRecord386ec0d793bf9f3f
+  t23 = SmeltRecord40adfb39a3071a6d
   t24 = fn(String) -> String
   t25 = fn(List<String>) -> Dict<String, Float>
   t26 = fn() -> None

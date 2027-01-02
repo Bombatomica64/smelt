@@ -2,7 +2,7 @@ class TableRouter fields [Public name: String, Public table: Dict<String, List<S
 class SmartRouter fields [Public name: String, Hidden #routers: List<Router>, Public match: fn(String, String) -> List<String>] constructor Some(FuncId(5)) methods [FuncId(6)]
 class App fields [Public get: fn(String) -> Float, Public post: fn(String) -> Float, Hidden #routes: Optional<List<String>>] constructor Some(FuncId(8)) methods [FuncId(9), FuncId(10)]
 interface Router
-interface SmeltRecord24754b52e541c7b2
+interface SmeltRecord00257f5a4da0ac9b
 
 fn match (FuncId(0)) -> List<String>
   locals
@@ -171,7 +171,7 @@ fn add (FuncId(6)) -> None throws
   bb4:
     return undefined
 
-fn smelt_global_init__verbs__11 (FuncId(7)) -> List<String>
+fn smelt_global_init__verbs__0 (FuncId(7)) -> List<String>
   locals
     %0 temp: List<String>
   bb0:
@@ -300,13 +300,13 @@ fn main (FuncId(11)) -> None throws
     %44 temp: None
     %45 temp: None
     %46 temp: fn(String) -> String
-    %47 temp: SmeltRecord24754b52e541c7b2
+    %47 temp: SmeltRecord00257f5a4da0ac9b
     %48 temp: fn(String) -> String
     %49 temp: fn(String) -> String
     %50 temp: String
     %51 temp: None
     %52 temp: fn(String) -> String
-    %53 temp: SmeltRecord24754b52e541c7b2
+    %53 temp: SmeltRecord00257f5a4da0ac9b
     %54 temp: fn(String) -> String
     %55 temp: fn() -> String
     %56 temp: String

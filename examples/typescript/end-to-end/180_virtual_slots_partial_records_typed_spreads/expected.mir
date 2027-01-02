@@ -48,7 +48,7 @@ fn merge (FuncId(2)) -> Options
     %5 = record_spread {Symbol(33): move %4} copies [Symbol(34): copy %1, Symbol(34): copy %0, Symbol(35): copy %1, Symbol(35): copy %0] sources [copy %1, copy %0] written [None, None]
     return move %5
 
-fn smelt_global_init__defaults__7 (FuncId(3)) -> Options
+fn smelt_global_init__defaults__0 (FuncId(3)) -> Options
   locals
     %0 temp: Options
   bb0:

@@ -6532,9 +6532,9 @@ fn smelt_output_written(written: ::std::io::Result<()>, stderr: bool, console: b
 // @smelt:prelude-end — generated program below
 
 thread_local! {
-    static SMELT_GLOBAL_SMELT_IDENTITY__REGEXP_0: ::std::cell::RefCell<SmeltRegExp> = ::std::cell::RefCell::new(smelt_global_init__regexp__9());
+    static SMELT_GLOBAL_SMELT_IDENTITY__REGEXP_0: ::std::cell::RefCell<SmeltRegExp> = ::std::cell::RefCell::new(smelt_global_init__regexp__0());
 }
-fn smelt_global_init__regexp__9() -> SmeltRegExp {
+fn smelt_global_init__regexp__0() -> SmeltRegExp {
     let _smelt_tmp_0: SmeltRegExp = smelt_regex!("^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", "");
     return _smelt_tmp_0;
 }

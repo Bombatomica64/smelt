@@ -6670,15 +6670,15 @@ impl Default for SmeltUnion9 {
 }
 
 thread_local! {
-    static SMELT_GLOBAL_CACHE_0: ::std::cell::RefCell<SmeltRecord<JsString, (JsString, JsString, bool)>> = ::std::cell::RefCell::new(smelt_global_init__cache__4());
-    static SMELT_GLOBAL_SEEN_1: ::std::cell::RefCell<SmeltList<JsString>> = ::std::cell::RefCell::new(smelt_global_init__seen__5());
+    static SMELT_GLOBAL_CACHE_0: ::std::cell::RefCell<SmeltRecord<JsString, (JsString, JsString, bool)>> = ::std::cell::RefCell::new(smelt_global_init__cache__0());
+    static SMELT_GLOBAL_SEEN_1: ::std::cell::RefCell<SmeltList<JsString>> = ::std::cell::RefCell::new(smelt_global_init__seen__0());
 }
-fn smelt_global_init__cache__4() -> SmeltRecord<JsString, (JsString, JsString, bool)> {
+fn smelt_global_init__cache__0() -> SmeltRecord<JsString, (JsString, JsString, bool)> {
     let _smelt_tmp_0: SmeltRecord<JsString, (JsString, JsString, bool)> = SmeltRecord::from([]);
     return _smelt_tmp_0;
 }
 
-fn smelt_global_init__seen__5() -> SmeltList<JsString> {
+fn smelt_global_init__seen__0() -> SmeltList<JsString> {
     let _smelt_tmp_0: SmeltList<JsString> = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![]; smelt_list_items });
     return _smelt_tmp_0;
 }

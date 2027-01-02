@@ -62,14 +62,14 @@ fn handler_index (FuncId(4)) -> Float
     %3 = tuple_index move %2, 0
     return move %3
 
-fn smelt_global_init__replacement__11 (FuncId(5)) -> List<Float>
+fn smelt_global_init__replacement__0 (FuncId(5)) -> List<Float>
   locals
     %0 temp: List<Float>
   bb0:
     %0 = [3.0, 1.0, 2.0]
     return move %0
 
-fn smelt_global_init__paths__4 (FuncId(6)) -> Dict<String, (Float, List<(String, Float)>)>
+fn smelt_global_init__paths__0 (FuncId(6)) -> Dict<String, (Float, List<(String, Float)>)>
   locals
     %0 temp: (String, Float)
     %1 temp: (String, Float)

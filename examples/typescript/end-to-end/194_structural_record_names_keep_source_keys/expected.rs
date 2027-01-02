@@ -6422,12 +6422,12 @@ fn smelt_inspect_string(indentation: usize, value: impl SmeltJsText) -> String {
 // @smelt:prelude-end — generated program below
 
 #[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
-struct SmeltRecordb0f9eed1febccdc3 {
+struct SmeltRecord801b6bee81d7f93b {
     user_id: f64,
     first_name: JsString,
 }
-smelt_key_by_erasure!(SmeltRecordb0f9eed1febccdc3);
-impl IntoSmeltUnknown for SmeltRecordb0f9eed1febccdc3 {
+smelt_key_by_erasure!(SmeltRecord801b6bee81d7f93b);
+impl IntoSmeltUnknown for SmeltRecord801b6bee81d7f93b {
     fn into_smelt_unknown(self) -> SmeltUnknown {
         SmeltUnknown::Object(SmeltObject::new(Vec::<(String, _)>::from([
         ("userId".to_owned(), SmeltUnknown::Number(self.user_id as f64)),
@@ -6445,7 +6445,7 @@ impl IntoSmeltUnknown for SmeltRecordb0f9eed1febccdc3 {
         Ok(true)
     }
 }
-impl SmeltFromUnknown for SmeltRecordb0f9eed1febccdc3 {
+impl SmeltFromUnknown for SmeltRecord801b6bee81d7f93b {
     const HOLDS_RECORD: bool = true;
     fn smelt_from_unknown(value: SmeltUnknown) -> Self {
         let mut result = Self::default();
@@ -6454,29 +6454,29 @@ impl SmeltFromUnknown for SmeltRecordb0f9eed1febccdc3 {
                 result.user_id = SmeltFromUnknown::smelt_from_unknown(smelt_field);
             }
             else {
-                smelt_throw_missing_record_field("number", "SmeltRecordb0f9eed1febccdc3", "userId");
+                smelt_throw_missing_record_field("number", "SmeltRecord801b6bee81d7f93b", "userId");
             }
             if let Some(smelt_field) = smelt_erased_member(&object, "firstName") {
                 result.first_name = SmeltFromUnknown::smelt_from_unknown(smelt_field);
             }
             else {
-                smelt_throw_missing_record_field("string", "SmeltRecordb0f9eed1febccdc3", "firstName");
+                smelt_throw_missing_record_field("string", "SmeltRecord801b6bee81d7f93b", "firstName");
             }
         }
         else {
-            smelt_throw_not_a_record("SmeltRecordb0f9eed1febccdc3", &value);
+            smelt_throw_not_a_record("SmeltRecord801b6bee81d7f93b", &value);
         }
         result
     }
 }
 
 #[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
-struct SmeltRecordeb2c9e7c403ea014 {
+struct SmeltRecord1cfe23465d3a02ce {
     user_id: f64,
     first_name: JsString,
 }
-smelt_key_by_erasure!(SmeltRecordeb2c9e7c403ea014);
-impl IntoSmeltUnknown for SmeltRecordeb2c9e7c403ea014 {
+smelt_key_by_erasure!(SmeltRecord1cfe23465d3a02ce);
+impl IntoSmeltUnknown for SmeltRecord1cfe23465d3a02ce {
     fn into_smelt_unknown(self) -> SmeltUnknown {
         SmeltUnknown::Object(SmeltObject::new(Vec::<(String, _)>::from([
         ("user_id".to_owned(), SmeltUnknown::Number(self.user_id as f64)),
@@ -6494,7 +6494,7 @@ impl IntoSmeltUnknown for SmeltRecordeb2c9e7c403ea014 {
         Ok(true)
     }
 }
-impl SmeltFromUnknown for SmeltRecordeb2c9e7c403ea014 {
+impl SmeltFromUnknown for SmeltRecord1cfe23465d3a02ce {
     const HOLDS_RECORD: bool = true;
     fn smelt_from_unknown(value: SmeltUnknown) -> Self {
         let mut result = Self::default();
@@ -6503,37 +6503,37 @@ impl SmeltFromUnknown for SmeltRecordeb2c9e7c403ea014 {
                 result.user_id = SmeltFromUnknown::smelt_from_unknown(smelt_field);
             }
             else {
-                smelt_throw_missing_record_field("number", "SmeltRecordeb2c9e7c403ea014", "user_id");
+                smelt_throw_missing_record_field("number", "SmeltRecord1cfe23465d3a02ce", "user_id");
             }
             if let Some(smelt_field) = smelt_erased_member(&object, "first_name") {
                 result.first_name = SmeltFromUnknown::smelt_from_unknown(smelt_field);
             }
             else {
-                smelt_throw_missing_record_field("string", "SmeltRecordeb2c9e7c403ea014", "first_name");
+                smelt_throw_missing_record_field("string", "SmeltRecord1cfe23465d3a02ce", "first_name");
             }
         }
         else {
-            smelt_throw_not_a_record("SmeltRecordeb2c9e7c403ea014", &value);
+            smelt_throw_not_a_record("SmeltRecord1cfe23465d3a02ce", &value);
         }
         result
     }
 }
 fn main() {
-    let out: SmeltRecordeb2c9e7c403ea014;
-    let back: SmeltRecordb0f9eed1febccdc3;
+    let out: SmeltRecord1cfe23465d3a02ce;
+    let back: SmeltRecord801b6bee81d7f93b;
     let _smelt_tmp_4: JsString;
     let _smelt_tmp_5: f64;
     let _smelt_tmp_6: f64;
     let _smelt_tmp_9: JsString;
     let _smelt_tmp_10: f64;
-    let _smelt_tmp_2: SmeltRecordb0f9eed1febccdc3 = SmeltRecordb0f9eed1febccdc3 { user_id: 7.0, first_name: smelt_text!("Ada").clone() };
-    let _smelt_tmp_3: SmeltRecordeb2c9e7c403ea014 = snake(_smelt_tmp_2);
+    let _smelt_tmp_2: SmeltRecord801b6bee81d7f93b = SmeltRecord801b6bee81d7f93b { user_id: 7.0, first_name: smelt_text!("Ada").clone() };
+    let _smelt_tmp_3: SmeltRecord1cfe23465d3a02ce = snake(_smelt_tmp_2);
     out = _smelt_tmp_3;
     _smelt_tmp_4 = JsString::from(smelt_json_text(&out).expect("JSON serialization failed"));
     _smelt_tmp_5 = out.user_id + 1.0;
     _smelt_tmp_6 = out.first_name.len() as f64;
     let _ = { smelt_console_format(false, &[SmeltFormatArg::Text(&_smelt_tmp_4), SmeltFormatArg::Number(_smelt_tmp_5), SmeltFormatArg::Number(_smelt_tmp_6)]); };
-    let _smelt_tmp_8: SmeltRecordb0f9eed1febccdc3 = camel(out);
+    let _smelt_tmp_8: SmeltRecord801b6bee81d7f93b = camel(out);
     back = _smelt_tmp_8;
     _smelt_tmp_9 = JsString::from(smelt_json_text(&back).expect("JSON serialization failed"));
     _smelt_tmp_10 = back.user_id * 2.0;
@@ -6548,12 +6548,12 @@ fn main() {
 
 use super::*;
 
-pub(crate) fn snake(input: SmeltRecordb0f9eed1febccdc3) -> SmeltRecordeb2c9e7c403ea014 {
-    let _smelt_tmp_1: SmeltRecordeb2c9e7c403ea014 = SmeltRecordeb2c9e7c403ea014 { user_id: input.user_id, first_name: input.first_name };
+pub(crate) fn snake(input: SmeltRecord801b6bee81d7f93b) -> SmeltRecord1cfe23465d3a02ce {
+    let _smelt_tmp_1: SmeltRecord1cfe23465d3a02ce = SmeltRecord1cfe23465d3a02ce { user_id: input.user_id, first_name: input.first_name };
     return _smelt_tmp_1;
 }
 
-pub(crate) fn camel(input: SmeltRecordeb2c9e7c403ea014) -> SmeltRecordb0f9eed1febccdc3 {
-    let _smelt_tmp_1: SmeltRecordb0f9eed1febccdc3 = SmeltRecordb0f9eed1febccdc3 { user_id: input.user_id, first_name: input.first_name };
+pub(crate) fn camel(input: SmeltRecord1cfe23465d3a02ce) -> SmeltRecord801b6bee81d7f93b {
+    let _smelt_tmp_1: SmeltRecord801b6bee81d7f93b = SmeltRecord801b6bee81d7f93b { user_id: input.user_id, first_name: input.first_name };
     return _smelt_tmp_1;
 }

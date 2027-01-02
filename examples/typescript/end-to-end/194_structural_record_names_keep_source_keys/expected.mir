@@ -1,33 +1,33 @@
-interface SmeltRecordb0f9eed1febccdc3
-interface SmeltRecordeb2c9e7c403ea014
+interface SmeltRecord801b6bee81d7f93b
+interface SmeltRecord1cfe23465d3a02ce
 
-fn snake (FuncId(0)) -> SmeltRecordeb2c9e7c403ea014
+fn snake (FuncId(0)) -> SmeltRecord1cfe23465d3a02ce
   locals
-    %0 param input: SmeltRecordb0f9eed1febccdc3
-    %1 temp: SmeltRecordeb2c9e7c403ea014
+    %0 param input: SmeltRecord801b6bee81d7f93b
+    %1 temp: SmeltRecord1cfe23465d3a02ce
   bb0:
     %1 = {"user_id": copy %0.field1, "first_name": copy %0.field2}
     return move %1
 
-fn camel (FuncId(1)) -> SmeltRecordb0f9eed1febccdc3
+fn camel (FuncId(1)) -> SmeltRecord801b6bee81d7f93b
   locals
-    %0 param input: SmeltRecordeb2c9e7c403ea014
-    %1 temp: SmeltRecordb0f9eed1febccdc3
+    %0 param input: SmeltRecord1cfe23465d3a02ce
+    %1 temp: SmeltRecord801b6bee81d7f93b
   bb0:
     %1 = {"userId": copy %0.field4, "firstName": copy %0.field5}
     return move %1
 
 fn main (FuncId(2)) -> None
   locals
-    %0 user out: SmeltRecordeb2c9e7c403ea014
-    %1 user back: SmeltRecordb0f9eed1febccdc3
-    %2 temp: SmeltRecordb0f9eed1febccdc3
-    %3 temp: SmeltRecordeb2c9e7c403ea014
+    %0 user out: SmeltRecord1cfe23465d3a02ce
+    %1 user back: SmeltRecord801b6bee81d7f93b
+    %2 temp: SmeltRecord801b6bee81d7f93b
+    %3 temp: SmeltRecord1cfe23465d3a02ce
     %4 temp: String
     %5 temp: Float
     %6 temp: Float
     %7 temp: None
-    %8 temp: SmeltRecordb0f9eed1febccdc3
+    %8 temp: SmeltRecord801b6bee81d7f93b
     %9 temp: String
     %10 temp: Float
     %11 temp: None

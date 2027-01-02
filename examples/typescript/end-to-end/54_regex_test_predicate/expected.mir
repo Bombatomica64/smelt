@@ -5,42 +5,42 @@ fn smelt_global_init__regexp__0 (FuncId(0)) -> RegExp
     %0 = external_new0("^[0-9a-f]{4}$", "")
     return move %0
 
-fn smelt_global_init__regexp__3 (FuncId(1)) -> RegExp
+fn smelt_global_init__regexp__1 (FuncId(1)) -> RegExp
   locals
     %0 temp: RegExp
   bb0:
     %0 = external_new0("^[0-9a-f]{4}$", "")
     return move %0
 
-fn smelt_global_init__regexp__6 (FuncId(2)) -> RegExp
+fn smelt_global_init__regexp__2 (FuncId(2)) -> RegExp
   locals
     %0 temp: RegExp
   bb0:
     %0 = external_new0("ab", "i")
     return move %0
 
-fn smelt_global_init__regexp__9 (FuncId(3)) -> RegExp
+fn smelt_global_init__regexp__3 (FuncId(3)) -> RegExp
   locals
     %0 temp: RegExp
   bb0:
     %0 = external_new0("^a.c$", "s")
     return move %0
 
-fn smelt_global_init__regexp__20 (FuncId(4)) -> RegExp
+fn smelt_global_init__regexp__4 (FuncId(4)) -> RegExp
   locals
     %0 temp: RegExp
   bb0:
     %0 = external_new0("^[ad]", "")
     return move %0
 
-fn smelt_global_init__regexp__23 (FuncId(5)) -> RegExp
+fn smelt_global_init__regexp__5 (FuncId(5)) -> RegExp
   locals
     %0 temp: RegExp
   bb0:
     %0 = external_new0("a", "")
     return move %0
 
-fn smelt_global_init__regexp__26 (FuncId(6)) -> RegExp
+fn smelt_global_init__regexp__6 (FuncId(6)) -> RegExp
   locals
     %0 temp: RegExp
   bb0:

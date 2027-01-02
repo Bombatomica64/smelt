@@ -1,4 +1,4 @@
-interface SmeltRecord55750ecd7df14898
+interface SmeltRecord39196c8b00f0db30
 
 fn echo (FuncId(0)) -> String
   locals
@@ -31,11 +31,11 @@ fn wrap (FuncId(2)) -> List<String>
     %1 = [copy %0, copy %0]
     return move %1
 
-fn tagged (FuncId(3)) -> SmeltRecord55750ecd7df14898
+fn tagged (FuncId(3)) -> SmeltRecord39196c8b00f0db30
   locals
     %0 param tag: String
     %1 temp: Float
-    %2 temp: SmeltRecord55750ecd7df14898
+    %2 temp: SmeltRecord39196c8b00f0db30
   bb0:
     %1 = len copy %0
     %2 = {"tag": move %0, "size": move %1}
@@ -198,7 +198,7 @@ fn main (FuncId(16)) -> None
     %0 user mode: String
     %1 user same: String
     %2 user modes: List<String>
-    %3 user t: SmeltRecord55750ecd7df14898
+    %3 user t: SmeltRecord39196c8b00f0db30
     %4 user color: String
     %5 user level: Float
     %6 user yes: Bool
@@ -218,7 +218,7 @@ fn main (FuncId(16)) -> None
     %20 temp: List<String>
     %21 temp: String
     %22 temp: None
-    %23 temp: SmeltRecord55750ecd7df14898
+    %23 temp: SmeltRecord39196c8b00f0db30
     %24 temp: String
     %25 temp: None
     %26 temp: String

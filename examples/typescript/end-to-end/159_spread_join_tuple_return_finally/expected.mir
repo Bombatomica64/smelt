@@ -154,7 +154,7 @@ fn new (FuncId(7)) -> Failure
     %0.field4 = move %1
     return move %0
 
-fn smelt_global_init__regexp__13 (FuncId(8)) -> RegExp
+fn smelt_global_init__regexp__0 (FuncId(8)) -> RegExp
   locals
     %0 temp: RegExp
   bb0:

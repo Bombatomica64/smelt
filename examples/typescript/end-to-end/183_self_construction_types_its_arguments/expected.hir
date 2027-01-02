@@ -3,9 +3,9 @@ module examples/typescript/end-to-end/183_self_construction_types_its_arguments/
   items
     interface Router<T> fields [Public name: String, Public add: fn(String, String, T) -> None, Public match: fn(String, String) -> List<T>] methods [Public add(method: String, path: String, handler: T) -> None, Public match(method: String, path: String) -> List<T>]
     class ListRouter fields [Public name: String, Public items: List<T>] constructor Some(ItemId(9)) methods [ItemId(7), ItemId(8)] implements [Router<T>]
-    type GetPath = fn(String, Optional<SmeltRecordfb2b2f64d874765e<E>>) -> String
-    interface Options<E> fields [Public strict?: Optional<Bool>, Public router?: Optional<Router<String>>, Public get_path?: Optional<fn(String, Optional<SmeltRecordfb2b2f64d874765e<E>>) -> String>] methods []
-    class App fields [Public router: Router<String>, Public get_path: fn(String, Optional<SmeltRecordfb2b2f64d874765e<E>>) -> String] constructor Some(ItemId(12)) methods [ItemId(13)] implements []
+    type GetPath = fn(String, Optional<SmeltRecordebddd6109454eef5<E>>) -> String
+    interface Options<E> fields [Public strict?: Optional<Bool>, Public router?: Optional<Router<String>>, Public get_path?: Optional<fn(String, Optional<SmeltRecordebddd6109454eef5<E>>) -> String>] methods []
+    class App fields [Public router: Router<String>, Public get_path: fn(String, Optional<SmeltRecordebddd6109454eef5<E>>) -> String] constructor Some(ItemId(12)) methods [ItemId(13)] implements []
   locals
     %0 const a: App<String>
     %1 const b: App<String>
@@ -71,16 +71,16 @@ interned types
   t15 = fn(String, String) -> List<T>
   t16 = E
   t17 = Optional<E>
-  t18 = SmeltRecordfb2b2f64d874765e<E>
-  t19 = Optional<SmeltRecordfb2b2f64d874765e<E>>
-  t20 = fn(String, Optional<SmeltRecordfb2b2f64d874765e<E>>) -> String
+  t18 = SmeltRecordebddd6109454eef5<E>
+  t19 = Optional<SmeltRecordebddd6109454eef5<E>>
+  t20 = fn(String, Optional<SmeltRecordebddd6109454eef5<E>>) -> String
   t21 = Bool
   t22 = Optional<Bool>
   t23 = Optional<Router<String>>
-  t24 = SmeltRecordfb2b2f64d874765e<E>
-  t25 = Optional<SmeltRecordfb2b2f64d874765e<E>>
-  t26 = fn(String, Optional<SmeltRecordfb2b2f64d874765e<E>>) -> String
-  t27 = Optional<fn(String, Optional<SmeltRecordfb2b2f64d874765e<E>>) -> String>
+  t24 = SmeltRecordebddd6109454eef5<E>
+  t25 = Optional<SmeltRecordebddd6109454eef5<E>>
+  t26 = fn(String, Optional<SmeltRecordebddd6109454eef5<E>>) -> String
+  t27 = Optional<fn(String, Optional<SmeltRecordebddd6109454eef5<E>>) -> String>
   t28 = Options<E>
   t29 = Options<String>
   t30 = App<String>
@@ -88,13 +88,13 @@ interned types
   t32 = Float
   t33 = fn(String, String, T) -> None
   t34 = fn(String, String) -> List<T>
-  t35 = SmeltRecordfb2b2f64d874765e<E>
-  t36 = Optional<SmeltRecordfb2b2f64d874765e<E>>
-  t37 = fn(String, Optional<SmeltRecordfb2b2f64d874765e<E>>) -> String
+  t35 = SmeltRecordebddd6109454eef5<E>
+  t36 = Optional<SmeltRecordebddd6109454eef5<E>>
+  t37 = fn(String, Optional<SmeltRecordebddd6109454eef5<E>>) -> String
   t38 = ListRouter<String>
   t39 = fn(String, String, String) -> None
   t40 = List<String>
   t41 = fn(String, String) -> List<String>
-  t42 = Optional<fn(String, Optional<SmeltRecordfb2b2f64d874765e<E>>) -> String>
+  t42 = Optional<fn(String, Optional<SmeltRecordebddd6109454eef5<E>>) -> String>
   t43 = fn(String) -> String
   t44 = fn() -> App<String>
