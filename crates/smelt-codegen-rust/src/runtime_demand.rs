@@ -505,6 +505,8 @@ declare_needs! {
     PyJsonLoads,
     /// `json.dumps(indent=..)`'s layout (`py_json.rs`).
     PyJsonIndent,
+    /// `SmeltNested`, the pointer behind which a union stores an arm that holds it in place.
+    NestedArms,
     /// `SmeltBinding`, the storage of a source binding that can be read
     /// before its first assignment.
     Binding,
@@ -2459,6 +2461,9 @@ impl RuntimeDemand {
         let one_set_storage = a_set_is_generic_over_its_members(mir, reachable);
         if one_set_storage {
             self.add(Need::OneSetStorage);
+        }
+        if crate::shared_arms::some_arm_is_shared(mir) {
+            self.add(Need::NestedArms);
         }
         let record_keys = crate::record_keys::RecordKeys::of(mir);
         for ty in reachable.ids().filter_map(|id| mir.types.get(id)) {

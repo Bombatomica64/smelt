@@ -130,7 +130,7 @@ fn aliases_hold_each_other() -> TestResult {
     )
 }
 
-/// Behaviour, against `CPython`: a chain of 5,000 tuples is built, walked and freed.
+/// Behaviour, against `CPython`: a chain of 200,000 tuples is built, walked and freed, also by the end of the program.
 #[test]
 fn a_chain_of_tuples_is_walked_and_freed() -> TestResult {
     ensure_enum(&verified_program("recursive_alias_long_tuples")?, "Link")

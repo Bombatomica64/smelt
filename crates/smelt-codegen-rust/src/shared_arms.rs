@@ -2,8 +2,9 @@
 //!
 //! `type Pair = number | [Pair, Pair]` is an enum one of whose arms is a tuple of two of
 //! them. Stored in place such a value would have no size, so the arm holds its tuple behind
-//! an `Rc` (`M1(Rc<(Pair, Pair)>)`): a clone of a tree is one count, and a tuple nobody else
-//! has is moved out of it without a copy. An arm that reaches the union through a list, a
+//! a shared pointer (`M1(SmeltNested<(Pair, Pair)>)`, `nested_arm.rs` in `smelt-runtime`): a
+//! clone of a tree is one count, a tuple nobody else has is moved out of it without a copy, and
+//! a tree of any depth is freed. An arm that reaches the union through a list, a
 //! dictionary or an object is behind a pointer already and is stored as any other.
 
 #![expect(
@@ -11,18 +12,31 @@
     reason = "crate-internal module: `pub(crate)` states the visibility the items really have"
 )]
 
-use smelt_hir::TypeId;
+use smelt_hir::{Type, TypeId};
 use smelt_mir::Mir;
 
-/// Whether the arm `member` of `union` is stored behind an `Rc`.
+/// Whether the arm `member` of `union` is stored behind a shared pointer.
 pub(crate) fn is_shared(mir: &Mir, union: TypeId, member: TypeId) -> bool {
     mir.types.arm_holds_union(union, member)
+}
+
+/// Whether `union` has an arm stored so.
+pub(crate) fn has_shared(mir: &Mir, union: TypeId) -> bool {
+    matches!(mir.types.get(union), Some(Type::Union(arms)) if arms.iter().any(|arm| is_shared(mir, union, *arm)))
+}
+
+/// Whether a union of the program has one.
+pub(crate) fn some_arm_is_shared(mir: &Mir) -> bool {
+    (0_u32..)
+        .map(TypeId)
+        .take(mir.types.all().len())
+        .any(|ty| has_shared(mir, ty))
 }
 
 /// The type `ty` of the arm `member` of `union`, as the enum stores it.
 pub(crate) fn stored_type(mir: &Mir, (union, member): (TypeId, TypeId), ty: String) -> String {
     if is_shared(mir, union, member) {
-        format!("::std::rc::Rc<{ty}>")
+        format!("SmeltNested<{ty}>")
     } else {
         ty
     }
@@ -31,7 +45,7 @@ pub(crate) fn stored_type(mir: &Mir, (union, member): (TypeId, TypeId), ty: Stri
 /// `held`, a value of the arm `member` of `union`, as the enum stores it.
 pub(crate) fn stored(mir: &Mir, (union, member): (TypeId, TypeId), held: &str) -> String {
     if is_shared(mir, union, member) {
-        format!("::std::rc::Rc::new({held})")
+        format!("SmeltNested::new({held})")
     } else {
         held.to_owned()
     }
@@ -46,7 +60,7 @@ pub(crate) fn taken(
     read: &str,
 ) -> String {
     if is_shared(mir, union, member) {
-        format!("{{ let {bound} = ::std::rc::Rc::unwrap_or_clone({bound}); {read} }}")
+        format!("{{ let {bound} = {bound}.take(); {read} }}")
     } else {
         read.to_owned()
     }
@@ -66,7 +80,7 @@ pub(crate) fn lent(mir: &Mir, (union, member): (TypeId, TypeId), bound: &str) ->
 /// `union`.
 pub(crate) fn constructor(mir: &Mir, (union, member): (TypeId, TypeId), name: &str) -> String {
     if is_shared(mir, union, member) {
-        format!("|smelt_arm| {name}(::std::rc::Rc::new(smelt_arm))")
+        format!("|smelt_arm| {name}(SmeltNested::new(smelt_arm))")
     } else {
         name.to_owned()
     }

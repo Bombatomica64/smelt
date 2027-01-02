@@ -328,6 +328,10 @@ static EMBEDDED_MODULES: &[RuntimeModule] = &[
         source: include_str!("runtime/number_format.rs"),
     },
     RuntimeModule {
+        name: "nested_arm",
+        source: include_str!("runtime/nested_arm.rs"),
+    },
+    RuntimeModule {
         name: "object",
         source: include_str!("runtime/object.rs"),
     },

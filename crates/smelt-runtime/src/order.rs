@@ -112,6 +112,7 @@ pub const ORDER: &[Entry] = &[
     Entry::Item("smelt_py_next_position"),
     Entry::Item("smelt_py_mutated"),
     Entry::Item("SmeltBinding"),
+    Entry::Item("SmeltNested"),
     Entry::Item("smelt_py_unbound_local_error"),
     Entry::Item("SmeltHostOverride"),
     Entry::Item("SMELT_NEXT_CAPTURE_SCOPE"),

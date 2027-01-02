@@ -707,6 +707,7 @@ fn need_of_flag(name: &str) -> Option<Need> {
         "list_check" => Need::ListCheck,
         "builtin_record" => Need::BuiltinRecord,
         "binding" => Need::Binding,
+        "nested_arms" => Need::NestedArms,
         "binding_tdz" => Need::BindingTdz,
         "binding_py" => Need::BindingPy,
         "record" => Need::Record,

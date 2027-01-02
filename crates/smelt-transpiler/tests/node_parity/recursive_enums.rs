@@ -184,8 +184,8 @@ fn an_object_beside_a_host_class_is_no_instance_of_it() -> TestResult {
 #[test]
 fn an_alias_holds_itself_in_a_tuple() -> TestResult {
     let program = verified_program("recursive_alias_tuples", &[])?;
-    ensure_enum(&program, "Pair", &["f64", "::std::rc::Rc<(Pair, Pair)>"])?;
-    ensure_enum(&program, "Link", &["::std::rc::Rc<(f64, Option<Link>)>"])?;
+    ensure_enum(&program, "Pair", &["f64", "SmeltNested<(Pair, Pair)>"])?;
+    ensure_enum(&program, "Link", &["SmeltNested<(f64, Option<Link>)>"])?;
     ensure_enum(&program, "L", &["SmeltList<L>"])?;
     ensure_enum(&program, "Tree", &["(f64, SmeltList<Tree>)"])
 }
@@ -196,7 +196,7 @@ fn a_write_into_a_tuple_of_an_alias_is_shared() -> TestResult {
     verified_program("recursive_alias_tuple_writes", &[]).map(drop)
 }
 
-/// Behaviour, against Node: a chain of 5,000 tuples is built, walked and freed.
+/// Behaviour, against Node: a chain of 200,000 tuples is built, walked and freed, also by the end of the program.
 #[test]
 fn a_chain_of_tuples_is_walked_and_freed() -> TestResult {
     verified_program("recursive_alias_long_tuples", &[]).map(drop)

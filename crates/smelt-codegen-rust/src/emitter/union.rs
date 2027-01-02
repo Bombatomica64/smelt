@@ -249,6 +249,19 @@ impl FunctionEmitter<'_> {
             .collect()
     }
 
+    /// [`Self::union_listed_params`] as the enum's declaration spells them: a pointer to a value
+    /// of the enum (`shared_arms`) asks that they borrow nothing.
+    fn union_declared_params(&self, ty: TypeId) -> Result<Vec<String>, EmitError> {
+        let listed = self.union_listed_params(ty)?;
+        if !crate::shared_arms::has_shared(self.mir, ty) {
+            return Ok(listed);
+        }
+        Ok(listed
+            .iter()
+            .map(|param| record_absence::bounded_param(param, "'static"))
+            .collect())
+    }
+
     /// The bounded generics of the impls of the enum that stores the union `ty`
     /// (`<T: Clone + ..>`), empty without any.
     pub(super) fn union_impl_generics(&self, ty: TypeId) -> Result<String, EmitError> {
@@ -1033,12 +1046,14 @@ impl FunctionEmitter<'_> {
         if minted.borrow().contains_key(&key) {
             return Ok(());
         }
-        let params = self.union_listed_params(union)?;
-        let generics = if params.is_empty() {
-            String::new()
-        } else {
-            format!("<{}>", params.join(", "))
-        };
+        let [declared, listed] = [
+            self.union_declared_params(union)?,
+            self.union_listed_params(union)?,
+        ]
+        .map(|params| match params.as_slice() {
+            [] => String::new(),
+            _ => format!("<{}>", params.join(", ")),
+        });
         let names = members
             .iter()
             .enumerate()
@@ -1051,7 +1066,7 @@ impl FunctionEmitter<'_> {
             .collect::<Vec<_>>()
             .join(", ");
         let method = format!(
-            "impl{generics} {}{generics} {{\n    /// The JavaScript type name of the value held.\n    pub(crate) const fn {UNION_ARM_NAME}(&self) -> &'static str {{ match self {{ {names} }} }}\n}}\n",
+            "impl{declared} {}{listed} {{\n    /// The JavaScript type name of the value held.\n    pub(crate) const fn {UNION_ARM_NAME}(&self) -> &'static str {{ match self {{ {names} }} }}\n}}\n",
             self.union_name(union)
         );
         minted.borrow_mut().insert(key, method);
@@ -3561,7 +3576,7 @@ pub(crate) fn emit_union_definitions(
         let declared_params = if params.is_empty() {
             Vec::new()
         } else {
-            emitter.union_listed_params(type_id)?
+            emitter.union_declared_params(type_id)?
         };
         let impl_generics = emitter.union_impl_generics(type_id)?;
         // `Default`'s body constructs the FIRST member's default, and a member

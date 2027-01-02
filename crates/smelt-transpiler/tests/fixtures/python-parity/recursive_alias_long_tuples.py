@@ -1,4 +1,4 @@
-# A chain of tuples 5,000 links long is built, walked and freed.
+# A chain of tuples 200,000 links long is built, walked and freed.
 type Link = tuple[int, Link] | None
 
 
@@ -17,8 +17,11 @@ def length(link: Link) -> int:
     return n
 
 
-print(length(chain(5_000)))
-long = chain(5_000)
+print(length(chain(200_000)))
+long = chain(200_000)
 print(long is not None and long[0], length(long))
 long = None
 print(length(long))
+
+kept = chain(200_000)
+print(length(kept), kept is not None and kept[0])
