@@ -5,3 +5,7 @@ false
 5 a 7 n
 true true 9
 {"a":7,"b":2,"c":7} a,b,c
+true true true true
+true true true true
+true true true true
+2 3 2 3 {"a":1,"b":8,"c":8} {"a":1,"b":8,"c":8}

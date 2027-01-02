@@ -28,3 +28,23 @@ console.log(gauge.low, gauge.high, LEVELS.join("/"));
 const UNITS = ["day", "week"] as const;
 const asked: string = ["put", "day"][stock.small - 2];
 for (const unit of UNITS) console.log(unit, (UNITS as readonly string[]).includes(asked));
+// A list that a cast lets another text into holds texts, also where the cast is to `any`.
+const GROWN = ["red", "blue"] as const;
+(GROWN as unknown as string[]).push("pink");
+for (const color of GROWN) console.log(color);
+console.log(GROWN.length, GROWN[1], (GROWN as readonly string[])[2], GROWN.join());
+const OPENED = ["up", "down"] as const;
+function extend(list: any): void { list.push("left"); }
+extend(OPENED);
+for (const way of OPENED) console.log(way);
+console.log(OPENED.length, OPENED[0], OPENED.join());
+// A list made of another one, and an empty one.
+const SIDES = ["north", "south"] as const;
+const MORE = [...SIDES, "east"] as const;
+const NONE = [] as const;
+const steps = { north: 1, south: 2, east: 3 };
+function all(): number { let sum = 0; for (const side of MORE) sum += steps[side]; return sum; }
+for (const side of SIDES) console.log(side, steps[side]);
+for (const side of MORE) console.log(side, steps[side]);
+for (const none of NONE) console.log(none);
+console.log(all(), MORE.length, NONE.length, JSON.stringify(NONE));
