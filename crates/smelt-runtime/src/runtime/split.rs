@@ -35,27 +35,30 @@ fn smelt_threads() -> Option<&'static ::rayon::ThreadPool> {
 //~ One piece, in a function of its own: written into `smelt_split` at each call, the sums of a
 //~ tight turn went through the stack.
 #[inline(never)]
-fn smelt_piece<W, P>(piece: &impl Fn(::std::ops::Range<usize>, W) -> P, turns: ::std::ops::Range<usize>, writes: W) -> P { piece(turns, writes) }
-//~ Runs `turns`, and gives what `piece` gives for each part of them, in order, and the turn
-//~ after them. They go to other threads once those that ran say that the rest takes 2 ms or
-//~ more. If it does not, the last part runs here if `to_end`, and else is left to the loop.
+fn smelt_piece<W, S, P>(piece: &impl Fn(::std::ops::Range<usize>, W, Option<S>) -> P, turns: ::std::ops::Range<usize>, writes: W, sums: Option<S>) -> P { piece(turns, writes, sums) }
+//~ Runs all `turns`. Those here go on from `sums`, one after the other as the loop does. Once
+//~ a part says that the rest takes 200 us or more, the rest goes to other threads, in pieces
+//~ that start from nothing. Gives the sums after the turns here, the turn after those, and what
+//~ the pieces give, in order.
 //~ `cold` keeps the registers for the loop after the step, which is all that a short list runs.
 #[cold]
 #[inline(never)]
-fn smelt_split<W: SmeltCut, P: Send>(turns: ::std::ops::Range<usize>, few: usize, to_end: bool, writes: W, piece: impl Fn(::std::ops::Range<usize>, W) -> P + Sync) -> (Vec<P>, usize) {
+fn smelt_split<W: SmeltCut, S: Copy + Send + Sync, Z: Send>(turns: ::std::ops::Range<usize>, few: usize, mut writes: W, mut sums: S, piece: impl Fn(::std::ops::Range<usize>, W, Option<S>) -> (S, Z) + Sync) -> (S, usize, Vec<(S, Z)>) {
     use ::rayon::iter::{IndexedParallelIterator, IntoParallelIterator, ParallelIterator};
-    let clock = ::std::time::Instant::now();
-    let (first, mut from, mut writes, mut size) = (turns.start, turns.start, writes, (few / 64).max(1));
-    let mut parts = Vec::new();
+    let (mut from, mut size) = (turns.start, (few / 64).max(1));
     while size < turns.end - from {
+        let clock = ::std::time::Instant::now();
         let (own, later) = writes.cut(size);
-        parts.push(smelt_piece(&piece, from..from + size, own));
+        sums = smelt_piece(&piece, from..from + size, own, Some(sums)).0;
         from += size;
         writes = later;
-        let (left, turn) = (turns.end - from, clock.elapsed().as_secs_f64() / (from - first) as f64);
-        if turn * left as f64 >= 0.002 && let Some(threads) = smelt_threads() {
+        //~ Under 1 us the clock says little.
+        let (left, time) = (turns.end - from, clock.elapsed().as_secs_f64());
+        let (is_timed, turn) = (time >= 0.000_001, time / size as f64);
+        if is_timed && turn * left as f64 >= 0.0002 && let Some(threads) = smelt_threads() {
             //~ Eight pieces for each thread, so that one that is late holds up little, but none under 50 us.
             size = (left / (threads.current_num_threads() * 8)).max((0.00005 / turn) as usize).max(1);
+            let next = from;
             let mut pieces = Vec::with_capacity(left / size + 1);
             while size < turns.end - from {
                 let (own, later) = writes.cut(size);
@@ -64,14 +67,11 @@ fn smelt_split<W: SmeltCut, P: Send>(turns: ::std::ops::Range<usize>, few: usize
                 writes = later;
             }
             pieces.push((from..turns.end, writes));
-            parts.extend(threads.install(|| pieces.into_par_iter().with_max_len(1).map(|(turns, writes)| smelt_piece(&piece, turns, writes)).collect::<Vec<P>>()));
-            return (parts, turns.end);
+            return (sums, next, threads.install(|| pieces.into_par_iter().with_max_len(1).map(|(turns, writes)| smelt_piece(&piece, turns, writes, None)).collect()));
         }
-        size = size.saturating_mul(64);
+        size = size.saturating_mul(if is_timed { 8 } else { 64 });
     }
-    if !to_end { return (parts, from); }
-    parts.push(smelt_piece(&piece, from..turns.end, writes));
-    (parts, turns.end)
+    (smelt_piece(&piece, from..turns.end, writes, Some(sums)).0, turns.end, Vec::new())
 }
 //~ The sum that the ordinary loop has after all pieces, each with the sum of its terms and
 //~ of their sizes. `None` where it could have rounded: below 2^53 a whole number is exact.
@@ -88,34 +88,32 @@ fn smelt_whole_sum(start: f64, parts: impl Iterator<Item = (f64, f64)>) -> Optio
 mod split_tests {
     use super::*;
 
-    /// Each part comes back in its place, and every turn runs once, also on other threads.
+    /// Every turn runs once, each on its own element, and what the pieces give is in order.
+    /// The sum here goes on from 100, and each piece starts from nothing.
     #[test]
     fn pieces_keep_the_order_and_write_their_own_elements() {
         for turns in [1_usize, 63, 64, 5_000] {
             let mut out = vec![0_usize; turns];
-            let (parts, next) = smelt_split(3..turns + 3, 64, true, ((), &mut out[..]), |turns, ((), out)| {
-                let mut seen = Vec::new();
+            let (sum, next, parts) = smelt_split(3..turns + 3, 64, ((), &mut out[..]), 100, |turns, ((), out), sum| {
+                let mut count = sum.unwrap_or(0);
+                let begin = turns.start;
                 for (turn, slot) in turns.zip(out) {
                     // Slow enough to be worth other threads.
                     ::std::thread::sleep(::std::time::Duration::from_micros(2));
                     *slot = turn;
-                    seen.push(turn);
+                    count += 1;
                 }
-                seen
+                (count, begin)
             });
-            let all: Vec<usize> = (3..turns + 3).collect();
-            assert_eq!((parts.concat(), next), (all.clone(), turns + 3), "{turns} turns in order");
-            assert_eq!(out, all, "each element by its own turn");
+            assert_eq!(out, (3..turns + 3).collect::<Vec<_>>(), "each element by its own turn");
+            assert_eq!(sum, 100 + next - 3, "the turns here");
+            let mut ahead = next;
+            for (count, begin) in &parts {
+                assert_eq!(*begin, ahead, "the pieces are in order");
+                ahead += count;
+            }
+            assert_eq!(ahead, turns + 3, "no turn is missing");
         }
-    }
-
-    /// What is not worth other threads is left to the loop, or runs here. So few turns are
-    /// not even timed.
-    #[test]
-    fn a_short_rest_is_left_to_the_loop() {
-        let split = |to_end| smelt_split(3..1_003, 64_000, to_end, (), |turns, ()| turns.len());
-        assert_eq!(split(false), (vec![], 3), "the loop runs them");
-        assert_eq!(split(true), (vec![1_000], 1_003), "they run here");
     }
 
     /// A float counts turns as an integer does, from a whole number on.

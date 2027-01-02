@@ -1,6 +1,6 @@
 //! What a piece of a loop is made of, for the back end to write it.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use smelt_hir::{BinOp, IntWidth, Type, UnaryOp};
 
@@ -25,6 +25,8 @@ pub struct Piece {
     pub reads: BTreeSet<LocalId>,
     /// What a turn has for itself.
     pub own: BTreeSet<LocalId>,
+    /// The float sums with one term, under a condition, and whether the term is taken away.
+    pub later: BTreeMap<LocalId, bool>,
     /// How long a turn takes at most, in nanoseconds: each operation at the dearest that
     /// was measured of its kind.
     pub nanoseconds: u32,
@@ -124,6 +126,15 @@ pub(super) fn of(
         .iter()
         .all(|local| is_list(*local) || ty(*local).is_some_and(is_number))
         && own.iter().all(|local| ty(*local).is_some_and(is_number));
+    let later = results.iter().filter_map(|sum| {
+        let step = region
+            .only_write(*sum)
+            .filter(|_| ty(*sum) == Some(&Type::Float))?;
+        let Rvalue::Binary { op, .. } = step.value()? else {
+            return None;
+        };
+        (step.block != then_block.index()).then_some((*sum, *op == BinOp::Sub))
+    });
     (fits && !is_captured).then(|| Piece {
         head: head.id,
         turn: *then_block,
@@ -132,6 +143,7 @@ pub(super) fn of(
         end: end.clone(),
         reads,
         own,
+        later: later.collect(),
         nanoseconds,
     })
 }
