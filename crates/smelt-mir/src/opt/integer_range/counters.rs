@@ -34,7 +34,7 @@ use smelt_hir::{BinOp, IntWidth, Type, TypeInterner};
 
 use super::arithmetic::Range;
 use super::{
-    Analysis, BodyMut, Definition, Hulls, Interval, MAX_LENGTH, Prepared, State, Value,
+    Analysis, BodyMut, Definition, Hulls, Interval, MAX_LENGTH, Prepared, State, Value, Values,
     defined_value, integral_constant,
 };
 use crate::flow_graph::{Dominators, FlowGraph};
@@ -132,8 +132,11 @@ impl Caps {
         let Some(values) = state else {
             return;
         };
-        for (counter, cap) in &self.counters {
-            restrict(analysis, values, *counter, cap.range);
+        for (position, value) in values.iter_mut() {
+            let counter = analysis.candidates.locals.get(position);
+            if let Some(cap) = counter.and_then(|local| self.counters.get(local)) {
+                *value = value.map(|held| within(held, cap.range));
+            }
         }
     }
 
@@ -143,7 +146,7 @@ impl Caps {
         &self,
         analysis: &Analysis<'_>,
         statement: &Statement,
-        values: &mut [Option<Value>],
+        values: &mut Values,
     ) {
         let Some((dest, value)) = assigned(statement) else {
             return;
@@ -166,24 +169,26 @@ impl Caps {
 }
 
 /// Notes in `values` that `local` is a whole number in `range`, if it has a value.
-fn restrict(analysis: &Analysis<'_>, values: &mut [Option<Value>], local: LocalId, range: Range) {
-    let slot = analysis
-        .candidates
-        .index
-        .get(&local)
-        .and_then(|position| values.get_mut(*position));
-    if let Some(Some(value)) = slot {
-        let known = if value.whole {
-            value.range
-        } else {
-            Interval { lo: None, hi: None }
-        };
-        *value = Value::number(known.at_least(Some(range.lo)).at_most(Some(range.hi)));
+fn restrict(analysis: &Analysis<'_>, values: &mut Values, local: LocalId, range: Range) {
+    if let Some(position) = analysis.candidates.index.get(&local)
+        && let Some(value) = values.get(*position)
+    {
+        values.set(*position, Some(within(value, range)));
     }
 }
 
-/// What the analysis finds before any counter is bounded.
-pub(super) struct Unbounded<'found> {
+/// `value`, known to be a whole number in `range` too.
+fn within(value: Value, range: Range) -> Value {
+    let known = if value.whole {
+        value.range
+    } else {
+        Interval { lo: None, hi: None }
+    };
+    Value::number(known.at_least(Some(range.lo)).at_most(Some(range.hi)))
+}
+
+/// What the analysis finds without a rule that goes further.
+pub(super) struct Found<'found> {
     /// The state on entry to each block.
     pub(super) states: &'found [State],
     /// Per local, the range of all its definitions.
@@ -205,7 +210,7 @@ pub(super) fn settle(
     types: &TypeInterner,
     prepared: &Prepared,
     analysis: &Analysis<'_>,
-    unbounded: &Unbounded<'_>,
+    unbounded: &Found<'_>,
 ) -> Option<Settled> {
     let mut waiting: Vec<LocalId> = prepared
         .candidates
@@ -364,7 +369,7 @@ struct Counted<'body> {
 
 impl Counted<'_> {
     /// What each candidate holds just before `site`; `None` when no run gets there.
-    fn values_before(&self, site: Definition) -> Option<Vec<Option<Value>>> {
+    fn values_before(&self, site: Definition) -> Option<Values> {
         let mut values = self.states.get(site.block)?.clone()?;
         let statements = &self.body.blocks.get(site.block)?.statements;
         for statement in statements.get(..site.statement)? {
@@ -377,7 +382,7 @@ impl Counted<'_> {
     }
 
     /// The range of `operand` among `values`.
-    fn range_of(&self, operand: &Operand, values: &[Option<Value>]) -> Option<Range> {
+    fn range_of(&self, operand: &Operand, values: &Values) -> Option<Range> {
         self.analysis.operand_value(operand, values)?.whole_range()
     }
 
@@ -553,13 +558,7 @@ impl Counted<'_> {
         let mut start_at = |range: Range| {
             starts = Some(starts.map_or(range, |found: Range| found.join(range)));
         };
-        if let Some(value) = self
-            .analysis
-            .initial_state()
-            .get(position)
-            .copied()
-            .flatten()
-        {
+        if let Some(value) = self.analysis.initial_value(position) {
             start_at(value.whole_range()?);
         }
         let mut set: Vec<Definition> = Vec::new();
