@@ -45,7 +45,7 @@ use smelt_mir::constant_tables::ConstantTables;
 use smelt_mir::stray_properties::{PropertyKey, StrayProperties, receiver_types};
 use smelt_mir::{KeptValues, Mir};
 
-use crate::added_properties::{self, Writers, Written};
+use crate::added_properties::{self, Written};
 use crate::emitter::call_attribution::{self, CallAttributions};
 use crate::emitter::erasure_view::{self, ErasureView, Lowered};
 use crate::emitter::plan::{ProvisionalPlan, RepresentationPlan, references};
