@@ -144,8 +144,8 @@ use oxc::span::{GetSpan, Span};
     reason = "the crate's context holds it, outside this private module"
 )]
 pub(crate) use self::exported::ExportedLiterals;
-pub(in crate::lowering) use self::exported::ProgramUses;
 use self::exported::ImportedUses;
+pub(in crate::lowering) use self::exported::ProgramUses;
 use crate::context::ModuleKey;
 
 /// Why a literal binding keeps its map lowering.

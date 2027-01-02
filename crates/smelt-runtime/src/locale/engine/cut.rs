@@ -16,6 +16,8 @@ pub struct KnownLocale {
     pub numbering: String,
     /// The letter of the hour the tag asks for.
     pub clock: Option<char>,
+    /// Whether the options name a clock.
+    pub own_clock: bool,
     /// The name `resolvedOptions()` gives it.
     pub name: String,
 }
@@ -45,6 +47,7 @@ pub fn known_locale(
             calendar: locale.calendar,
             numbering: locale.numbering.into_owned(),
             clock: locale.clock,
+            own_clock,
             name: locale.name.into_owned(),
         }
     })
@@ -104,7 +107,11 @@ impl KnownOptions {
         defaults: DateHalf,
     ) -> Option<Self> {
         values.sort_by(|(one, _), (other, _)| one.cmp(other));
-        let known = Self { values, required, defaults };
+        let known = Self {
+            values,
+            required,
+            defaults,
+        };
         let digits = known
             .values
             .iter()
@@ -183,11 +190,18 @@ impl KnownOptions {
 
     /// What the table has for these options in a locale and a calendar: the parts that
     /// `SmeltDateFormat::listed` and `SmeltDateForm::range_choice` read.
-    fn entry(&self, tag: &str, code: &str, patterns: &SmeltDatePatterns, clock: Option<char>, range: bool) -> String {
+    fn entry(
+        &self,
+        tag: &str,
+        code: &str,
+        patterns: &SmeltDatePatterns,
+        clock: Option<char>,
+        range: bool,
+    ) -> String {
         let options = self.engine();
-        let clock = options.clock(&SMELT_LOCALES, tag, clock);
+        let letter = options.clock(&SMELT_LOCALES, tag, clock);
         let (pattern, numerals) =
-            options.pattern(&SMELT_LOCALES, tag, code, patterns, clock);
+            options.pattern(&SMELT_LOCALES, tag, code, patterns, clock, letter);
         let mut parts = vec![
             pattern,
             numerals.to_owned(),
@@ -195,8 +209,7 @@ impl KnownOptions {
             options.time_style.unwrap_or_default().to_owned(),
         ];
         if range {
-            let choice =
-                smelt_date_range(&SMELT_LOCALES, tag, code, patterns.clone(), &parts[0]);
+            let choice = smelt_date_range(&SMELT_LOCALES, tag, code, patterns.clone(), &parts[0]);
             parts.extend([choice.between, choice.each]);
             parts.extend(choice.patterns);
             parts.extend(choice.within_day.into_iter().flatten());
@@ -301,6 +314,8 @@ pub struct Needs {
     pub numberings: Reach<String>,
     /// The options that the program writes out; the table lists them by their place here.
     pub formats: Vec<KnownOptions>,
+    /// The clocks that the tags ask for, by the letter of the hour.
+    pub clocks: Reach<char>,
     /// Whether the program reads the tag of a locale.
     pub reads_tags: bool,
     /// Whether the program has a format at all: one that only asks which locales there are has none.
@@ -333,40 +348,70 @@ pub fn date_table(needs: &Needs) -> String {
     let codes = needs.codes();
     let mut keys = BTreeSet::new();
     let mut root_keys = BTreeSet::new();
-    let numbering = |key: &str| key.split_once('.').is_some_and(|(name, _)| needs.numberings.has(&name.to_owned()));
+    let numbering = |key: &str| {
+        key.split_once('.')
+            .is_some_and(|(name, _)| needs.numberings.has(&name.to_owned()))
+    };
     let mut listed = Listed::default();
     if needs.reads_tags {
-        root_keys.extend(known_keys(|key| key.starts_with("type.ca.") || key.starts_with("type.nu.") || !needs.writes && key.starts_with("type.")));
+        root_keys.extend(known_keys(|key| {
+            key.starts_with("type.ca.")
+                || key.starts_with("type.nu.")
+                || !needs.writes && key.starts_with("type.")
+        }));
         if needs.writes {
             keys.extend(["calendar", "digits"].map(str::to_owned));
         }
     }
     if needs.writes {
         root_keys.extend(known_keys(|key| key.ends_with(".digits") && numbering(key)));
-        keys.extend(known_keys(|key| key.ends_with(".minus") && (numbering(key) || key == "latn.minus")));
+        keys.extend(known_keys(|key| {
+            key.ends_with(".minus") && (numbering(key) || key == "latn.minus")
+        }));
         listed.add(needs, &codes);
         keys.extend(listed.names.iter().cloned());
-        let fraction = needs.chooses || listed.values.values().any(|text| text.contains(DECIMAL_SIGN));
+        let fraction = needs.chooses
+            || listed
+                .values
+                .values()
+                .any(|text| text.contains(DECIMAL_SIGN));
         if fraction {
-            keys.extend(known_keys(|key| key.ends_with(".decimal") && (numbering(key) || key == "latn.decimal")));
+            keys.extend(known_keys(|key| {
+                key.ends_with(".decimal") && (numbering(key) || key == "latn.decimal")
+            }));
         }
     }
     if needs.chooses {
-        keys.extend(["clock", "week", "parts", "gr.at", "gr.glue"].map(str::to_owned));
-        keys.extend(known_keys(|key| key.starts_with("field.") || key.starts_with("gr.a") || key.starts_with("gr.B")));
+        keys.extend(["clock", "time.own", "week", "parts", "gr.at", "gr.glue"].map(str::to_owned));
         keys.extend(known_keys(|key| {
-            key.split_once('.').is_some_and(|(code, name)| codes.contains(&code) && (needs.ranges || name != "interval"))
+            key.starts_with("field.") || key.starts_with("gr.a") || key.starts_with("gr.B")
+        }));
+        keys.extend(known_keys(|key| {
+            key.split_once('.').is_some_and(|(code, name)| {
+                codes.contains(&code) && (needs.ranges || name != "interval")
+            })
         }));
     }
     if codes.contains(&"ja") {
         root_keys.insert("ja.starts".to_owned());
     }
-    cut(&SMELT_LOCALES, &needs.locales, keys, root_keys, &listed.values)
+    cut(
+        &SMELT_LOCALES,
+        &needs.locales,
+        keys,
+        root_keys,
+        &listed.values,
+    )
 }
 
 /// The keys of the table of dates that `wanted` says yes to.
 fn known_keys(wanted: impl Fn(&str) -> bool) -> impl Iterator<Item = String> {
-    let keys: Vec<_> = SMELT_LOCALES.keys.iter().filter(|key| wanted(key)).map(|key| (*key).to_owned()).collect();
+    let keys: Vec<_> = SMELT_LOCALES
+        .keys
+        .iter()
+        .filter(|key| wanted(key))
+        .map(|key| (*key).to_owned())
+        .collect();
     keys.into_iter()
 }
 
@@ -397,15 +442,25 @@ impl Listed {
 
     fn add_everywhere(&mut self, needs: &Needs, codes: &[&str]) {
         // A locale without an entry that counts here has the patterns of its parent.
-        let counts: Vec<bool> = SMELT_LOCALES.keys.iter().map(|key| {
-            let (code, _) = key.split_once('.').unwrap_or((key, ""));
-            matches!(code, "ge" | "gr" | "field" | "clock") || codes.contains(&code)
-        }).collect();
-        let mut tags: Vec<_> = SMELT_LOCALES.locales.iter().map(|(tag, _)| line_of_parents(tag)).collect();
+        let counts: Vec<bool> = SMELT_LOCALES
+            .keys
+            .iter()
+            .map(|key| {
+                let (code, _) = key.split_once('.').unwrap_or((key, ""));
+                matches!(code, "ge" | "gr" | "field" | "clock" | "time") || codes.contains(&code)
+            })
+            .collect();
+        let mut tags: Vec<_> = SMELT_LOCALES
+            .locales
+            .iter()
+            .map(|(tag, _)| line_of_parents(tag))
+            .collect();
         tags.sort_by_key(Vec::len);
         for line in tags {
             let tag = line.first().copied().unwrap_or_default();
-            let own = own_entries(&SMELT_LOCALES, tag).into_iter().any(|(key, _)| counts.get(key).copied().unwrap_or_default());
+            let own = own_entries(&SMELT_LOCALES, tag)
+                .into_iter()
+                .any(|(key, _)| counts.get(key).copied().unwrap_or_default());
             if own || tag == "root" || tag.ends_with("-JP") {
                 for code in codes {
                     self.add_calendar(&line, code, needs);
@@ -423,20 +478,28 @@ impl Listed {
         }
     }
 
-    fn add_clocks(&mut self, line: &[&str], at: usize, code: &str, format: &KnownOptions, patterns: &SmeltDatePatterns, needs: &Needs) {
-        let clocks: &[Option<char>] = if needs.reads_tags && !format.own_clock() {
-            &[None, Some('h'), Some('H'), Some('K'), Some('k')]
-        } else {
-            &[None]
-        };
-        for clock in clocks {
+    fn add_clocks(
+        &mut self,
+        line: &[&str],
+        at: usize,
+        code: &str,
+        format: &KnownOptions,
+        patterns: &SmeltDatePatterns,
+        needs: &Needs,
+    ) {
+        let clocks = ['h', 'H', 'K', 'k']
+            .into_iter()
+            .filter(|clock| needs.clocks.has(clock));
+        for clock in std::iter::once(None).chain(clocks.map(Some)) {
             let tag = line.first().copied().unwrap_or_default();
-            let wanted = format.entry(tag, code, patterns, *clock, needs.ranges);
+            let wanted = format.entry(tag, code, patterns, clock, needs.ranges);
             self.names.extend(pattern_names(&wanted, code));
-            let found = self.find(line, at, code, *clock);
-            if found.is_none_or(|found| with_clock(found, *clock) != wanted) {
+            let found = self.find(line, at, code, clock);
+            let written = clock.filter(|_| !format.own_clock());
+            if found.is_none_or(|found| with_clock(found, written) != wanted) {
                 let clock = clock.map_or_else(String::new, |clock| format!(".{clock}"));
-                self.values.insert((tag.to_owned(), format!("f{at}.{code}{clock}")), wanted);
+                self.values
+                    .insert((tag.to_owned(), format!("f{at}.{code}{clock}")), wanted);
             }
         }
     }
@@ -446,7 +509,8 @@ impl Listed {
         let get = |clock: &str| {
             [code, "ge", "gr"].iter().find_map(|code| {
                 let key = format!("f{at}.{code}{clock}");
-                line.iter().find_map(|tag| self.values.get(&((*tag).to_owned(), key.clone())))
+                line.iter()
+                    .find_map(|tag| self.values.get(&((*tag).to_owned(), key.clone())))
             })
         };
         clock
@@ -458,7 +522,9 @@ impl Listed {
 
 /// The parts of an entry with their patterns as the reader writes them for `clock`.
 fn with_clock(entry: &str, clock: Option<char>) -> String {
-    let Some(clock) = clock else { return entry.to_owned() };
+    let Some(clock) = clock else {
+        return entry.to_owned();
+    };
     let parts: Vec<_> = entry
         .split('|')
         .enumerate()
@@ -481,24 +547,46 @@ fn pattern_names(entry: &str, code: &str) -> BTreeSet<String> {
             continue;
         }
         for run in smelt_pattern_runs(pattern) {
-            let SmeltPatternRun::Field(letter, count) = run else { continue };
+            let SmeltPatternRun::Field(letter, count) = run else {
+                continue;
+            };
             let letters = |letter: char, count: usize| letter.to_string().repeat(count);
             let of = |code: &str, letters: &str| format!("{code}.{letters}");
             match letter {
-                'G' => names.extend([of(code, &if count < 4 { "G".to_owned() } else { letters('G', count) })]),
+                'G' => names.extend([of(
+                    code,
+                    &if count < 4 {
+                        "G".to_owned()
+                    } else {
+                        letters('G', count)
+                    },
+                )]),
                 'U' => names.extend([of(code, "U")]),
                 'M' | 'L' => {
-                    let own = if count < 3 { "M".to_owned() } else { letters(letter, count) };
+                    let own = if count < 3 {
+                        "M".to_owned()
+                    } else {
+                        letters(letter, count)
+                    };
                     names.extend([of(code, &own), of(code, &format!("leap{own}"))]);
                 }
                 'E' | 'e' => names.extend([of(code, &letters('E', count.max(3)))]),
                 'c' => names.extend([of(code, &letters('c', count.max(3)))]),
                 'Y' => names.extend(["week".to_owned()]),
                 'a' | 'B' => {
-                    let half = if count < 4 { "a".to_owned() } else { letters('a', count) };
+                    let half = if count < 4 {
+                        "a".to_owned()
+                    } else {
+                        letters('a', count)
+                    };
                     names.extend([of("gr", &half)]);
                     if letter == 'B' {
-                        names.extend([of("gr", &half.replace('a', "B")), "gr.B".to_owned(), "gr.BBBB".to_owned(), "parts".to_owned()]);
+                        names.extend([
+                            of("gr", &half.replace('a', "B")),
+                            "gr.B".to_owned(),
+                            "gr.BBBB".to_owned(),
+                            "parts".to_owned(),
+                        ]);
                     }
                 }
                 _ => {}
@@ -531,9 +619,20 @@ fn own_entries(table: &SmeltLocaleTable, tag: &str) -> Vec<(usize, Result<&'stat
     let mut next = 0;
     own.split(' ')
         .map(|entry| {
-            let (key, value) = entry.split_once(':').map_or((next, entry), |(key, value)| (smelt_base36(key), value));
+            let (key, value) = entry
+                .split_once(':')
+                .map_or((next, entry), |(key, value)| (smelt_base36(key), value));
             next = key + 1;
-            let value = value.strip_prefix('@').map_or_else(|| Ok(table.strings.get(smelt_base36(value)).copied().unwrap_or_default()), |alias| Err(smelt_base36(alias)));
+            let value = value.strip_prefix('@').map_or_else(
+                || {
+                    Ok(table
+                        .strings
+                        .get(smelt_base36(value))
+                        .copied()
+                        .unwrap_or_default())
+                },
+                |alias| Err(smelt_base36(alias)),
+            );
             (key, value)
         })
         .collect()
@@ -556,9 +655,17 @@ fn cut(
             keys.extend(root_keys);
             // A key that only sends to another one brings that one.
             loop {
-                let sent: Vec<String> = own_entries(table, "root").into_iter()
-                    .chain(table.locales.iter().flat_map(|(tag, _)| own_entries(table, tag)))
-                    .filter_map(|(key, value)| Some((table.keys.get(key)?, table.keys.get(value.err()?)?)))
+                let sent: Vec<String> = own_entries(table, "root")
+                    .into_iter()
+                    .chain(
+                        table
+                            .locales
+                            .iter()
+                            .flat_map(|(tag, _)| own_entries(table, tag)),
+                    )
+                    .filter_map(|(key, value)| {
+                        Some((table.keys.get(key)?, table.keys.get(value.err()?)?))
+                    })
                     .filter(|(key, to)| keys.contains(**key) && !keys.contains(**to))
                     .map(|(_, to)| (*to).to_owned())
                     .collect();
@@ -568,21 +675,39 @@ fn cut(
                 keys.extend(sent);
             }
             for (tag, line) in &table.locales {
-                let own = own_entries(table, tag).into_iter().filter_map(|(key, value)| {
-                    let key = table.keys.get(key).filter(|key| keys.contains(**key))?;
-                    Some(((*key).to_owned(), match value { Ok(text) => Ok(text.to_owned()), Err(to) => Err((*table.keys.get(to)?).to_owned()) }))
-                }).collect();
-                lines.insert((*tag).to_owned(), (line.split(' ').next().unwrap_or_default().to_owned(), own));
+                let own = own_entries(table, tag)
+                    .into_iter()
+                    .filter_map(|(key, value)| {
+                        let key = table.keys.get(key).filter(|key| keys.contains(**key))?;
+                        Some((
+                            (*key).to_owned(),
+                            match value {
+                                Ok(text) => Ok(text.to_owned()),
+                                Err(to) => Err((*table.keys.get(to)?).to_owned()),
+                            },
+                        ))
+                    })
+                    .collect();
+                lines.insert(
+                    (*tag).to_owned(),
+                    (line.split(' ').next().unwrap_or_default().to_owned(), own),
+                );
             }
         }
         Reach::Only(tags) => {
             // Each locale has all it needs in its own line.
             for tag in tags {
-                let own = keys.iter().filter_map(|key| Some((key.clone(), Ok(whole_text(table, tag, key)?)))).collect();
+                let own = keys
+                    .iter()
+                    .filter_map(|key| Some((key.clone(), Ok(whole_text(table, tag, key)?))))
+                    .collect();
                 lines.insert(tag.clone(), (String::new(), own));
             }
             let root = lines.entry("root".to_owned()).or_default();
-            root.1.extend(root_keys.into_iter().filter_map(|key| { let text = table.get("root", &key)?.to_owned(); Some((key, Ok(text))) }));
+            root.1.extend(root_keys.into_iter().filter_map(|key| {
+                let text = table.get("root", &key)?.to_owned();
+                Some((key, Ok(text)))
+            }));
         }
     }
     for ((tag, key), text) in more {
@@ -602,7 +727,13 @@ fn whole_text(table: &SmeltLocaleTable, tag: &str, key: &str) -> Option<String> 
         "available" | "interval" => found.join("|"),
         "date" | "time" | "at" | "glue" | "numerals" => first,
         // A list of names, of which each locale may have some.
-        _ => (0..first.split('|').count().max(found.iter().map(|list| list.split('|').count()).max().unwrap_or(0)))
+        _ => (0..first.split('|').count().max(
+            found
+                .iter()
+                .map(|list| list.split('|').count())
+                .max()
+                .unwrap_or(0),
+        ))
             .map(|at| table.item(tag, key, at))
             .collect::<Vec<_>>()
             .join("|"),
@@ -613,16 +744,30 @@ fn whole_text(table: &SmeltLocaleTable, tag: &str, key: &str) -> Option<String> 
 fn written(lines: &BTreeMap<String, (String, BTreeMap<String, Entry>)>) -> String {
     let entries = || lines.values().flat_map(|(_, own)| own);
     let keys: BTreeSet<&str> = entries().map(|(key, _)| key.as_str()).collect();
-    let strings: BTreeSet<&str> = entries().filter_map(|(_, value)| value.as_ref().ok().map(String::as_str)).collect();
+    let strings: BTreeSet<&str> = entries()
+        .filter_map(|(_, value)| value.as_ref().ok().map(String::as_str))
+        .collect();
     let numbers = |names: &BTreeSet<&str>| -> HashMap<String, usize> {
-        names.iter().enumerate().map(|(at, name)| ((*name).to_owned(), at)).collect()
+        names
+            .iter()
+            .enumerate()
+            .map(|(at, name)| ((*name).to_owned(), at))
+            .collect()
     };
     let (key_numbers, string_numbers) = (numbers(&keys), numbers(&strings));
-    let number = |numbers: &HashMap<String, usize>, name: &str| base36(numbers.get(name).copied().unwrap_or_default() as u64);
+    let number = |numbers: &HashMap<String, usize>, name: &str| {
+        base36(numbers.get(name).copied().unwrap_or_default() as u64)
+    };
     let mut text = String::from("strings\n");
-    for part in strings { text.push_str(part); text.push('\n'); }
+    for part in strings {
+        text.push_str(part);
+        text.push('\n');
+    }
     text.push_str("keys\n");
-    for key in keys { text.push_str(key); text.push('\n'); }
+    for key in keys {
+        text.push_str(key);
+        text.push('\n');
+    }
     text.push_str("locales\n");
     for (tag, (parent, own)) in lines {
         text.push_str(tag);
@@ -632,11 +777,17 @@ fn written(lines: &BTreeMap<String, (String, BTreeMap<String, Entry>)>) -> Strin
         for (key, value) in own {
             let at = key_numbers.get(key).copied().unwrap_or_default();
             text.push(' ');
-            if at != next { text.push_str(&base36(at as u64)); text.push(':'); }
+            if at != next {
+                text.push_str(&base36(at as u64));
+                text.push(':');
+            }
             next = at + 1;
             match value {
                 Ok(value) => text.push_str(&number(&string_numbers, value)),
-                Err(to) => { text.push('@'); text.push_str(&number(&key_numbers, to)); }
+                Err(to) => {
+                    text.push('@');
+                    text.push_str(&number(&key_numbers, to));
+                }
             }
         }
         text.push('\n');
@@ -648,39 +799,82 @@ fn written(lines: &BTreeMap<String, (String, BTreeMap<String, Entry>)>) -> Strin
 #[must_use]
 pub fn zone_table(needs: &Needs) -> String {
     let table = &*SMELT_ZONE_NAMES;
-    let has = |letter: char, width: usize| needs.zone_letters.iter().any(|(own, count)| *own == letter && (*count >= 4) == (width >= 4));
+    let has = |letter: char, width: usize| {
+        needs
+            .zone_letters
+            .iter()
+            .any(|(own, count)| *own == letter && (*count >= 4) == (width >= 4))
+    };
     let any = |letter: char| has(letter, 1) || has(letter, 4);
     // The kinds of names: short and long, of the standard time, of summer time and of the whole year.
     let mut kinds = Vec::new();
     for (width, prefix) in [(1, 's'), (4, 'l')] {
-        if has('z', width) || has('v', width) { kinds.push(format!("{prefix}s")); }
-        if has('z', width) { kinds.push(format!("{prefix}d")); }
-        if has('v', width) { kinds.push(format!("{prefix}g")); }
+        if has('z', width) || has('v', width) {
+            kinds.push(format!("{prefix}s"));
+        }
+        if has('z', width) {
+            kinds.push(format!("{prefix}d"));
+        }
+        if has('v', width) {
+            kinds.push(format!("{prefix}g"));
+        }
     }
     let root = |key: &str| table.get("root", key);
     // `None` is every zone: what the names of one in general time need of others is not followed.
     let zones: Option<BTreeSet<String>> = match &needs.zones {
-        Reach::Only(zones) if !any('v') => Some(zones.iter().map(|zone| root(&format!("alias.{zone}")).unwrap_or(zone).to_owned()).collect()),
+        Reach::Only(zones) if !any('v') => Some(
+            zones
+                .iter()
+                .map(|zone| root(&format!("alias.{zone}")).unwrap_or(zone).to_owned())
+                .collect(),
+        ),
         _ => None,
     };
-    let areas: Option<BTreeSet<&str>> = zones.as_ref().map(|zones| zones.iter().filter_map(|zone| root(&format!("time.{zone}"))).flat_map(|spans| spans.split('|')).filter_map(|span| span.split(' ').next()).collect());
+    let areas: Option<BTreeSet<&str>> = zones.as_ref().map(|zones| {
+        zones
+            .iter()
+            .filter_map(|zone| root(&format!("time.{zone}")))
+            .flat_map(|spans| spans.split('|'))
+            .filter_map(|span| span.split(' ').next())
+            .collect()
+    });
     let mut keys = BTreeSet::new();
     let mut root_keys = BTreeSet::new();
     for key in &table.keys {
         let (kind, of) = key.split_once('.').unwrap_or((key, ""));
         let own = match kind {
-            "alias" => needs.shows_zones || match &needs.zones { Reach::All => !needs.zone_letters.is_empty(), Reach::Only(zones) => zones.contains(of) },
+            "alias" => {
+                needs.shows_zones
+                    || match &needs.zones {
+                        Reach::All => !needs.zone_letters.is_empty(),
+                        Reach::Only(zones) => zones.contains(of),
+                    }
+            }
             _ if needs.zone_letters.is_empty() => false,
             "time" | "summer" => zones.as_ref().is_none_or(|zones| zones.contains(of)),
             "zones" | "country" | "city" | "name" | "partly" | "place" | "region" => any('v'),
             "gmt" | "gmtHour" => true,
-            _ => kinds.iter().any(|own| own == kind) && zones.as_ref().zip(areas.as_ref()).is_none_or(|(zones, areas)| zones.contains(of) || areas.contains(of)),
+            _ => {
+                kinds.iter().any(|own| own == kind)
+                    && zones
+                        .as_ref()
+                        .zip(areas.as_ref())
+                        .is_none_or(|(zones, areas)| zones.contains(of) || areas.contains(of))
+            }
         };
         if own {
-            if matches!(kind, "alias" | "time" | "summer" | "zones" | "country") { root_keys.insert((*key).to_owned()); } else { keys.insert((*key).to_owned()); }
+            if matches!(kind, "alias" | "time" | "summer" | "zones" | "country") {
+                root_keys.insert((*key).to_owned());
+            } else {
+                keys.insert((*key).to_owned());
+            }
         }
     }
-    let tags = if needs.zone_letters.is_empty() { &Reach::default() } else { &needs.locales };
+    let tags = if needs.zone_letters.is_empty() {
+        &Reach::default()
+    } else {
+        &needs.locales
+    };
     cut(table, tags, keys, root_keys, &BTreeMap::new())
 }
 
@@ -698,15 +892,22 @@ impl SmeltZone {
         let mut before = 0;
         for change in &self.changes {
             let kind = (change.offset, change.summer);
-            let at = kinds.iter().position(|known| *known == kind).unwrap_or_else(|| {
-                kinds.push(kind);
-                kinds.len() - 1
-            });
+            let at = kinds
+                .iter()
+                .position(|known| *known == kind)
+                .unwrap_or_else(|| {
+                    kinds.push(kind);
+                    kinds.len() - 1
+                });
             if change.from == i64::MIN {
                 continue;
             }
             let seconds = change.from.div_euclid(1_000);
-            changes.push(format!("{}{}", base36(at as u64), signed_base36(seconds - before)));
+            changes.push(format!(
+                "{}{}",
+                base36(at as u64),
+                signed_base36(seconds - before)
+            ));
             before = seconds;
         }
         let kinds: Vec<_> = kinds
@@ -718,7 +919,11 @@ impl SmeltZone {
 }
 
 fn signed_base36(number: i64) -> String {
-    format!("{}{}", if number < 0 { "-" } else { "" }, base36(number.unsigned_abs()))
+    format!(
+        "{}{}",
+        if number < 0 { "-" } else { "" },
+        base36(number.unsigned_abs())
+    )
 }
 
 /// `number` in base 36.

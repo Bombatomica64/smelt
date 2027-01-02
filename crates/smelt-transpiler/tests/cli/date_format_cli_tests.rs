@@ -32,13 +32,20 @@ fn chooses(options: &str, main: &str) -> TestResult<bool> {
 /// settles their pattern, as long as no module can change the object.
 #[test]
 fn constant_date_options_are_settled_unless_something_changes_them() -> TestResult {
-    let options = "export const DAY: Intl.DateTimeFormatOptions = { day: 'numeric', month: 'long' };\n";
+    let options =
+        "export const DAY: Intl.DateTimeFormatOptions = { day: 'numeric', month: 'long' };\n";
     let read = "import { DAY } from './options';\nconst FULL = { ...DAY, year: 'numeric' } as const;\nconsole.log(new Date(0).toLocaleDateString('it-IT', DAY), new Date(0).toLocaleDateString('it-IT', { ...DAY, weekday: 'long' }), FULL.year);\n";
     ensure(!chooses(options, read)?, "a constant is not settled")?;
 
     let changed = "import { DAY } from './options';\nDAY.month = 'short';\nconsole.log(new Date(0).toLocaleDateString('it-IT', DAY));\n";
-    ensure(chooses(options, changed)?, "a write in an importer is not seen")?;
+    ensure(
+        chooses(options, changed)?,
+        "a write in an importer is not seen",
+    )?;
 
     let handed_on = "import { DAY } from './options';\nfunction change(o: Intl.DateTimeFormatOptions): void { o.month = 'short'; }\nchange(DAY);\nconsole.log(new Date(0).toLocaleDateString('it-IT', DAY));\n";
-    ensure(chooses(options, handed_on)?, "a callee that gets the object is not seen")
+    ensure(
+        chooses(options, handed_on)?,
+        "a callee that gets the object is not seen",
+    )
 }

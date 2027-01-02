@@ -60,9 +60,9 @@ console.log(new Date(0).toLocaleDateString("it-IT", { day: "numeric", month: "lo
     );
     assert!(source.contains("gennaio"), "no Italian month");
     for absent in [
-        "January",       // another locale
-        "gen|feb",       // the short months, which the pattern does not show
-        "luned\u{ec}",   // the weekdays
+        "January",     // another locale
+        "gen|feb",     // the short months, which the pattern does not show
+        "luned\u{ec}", // the weekdays
         "SmeltDateOptions",
         "SmeltDatePatterns",
         "SmeltZone",

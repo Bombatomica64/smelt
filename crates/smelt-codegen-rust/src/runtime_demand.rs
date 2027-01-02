@@ -1093,6 +1093,7 @@ const REQUIRES: &[(Need, &[Need])] = &[
             Need::DateLocalTime,
             Need::ObjectIds,
             Need::HostOrigins,
+            Need::ListedHost,
             Need::PanicRaise,
         ],
     ),

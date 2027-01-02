@@ -3835,6 +3835,7 @@ njǎmùha
 nkap
 nkoo
 nnawɔtwe mu da
+no
 none
 nts|kpa|ghɔ|tɔm|ume|ghɨ|dzk
 ntɔ́ngɔ́|mpókwa
@@ -7638,6 +7639,7 @@ thai.decimal
 thai.digits
 tibt.decimal
 tibt.digits
+time.own
 tirh.digits
 tnsa.digits
 tols.digits
@@ -7680,974 +7682,974 @@ wara.digits
 wcho.digits
 week
 locales
-af root 5t:283 3cj 2d6 3bo 2ul 2s8 2qq 34z 3d5 285 2ng 3an 6n:3hr bn 6s:ip 3iv 11a 3lg 15k 71:2tf 73:2v9 1uc 1uf 77:3bv 3cm 7c:1bj 18y 19g 7g:3ck 7i:3cw 7k:3hr bm 7o:1w1 ir 3iv br 3lg 15k e1:2 f4:24 id:8
-af-NA af 2s:2ku 7p:ir 3iv 7s:3lg 2l3 id:x
+af root 5t:283 3ck 2d6 3bp 2ul 2s8 2qq 350 3d6 285 2ng 3ao 6n:3hs bn 6s:ip 3iw 11a 3lh 15k 71:2tf 73:2v9 1uc 1uf 77:3bw 3cn 7c:1bj 18y 19g 7g:3cl 7i:3cx 7k:3hs bm 7o:1w1 ir 3iw br 3lh 15k e1:2 f4:24 ie:8
+af-NA af 2s:2ku 7p:ir 3iw 7s:3lh 2l3 ie:x
 af-ZA af
-agq root 5t:3bm 3nn 2r9 3ar 2sw 2xc 60:385 2dm 3af 2r8 2c8 6o:va 6s:hl 3iv 6v:3lg 15k 74:2yi 3ae 77:1sn 1wq 7c:2yp 2z0 2xd 7g:22v 7l:vb 7o:2yo i3 3iv 7s:3lg 15k e1:2
+agq root 5t:3bn 3no 2r9 3as 2sw 2xc 60:386 2dm 3ag 2r8 2c8 6o:va 6s:hl 3iw 6v:3lh 15k 74:2yj 3af 77:1sn 1wq 7c:2yq 2z1 2xd 7g:22v 7l:vb 7o:2yp i3 3iw 7s:3lh 15k e1:2
 agq-CM agq
-ak root 2s:2ku 5t:dp 24h 261 2c7 361 c7 2r6 1ub 1p1 2yg 3v 262 6o:1gv 6s:j6 3iv 3e9 3lg 2l3 74:1dp 1vb 77:3e 4w 7c:3q2 7e:3q1 3q0 3l 3l 24g 7k:3i6 1gx 1dp 1vb 1dv go 3kh 12b 3lg 2l3
+ak root 2s:2ku 5t:dp 24h 261 2c7 362 c7 2r6 1ub 1p1 2yg 3v 262 6o:1gv 6s:j6 3iw 3ea 3lh 2l3 74:1dp 1vb 77:3e 4w 7c:3q3 7e:3q2 3q1 3l 3l 24g 7k:3i7 1gx 1dp 1vb 1dv go 3ki 12b 3lh 2l3
 ak-GH ak
-am root 1k:137 1q:151 2s:2ku 5e:52o 5k:136 5q:151 5t:532 53u 53i 52z 53l 53c 52s 52y 530 535 53h 53k 6o:s8 6s:pb 3iv 2gv 3lg 2l2 71:53b 73:53a 538 539 77:53e 53g 7c:53n 53o 53p 7g:53v 7i:53q 7l:6y 7o:537 hz 3iv 2f0 3lg 2l2 b4:52r f4:2g id:8
+am root 1k:137 1q:151 2s:2ku 5e:52p 5k:136 5q:151 5t:533 53v 53j 530 53m 53d 52t 52z 531 536 53i 53l 6o:s8 6s:pb 3iw 2gv 3lh 2l2 71:53c 73:53b 539 53a 77:53f 53h 7c:53o 53p 53q 7g:53w 7i:53r 7l:6y 7o:538 hz 3iw 2f0 3lh 2l2 b4:52s f4:2g ie:8
 am-ET am
-ar root 18:476 2s:2ku 31:4cs 33:47z 4f:2rg 5e:4bf 5t:4cl 49z 47d 47a 479 47c 49b 478 475 47e 47b 477 6n:3j8 ty 6s:ox 3kn 2fz 3lg 2l2 71:3m4 3m6 3m5 75:474 77:4ag 4ao 7c:4cf 7e:4cj 7g:4a0 7k:3j9 tx 7o:48w oy 3ko 2fx 3lg 2l2 84:49y 8b:47t ax:4bz b2:4cr 4b7 4b7 ba:122 be:ow 3kn bh:3lg 2l2 cy:481 e3:56i f4:2t f8:4c4 ff:4a9 fx:3mg
+ar root 18:477 2s:2ku 31:4ct 33:480 4f:2rg 5e:4bg 5t:4cm 4a0 47e 47b 47a 47d 49c 479 476 47f 47c 478 6n:3j9 ty 6s:ox 3ko 2fz 3lh 2l2 71:3m5 3m7 3m6 75:475 77:4ah 4ap 7c:4cg 7e:4ck 7g:4a1 7k:3ja tx 7o:48x oy 3kp 2fx 3lh 2l2 84:49z 8b:47u ax:4c0 b2:4cs 4b8 4b8 ba:122 be:ow 3ko bh:3lh 2l2 cy:482 e3:56j f4:2t f8:4c5 ff:4aa fx:3mh
 ar-001 ar
 ar-AE ar 4f:2rg
-ar-BH ar 4f:24o id:1h
-ar-DJ ar 4f:24o id:1h
-ar-DZ ar 4f:2rg 7c:48a 7e:48d e1:2 id:1h
-ar-EG ar 4f:24o id:1h
+ar-BH ar 4f:24o ie:1h
+ar-DJ ar 4f:24o ie:1h
+ar-DZ ar 4f:2rg 7c:48b 7e:48e e1:2 ie:1h
+ar-EG ar 4f:24o ie:1h
 ar-EH ar 4f:2rg
 ar-ER ar 4f:24o
-ar-IL ar 2s:14h 4f:24o 7p:oy 3ko 7s:3lg 157 id:8
-ar-IQ ar 4f:24o 7a:4aw 7c:4av 4ax 4aw id:1h
-ar-JO ar 4f:24o 7c:4av 7e:4aw id:1h
-ar-KM ar 2s:14h 4f:24o 7p:oy 3ko 7s:3lg 15k
-ar-KW ar 4f:24o id:1h
-ar-LB ar 4f:24o 7c:4av 7e:4aw e1:2
-ar-LY ar 4f:2rg 71:3m3 e1:2 id:1h
-ar-MA ar 2s:14h 4f:2rg 7c:4ce 7e:4ci 7p:oy 3ko 7s:3lg 15k e1:2
-ar-MR ar 4f:24o 7c:4cg 7e:4ck e1:2
-ar-OM ar 4f:24o id:1h
-ar-PS ar 4f:24o 7c:4av 7e:4aw
-ar-QA ar 4f:24o id:1h
-ar-SA ar 4f:24o 71:3m3 id:8
-ar-SD ar 4f:24o id:1h
+ar-IL ar 2s:14h 4f:24o 7p:oy 3kp 7s:3lh 157 ie:8
+ar-IQ ar 4f:24o 7a:4ax 7c:4aw 4ay 4ax ie:1h
+ar-JO ar 4f:24o 7c:4aw 7e:4ax ie:1h
+ar-KM ar 2s:14h 4f:24o 7p:oy 3kp 7s:3lh 15k
+ar-KW ar 4f:24o ie:1h
+ar-LB ar 4f:24o 7c:4aw 7e:4ax e1:2
+ar-LY ar 4f:2rg 71:3m4 e1:2 ie:1h
+ar-MA ar 2s:14h 4f:2rg 7c:4cf 7e:4cj 7p:oy 3kp 7s:3lh 15k e1:2
+ar-MR ar 4f:24o 7c:4ch 7e:4cl e1:2
+ar-OM ar 4f:24o ie:1h
+ar-PS ar 4f:24o 7c:4aw 7e:4ax
+ar-QA ar 4f:24o ie:1h
+ar-SA ar 4f:24o 71:3m4 ie:8
+ar-SD ar 4f:24o ie:1h
 ar-SO ar 4f:24o
 ar-SS ar 4f:24o
-ar-SY ar 4f:24o 7c:4av 7e:4aw id:1h
+ar-SY ar 4f:24o 7c:4aw 7e:4ax ie:1h
 ar-TD ar 4f:24o
-ar-TN ar 4f:2rg 7c:48a 7e:48d e1:2
-ar-YE ar 4f:24o id:8
-ars ar-SA f4:2yh
-as root 2s:2ku 4f:260 5t:4nx 4o6 4oj 4n2 4oh 4of 4ns 4n9 4oo 4oq 4ob 4os 6n:3ip 7v 6s:yf 3iq 2fi 3lg 22e 74:4ny 4nz 77:4n0 4n1 7c:4na 4nm 4np 7g:4o7 7k:3h3 7e 7o:4nw mu 3iv 2fk 3lg 22e 9k:4on 9r:4n8 id:8
+ar-TN ar 4f:2rg 7c:48b 7e:48e e1:2
+ar-YE ar 4f:24o ie:8
+ars ar-SA f4:2yi h9:2yh
+as root 2s:2ku 4f:260 5t:4ny 4o7 4ok 4n3 4oi 4og 4nt 4na 4op 4or 4oc 4ot 6n:3iq 7v 6s:yf 3ir 2fi 3lh 22e 74:4nz 4o0 77:4n1 4n2 7c:4nb 4nn 4nq 7g:4o8 7k:3h4 7e 7o:4nx mu 3iw 2fk 3lh 22e 9k:4oo 9r:4n9 ie:8
 as-IN as
-asa root 5t:1xv 1jj vs 1xs dv 1n6 60:1xu 1of 1xw 1n0 1je 6o:1gu 6s:lh 3iv 6v:3lg 15k 74:1b5 1b9 77:1cl 1cu 7c:1bj 19y 19h 7g:2mi 7l:1gy 7o:1bw m2 3iv 7s:3lg 15k
+asa root 5t:1xv 1jj vs 1xs dv 1n6 60:1xu 1of 1xw 1n0 1je 6o:1gu 6s:lh 3iw 6v:3lh 15k 74:1b5 1b9 77:1cl 1cu 7c:1bj 19y 19h 7g:2mi 7l:1gy 7o:1bw m2 3iw 7s:3lh 15k
 asa-TZ asa
-ast root t:56m 17:fs 2d9 1k:3f2 1o:nw 3kh 14x 3lg 15k 20:1k4 23:2sy 2k:3gb 3gm 3gc 5b:1k6 5d:2t7 28t 5q:3el 5t:2c0 30o 2d6 2lx 2uh 2sx 3a8 34r 35d 2c2 25l 2di 6n:3gt rk 6s:nw 3kg 1g5 3lg 15k 74:2at 2ar 77:2cd 2cs 7a:20v 3df 20y 3dg 28u 7h:28s 25j 7k:3gt rl 7o:f4 kw 3kg 14v 3lg 15k 89:s 8c:r 9o:co 9q:co 28n b1:1m5 b4:28o cy:1xf 1xb 1xg db:3f3 dh:3el e1:2 fr:3el fx:36 24c gg:3eb id:y
+ast root t:56n 17:fs 2d9 1k:3f3 1o:nw 3ki 14x 3lh 15k 20:1k4 23:2sy 2k:3gc 3gn 3gd 5b:1k6 5d:2t7 28t 5q:3em 5t:2c0 30p 2d6 2lx 2uh 2sx 3a9 34s 35e 2c2 25l 2di 6n:3gu rk 6s:nw 3kh 1g5 3lh 15k 74:2at 2ar 77:2cd 2cs 7a:20v 3dg 20y 3dh 28u 7h:28s 25j 7k:3gu rl 7o:f4 kw 3kh 14v 3lh 15k 89:s 8c:r 9o:co 9q:co 28n b1:1m5 b4:28o cy:1xf 1xb 1xg db:3f4 dh:3em e1:2 fr:3em fx:36 24c gg:3ec ie:y
 ast-ES ast
-az root t:3 2 w:3 5t:14e 3i 5w:1st fj 5g 1sb 1tg 16u 16v 3p6 1su 6n:3kk w3 6s:yb 3iv 95 3lg 15k 71:2k5 73:2k4 61 25u 77:2cg 2dc 7d:3es 3ep 7i:25j 7k:3kk 7n 60 7o:1i 27q 3iv 9k 3lg 15k b3:1o2 1o3 ba:11k e1:2 f4:2x ff:2jq
+az root t:3 2 w:3 5t:14e 3i 5w:1st fj 5g 1sb 1tg 16u 16v 3p7 1su 6n:3kl w3 6s:yb 3iw 95 3lh 15k 71:2k5 73:2k4 61 25u 77:2cg 2dc 7d:3et 3eq 7i:25j 7k:3kl 7n 60 7o:1i 27q 3iw 9k 3lh 15k b3:1o2 1o3 ba:11k e1:2 f4:2x ff:2jq
 az-AZ az-Latn-AZ
-az-Cyrl root 6o:12v 6s:yb 3iv 1ih 3lg 15k 71:43z 73:43y 3rt 3vc 77:3ws 3wv 7b:3rn 7d:43m 43n 7g:3rp 7i:3uu 7l:v2 7o:1i 27q 3iv 1ig 3lg 15k e1:2 f4:2x
+az-Cyrl root 6o:12v 6s:yb 3iw 1ih 3lh 15k 71:440 73:43z 3ru 3vd 77:3wt 3ww 7b:3ro 7d:43n 43o 7g:3rq 7i:3uv 7l:v2 7o:1i 27q 3iw 1ig 3lh 15k e1:2 f4:2x
 az-Cyrl-AZ az-Cyrl
 az-Latn az
 az-Latn-AZ az-Latn
-ba root 5t:3xl 3i 42w 40z 3xz 3uv 3xb 40k 3v1 3v2 3x4 410 6o:q7 6s:l5 3iv 2f6 3lg 15k 74:3x6 3x7 3s7 3vb 3vf 3vb 43s 43t 43r 43s 43t 43r 7k:3kh g9 3x6 3x7 3s7 27s 3kh 2f5 3lg 15k ay:447 b0:3ye 3yf b3:3ye 3yf id:y
+ba root 5t:3xm 3i 42x 410 3y0 3uw 3xc 40l 3v2 3v3 3x5 411 6o:q7 6s:l5 3iw 2f6 3lh 15k 74:3x7 3x8 3s8 3vc 3vg 3vc 43t 43u 43s 43t 43u 43s 7k:3ki g9 3x7 3x8 3s8 27s 3ki 2f5 3lh 15k ay:448 b0:3yf 3yg b3:3yf 3yg ie:y
 ba-RU ba
-bas root 5t:2r7 2yd 2qz 3pe 3pc 36n 60:2m7 37w 2m6 3ph 2qa 6o:sm 6s:hl 3iv 6v:3lg 15k 74:2z1 3pd 77:25q 265 7c:2qy 2r1 1ea 7g:18l 16x 7l:sn 7o:2yq i3 3iv 7s:3lg 15k e1:2
+bas root 5t:2r7 2yd 2qz 3pf 3pd 36o 60:2m7 37x 2m6 3pi 2qa 6o:sm 6s:hl 3iw 6v:3lh 15k 74:2z2 3pe 77:25q 265 7c:2qy 2r1 1ea 7g:18l 16x 7l:sn 7o:2yr i3 3iw 7s:3lh 15k e1:2
 bas-CM bas
-be root 17:3v9 1k:za 1o:l9 3kh 1r:3lg 15l 20:o 22:o 5t:3we 5v:42w 3vu 422 3xv 3xb 40l 41h 3wf 3vw 42h 6n:3ig tk 6s:li 3kh 2f9 3lg 15l 74:3yk 3z1 77:3w0 3w1 7a:40q 40s 40b 40r 40t 7i:23u 7k:3ig w0 7o:3yh me 3kh 2fb 3lg 15l e1:2
+be root 17:3va 1k:za 1o:l9 3ki 1r:3lh 15l 20:o 22:o 5t:3wf 5v:42x 3vv 423 3xw 3xc 40m 41i 3wg 3vx 42i 6n:3ih tk 6s:li 3ki 2f9 3lh 15l 74:3yl 3z2 77:3w1 3w2 7a:40r 40t 40c 40s 40u 7i:23u 7k:3ih w0 7o:3yi me 3ki 2fb 3lh 15l e1:2
 be-BY be
-bem root 2s:2ku 5t:1z6 47 17n 17o 1ke 1zj 60:1tv 1ze 63:1zi 6o:1gu 6s:lh 3iv 6v:3lg 2l3 75:1qo 77:63 6h 7c:1br 1a1 19j 7g:3b8 7l:1gy 7p:m2 3iv 7s:3lg 2l3
+bem root 2s:2ku 5t:1z6 47 17n 17o 1ke 1zj 60:1tv 1ze 63:1zi 6o:1gu 6s:lh 3iw 6v:3lh 2l3 75:1qo 77:63 6h 7c:1br 1a1 19j 7g:3b9 7l:1gy 7p:m2 3iw 7s:3lh 2l3
 bem-ZM bem
-bez root 5t:1u5 1f7 4j 1sq dv 1n5 60:1tz 1kw 1u6 1mx 4k 6o:1gu 6s:lh 3iv 6v:3lg 15k 74:1ml 30b 77:1cl 1ct 7c:16o 16k 30c 7g:30e 7l:1gy 7o:1nf m2 3iv 7s:3lg 15k
+bez root 5t:1u5 1f7 4j 1sq dv 1n5 60:1tz 1kw 1u6 1mx 4k 6o:1gu 6s:lh 3iw 6v:3lh 15k 74:1ml 30c 77:1cl 1ct 7c:16o 16k 30d 7g:30f 7l:1gy 7o:1nf m2 3iw 7s:3lh 15k
 bez-TZ bez
-bg root 5t:3w8 3zo 3wu 42g 3y0 3xq 41d 40l 40j 3wa 3vx 42i 6n:3ic 8q 6s:mc 3kh 2fa 3lg 153 71:3zd 74:3yl 3yr 77:3zn 3zt 7c:430 43e 43f 7g:23u 3zp 7k:3ic 8p 7o:3yi mg 3kh 2fh 3lg 153 8b:416 9r:42e b4:3y7 e1:2 f4:1v id:y
+bg root 5t:3w9 3zp 3wv 42h 3y1 3xr 41e 40m 40k 3wb 3vy 42j 6n:3id 8q 6s:mc 3ki 2fa 3lh 153 71:3ze 74:3ym 3ys 77:3zo 3zu 7c:431 43f 43g 7g:23u 3zq 7k:3id 8p 7o:3yj mg 3ki 2fh 3lh 153 8b:417 9r:42f b4:3y8 e1:2 f4:1v ie:y
 bg-BG bg
-bgc root 2s:2ku 4f:296 75:4gm 7e:4hq 7h:4ij 7p:3do 3iv 7s:3lg 2l2 id:8
+bgc root 2s:2ku 4f:296 75:4gn 7e:4hr 7h:4ik 7p:3dp 3iw 7s:3lh 2l2 ie:8
 bgc-IN bgc
-bho root 2s:2ku 4f:296 75:4kz 7e:4hp 7h:4jw 7p:3do 3iv 2ev 3lg 2l2 id:8
+bho root 2s:2ku 4f:296 75:4l0 7e:4hq 7h:4jx 7p:3dp 3iw 2ev 3lh 2l2 ie:8
 bho-IN bho
-blo root 5t:3qp 3qq 33l 2jv 2kt 25n 3qn 2ks 26m 26n 2ju 2jw 6o:q0 6s:ja 3kh 2hb 3lg 15k 71:3lb 73:3la 23o 23n 77:2x4 2x3 7d:2pv 3qm 7g:l 3qo 7l:r0 7o:2rp jp 3kh 2hc 3lg 15k e1:2 f4:1z
+blo root 5t:3qq 3qr 33m 2jv 2kt 25n 3qo 2ks 26m 26n 2ju 2jw 6o:q0 6s:ja 3ki 2hb 3lh 15k 71:3lc 73:3lb 23o 23n 77:2x4 2x3 7d:2pv 3qn 7g:l 3qp 7l:r0 7o:2rp jp 3ki 2hc 3lh 15k e1:2 f4:1z
 blo-BJ blo
-bm root 5t:2b2 37u 39f 2rz 2u1 2pn 60:350 2c6 63:33u 35s 6o:1fl 6s:hl 3iv 6v:3lg 15k 74:2pt 2pr 77:18n 2p6 7c:228 3fp 3fo 7l:1fo 7o:1e0 i3 3iv 7s:3lg 15k
+bm root 5t:2b2 37v 39g 2rz 2u1 2pn 60:351 2c6 63:33v 35t 6o:1fl 6s:hl 3iw 6v:3lh 15k 74:2pt 2pr 77:18n 2p6 7c:228 3fq 3fp 7l:1fo 7o:1e0 i3 3iw 7s:3lh 15k
 bm-ML bm
-bn root 2s:2ku 31:4oy 33:4nr 4f:260 5c:4oy 5e:4oe 5t:4nx 3i 4oj 4n2 4oh 4od 4nu 4ov 4oo 4op 4oa 4or 6n:3jo ft 6s:mo 3iv 2fw 3lg 2l2 71:3m7 3m9 74:4ol 4om 77:4mz 3mm 7a:4nj 4nn 4nd 4nh 4nn 7k:3jp fu 7o:4ok mt 3iv 2fv 3lg 2l2 89:4oz 8b:4nt 9k:4ot 9n:4n7 4n7 4ox 4n7 4n7 ax:4oj b0:4oi 4oi 4ox 4oi 4oi ba:11u f4:21 fd:4ox 4o9 4o8 fx:4mu id:8
+bn root 2s:2ku 31:4oz 33:4ns 4f:260 5c:4oz 5e:4of 5t:4ny 3i 4ok 4n3 4oi 4oe 4nv 4ow 4op 4oq 4ob 4os 6n:3jp ft 6s:mo 3iw 2fw 3lh 2l2 71:3m8 3ma 74:4om 4on 77:4n0 3mn 7a:4nk 4no 4ne 4ni 4no 7k:3jq fu 7o:4ol mt 3iw 2fv 3lh 2l2 89:4p0 8b:4nu 9k:4ou 9n:4n8 4n8 4oy 4n8 4n8 ax:4ok b0:4oj 4oj 4oy 4oj 4oj ba:11u f4:21 fd:4oy 4oa 4o9 fx:4mv ie:8
 bn-BD bn
-bn-IN bn 72:3m8 77:4my 3ml 7a:4nk 7c:4ne 4ni
-bo root 5t:4zh 5w:4zd 501 4zs 60:4zy 63:4zx 4zk 6o:3ee 6s:yi 3iv 6v:3lg 15k 74:4zg 4za 77:506 7b:4zu 7d:4zq 4zt 7g:504 7l:12w 7o:4zf 3dq 3iv 7s:3lg 15k
+bn-IN bn 72:3m9 77:4mz 3mm 7a:4nl 7c:4nf 4nj
+bo root 5t:4zi 5w:4ze 502 4zt 60:4zz 63:4zy 4zl 6o:3ef 6s:yi 3iw 6v:3lh 15k 74:4zh 4zb 77:507 7b:4zv 7d:4zr 4zu 7g:505 7l:12w 7o:4zg 3dr 3iw 7s:3lh 15k
 bo-CN bo
-bo-IN bo 2s:2ku 7p:3dq 3iv 7s:3lg 2l2 id:8
-br root 17:31 23s 39 1q:a4 22:2uz 2pw 29:3h7 rr 2e:h4 3kg 2kz 2o:3lg 15k 3l:2pw 3o:2pw 3w:13d 42:1hw 5t:28z 3h 23r 2dl 2w6 2uy 3ab 2co 367 290 268 38c 6n:3h7 re 6s:he 3kg 10m 3lg 15k 74:1v4 1v5 77:22i 22j 7c:6 z0 z1 7g:34 7i:23t 7k:3h8 rd 7o:1vg hz 3kg 10p 3lg 15k 8h:1gp 8n:1hr e1:2 fx:22k 22l id:y
+bo-IN bo 2s:2ku 7p:3dr 3iw 7s:3lh 2l2 ie:8
+br root 17:31 23s 39 1q:a4 22:2uz 2pw 29:3h8 rr 2e:h4 3kh 2kz 2o:3lh 15k 3l:2pw 3o:2pw 3w:13d 42:1hw 5t:28z 3h 23r 2dl 2w6 2uy 3ac 2co 368 290 268 38d 6n:3h8 re 6s:he 3kh 10m 3lh 15k 74:1v4 1v5 77:22i 22j 7c:6 z0 z1 7g:34 7i:23t 7k:3h9 rd 7o:1vg hz 3kh 10p 3lh 15k 8h:1gp 8n:1hr e1:2 fx:22k 22l ie:y
 br-FR br
-brx root 2s:2ku 5t:4m6 4jh 4kl 4gy 4kh 4ix 4ju 4mc 4lu 4lv 4js 4lx 6n:3jl 7t 6s:27p 3kh 2f1 3lg 22g 74:4kw 4kx 77:4jm 4gu 7c:4hb 4i6 4i7 7g:4jj 7i:4ji 7k:3jm 82 7n:4ky 4ku 27r 3kh 9n 3lg 22g 9k:4m5 9r:4ha id:8
+brx root 2s:2ku 5t:4m7 4ji 4km 4gz 4ki 4iy 4jv 4md 4lv 4lw 4jt 4ly 6n:3jm 7t 6s:27p 3ki 2f1 3lh 22g 74:4kx 4ky 77:4jn 4gv 7c:4hc 4i7 4i8 7g:4jk 7i:4jj 7k:3jn 82 7n:4kz 4kv 27r 3ki 9n 3lh 22g 9k:4m6 9r:4hb ie:8
 brx-IN brx
-bs root 1z:f 22:e 1r2 29:3i2 ue 2e:fp 3kh 2o:3lg 15k 42:2ls 5t:288 31t 2d6 342 2uc 2v4 2qo 355 34m 28a 2kh 3ct 6n:3i2 t3 6s:ok 3kh b5 3lg 15k 71:315 74:2xn 2xl 1pj 303 31q 308 7c:2pj 2os 2oc 2ou 234 31u 7k:3i0 t4 7o:2ys nn 3kf b1 3lg 15k b3:2vl 2vu ba:t9 be:oj 3kh bh:3lg 15k db:zo e1:2 f4:1o fx:31o ga:1fh
+bs root 1z:f 22:e 1r2 29:3i3 ue 2e:fp 3ki 2o:3lh 15k 42:2ls 5t:288 31u 2d6 343 2uc 2v4 2qo 356 34n 28a 2kh 3cu 6n:3i3 t3 6s:ok 3ki b5 3lh 15k 71:316 74:2xn 2xl 1pj 304 31r 309 7c:2pj 2os 2oc 2ou 234 31v 7k:3i1 t4 7o:2yt nn 3kg b1 3lh 15k b3:2vl 2vu ba:t9 be:oj 3ki bh:3lh 15k db:zo e1:2 f4:1o fx:31p ga:1fh
 bs-BA bs-Latn-BA
-bs-Cyrl root 17:3rv 33:3ts 5e:3sj 5t:3w2 400 3wu 40f 3xz 3yc 41f 40k 40j 3w4 3vx 3x3 6o:t8 6s:oi 3iv 1gd 3lg 15k 71:3zg 74:3yo 3yw 77:3z4 3zy 3z5 7c:43h 43k 43p 7g:3zw 402 7l:t7 7o:3yj ol 3iv 1ge 3lg 15k 8b:3tu 9k:3tb 9r:3u9 ax:3rr b4:3sm ba:ta be:oj 3iv bh:3lg 15k cy:3tp df:ji 3iv di:3lg dk:15k e1:2 f4:1o ff:3u1 fx:3t8
+bs-Cyrl root 17:3rw 33:3tt 5e:3sk 5t:3w3 401 3wv 40g 3y0 3yd 41g 40l 40k 3w5 3vy 3x4 6o:t8 6s:oi 3iw 1gd 3lh 15k 71:3zh 74:3yp 3yx 77:3z5 3zz 3z6 7c:43i 43l 43q 7g:3zx 403 7l:t7 7o:3yk ol 3iw 1ge 3lh 15k 8b:3tv 9k:3tc 9r:3ua ax:3rs b4:3sn ba:ta be:oj 3iw bh:3lh 15k cy:3tq df:ji 3iw di:3lh dk:15k e1:2 f4:1o ff:3u2 fx:3t9
 bs-Cyrl-BA bs-Cyrl
 bs-Latn bs
 bs-Latn-BA bs-Latn
-bua root 75:3yx 3sz 7e:3z0 7l:13j 7r:2ge e1:2 id:y
+bua root 75:3yy 3t0 7e:3z1 7l:13j 7r:2ge e1:2 ie:y
 bua-RU bua
-ca root 17:2ch 1k:1io 1o:nz 3kh 1r:3lg 156 23:o 2e:nx 3iv 2o:3lg 156 5t:29h 232 2d6 2lx 2ub 2sx 3a8 34n 35m 29j 24f 2j4 6n:3gu r1 6s:kx 3kh 10c 3lg 156 71:2uv 74:29b 2aa 77:235 23b 7a:2k6 2k7 yz 28p 28q 7g:234 233 7k:3k6 pl 7o:29b ky 3kg 10z 3lg 156 e1:2 f4:16 fy:3q ge:gz 3kh gh:3lg 156 id:y
+ca root 17:2ch 1k:1io 1o:nz 3ki 1r:3lh 156 23:o 2e:nx 3iw 2o:3lh 156 5t:29h 232 2d6 2lx 2ub 2sx 3a9 34o 35n 29j 24f 2j4 6n:3gv r1 6s:kx 3ki 10c 3lh 156 71:2uv 74:29b 2aa 77:235 23b 7a:2k6 2k7 yz 28p 28q 7g:234 233 7k:3k7 pl 7o:29b ky 3kh 10z 3lh 156 e1:2 f4:16 fy:3q ge:gz 3ki gh:3lh 156 ie:y
 ca-AD ca
 ca-ES ca
 ca-FR ca
 ca-IT ca
-ccp root 2s:2ku 4f:26s 5t:5c5 3i 5ca 5by 5c9 5c7 5c4 5ch 5ce 5cf 5c6 5bw 6o:us 6s:mo 3iv 2gr 3lg 2l2 71:3ma 74:5cc 5cd 77:5bx 7a:5c3 5c3 5c0 5c1 5c2 7l:ut 7o:5cb mt 3iv 2gs 3lg 2l2 9k:5cg 9p:5cj 9r:5bz ax:5ca b2:5cj b4:5c8 f4:21 id:8
+ccp root 2s:2ku 4f:26s 5t:5c6 3i 5cb 5bz 5ca 5c8 5c5 5ci 5cf 5cg 5c7 5bx 6o:us 6s:mo 3iw 2gr 3lh 2l2 71:3mb 74:5cd 5ce 77:5by 7a:5c4 5c4 5c1 5c2 5c3 7l:ut 7o:5cc mt 3iw 2gs 3lh 2l2 9k:5ch 9p:5ck 9r:5c0 ax:5cb b2:5ck b4:5c9 f4:21 ie:8
 ccp-BD ccp
 ccp-IN ccp
-ce root 5t:3w6 3w7 3y2 40g 3xx 3vk 3sa 40k 3xg 3xi 42u 40h 74:3xf 3xh 3xf 3vm 448 7c:3ul 439 43c 7o:3xe id:y
+ce root 5t:3w7 3w8 3y3 40h 3xy 3vl 3sb 40l 3xh 3xj 42v 40i 74:3xg 3xi 3xg 3vn 449 7c:3um 43a 43d 7o:3xf ie:y
 ce-RU ce
-ceb root 2s:2ku 5t:23c 3i 30f 2zn 2ue 26i 32s 34p 35g 23d 3ai 39h 6n:3hw u9 6s:jh 3kh 106 3lg 2l3 74:eq eo 77:63 1sp 7b:wp xf ws wp 7i:25j 7k:3hw ua 7o:f2 jj 3kh 10f 3lg 2l3 id:8
+ceb root 2s:2ku 5t:23c 3i 30g 2zo 2ue 26i 32t 34q 35h 23d 3aj 39i 6n:3hx u9 6s:jh 3ki 106 3lh 2l3 74:eq eo 77:63 1sp 7b:wp xf ws wp 7i:25j 7k:3hx ua 7o:f2 jj 3ki 10f 3lh 2l3 ie:8
 ceb-PH ceb
-cgg root 5t:wf 1pc 1pt 1u4 vq 1q9 60:1ps x4 wg 1q8 6o:1gu 6s:lh 3iv 6v:3lg 15k 74:1sj 1tf 77:63 1dn 7c:1bj 1cd 1pz 7l:1gy 7o:1vt m2 3iv 7s:3lg 15k
+cgg root 5t:wf 1pc 1pt 1u4 vq 1q9 60:1ps x4 wg 1q8 6o:1gu 6s:lh 3iw 6v:3lh 15k 74:1sj 1tf 77:63 1dn 7c:1bj 1cd 1pz 7l:1gy 7o:1vt m2 3iw 7s:3lh 15k
 cgg-UG cgg
-chr root 2s:2ku 5t:53x 54b 54g 54e 53z 545 546 53w 54f 53y 544 547 6n:3k1 uh 6s:jh 3kh 2fg 3lg 2l2 71:3mo 73:3mn 549 541 77:63 54h 7c:540 542 543 7g:54c 54d 54a 7k:3k1 ui 7o:548 jj 3kh 2f8 3lg 2l2 f4:z id:8
+chr root 2s:2ku 5t:53y 54c 54h 54f 540 546 547 53x 54g 53z 545 548 6n:3k2 uh 6s:jh 3ki 2fg 3lh 2l2 71:3mp 73:3mo 54a 542 77:63 54i 7c:541 543 544 7g:54d 54e 54b 7k:3k2 ui 7o:549 jj 3ki 2f8 3lh 2l2 f4:z ie:8
 chr-US chr
-ckb root t:56m 2s:2ku 4f:24o 6o:sy 6s:yj 3iv 2h2 3lg 2l2 75:4e4 77:4d0 7c:4df 7e:4dh 7g:47n 7l:sx 7o:4e2 3dm 3iv 2ev 3lg 2l2 id:1h
+ckb root t:56n 2s:2ku 4f:24o 6o:sy 6s:yj 3iw 2h2 3lh 2l2 75:4e5 77:4d1 7c:4dg 7e:4di 7g:47o 7l:sx 7o:4e3 3dn 3iw 2ev 3lh 2l2 ie:1h
 ckb-IQ ckb
-ckb-IR ckb 1v:30q 2s:14h 7p:3dm 3iv 7s:3lg 15k ff:48y fp:yj 3iv fs:3lg 15k
-cs root 2e:na 3iv 2o:3lg 159 33:3a1 3m:1r3 3p:1r3 5e:2t6 5t:292 3ov 2rm 2lu 2uc 2wy 3ou 355 3ax 293 339 3or 6n:3i4 pi 6s:ic 3iv 10w 3lg 159 71:32o 32p 32n 2xu 2xq 77:32f 32k 32h 7b:2rh 7d:2rj 2ri 7g:2b3 7k:3i4 pj 7o:1pl ii 3iv 10x 3lg 159 8b:39q 9k:3pm 9r:3op b3:2vq 2w1 cy:3lr d0:3lr df:nc 3iv di:3lg dk:159 e1:2 f4:1y ff:2it fx:32j id:y
+ckb-IR ckb 1v:30r 2s:14h 7p:3dn 3iw 7s:3lh 15k ff:48z fp:yj 3iw fs:3lh 15k
+cs root 2e:na 3iw 2o:3lh 159 33:3a2 3m:1r3 3p:1r3 5e:2t6 5t:292 3ow 2rm 2lu 2uc 2wy 3ov 356 3ay 293 33a 3os 6n:3i5 pi 6s:ic 3iw 10w 3lh 159 71:32p 32q 32o 2xu 2xq 77:32g 32l 32i 7b:2rh 7d:2rj 2ri 7g:2b3 7k:3i5 pj 7o:1pl ii 3iw 10x 3lh 159 8b:39r 9k:3pn 9r:3oq b3:2vq 2w1 cy:3ls d0:3ls df:nc 3iw di:3lh dk:159 e1:2 f4:1y ff:2it fx:32k ie:y
 cs-CZ cs
-csw root 2s:2ku 5t:54s 5w:54o 54q 54p 61:54r 63:54l 74:54n 54n 54k 7a:54j 54j 7d:54j 54j 7g:54m 54i 54m 7m:54n 54n 54k 3do 3iv 7s:3lg 2l3 id:8
+csw root 2s:2ku 5t:54t 5w:54p 54r 54q 61:54s 63:54m 74:54o 54o 54l 7a:54k 54k 7d:54k 54k 7g:54n 54j 54n 7m:54o 54o 54l 3dp 3iw 7s:3lh 2l3 ie:8
 csw-CA csw
-cv root 17:3v4 3vi 3v4 1k:vd 1o:yl 3kh 99 3lg 15f 1z:c 404 22:c 404 25:42a 29:3kh 7b 2e:32t 3kh 9i 3x5 3x5 3x5 3x5 3x5 3x5 3x5 3lg 15f 2w:3mc 3md 3mb 33:41b 39:vd 3d:ym 3kh 98 3lg 15f 3l:c 404 3o:c 404 3r:3xa 3v:3kh zh 40:32t 3kh 9i 3x5 3x5 3x5 3x5 3x5 3x5 3x5 3lg 15f 4j:411 41o 411 57:411 41o 411 5e:3xr 5k:vd 5o:ym 3kh 98 3lg 15f 3xc 3x8 40d 40m 3xz 41r 42q 440 42y 42z 441 3vt 6o:78 6s:ym 3kh 9c 3lg 15f 74:3vp 3vs 77:41z 420 41z 3xj 7c:3s9 3xj 3xk 7g:3x9 3x9 3x9 3ll 7l:7d 3vp 3vs 3s2 3dx 3kh 9d 3lg 15f 84:411 41o 411 88:415 8b:415 8h:vd 8l:ym 3kh 98 3lg 15f 9k:3te 3tf 3te 9r:42d 9x:vd a1:ym 3kh 98 3lg 15f ax:41y 424 41y b3:3y3 3y9 ba:vd be:ym 3kh 9a 3lg 15f cy:3tq 3tq 3tr db:ve df:yu 3kh 9b 3lg dk:15f e1:2 f8:41x 423 41x ff:41u fl:vd fp:ym 3kh 98 3lg 15f fx:406 3sb 405 ga:vd ge:ym 3kh 9a 3lg 15f id:y
+cv root 17:3v5 3vj 3v5 1k:vd 1o:yl 3ki 99 3lh 15f 1z:c 405 22:c 405 25:42b 29:3ki 7b 2e:32u 3ki 9i 3x6 3x6 3x6 3x6 3x6 3x6 3x6 3lh 15f 2w:3md 3me 3mc 33:41c 39:vd 3d:ym 3ki 98 3lh 15f 3l:c 405 3o:c 405 3r:3xb 3v:3ki zh 40:32u 3ki 9i 3x6 3x6 3x6 3x6 3x6 3x6 3x6 3lh 15f 4j:412 41p 412 57:412 41p 412 5e:3xs 5k:vd 5o:ym 3ki 98 3lh 15f 3xd 3x9 40e 40n 3y0 41s 42r 441 42z 430 442 3vu 6o:78 6s:ym 3ki 9c 3lh 15f 74:3vq 3vt 77:420 421 420 3xk 7c:3sa 3xk 3xl 7g:3xa 3xa 3xa 3lm 7l:7d 3vq 3vt 3s3 3dy 3ki 9d 3lh 15f 84:412 41p 412 88:416 8b:416 8h:vd 8l:ym 3ki 98 3lh 15f 9k:3tf 3tg 3tf 9r:42e 9x:vd a1:ym 3ki 98 3lh 15f ax:41z 425 41z b3:3y4 3ya ba:vd be:ym 3ki 9a 3lh 15f cy:3tr 3tr 3ts db:ve df:yu 3ki 9b 3lh dk:15f e1:2 f8:41y 424 41y ff:41v fl:vd fp:ym 3ki 98 3lh 15f fx:407 3sc 406 ga:vd ge:ym 3ki 9a 3lh 15f ie:y
 cv-RU cv
-cy root 5t:2ab 3i 2zg 25d 2w5 2us 27e 2cp 3da 2ac 269 27k 6n:3h2 td 6s:lh 3kh 14u 3lg 15k 71:26t 73:26u 1v2 ev 77:cg d8 dg 17t 7c:18h 17s 17r 7h:3ev 26j 7k:3h2 q8 1v3 7o:1vu m3 3kf 14w 3lg 15k f4:10 id:y
+cy root 5t:2ab 3i 2zh 25d 2w5 2us 27e 2cp 3db 2ac 269 27k 6n:3h3 td 6s:lh 3ki 14u 3lh 15k 71:26t 73:26u 1v2 ev 77:cg d8 dg 17t 7c:18h 17s 17r 7h:3ew 26j 7k:3h3 q8 1v3 7o:1vu m3 3kg 14w 3lh 15k f4:10 ie:y
 cy-GB cy
-da root 33:3am 5e:2t5 5t:283 3i 3np 39g 2ub 2wn 2qo 354 3b2 3b3 3no 39b 6n:3hf bb 6s:ie 3iv 2h9 3lg 15c 71:2tm 74:37p 37q 77:2ds 2jn 2e0 7c:1bj 2nm 2ob 7i:25j 7k:3hg bc 7o:1w6 gp 3iv 2h8 3lg 15c 8b:39n 9r:278 b4:2vw df:ig 3iv di:3lg dk:15c e1:2 f4:2a ff:2ir fx:2jp id:y
+da root 33:3an 5e:2t5 5t:283 3i 3nq 39h 2ub 2wn 2qo 355 3b3 3b4 3np 39c 6n:3hg bb 6s:ie 3iw 2h9 3lh 15c 71:2tm 74:37q 37r 77:2ds 2jn 2e0 7c:1bj 2nm 2ob 7i:25j 7k:3hh bc 7o:1w6 gp 3iw 2h8 3lh 15c 8b:39o 9r:278 b4:2vw df:ig 3iw di:3lh dk:15c e1:2 f4:2a ff:2ir fx:2jp ie:y
 da-DK da
-da-GL da id:x
-dav root 5t:18a 1cf 1ok 1sq dv 1le 60:1tz 1b7 63:1n0 1jf 6o:1gu 6s:lh 3iv 6v:3lg 15k 74:1bg 18b 77:1ci 1cq 7c:18k 17j 1lf 7g:1f1 1f0 7l:1gy 7o:1bx m2 3iv 7s:3lg 15k id:8
+da-GL da ie:x
+dav root 5t:18a 1cf 1ok 1sq dv 1le 60:1tz 1b7 63:1n0 1jf 6o:1gu 6s:lh 3iw 6v:3lh 15k 74:1bg 18b 77:1ci 1cq 7c:18k 17j 1lf 7g:1f1 1f0 7l:1gy 7o:1bx m2 3iw 7s:3lh 15k ie:8
 dav-KE dav
-de root 18:5x 2a:t5 2e:nb 3iv 2o:3lg 15k 33:1xy 5e:1ns 5t:1x7 1x8 wy 1ut 5y:1l9 1re 1tz 20i 20l 18v 21u 6n:3i3 8h 6s:ni 3kh 14z 3lg 15k 71:1ku 1kv 74:1ud 1uh 77:3bs 7a:1ak 7c:1bj 190 19r 7k:3i3 8g 1uq 7o:1w0 nv 3kh 9o 3lg 15k 8b:1y6 9r:cn b4:1m3 e1:2 f4:2c ff:xp fx:3kw 3cp 3bt id:y
+de root 18:5x 2a:t5 2e:nb 3iw 2o:3lh 15k 33:1xy 5e:1ns 5t:1x7 1x8 wy 1ut 5y:1l9 1re 1tz 20i 20l 18v 21u 6n:3i4 8h 6s:ni 3ki 14z 3lh 15k 71:1ku 1kv 74:1ud 1uh 77:3bt 7a:1ak 7c:1bj 190 19r 7k:3i4 8g 1uq 7o:1w0 nv 3ki 9o 3lh 15k 8b:1y6 9r:cn b4:1m3 e1:2 f4:2c ff:xp fx:3kx 3cq 3bu ie:y
 de-AT de 7a:1c5 7d:1c3 1c4
 de-BE de
 de-CH de 7l:11t 7r:1g2 e1:4
 de-DE de
 de-IT de 7a:1c5 7d:1c3 1c4
 de-LI de e1:4
-de-LU de 7i:3cq
-dje root 5t:21n 1uy 21p z8 1ki 15z 60:1ks 162 63:1ax 1en 6o:sm 6s:hl 3iv 6v:3lg 15k 74:4f 4d 77:16y 17w 7c:3pt 3ps 3pr 7g:1v0 1uz 7l:sn 7o:16n i3 3iv 7s:3lg 15k
+de-LU de 7i:3cr
+dje root 5t:21n 1uy 21p z8 1ki 15z 60:1ks 162 63:1ax 1en 6o:sm 6s:hl 3iw 6v:3lh 15k 74:4f 4d 77:16y 17w 7c:3pu 3pt 3ps 7g:1v0 1uz 7l:sn 7o:16n i3 3iw 7s:3lh 15k
 dje-NE dje
-doi root 2s:2ku 5t:4iy 4m1 4id 4gz 4ke 4kr 4it 4lm 4mi 4mk 4jv 4m0 6n:3jg 6s:jh 3kh 2ev 3lg 2l2 74:4gk 4gl 4gi 4g7 3mj 7c:4hd 4hi 4hr 7g:4m3 4m2 7k:3jg sl 7o:4gj n5 3kh 2fe 3lg 2l2 9r:4h1 id:8
+doi root 2s:2ku 5t:4iz 4m2 4ie 4h0 4kf 4ks 4iu 4ln 4mj 4ml 4jw 4m1 6n:3jh 6s:jh 3ki 2ev 3lh 2l2 74:4gl 4gm 4gj 4g8 3mk 7c:4he 4hj 4hs 7g:4m4 4m3 7k:3jh sl 7o:4gk n5 3ki 2fe 3lh 2l2 9r:4h2 ie:8
 doi-IN doi
-dsb root 5t:3po 317 2d5 2ko 2uc 2v3 2qr 355 3aq 3pp 2ry 26v 6n:3i8 6n 6s:ng 3iv 9u 3lg 157 74:2ya 2yc 77:32l 32m 7a:2ox 2oe 2pj 2nr 2o2 7g:2b5 2b8 7k:3i8 6o 7o:2yu nu 3iv 9v 3lg 157 e1:2 id:y
+dsb root 5t:3pp 318 2d5 2ko 2uc 2v3 2qr 356 3ar 3pq 2ry 26v 6n:3i9 6n 6s:ng 3iw 9u 3lh 157 74:2ya 2yc 77:32m 32n 7a:2ox 2oe 2pj 2nr 2o2 7g:2b5 2b8 7k:3i9 6o 7o:2yv nu 3iw 9v 3lh 157 e1:2 ie:y
 dsb-DE dsb
-dua root 5t:26l 2d4 32c 3pb 2xe 2x0 60:32b 2a7 2ws 2sm 6o:sm 6s:h8 3iv 6v:3lg 15k 74:3o6 3o5 77:3qj 3qk 7c:2bw 2ae 29y 7g:2mk 7l:sn 7o:2dp hs 3iv 7s:3lg 15k e1:2
+dua root 5t:26l 2d4 32d 3pc 2xe 2x0 60:32c 2a7 2ws 2sm 6o:sm 6s:h8 3iw 6v:3lh 15k 74:3o7 3o6 77:3qk 3ql 7c:2bw 2ae 29y 7g:2mk 7l:sn 7o:2dp hs 3iw 7s:3lh 15k e1:2
 dua-CM dua
-dyo root 5t:xz c9 18x 5y:xx 61:1fd 63:wl 6o:sm 6s:h8 3iv 6v:3lg 15k 74:eh ee 77:50 53 7c:1vp 1ti 1th 7l:sn 7o:fb hs 3iv 7s:3lg 15k e1:2
+dyo root 5t:xz c9 18x 5y:xx 61:1fd 63:wl 6o:sm 6s:h8 3iw 6v:3lh 15k 74:eh ee 77:50 53 7c:1vp 1ti 1th 7l:sn 7o:fb hs 3iw 7s:3lh 15k e1:2
 dyo-SN dyo
-dz root 2s:2ku 4f:395 5t:4zn 502 4zj 4zc 500 4zv 60:4zz 4zl 4zm 4zw 4zi 6o:v4 6s:j7 3iv 2gy 3lg 4ze 74:4zp 4zb 7a:4zq 505 4z9 4z8 4zr 4z7 503 7l:v3 7o:4zo oq 3iv 2gz 3lg 4ze id:8
+dz root 2s:2ku 4f:396 5t:4zo 503 4zk 4zd 501 4zw 60:500 4zm 4zn 4zx 4zj 6o:v4 6s:j7 3iw 2gy 3lh 4zf 74:4zq 4zc 7a:4zr 506 4za 4z9 4zs 4z8 504 7l:v3 7o:4zp oq 3iw 2gz 3lh 4zf ie:8
 dz-BT dz
-ebu root 5t:1ny 5v:18d 189 1oc 1n7 60:1tv 1d5 1nz 1n0 14f 6o:1gu 6s:lh 3iv 6v:3lg 15k 74:1d9 1d7 77:1ik 1jn 7c:1nh 1jq 1n9 7g:1ch 7l:1gy 7o:1dy m2 3iv 7s:3lg 15k id:8
+ebu root 5t:1ny 5v:18d 189 1oc 1n7 60:1tv 1d5 1nz 1n0 14f 6o:1gu 6s:lh 3iw 6v:3lh 15k 74:1d9 1d7 77:1ik 1jn 7c:1nh 1jq 1n9 7g:1ch 7l:1gy 7o:1dy m2 3iw 7s:3lh 15k ie:8
 ebu-KE ebu
-ee root 2s:2ku 5t:3pf 3pg 3pk 2k1 25o 3ql 2r6 34u 2r3 2r2 3qb 2ym 6o:s5 6s:j8 3iv 1fu 3lg 22d 71:3ld 74:2r5 2r4 77:15u 15x 7c:2bq 2bo 2bn 7g:3pa 7i:3pj 7l:6l 7o:2qx j9 3ge 1fv 3lg 22d f4:23
+ee root 2s:2ku 5t:3pg 3ph 3pl 2k1 25o 3qm 2r6 34v 2r3 2r2 3qc 2yn 6o:s5 6s:j8 3iw 1fu 3lh 22d 71:3le 74:2r5 2r4 77:15u 15x 7c:2bq 2bo 2bn 7g:3pb 7i:3pk 7l:6l 7o:2qx j9 3gf 1fv 3lh 22d f4:23
 ee-GH ee
-ee-TG ee 2s:14h 7p:j9 3ge 7s:3lg 15k
-el root 18:3qt 2s:2ku 33:3r5 5t:3ra 3rf 3rh 3rm 3rc 3rd 3rl 3r7 3r8 3rb 3r6 3r9 6n:3j5 r9 6s:la 3ik 2e9 3lg 2l3 71:3ly 3lz 74:3r1 3r2 77:3re 3rk 7a:3qw 3qy 3qv 3qx 3qz 7g:3rg 7i:3ri 7k:3j5 rh 7o:3r0 ht 3ik 2e8 3lg 2l3 8b:3r4 9k:3r3 ax:3qu cy:3lt db:3e3 df:mp 3ik di:3lg dk:2l3 e1:2 f4:1p fx:3rj id:y
-el-CY el id:x
+ee-TG ee 2s:14h 7p:j9 3gf 7s:3lh 15k
+el root 18:3qu 2s:2ku 33:3r6 5t:3rb 3rg 3ri 3rn 3rd 3re 3rm 3r8 3r9 3rc 3r7 3ra 6n:3j6 r9 6s:la 3il 2e9 3lh 2l3 71:3lz 3m0 74:3r2 3r3 77:3rf 3rl 7a:3qx 3qz 3qw 3qy 3r0 7g:3rh 7i:3rj 7k:3j6 rh 7o:3r1 ht 3il 2e8 3lh 2l3 8b:3r5 9k:3r4 ax:3qv cy:3lu db:3e4 df:mp 3il di:3lh dk:2l3 e1:2 f4:1p fx:3rk ie:y
+el-CY el ie:x
 el-GR el
-en root 17:65 1z:1ky xu 22:1ky xu o 29:3h3 8r 2e:jd 3kh 2hg 2o:3lg 2l3 2s:2ku 2w:3ks 3kt 5t:28h 3i 2d6 2m1 2ud 2vg 32s 34g 3d5 28i 3ew 39h 6m:3gd 3h3 8t 6s:jg 3kh 2he 3lg 2l3 71:2to 2to 2v0 1vc 1v7 1w8 63 6g cb 1a8 19o 1bj 1a8 19o 1bj 3k 3k 25j 3gd 3h3 8s 1vc 1v7 1w8 jj 3kh 2hf 3lg 2l3 84:3g 87:1y7 1y7 8a:1y7 8h:zl 8l:lt 3kh 1g0 3lg 2l3 9n:co co 9q:co 9s:o ax:3c 4s b0:1lt 1m5 b5:o ba:fn be:jg 3kh bh:3lg 2l3 da:3h3 fm df:jh 3h3 di:3lg dk:2l3 e1:4 e3:3 f4:11 fx:5y id:8
-en-001 en 2a:sj 2e:l4 3kh 1hy 2o:3lg 2l3 5u:23q 6o:sd 6s:lh 3kh 11f 3lg 2l3 7a:1a7 7d:1a7 7g:23u 23u 7l:se 7p:m2 3kh 12s 3lg 2l3 ba:sc be:lh 3kh bh:3lg 2l3 db:sk df:lh 3h3 11f 3lg dk:2l3 id:x
-en-150 en-001 2s:14h 7p:m2 3kh 7s:3lg 15k
-en-AE en 2a:si 2e:l4 3kh 1hy 2o:3lg 2l3 6o:gg 6s:lh 3kh 1hx 3lg 2l3 7l:gm 7p:m2 3kh 1hz 3lg 2l3 id:x
-en-AG en-001 id:8
-en-AI en-001 2s:14h 7p:m2 3kh 7s:3lg 15k
+en root 17:65 1z:1ky xu 22:1ky xu o 29:3h4 8r 2e:jd 3ki 2hg 2o:3lh 2l3 2s:2ku 2w:3kt 3ku 5t:28h 3i 2d6 2m1 2ud 2vg 32t 34h 3d6 28i 3ex 39i 6m:3ge 3h4 8t 6s:jg 3ki 2he 3lh 2l3 71:2to 2to 2v0 1vc 1v7 1w8 63 6g cb 1a8 19o 1bj 1a8 19o 1bj 3k 3k 25j 3ge 3h4 8s 1vc 1v7 1w8 jj 3ki 2hf 3lh 2l3 84:3g 87:1y7 1y7 8a:1y7 8h:zl 8l:lt 3ki 1g0 3lh 2l3 9n:co co 9q:co 9s:o ax:3c 4s b0:1lt 1m5 b5:o ba:fn be:jg 3ki bh:3lh 2l3 da:3h4 fm df:jh 3h4 di:3lh dk:2l3 e1:4 e3:3 f4:11 fx:5y ie:8
+en-001 en 2a:sj 2e:l4 3ki 1hy 2o:3lh 2l3 5u:23q 6o:sd 6s:lh 3ki 11f 3lh 2l3 7a:1a7 7d:1a7 7g:23u 23u 7l:se 7p:m2 3ki 12s 3lh 2l3 ba:sc be:lh 3ki bh:3lh 2l3 db:sk df:lh 3h4 11f 3lh dk:2l3 ie:x
+en-150 en-001 2s:14h 7p:m2 3ki 7s:3lh 15k
+en-AE en 2a:si 2e:l4 3ki 1hy 2o:3lh 2l3 6o:gg 6s:lh 3ki 1hx 3lh 2l3 7l:gm 7p:m2 3ki 1hz 3lh 2l3 ie:x
+en-AG en-001 ie:8
+en-AI en-001 2s:14h 7p:m2 3ki 7s:3lh 15k
 en-AS en
-en-AT en-150 e1:2 id:y
-en-AU en-001 6o:12j 6u:12o 71:2tn 2tn 2tn 76:1uu 7d:1a6 7i:23u 7l:139 7p:lx 3kh 12r 3lg 2l3 ba:1ir
+en-AT en-150 e1:2 ie:y
+en-AU en-001 6o:12j 6u:12o 71:2tn 2tn 2tn 76:1uu 7d:1a6 7i:23u 7l:139 7p:lx 3ki 12r 3lh 2l3 ba:1ir
 en-BB en-001
-en-BE en-150 6o:1jv 6s:lk 3kh 6v:3lg 15k 7l:1hd 7p:m6 3kh 7s:3lg 15k e1:2 id:y
-en-BI en 2s:14h 7p:jj 3kh 7s:3lg 15k id:x
+en-BE en-150 6o:1jv 6s:lk 3ki 6v:3lh 15k 7l:1hd 7p:m6 3ki 7s:3lh 15k e1:2 ie:y
+en-BI en 2s:14h 7p:jj 3ki 7s:3lh 15k ie:x
 en-BM en-001
-en-BS en-001 id:8
-en-BW en-001 2s:14h 6o:13i 6s:o3 3kh 6v:3lg 15k 7l:13h 7p:o8 3kh 7s:3lg 15k id:8
-en-BZ en-001 2s:14h 6o:1iu 6s:o5 3kh 6v:3lg 15k 7l:1it 7p:ob 3kh 7s:3lg 15k id:8
-en-CA en 2a:13e 2e:jc 3kh 1i0 2o:3lg 2l3 5u:22x 6o:qj 6s:jg 3kh 2hq 3lg 2l3 73:2tq 7g:22y 22y 23u 7l:ss 7p:jl 3kh 2hr 3lg 2l3 ba:qj
-en-CC en-001 2s:14h 7p:m2 3kh 7s:3lg 15k
-en-CH en-150 2a:1hk 2e:l3 3kh 2o:3lg 15k 3w:1jy 6o:13v 6s:le 3kh 6v:3lg 15k 7l:13r 7p:m0 3kh 7s:3lg 15k ba:13u be:le 3kh bh:3lg 15k df:l7 3h3 di:3lg dk:15k id:y
-en-CK en-001 2s:14h 7p:m2 3kh 7s:3lg 15k
-en-CM en-001 2s:14h 7p:m2 3kh 7s:3lg 15k
-en-CX en-001 2s:14h 7p:m2 3kh 7s:3lg 15k
+en-BS en-001 ie:8
+en-BW en-001 2s:14h 6o:13i 6s:o3 3ki 6v:3lh 15k 7l:13h 7p:o8 3ki 7s:3lh 15k ie:8
+en-BZ en-001 2s:14h 6o:1iu 6s:o5 3ki 6v:3lh 15k 7l:1it 7p:ob 3ki 7s:3lh 15k ie:8
+en-CA en 2a:13e 2e:jc 3ki 1i0 2o:3lh 2l3 5u:22x 6o:qj 6s:jg 3ki 2hq 3lh 2l3 73:2tq 7g:22y 22y 23u 7l:ss 7p:jl 3ki 2hr 3lh 2l3 ba:qj
+en-CC en-001 2s:14h 7p:m2 3ki 7s:3lh 15k
+en-CH en-150 2a:1hk 2e:l3 3ki 2o:3lh 15k 3w:1jy 6o:13v 6s:le 3ki 6v:3lh 15k 7l:13r 7p:m0 3ki 7s:3lh 15k ba:13u be:le 3ki bh:3lh 15k df:l7 3h4 di:3lh dk:15k ie:y
+en-CK en-001 2s:14h 7p:m2 3ki 7s:3lh 15k
+en-CM en-001 2s:14h 7p:m2 3ki 7s:3lh 15k
+en-CX en-001 2s:14h 7p:m2 3ki 7s:3lh 15k
 en-CY en-001
-en-CZ en-150 e1:2 id:y
-en-DE en-150 e1:2 id:y
-en-DG en-001 2s:14h 7p:m2 3kh 7s:3lg 15k
-en-DK en-150 6o:pr 7l:pr 7p:m2 3kh 7s:3lg 15c e1:2 id:y
-en-DM en-001 id:8
-en-EE en-150 e1:2 id:y
+en-CZ en-150 e1:2 ie:y
+en-DE en-150 e1:2 ie:y
+en-DG en-001 2s:14h 7p:m2 3ki 7s:3lh 15k
+en-DK en-150 6o:pr 7l:pr 7p:m2 3ki 7s:3lh 15c e1:2 ie:y
+en-DM en-001 ie:8
+en-EE en-150 e1:2 ie:y
 en-ER en-001
-en-ES en-150 e1:2 id:y
-en-FI en-150 6o:ph 7l:ph 7p:m2 3kh 7s:3lg 14q e1:2 id:y
-en-FJ en-001 id:y
-en-FK en-001 2s:14h 7p:m2 3kh 7s:3lg 15k
+en-ES en-150 e1:2 ie:y
+en-FI en-150 6o:ph 7l:ph 7p:m2 3ki 7s:3lh 14q e1:2 ie:y
+en-FJ en-001 ie:y
+en-FK en-001 2s:14h 7p:m2 3ki 7s:3lh 15k
 en-FM en-001
-en-FR en-150 e1:2 id:y
-en-GB en-001 2s:14h 6o:12l 6u:13c 7l:12k 7p:m2 3kh 13a 3lg 15k ba:12h db:12i df:la 3h3 di:3lg dk:15k id:y
+en-FR en-150 e1:2 ie:y
+en-GB en-001 2s:14h 6o:12l 6u:13c 7l:12k 7p:m2 3ki 13a 3lh 15k ba:12h db:12i df:la 3h4 di:3lh dk:15k ie:y
 en-GD en-001
 en-GE en-150 e1:2
-en-GG en-001 2s:14h 7p:m2 3kh 7s:3lg 15k id:y
+en-GG en-001 2s:14h 7p:m2 3ki 7s:3lh 15k ie:y
 en-GH en-001
-en-GI en-001 2s:14h 7p:m2 3kh 7s:3lg 15k id:y
+en-GI en-001 2s:14h 7p:m2 3ki 7s:3lh 15k ie:y
 en-GM en-001
-en-GS en-001 2s:14h 7p:m2 3kh 7s:3lg 15k
+en-GS en-001 2s:14h 7p:m2 3ki 7s:3lh 15k
 en-GU en
 en-GY en-001
-en-HK en-001 6o:1j4 6s:mq 3kh 1i4 3lg 2l3 7l:1j3 7p:lw 3kh 1i5 3lg 2l3 id:8
-en-HU en-150 e1:2 id:y
-en-ID en-001 2s:14h 6o:bi 7l:bi 7p:m2 3kh bo 3lg 15c e1:2 id:8
-en-IE en-001 2s:14h 6o:1ju 6s:hf 3kh 3e5 3lg 15k 7h:22y 7l:1hc 7p:hz 3kh 3e8 3lg 15k id:y
-en-IL en-001 2s:14h 6o:pq 7l:pq 7p:m2 3kh 7s:3lg 157 id:8
-en-IM en-001 2s:14h 7p:m2 3kh 7s:3lg 15k id:y
-en-IN en-001 6o:gk 6s:lq 3kh 12q 3lg 2l3 7l:gl 7p:m3 3kh 13b 3lg 2l3 ba:134 be:ho 3kh bh:3lg 2l3 id:8
-en-IO en-001 2s:14h 7p:m2 3kh 7s:3lg 15k
-en-IT en-150 e1:2 id:y
-en-JE en-001 2s:14h 7p:m2 3kh 7s:3lg 15k id:y
-en-JM en-001 id:8
-en-JP en 2s:14h 6o:pp 6s:jf 3kh zr 3lg 157 7l:13x 7p:jm 3kh 12f 3lg 157 db:z9 df:yh 3h3 2hd 3lg dk:157
-en-KE en-001 2s:14h 7p:m2 3kh 7s:3lg 15k id:8
+en-HK en-001 6o:1j4 6s:mq 3ki 1i4 3lh 2l3 7l:1j3 7p:lw 3ki 1i5 3lh 2l3 ie:8
+en-HU en-150 e1:2 ie:y
+en-ID en-001 2s:14h 6o:bi 7l:bi 7p:m2 3ki bo 3lh 15c e1:2 ie:8
+en-IE en-001 2s:14h 6o:1ju 6s:hf 3ki 3e6 3lh 15k 7h:22y 7l:1hc 7p:hz 3ki 3e9 3lh 15k ie:y
+en-IL en-001 2s:14h 6o:pq 7l:pq 7p:m2 3ki 7s:3lh 157 ie:8
+en-IM en-001 2s:14h 7p:m2 3ki 7s:3lh 15k ie:y
+en-IN en-001 6o:gk 6s:lq 3ki 12q 3lh 2l3 7l:gl 7p:m3 3ki 13b 3lh 2l3 ba:134 be:ho 3ki bh:3lh 2l3 ie:8
+en-IO en-001 2s:14h 7p:m2 3ki 7s:3lh 15k
+en-IT en-150 e1:2 ie:y
+en-JE en-001 2s:14h 7p:m2 3ki 7s:3lh 15k ie:y
+en-JM en-001 ie:8
+en-JP en 2s:14h 6o:pp 6s:jf 3ki zr 3lh 157 7l:13x 7p:jm 3ki 12f 3lh 157 db:z9 df:yh 3h4 2hd 3lh dk:157
+en-KE en-001 2s:14h 7p:m2 3ki 7s:3lh 15k ie:8
 en-KI en-001
 en-KN en-001
 en-KY en-001
 en-LC en-001
 en-LR en-001
 en-LS en-001
-en-LT en-150 e1:2 id:y
+en-LT en-150 e1:2 ie:y
 en-LV en-150 e1:2
-en-MG en-001 2s:14h 7p:m2 3kh 7s:3lg 15k
+en-MG en-001 2s:14h 7p:m2 3ki 7s:3lh 15k
 en-MH en
-en-MO en-001 id:8
-en-MP en id:x
-en-MS en-001 2s:14h 7p:m2 3kh 7s:3lg 15k
-en-MT en-001 2s:14h 6o:1j7 6s:lr 3kh 6v:3lg 15k 7l:1j6 7p:m9 3kh 7s:3lg 15k id:8
-en-MU en-001 2s:14h 7p:m2 3kh 7s:3lg 15k
-en-MV en-001 2s:14h 7p:i6 3iv 7s:3lg 15k id:1f
+en-MO en-001 ie:8
+en-MP en ie:x
+en-MS en-001 2s:14h 7p:m2 3ki 7s:3lh 15k
+en-MT en-001 2s:14h 6o:1j7 6s:lr 3ki 6v:3lh 15k 7l:1j6 7p:m9 3ki 7s:3lh 15k ie:8
+en-MU en-001 2s:14h 7p:m2 3ki 7s:3lh 15k
+en-MV en-001 2s:14h 7p:i6 3iw 7s:3lh 15k ie:1f
 en-MW en-001
 en-MY en-001
 en-NA en-001
-en-NF en-001 2s:14h 7p:m2 3kh 7s:3lg 15k
-en-NG en-001 2s:14h 7p:m2 3kh 7s:3lg 15k
-en-NH en-VU
-en-NL en-150 e1:2 id:y
-en-NO en-150 e1:2 id:y
-en-NR en-001 2s:14h 7p:m2 3kh 7s:3lg 15k
-en-NU en-001 2s:14h 7p:m2 3kh 7s:3lg 15k
-en-NZ en-001 6o:1jw 6s:lj 3kh 1i2 3lg 2l3 7l:1jt 7p:m2 3kh 1i3 3lg 2l3
+en-NF en-001 2s:14h 7p:m2 3ki 7s:3lh 15k
+en-NG en-001 2s:14h 7p:m2 3ki 7s:3lh 15k
+en-NH en-VU h9:2yh
+en-NL en-150 e1:2 ie:y
+en-NO en-150 e1:2 ie:y
+en-NR en-001 2s:14h 7p:m2 3ki 7s:3lh 15k
+en-NU en-001 2s:14h 7p:m2 3ki 7s:3lh 15k
+en-NZ en-001 6o:1jw 6s:lj 3ki 1i2 3lh 2l3 7l:1jt 7p:m2 3ki 1i3 3lh 2l3
 en-PG en-001
 en-PH en
-en-PK en-001 6s:ll 3kh 6v:3lg 2l3 7p:m7 3kh 7s:3lg 2l3 id:8
-en-PL en-150 e1:2 id:y
-en-PN en-001 2s:14h 7p:m2 3kh 7s:3lg 15k
+en-PK en-001 6s:ll 3ki 6v:3lh 2l3 7p:m7 3ki 7s:3lh 2l3 ie:8
+en-PL en-150 e1:2 ie:y
+en-PN en-001 2s:14h 7p:m2 3ki 7s:3lh 15k
 en-PR en
-en-PT en-150 e1:2 id:9
+en-PT en-150 e1:2 ie:9
 en-PW en-001
-en-RH en-ZW
+en-RH en-ZW h9:2yh
 en-RO en-150 e1:2
-en-RW en-001 2s:14h 7p:m2 3kh 7s:3lg 15k
+en-RW en-001 2s:14h 7p:m2 3ki 7s:3lh 15k
 en-SB en-001
-en-SC en-001 2s:14h 7p:m2 3kh 7s:3lg 15k
-en-SD en-001 id:1h
-en-SE en-150 6o:3f4 6s:l6 3kh 6v:3lg 15k 7l:3e4 7p:m4 3kh 7s:3lg 15k e1:2 id:y
-en-SG en-001 6o:3f5 6s:lb 3kh 1i6 3lg 2l3 7p:lx 3kh 1i7 3lg 2l3 id:8
-en-SH en-001 2s:14h 7p:m2 3kh 7s:3lg 15k
+en-SC en-001 2s:14h 7p:m2 3ki 7s:3lh 15k
+en-SD en-001 ie:1h
+en-SE en-150 6o:3f5 6s:l6 3ki 6v:3lh 15k 7l:3e5 7p:m4 3ki 7s:3lh 15k e1:2 ie:y
+en-SG en-001 6o:3f6 6s:lb 3ki 1i6 3lh 2l3 7p:lx 3ki 1i7 3lh 2l3 ie:8
+en-SH en-001 2s:14h 7p:m2 3ki 7s:3lh 15k
 en-SI en-150 e1:2
-en-SK en-150 e1:2 id:y
+en-SK en-150 e1:2 ie:y
 en-SL en-001
 en-SS en-001
-en-SX en-001 2s:14h 7p:m2 3kh 7s:3lg 15k
+en-SX en-001 2s:14h 7p:m2 3ki 7s:3lh 15k
 en-SZ en-001
 en-TC en-001
-en-TK en-001 2s:14h 7p:m2 3kh 7s:3lg 15k
+en-TK en-001 2s:14h 7p:m2 3ki 7s:3lh 15k
 en-TO en-001
-en-TT en-001 id:8
-en-TV en-001 2s:14h 7p:m2 3kh 7s:3lg 15k
-en-TZ en-001 2s:14h 7p:m2 3kh 7s:3lg 15k
+en-TT en-001 ie:8
+en-TV en-001 2s:14h 7p:m2 3ki 7s:3lh 15k
+en-TZ en-001 2s:14h 7p:m2 3ki 7s:3lh 15k
 en-UA en-150 e1:2
-en-UG en-001 2s:14h 7p:m2 3kh 7s:3lg 15k
+en-UG en-001 2s:14h 7p:m2 3ki 7s:3lh 15k
 en-UM en
 en-US en
-en-US-u-va-posix en-US id:x
+en-US-u-va-posix en-US ie:x
 en-VC en-001
 en-VG en-001
 en-VI en
 en-VU en-001
-en-WS en-001 id:8
-en-ZA en-001 2s:14h 6o:1h4 6s:o1 3kh 6v:3lg 15k 7l:1h3 7p:o9 3kh 7s:3lg 15k e1:2 id:8
+en-WS en-001 ie:8
+en-ZA en-001 2s:14h 6o:1h4 6s:o1 3ki 6v:3lh 15k 7l:1h3 7p:o9 3ki 7s:3lh 15k e1:2 ie:8
 en-ZM en-001
-en-ZW en-001 2s:14h 6o:1is 6s:o4 3kh 6v:3lg 15k 7l:1ha 7p:oa 3kh 7s:3lg 15k id:8
-eo root 5t:387 389 2dd 2ly 2ue 2vf 2p1 358 35f 388 2p2 2lz 6n:3hd vz 6s:ix 3iv ax 3lg 15k 74:2ad 29v 77:22z 243 7c:1bj 1a5 19n 7g:251 7i:25j 7k:3hd vy 7o:2bu iy 3iy 10q 3lg 15k e1:2
+en-ZW en-001 2s:14h 6o:1is 6s:o4 3ki 6v:3lh 15k 7l:1ha 7p:oa 3ki 7s:3lh 15k ie:8
+eo root 5t:388 38a 2dd 2ly 2ue 2vf 2p1 359 35g 389 2p2 2lz 6n:3he vz 6s:ix 3iw ax 3lh 15k 74:2ad 29v 77:22z 243 7c:1bj 1a5 19n 7g:251 7i:25j 7k:3he vy 7o:2bu iy 3iz 10q 3lh 15k e1:2
 eo-001 eo
-es root 2a:rt 2e:n6 3iv 2o:3lg 156 33:3a0 5e:2t5 5t:2c0 232 2d6 2lx 2ue 2sx 3a8 34p 35g 2c3 25k 3fw 6n:3gr r3 6s:jy 3kh 109 3lg 156 71:3l2 74:2ay 2an 77:22m 249 7c:xd 2cx 2cv 7g:234 233 7k:3kd py 7o:f6 kd 3kh 113 3lg 156 8b:39n 9k:33r 9r:278 b3:2vp 2vy df:k3 3kh di:3lg dk:156 e1:2 f4:18 ff:2ir fx:24b id:y
-es-419 es 2s:2ku 33:1yg 5u:22x 6o:130 6s:jy 3kh 2i0 3lg 2l3 77:22o 7g:22y 22y 7l:qa 7o:f3 kd 3kh 12e 3lg 2l3 8b:1y7 9k:1t9 9r:co b3:1lt 1m5 e1:4 fx:24a id:x
-es-AR es-419 5u:232 6o:1gq 71:3l7 7g:234 233 7l:13f 7r:2eg e1:2
-es-BO es-419 5u:232 7g:234 233 7p:kb 3kh 7s:3lg 2l3 e1:2
-es-BR es-419 2s:14h 7p:kd 3kh 7s:3lg 15k id:8
-es-BZ es-419 2s:14h 7p:kd 3kh 7s:3lg 15k id:8
-es-CL es-419 5u:232 6o:1hf 6s:k2 3kh 2ej 3lg 2l3 7a:2ct 7g:234 233 7l:13k 7p:kh 3kh 2ei 3lg 2l3 e1:2
-es-CO es-419 5u:232 6o:13g 6s:k1 3kh 2em 3lg 2l3 71:3l4 76:f7 7a:2ct 7g:234 233 7l:131 7o:2bs kg 3kh 2el 3lg 2l3 e1:2 f4:1e id:8
+es root 2a:rt 2e:n6 3iw 2o:3lh 156 33:3a1 5e:2t5 5t:2c0 232 2d6 2lx 2ue 2sx 3a9 34q 35h 2c3 25k 3fx 6n:3gs r3 6s:jy 3ki 109 3lh 156 71:3l3 74:2ay 2an 77:22m 249 7c:xd 2cx 2cv 7g:234 233 7k:3ke py 7o:f6 kd 3ki 113 3lh 156 8b:39o 9k:33s 9r:278 b3:2vp 2vy df:k3 3ki di:3lh dk:156 e1:2 f4:18 ff:2ir fx:24b ie:y
+es-419 es 2s:2ku 33:1yg 5u:22x 6o:130 6s:jy 3ki 2i0 3lh 2l3 77:22o 7g:22y 22y 7l:qa 7o:f3 kd 3ki 12e 3lh 2l3 8b:1y7 9k:1t9 9r:co b3:1lt 1m5 e1:4 fx:24a ie:x
+es-AR es-419 5u:232 6o:1gq 71:3l8 7g:234 233 7l:13f 7r:2eg e1:2
+es-BO es-419 5u:232 7g:234 233 7p:kb 3ki 7s:3lh 2l3 e1:2
+es-BR es-419 2s:14h 7p:kd 3ki 7s:3lh 15k ie:8
+es-BZ es-419 2s:14h 7p:kd 3ki 7s:3lh 15k ie:8
+es-CL es-419 5u:232 6o:1hf 6s:k2 3ki 2ej 3lh 2l3 7a:2ct 7g:234 233 7l:13k 7p:kh 3ki 2ei 3lh 2l3 e1:2
+es-CO es-419 5u:232 6o:13g 6s:k1 3ki 2em 3lh 2l3 71:3l5 76:f7 7a:2ct 7g:234 233 7l:131 7o:2bs kg 3ki 2el 3lh 2l3 e1:2 f4:1e ie:8
 es-CR es-419 5u:232 7g:234 233 e1:2
 es-CU es-419
-es-DO es-419 5t:fh 232 x0 5x:1km 1k3 1yi 1ts 1u1 fi 5r 6s:k5 3kh 6v:3lg 2l3 73:3l6 7g:234 233 7l:3eg id:8
-es-EA es id:x
+es-DO es-419 5t:fh 232 x0 5x:1km 1k3 1yi 1ts 1u1 fi 5r 6s:k5 3ki 6v:3lh 2l3 73:3l7 7g:234 233 7l:3eh ie:8
+es-EA es ie:x
 es-EC es-419 5u:232 7g:234 233 e1:2
 es-ES es
-es-GQ es id:x
-es-GT es-419 5u:232 6s:k1 3kh 2eh 3lg 2l3 7g:234 233 7p:kg 3kh 1hs 3lg 2l3 id:8
-es-HN es-419 6s:il 3kh 6v:3lg 2l3 7g:234 233 7p:im 3kh 7s:3lg 2l3 id:8
-es-IC es id:x
-es-MX es-419 6o:1ip 6u:2hn 7d:2cy 7i:234 7l:px 7p:kf 3kh 138 3lg 2l3 id:8
-es-NI es-419 7g:234 233 id:8
-es-PA es-419 6o:1h5 6s:jw 3kh 2ek 3lg 2l3 71:3l5 7g:234 233 7l:1h5 7p:k7 3kh 1iv 3lg 2l3 id:8
-es-PE es-419 6s:jz 3kh 6v:3lg 2l3 7a:wn wo 7d:2cu 2cw 7g:234 233 7p:ke 3kh 7s:3lg 2l3 id:8
-es-PH es 2s:2ku 7p:kd 3kh 7s:3lg 2l3 id:8
-es-PR es-419 6o:1h6 6s:jw 3kh 6v:3lg 2l3 7g:234 233 7l:1h5 7p:k7 3kh 7s:3lg 2l3 id:8
-es-PY es-419 7d:2ct 7g:234 233 7r:1jz e1:2 id:8
-es-SV es-419 5u:232 7g:234 233 id:8
-es-US es-419 5u:232 6o:11y 6u:2ha 7l:pw 7p:kc 3kh 150 3lg 2l3 id:8
+es-GQ es ie:x
+es-GT es-419 5u:232 6s:k1 3ki 2eh 3lh 2l3 7g:234 233 7p:kg 3ki 1hs 3lh 2l3 ie:8
+es-HN es-419 6s:il 3ki 6v:3lh 2l3 7g:234 233 7p:im 3ki 7s:3lh 2l3 ie:8
+es-IC es ie:x
+es-MX es-419 6o:1ip 6u:2hn 7d:2cy 7i:234 7l:px 7p:kf 3ki 138 3lh 2l3 ie:8
+es-NI es-419 7g:234 233 ie:8
+es-PA es-419 6o:1h5 6s:jw 3ki 2ek 3lh 2l3 71:3l6 7g:234 233 7l:1h5 7p:k7 3ki 1iv 3lh 2l3 ie:8
+es-PE es-419 6s:jz 3ki 6v:3lh 2l3 7a:wn wo 7d:2cu 2cw 7g:234 233 7p:ke 3ki 7s:3lh 2l3 ie:8
+es-PH es 2s:2ku 7p:kd 3ki 7s:3lh 2l3 ie:8
+es-PR es-419 6o:1h6 6s:jw 3ki 6v:3lh 2l3 7g:234 233 7l:1h5 7p:k7 3ki 7s:3lh 2l3 ie:8
+es-PY es-419 7d:2ct 7g:234 233 7r:1jz e1:2 ie:8
+es-SV es-419 5u:232 7g:234 233 ie:8
+es-US es-419 5u:232 6o:11y 6u:2ha 7l:pw 7p:kc 3ki 150 3lh 2l3 ie:8
 es-UY es-419 7a:wn wo 7d:2cu 2cw 7g:234 233 e1:2
-es-VE es-419 7d:2ct 7g:234 233 e1:2 id:8
-et root 17:68 23:2dh 5t:329 2d0 23i 3aj 2ub 2qm 2qo 354 2yx 2yy 239 23j 6n:3k7 tc 6s:nh 3iv 2hz 3lg 15k 71:2pz 74:1r6 32d 77:2ck 2cz 7c:1c0 2nf 2ne 7k:3k8 tj 7o:1r6 ns 3iv 10v 3lg 15k e1:2 e3:56n f4:25 id:y
+es-VE es-419 7d:2ct 7g:234 233 e1:2 ie:8
+et root 17:68 23:2dh 5t:32a 2d0 23i 3ak 2ub 2qm 2qo 355 2yy 2yz 239 23j 6n:3k8 tc 6s:nh 3iw 2hz 3lh 15k 71:2pz 74:1r6 32e 77:2ck 2cz 7c:1c0 2nf 2ne 7k:3k9 tj 7o:1r6 ns 3iw 10v 3lh 15k e1:2 e3:56o f4:25 ie:y
 et-EE et
-eu root t:3 17:67 1q:zu 3f:zu 42:a9 5q:zu 5t:2cn 3i 24s 2zp 2ui 2lo 2lp 34q 24y 24z 3bg 2zo 6n:3ii 6t 6s:yv 3kh 9h 3lg 15f 71:2jy 2jz 2jx 2mo 2mp 77:1ca 1de 25i 7c:1zp 3be 3bf 7i:2kn 3ll 7l:75 7o:18g 3dw 3ih 9g 3lg 15f 8n:zu a3:zu bg:zu dh:zu e1:2 e3:56n f4:15 fr:zu fx:1rl gg:zu id:y
+eu root t:3 17:67 1q:zu 3f:zu 42:a9 5q:zu 5t:2cn 3i 24s 2zq 2ui 2lo 2lp 34r 24y 24z 3bh 2zp 6n:3ij 6t 6s:yv 3ki 9h 3lh 15f 71:2jy 2jz 2jx 2mo 2mp 77:1ca 1de 25i 7c:1zp 3bf 3bg 7i:2kn 3lm 7l:75 7o:18g 3dx 3ii 9g 3lh 15f 8n:zu a3:zu bg:zu dh:zu e1:2 e3:56o f4:15 fr:zu fx:1rl gg:zu ie:y
 eu-ES eu
-ewo root 5t:4n 1e3 3r 5d ww 1or 60:48 1wt 4o 1o4 1oz 6o:va 6s:h8 3iv 6v:3lg 15k 74:383 380 77:2zx 2zt 7c:2zy 2xx 2y2 7g:2r0 7l:vb 7o:37f hs 3iv 7s:3lg 15k e1:2
+ewo root 5t:4n 1e3 3r 5d ww 1or 60:48 1wt 4o 1o4 1oz 6o:va 6s:h8 3iw 6v:3lh 15k 74:384 381 77:2zy 2zu 7c:2zz 2xx 2y2 7g:2r0 7l:vb 7o:37g hs 3iw 7s:3lh 15k e1:2
 ewo-CM ewo
-fa root w:56k 17:47w 1v:30q 33:480 4f:24p 5e:4bg 5t:49c 4ae 496 49m 493 4b4 49r 486 4c0 49d 49o 4bi 6m:3li 6o:pn 6s:hj 3kp 2et 3lg 154 71:3m2 3m0 75:4e3 77:4af 4an 4ai 7b:4dd 4dc 4dd 4de 7g:4ad 4at 4ah 3li 3j7 pm 7o:4e1 i2 3kp 2eu 3lg 154 84:47y 89:47s 8b:47u 9k:47x 9r:4da ax:4c6 4by b2:4b2 4bd 4bd ba:123 be:hi 3kp bh:3lg 154 cy:3lv d0:3lw e3:56k f4:2v f8:4c5 4bx fd:4a8 ff:4ab fl:3dt fp:3dl 3kp 3e0 3lg 154 fx:4al id:1h
-fa-AF fa 71:3m1 3m1 7a:48o 48o 48b 48j 48o 7j:3lm 7l:pv fd:48v ff:48x
+fa root w:56l 17:47x 1v:30r 33:481 4f:24p 5e:4bh 5t:49d 4af 497 49n 494 4b5 49s 487 4c1 49e 49p 4bj 6m:3lj 6o:pn 6s:hj 3kq 2et 3lh 154 71:3m3 3m1 75:4e4 77:4ag 4ao 4aj 7b:4de 4dd 4de 4df 7g:4ae 4au 4ai 3lj 3j8 pm 7o:4e2 i2 3kq 2eu 3lh 154 84:47z 89:47t 8b:47v 9k:47y 9r:4db ax:4c7 4bz b2:4b3 4be 4be ba:123 be:hi 3kq bh:3lh 154 cy:3lw d0:3lx e3:56l f4:2v f8:4c6 4by fd:4a9 ff:4ac fl:3du fp:3dm 3kq 3e1 3lh 154 fx:4am ie:1h
+fa-AF fa 71:3m2 3m2 7a:48p 48p 48c 48k 48p 7j:3ln 7l:pv fd:48w ff:48y
 fa-IR fa
-ff root 5t:3n7 1t4 18w 205 16j 1eq 60:1jc 21d 3n8 168 eb 6o:1fm 6s:hl 3iv 6v:3lg 15k 74:298 297 77:14o 15w 7c:37b 35v 35u 7g:36v 7l:1fp 7o:2bp i3 3iv 7s:3lg 15k e1:2
-ff-Adlm root 17:5e2 5e3 21:5ep 5es 5e8 25:5ei 2a:sh 2e:pd 3iv 2j:3gn 3go 2m:3go 2o:3lg 15k 2w:3mq 3mr 31:5eq 33:5e7 3r:5eh 4f:23e 57:5dh 5ea 5c:5eq 5e:5do 5t:5em 5dk 5el 5ed 5ek 5eb 5ec 5ef 5eg 5en 5ej 5ee 6o:s6 6s:i9 3iv 6v:3lg 15k 74:5dx 5dy 77:5dg 5dm 7a:5dt 7c:5dp 7e:5du 7g:5dl 7i:5e9 7k:3k4 s7 7o:5dw ia 3iv ab 3lg 15k 84:5dj 89:5er 8b:5e6 9k:5ds 9o:5dq 5ep 9r:5dr ax:5dv b2:5ep 5e1 5e0 cy:5e5 3lx 5e4 da:3k5 df:i9 3j3 10t 3lg dk:15k f8:5di fd:5ep ff:5dz fx:5dn
+ff root 5t:3n8 1t4 18w 205 16j 1eq 60:1jc 21d 3n9 168 eb 6o:1fm 6s:hl 3iw 6v:3lh 15k 74:298 297 77:14o 15w 7c:37c 35w 35v 7g:36w 7l:1fp 7o:2bp i3 3iw 7s:3lh 15k e1:2
+ff-Adlm root 17:5e3 5e4 21:5eq 5et 5e9 25:5ej 2a:sh 2e:pd 3iw 2j:3go 3gp 2m:3gp 2o:3lh 15k 2w:3mr 3ms 31:5er 33:5e8 3r:5ei 4f:23e 57:5di 5eb 5c:5er 5e:5dp 5t:5en 5dl 5em 5ee 5el 5ec 5ed 5eg 5eh 5eo 5ek 5ef 6o:s6 6s:i9 3iw 6v:3lh 15k 74:5dy 5dz 77:5dh 5dn 7a:5du 7c:5dq 7e:5dv 7g:5dm 7i:5ea 7k:3k5 s7 7o:5dx ia 3iw ab 3lh 15k 84:5dk 89:5es 8b:5e7 9k:5dt 9o:5dr 5eq 9r:5ds ax:5dw b2:5eq 5e2 5e1 cy:5e6 3ly 5e5 da:3k6 df:i9 3j4 10t 3lh dk:15k f8:5dj fd:5eq ff:5e0 fx:5do
 ff-Adlm-BF ff-Adlm
 ff-Adlm-CM ff-Adlm
-ff-Adlm-GH ff-Adlm 2s:2ku 7p:ia 3iv 7s:3lg 2l2
-ff-Adlm-GM ff-Adlm 2s:2ku 7p:ia 3iv 7s:3lg 2l2
+ff-Adlm-GH ff-Adlm 2s:2ku 7p:ia 3iw 7s:3lh 2l2
+ff-Adlm-GM ff-Adlm 2s:2ku 7p:ia 3iw 7s:3lh 2l2
 ff-Adlm-GN ff-Adlm
 ff-Adlm-GW ff-Adlm
-ff-Adlm-LR ff-Adlm 2s:2ku 7p:ia 3iv 7s:3lg 2l2
-ff-Adlm-MR ff-Adlm 2s:2ku 7p:ia 3iv 7s:3lg 2l2
+ff-Adlm-LR ff-Adlm 2s:2ku 7p:ia 3iw 7s:3lh 2l2
+ff-Adlm-MR ff-Adlm 2s:2ku 7p:ia 3iw 7s:3lh 2l2
 ff-Adlm-NE ff-Adlm
 ff-Adlm-NG ff-Adlm
-ff-Adlm-SL ff-Adlm 2s:2ku 7p:ia 3iv 7s:3lg 2l2
+ff-Adlm-SL ff-Adlm 2s:2ku 7p:ia 3iw 7s:3lh 2l2
 ff-Adlm-SN ff-Adlm
-ff-BF ff
+ff-BF ff h9:2yh
 ff-CM ff-Latn-CM
-ff-GH ff 2s:2ku
-ff-GM ff 2s:2ku
+ff-GH ff 2s:2ku h9:2yh
+ff-GM ff 2s:2ku h9:2yh
 ff-GN ff-Latn-GN
-ff-GW ff
-ff-LR ff 2s:2ku
+ff-GW ff h9:2yh
+ff-LR ff 2s:2ku h9:2yh
 ff-Latn ff
 ff-Latn-BF ff-Latn
 ff-Latn-CM ff-Latn
-ff-Latn-GH ff-Latn 2s:2ku 7p:i3 3iv 7s:3lg 2l3
-ff-Latn-GM ff-Latn 2s:2ku 7p:i3 3iv 7s:3lg 2l3
+ff-Latn-GH ff-Latn 2s:2ku 7p:i3 3iw 7s:3lh 2l3
+ff-Latn-GM ff-Latn 2s:2ku 7p:i3 3iw 7s:3lh 2l3
 ff-Latn-GN ff-Latn
 ff-Latn-GW ff-Latn
-ff-Latn-LR ff-Latn 2s:2ku 7p:i3 3iv 7s:3lg 2l3
-ff-Latn-MR ff-Latn 2s:2ku 7p:i3 3iv 7s:3lg 2l3
+ff-Latn-LR ff-Latn 2s:2ku 7p:i3 3iw 7s:3lh 2l3
+ff-Latn-MR ff-Latn 2s:2ku 7p:i3 3iw 7s:3lh 2l3
 ff-Latn-NE ff-Latn
 ff-Latn-NG ff-Latn
-ff-Latn-SL ff-Latn 2s:2ku 7p:i3 3iv 7s:3lg 2l3
+ff-Latn-SL ff-Latn 2s:2ku 7p:i3 3iw 7s:3lh 2l3
 ff-Latn-SN ff-Latn
 ff-MR ff-Latn-MR
-ff-NE ff
-ff-NG ff
-ff-SL ff 2s:2ku
+ff-NE ff h9:2yh
+ff-NG ff h9:2yh
+ff-SL ff 2s:2ku h9:2yh
 ff-SN ff-Latn-SN
-fi root 18:26d 2a:14j 2e:271 3iv 2o:3lg 14q 2z:392 391 33:390 5a:2wk 2wk 5e:2wj 5t:32a 3cu 23g 3ak 2um 2qn 2xs 35b 3ce 3cf 3cv 23h 6n:3hh bd 6s:26z 3iv 2hx 3lg 14q 71:2px 2py 2qu 377 373 77:2ci 2d2 2cj 7b:38f 1yx 38g 38e 7g:24k 7k:3hh ba 7n:374 1w4 270 3iv 2hy 3lg 14q 85:4t 88:39t 1yw 39u 39s 9l:1ta 9n:278 277 9r:276 ay:2ll b4:2vz e1:2 e3:56n f4:2b f9:4v fb:2iu 2iq ff:2ip fx:2cc 2d1 id:y
+fi root 18:26d 2a:14j 2e:271 3iw 2o:3lh 14q 2z:393 392 33:391 5a:2wk 2wk 5e:2wj 5t:32b 3cv 23g 3al 2um 2qn 2xs 35c 3cf 3cg 3cw 23h 6n:3hi bd 6s:26z 3iw 2hx 3lh 14q 71:2px 2py 2qu 378 374 77:2ci 2d2 2cj 7b:38g 1yx 38h 38f 7g:24k 7k:3hi ba 7n:375 1w4 270 3iw 2hy 3lh 14q 85:4t 88:39u 1yw 39v 39t 9l:1ta 9n:278 277 9r:276 ay:2ll b4:2vz e1:2 e3:56o f4:2b f9:4v fb:2iu 2iq ff:2ip fx:2cc 2d1 ie:y
 fi-FI fi
-fil root 2s:2ku 5t:24q 3i 30f 2zn 2ue 26i 32s 34p 2rr 24r 38h 39h 6n:3hk u5 6s:jh 3kh aq 3lg 2l3 71:2lb 74:1ev 1eu 77:63 6g 7c:xe wt wq wt 7i:23u 7k:3hk u6 7o:1ev jj 3kh as 3lg 2l3 8h:1h7 8l:jb 3kh 1i1 3lg 2l3 f4:14 fx:6f id:8
+fil root 2s:2ku 5t:24q 3i 30g 2zo 2ue 26i 32t 34q 2rr 24r 38i 39i 6n:3hl u5 6s:jh 3ki aq 3lh 2l3 71:2lb 74:1ev 1eu 77:63 6g 7c:xe wt wq wt 7i:23u 7k:3hl u6 7o:1ev jj 3ki as 3lh 2l3 8h:1h7 8l:jb 3ki 1i1 3lh 2l3 f4:14 fx:6f ie:8
 fil-PH fil
-fo root 5t:286 3i 3av 3au 2ug 2we 3nl 354 3cg 3ch 3nk 3aw 6n:3hg qm 6s:og 3kh a8 3lg 15k 74:36z 371 77:2ds 2je 2e0 2or 7c:1bj 2nl 2o9 7k:3hg qn 376 7o:1w5 nv 3kh a7 3lg 15k e1:2 e3:56n id:y
+fo root 5t:286 3i 3aw 3av 2ug 2we 3nm 355 3ch 3ci 3nl 3ax 6n:3hh qm 6s:og 3ki a8 3lh 15k 74:370 372 77:2ds 2je 2e0 2or 7c:1bj 2nl 2o9 7k:3hh qn 377 7o:1w5 nv 3ki a7 3lh 15k e1:2 e3:56o ie:y
 fo-DK fo
 fo-FO fo
-fr root 17:fq 3nz fs 1k:1gr 22:m 3fr 2a:ze 2e:h0 3iv 2o:3lg 15k 2w:3kz 3l0 32:3a2 3a4 5d:2wi 2wl 5t:2pd 26o 3nx 2lj 2ud 2ve 3a8 34h 35e 2pe 241 2j6 6n:3i9 qx 6s:hf 3iv b2 3lg 15k 71:2ua 2u7 2u8 29s 29t 77:253 259 7c:1bj 2ok 2om 7k:3ia fl 7o:f3 hz 3kg b3 3lg 15k 84:2z 4t 8a:396 397 9l:3ny 9q:275 279 ay:3o0 14h 2vh b3:2vi 2vj ba:11q db:1gt e1:2 f4:1m f8:30 4v fe:2io 2iv fx:255 25a id:y
-fr-BE fr 6s:hb 3iv 6v:3lg 14i 7p:hv 3kg 7s:3lg 14i
-fr-BF fr id:x
-fr-BI fr id:x
-fr-BJ fr id:x
-fr-BL fr id:x
-fr-CA fr 1k:13w 31:1yv 33:3a5 3f:9t 5c:1nm 5q:9t 6o:8m 6s:hk 3iv 9r 3lg 15a 71:2u5 73:2u9 7d:2ol 7g:22y 7i:25j 7l:8l 7p:i1 3kg 9s 3lg 15a 84:3g 89:1yw 39l 8n:9t 9l:1t9 9p:dj a3:9t ay:4r 3b ba:121 be:hh 3iv 9t 3lg 15a dh:9t f8:3m 3m fe:xj xo fr:9t gg:9t id:8
-fr-CD fr 73:2tx 7r:3e1 id:x
-fr-CF fr id:x
-fr-CG fr id:x
-fr-CH fr 6o:1hg 6s:le 3iv 2e1 3lg 15d 71:2tw 73:2tw 7l:1hh 7p:m1 3kg 1i9 3lg 15d
-fr-CI fr id:x
-fr-CM fr 7g:2sg 2sh 7l:vu 7r:2ky id:x
-fr-DJ fr 2s:2ku 7p:hz 3kg 7s:3lg 2l3 id:1h
-fr-DZ fr 2s:2ku 7p:hz 3kg 7s:3lg 2l3 id:1h
+fr root 17:fq 3o0 fs 1k:1gr 22:m 3fs 2a:ze 2e:h0 3iw 2o:3lh 15k 2w:3l0 3l1 32:3a3 3a5 5d:2wi 2wl 5t:2pd 26o 3ny 2lj 2ud 2ve 3a9 34i 35f 2pe 241 2j6 6n:3ia qx 6s:hf 3iw b2 3lh 15k 71:2ua 2u7 2u8 29s 29t 77:253 259 7c:1bj 2ok 2om 7k:3ib fl 7o:f3 hz 3kh b3 3lh 15k 84:2z 4t 8a:397 398 9l:3nz 9q:275 279 ay:3o1 14h 2vh b3:2vi 2vj ba:11q db:1gt e1:2 f4:1m f8:30 4v fe:2io 2iv fx:255 25a ie:y
+fr-BE fr 6s:hb 3iw 6v:3lh 14i 7p:hv 3kh 7s:3lh 14i
+fr-BF fr ie:x
+fr-BI fr ie:x
+fr-BJ fr ie:x
+fr-BL fr ie:x
+fr-CA fr 1k:13w 31:1yv 33:3a6 3f:9t 5c:1nm 5q:9t 6o:8m 6s:hk 3iw 9r 3lh 15a 71:2u5 73:2u9 7d:2ol 7g:22y 7i:25j 7l:8l 7p:i1 3kh 9s 3lh 15a 84:3g 89:1yw 39m 8n:9t 9l:1t9 9p:dj a3:9t ay:4r 3b ba:121 be:hh 3iw 9t 3lh 15a dh:9t f8:3m 3m fe:xj xo fr:9t gg:9t ie:8
+fr-CD fr 73:2tx 7r:3e2 ie:x
+fr-CF fr ie:x
+fr-CG fr ie:x
+fr-CH fr 6o:1hg 6s:le 3iw 2e1 3lh 15d 71:2tw 73:2tw 7l:1hh 7p:m1 3kh 1i9 3lh 15d
+fr-CI fr ie:x
+fr-CM fr 7g:2sg 2sh 7l:vu 7r:2ky ie:x
+fr-DJ fr 2s:2ku 7p:hz 3kh 7s:3lh 2l3 ie:1h
+fr-DZ fr 2s:2ku 7p:hz 3kh 7s:3lh 2l3 ie:1h
 fr-FR fr
-fr-GA fr id:x
+fr-GA fr ie:x
 fr-GF fr
-fr-GN fr id:x
+fr-GN fr ie:x
 fr-GP fr
-fr-GQ fr id:x
-fr-HT fr 72:2u6 id:x
-fr-KM fr id:x
+fr-GQ fr ie:x
+fr-HT fr 72:2u6 ie:x
+fr-KM fr ie:x
 fr-LU fr
-fr-MA fr 7d:2nw 7h:22y id:x
+fr-MA fr 7d:2nw 7h:22y ie:x
 fr-MC fr
-fr-MF fr id:x
-fr-MG fr id:x
-fr-ML fr 7p:hz 3kh 7s:3lg 15k id:x
+fr-MF fr ie:x
+fr-MG fr ie:x
+fr-ML fr 7p:hz 3ki 7s:3lh 15k ie:x
 fr-MQ fr
-fr-MR fr 2s:2ku 7p:hz 3kg 7s:3lg 2l3 id:x
-fr-MU fr id:x
-fr-NC fr id:x
-fr-NE fr id:x
-fr-PF fr id:x
-fr-PM fr id:x
+fr-MR fr 2s:2ku 7p:hz 3kh 7s:3lh 2l3 ie:x
+fr-MU fr ie:x
+fr-NC fr ie:x
+fr-NE fr ie:x
+fr-PF fr ie:x
+fr-PM fr ie:x
 fr-RE fr 71:2tx
-fr-RW fr id:x
-fr-SC fr id:x
-fr-SN fr 71:2tx id:x
-fr-SY fr 2s:2ku 7p:hz 3kg 7s:3lg 2l3 id:1h
-fr-TD fr 2s:2ku 7p:hz 3kg 7s:3lg 2l3 id:x
-fr-TG fr id:x
-fr-TN fr 2s:2ku 7p:hz 3kg 7s:3lg 2l3 id:x
-fr-VU fr 2s:2ku 7p:hz 3kg 7s:3lg 2l3 id:x
-fr-WF fr id:x
-fr-YT fr id:x
-fur root 5t:2bx 39w 2de 2zq 2up 2wp 60:34j 35l 2bz 23v 6o:v8 6s:gx 3iv 1ga 3lg 15k 74:2ax 2am 77:30l 7c:227 21v 21w 7g:231 7l:v9 7o:f3 gy 3iv 1gb 3lg 15k e1:2 id:y
+fr-RW fr ie:x
+fr-SC fr ie:x
+fr-SN fr 71:2tx ie:x
+fr-SY fr 2s:2ku 7p:hz 3kh 7s:3lh 2l3 ie:1h
+fr-TD fr 2s:2ku 7p:hz 3kh 7s:3lh 2l3 ie:x
+fr-TG fr ie:x
+fr-TN fr 2s:2ku 7p:hz 3kh 7s:3lh 2l3 ie:x
+fr-VU fr 2s:2ku 7p:hz 3kh 7s:3lh 2l3 ie:x
+fr-WF fr ie:x
+fr-YT fr ie:x
+fur root 5t:2bx 39x 2de 2zr 2up 2wp 60:34k 35m 2bz 23v 6o:v8 6s:gx 3iw 1ga 3lh 15k 74:2ax 2am 77:30m 7c:227 21v 21w 7g:231 7l:v9 7o:f3 gy 3iw 1gb 3lh 15k e1:2 ie:y
 fur-IT fur
-fy root 2a:rp 2e:h1 3iv 2o:3lg 15k 33:1yt 5e:1nr 5t:28x 3i 1y3 2zf 1kq 1kz 60:1tu 20d 28y 1aw 6o:s1 6s:hd 3iv 1g8 3lg 15k 74:368 36b 77:2dt xv 2dr 7c:1bj 1ai 19b 7k:3hr w5 7p:hx 3iv 1g9 3lg 15k 8b:1y9 9k:1si 9r:cq ax:1tj b3:1l1 1l2 e1:2 fx:3kw id:y
+fy root 2a:rp 2e:h1 3iw 2o:3lh 15k 33:1yt 5e:1nr 5t:28x 3i 1y3 2zg 1kq 1kz 60:1tu 20d 28y 1aw 6o:s1 6s:hd 3iw 1g8 3lh 15k 74:369 36c 77:2dt xv 2dr 7c:1bj 1ai 19b 7k:3hs w5 7p:hx 3iw 1g9 3lh 15k 8b:1y9 9k:1si 9r:cq ax:1tj b3:1l1 1l2 e1:2 fx:3kx ie:y
 fy-NL fy
-ga root 17:1rp 1q:2l1 5t:2rw 22x 33c 3b0 2yz 2wr 33b 36d 34f 2rx 267 27i 6n:3gy qz 6s:hf 3iv at 3lg 15k 74:en fg 77:1rq 1s5 7c:xc qe qf 7g:32x 7k:3gy r2 7o:ez ht 3iv ar 3lg 15k id:y
+ga root 17:1rp 1q:2l1 5t:2rw 22x 33d 3b1 2z0 2wr 33c 36e 34g 2rx 267 27i 6n:3gz qz 6s:hf 3iw at 3lh 15k 74:en fg 77:1rq 1s5 7c:xc qe qf 7g:32y 7k:3gz r2 7o:ez ht 3iw ar 3lh 15k ie:y
 ga-GB ga
 ga-IE ga
-gaa root 2s:2ku 75:16t 7e:42 7h:1ed 7l:3ef 7p:3do 3iv 7s:3lg 2l3
+gaa root 2s:2ku 75:16t 7e:42 7h:1ed 7l:3eg 7p:3dp 3iw 7s:3lh 2l3
 gaa-GH gaa
-gd root w:3 20:5w 22:cu 29c 29:3gz 90 2e:n1 3iv 14r 2o:3lg 15k 5t:2re 2s4 2rs 3b1 2ur 2wq 26r 2a5 34e 2rf 266 336 6n:3h0 8y 6s:n2 3iv aj 3lg 15k 74:e6 e7 77:1rq 1s2 1s8 7b:4h y0 xi 29d 7g:2wd 7k:3h0 8z 7o:ey n3 3iv ak 3lg 15k fx:1s4 1s3 id:y
+gd root w:3 20:5w 22:cu 29c 29:3h0 90 2e:n1 3iw 14r 2o:3lh 15k 5t:2re 2s4 2rs 3b2 2ur 2wq 26r 2a5 34f 2rf 266 337 6n:3h1 8y 6s:n2 3iw aj 3lh 15k 74:e6 e7 77:1rq 1s2 1s8 7b:4h y0 xi 29d 7g:2wd 7k:3h1 8z 7o:ey n3 3iw ak 3lh 15k fx:1s4 1s3 ie:y
 gd-GB gd
-gl root 5t:2c0 22x 2d6 2lx 2ue 2sx 3a8 34p 35g 2c1 242 2j8 6o:gf 6s:jv 3kh 119 3lg 15k 71:281 74:2ah 2ao 27y 22o 248 7c:20x 3dd 3de 3db 22y 7l:fz 7o:f4 ka 3kh 112 3lg 15k e1:2 f4:17 id:y
+gl root 5t:2c0 22x 2d6 2lx 2ue 2sx 3a9 34q 35h 2c1 242 2j8 6o:gf 6s:jv 3ki 119 3lh 15k 71:281 74:2ah 2ao 27y 22o 248 7c:20x 3de 3df 3dc 22y 7l:fz 7o:f4 ka 3ki 112 3lh 15k e1:2 f4:17 ie:y
 gl-ES gl
-gsw root 1o:ie 3iv 1r:3lg 15k 5t:1x7 1x9 wy 1tl 1ko 1la 60:1tz 20m 20n 18t 6o:qt 6s:ni 3iv 1fx 3lg 15k 71:1kt 74:1uw 1va 77:3bs 7c:1bj 1ak 19q 7g:3cr 23p 7l:qu 7o:1w0 nv 3iv 1fy 3lg 15k e3:56n f4:29 id:y
+gsw root 1o:ie 3iw 1r:3lh 15k 5t:1x7 1x9 wy 1tl 1ko 1la 60:1tz 20m 20n 18t 6o:qt 6s:ni 3iw 1fx 3lh 15k 71:1kt 74:1uw 1va 77:3bt 7c:1bj 1ak 19q 7g:3cs 23p 7l:qu 7o:1w0 nv 3iw 1fy 3lh 15k e3:56o f4:29 ie:y
 gsw-CH gsw
 gsw-FR gsw
 gsw-LI gsw
-gu root 2s:2ku 33:4qb 5e:4qm 5t:4qe 3i 4qn 4q6 4qj 4qi 4qd 4qv 4q1 4q0 4qr 4qt 6o:sf 6s:ml 3iv 2gc 3lg 2lk 71:4qh 73:4qg 4qp 4qq 77:4q4 4q5 4q3 7c:4q8 4q9 4qa 7l:sb 7o:4qo mt 3iv 2fn 3lg 2lk 8b:4qc 9k:4qs 4qu 9r:4q7 b3:4qk 4ql f4:1t ff:4qf fx:4q2 id:8
+gu root 2s:2ku 33:4qc 5e:4qn 5t:4qf 3i 4qo 4q7 4qk 4qj 4qe 4qw 4q2 4q1 4qs 4qu 6o:sf 6s:ml 3iw 2gc 3lh 2lk 71:4qi 73:4qh 4qq 4qr 77:4q5 4q6 4q4 7c:4q9 4qa 4qb 7l:sb 7o:4qp mt 3iw 2fn 3lh 2lk 8b:4qd 9k:4qt 4qv 9r:4q8 b3:4ql 4qm f4:1t ff:4qg fx:4q3 ie:8
 gu-IN gu
-guz root 5t:1s0 1jh qg wu vr 1q7 60:x5 1q6 1s1 1q8 cv 6o:1gw 6s:lh 3iv 6v:3lg 15k 74:d5 cw 77:20z 21b 7c:db cj ct 7g:1jk 1ji 7l:1gz 7o:da m2 3iv 7s:3lg 15k id:8
+guz root 5t:1s0 1jh qg wu vr 1q7 60:x5 1q6 1s1 1q8 cv 6o:1gw 6s:lh 3iw 6v:3lh 15k 74:d5 cw 77:20z 21b 7c:db cj ct 7g:1jk 1ji 7l:1gz 7o:da m2 3iw 7s:3lh 15k ie:8
 guz-KE guz
-gv root 74:1aq 1ap 77:1rq 7d:18m 1av 7g:22y id:y
+gv root 74:1aq 1ap 77:1rq 7d:18m 1av 7g:22y ie:y
 gv-IM gv
-ha root r:4 t:3 4 w:3 5t:2qp 1sl 3fm 25c 2u3 3d3 2qt 28j 2sd 331 35p 1ex 6n:3gw 1h0 6s:mq 3gk 6v:3lg 15k 74:1eg 1ef 77:1c9 1cw 7c:1bo 19x 194 7g:1sm 1t3 7k:3h8 tw 7o:1f9 i8 3j2 12c 3lg 15k b4:1m6 ba:uo
-ha-GH ha 2s:2ku 7p:i8 3j2 7s:3lg 2l3
+ha root r:4 t:3 4 w:3 5t:2qp 1sl 3fn 25c 2u3 3d4 2qt 28j 2sd 332 35q 1ex 6n:3gx 1h0 6s:mq 3gl 6v:3lh 15k 74:1eg 1ef 77:1c9 1cw 7c:1bo 19x 194 7g:1sm 1t3 7k:3h9 tw 7o:1f9 i8 3j3 12c 3lh 15k b4:1m6 ba:uo
+ha-GH ha 2s:2ku 7p:i8 3j3 7s:3lh 2l3
 ha-NE ha
 ha-NG ha
-haw root 2s:2ku 6s:lb 3iv 6v:3lh 2l3 74:1ee 1fe 7d:170 171 7l:rm 7p:lx 3iv 1ic 3lh 2l3 id:8
+haw root 2s:2ku 6s:lb 3iw 6v:3li 2l3 74:1ee 1fe 7d:170 171 7l:rm 7p:lx 3iw 1ic 3li 2l3 ie:8
 haw-US haw
-he root 18:454 1q:3ec 33:45e 5e:462 5t:45j 45s 46h 46f 452 458 46a 46d 46b 45l 46c 450 6n:3j6 t0 6s:mx 3kh 2g0 3lg 157 71:45b 45a 459 45k 45m 77:45r 45u 45w 7d:45o 45n 7k:3j6 po 7o:451 mz 3kh 2ft 3lg 157 85:45q 89:46m 46l 46j 8h:sg 8l:n0 3kh aa 2le 157 9k:463 9q:469 468 ax:453 46e b1:45z b3:460 45y ba:11z be:my 3kh bh:3lg 157 cy:45f e3:56i f4:2s f9:455 ff:466 fx:45t 45v id:8
+he root 18:455 1q:3ed 33:45f 5e:463 5t:45k 45t 46i 46g 453 459 46b 46e 46c 45m 46d 451 6n:3j7 t0 6s:mx 3ki 2g0 3lh 157 71:45c 45b 45a 45l 45n 77:45s 45v 45x 7d:45p 45o 7k:3j7 po 7o:452 mz 3ki 2ft 3lh 157 85:45r 89:46n 46m 46k 8h:sg 8l:n0 3ki aa 2le 157 9k:464 9q:46a 469 ax:454 46f b1:460 b3:461 45z ba:11z be:my 3ki bh:3lh 157 cy:45g e3:56j f4:2s f9:456 ff:467 fx:45u 45w ie:8
 he-IL he
-hi root 17:4jt 1k:zn 1q:11d 2s:2ku 5e:4k5 5t:4iy 4jd 4ks 4gw 4kf 4kb 4io 4m9 4lp 4lq 4lb 4ly 6n:3jf 7p 6s:y9 3kh 2ez 3lg 2l2 71:4k2 74:4l1 4l3 77:4gc 3mk 7c:4hg 4i3 4hw 7g:23u 7k:3jf 7h 7o:4kv lx 3kh 2ey 3lg 2l2 9k:4li 9r:4h9 9x:zm a1:la 3kh 125 3lg 2l2 b4:4km cy:4ik f4:1t ff:4jg id:8
+hi root 17:4ju 1k:zn 1q:11d 2s:2ku 5e:4k6 5t:4iz 4je 4kt 4gx 4kg 4kc 4ip 4ma 4lq 4lr 4lc 4lz 6n:3jg 7p 6s:y9 3ki 2ez 3lh 2l2 71:4k3 74:4l2 4l4 77:4gd 3ml 7c:4hh 4i4 4hx 7g:23u 7k:3jg 7h 7o:4kw lx 3ki 2ey 3lh 2l2 9k:4lj 9r:4ha 9x:zm a1:la 3ki 125 3lh 2l2 b4:4kn cy:4il f4:1t ff:4jh ie:8
 hi-IN hi
-hi-Latn en-IN 2a:133 5t:29z 5w:2kb 5y:2sa 61:2l5 208 33k 6n:3ka bz 6s:lp 3kh 1i8 3lg 2l3 71:2tp 236 2v1 1rv 1ru 1rw 7d:1a8 7g:3k 3k 7k:3ka fy 1rv 1ru 1rw m8 3kf zw 3lg 2l3 ax:166 b3:1me 1m2 f4:1u
+hi-Latn en-IN 2a:133 5t:29z 5w:2kb 5y:2sa 61:2l5 208 33l 6n:3kb bz 6s:lp 3ki 1i8 3lh 2l3 71:2tp 236 2v1 1rv 1ru 1rw 7d:1a8 7g:3k 3k 7k:3kb fy 1rv 1ru 1rw m8 3kg zw 3lh 2l3 ax:166 b3:1me 1m2 f4:1u
 hi-Latn-IN hi-Latn
-hr root 2e:fo 3iv 2o:3lg 15g 5c:h 5t:288 3i 2d6 342 2uc 2v4 2qo 355 39v 28b 2kh 3ct 6n:3i1 t1 6s:nk 3iv az 3lg 15g 71:313 314 74:2xn 2xl 1pj 319 31n 31a 7b:35w g 35y 35x 7j:3ll 3i1 t2 7o:2ys np 3iv b0 3lg 15g 9p:g b2:g ba:1h8 be:nj 3iv bh:3lg 15g cy:1xa db:zp df:nj 3iv di:3lg dk:15g e1:2 e3:56n f4:1o fd:g fx:31o
-hr-BA hr 7o:1pj no 3iv 7s:3lg 15g
+hr root 2e:fo 3iw 2o:3lh 15g 5c:h 5t:288 3i 2d6 343 2uc 2v4 2qo 356 39w 28b 2kh 3cu 6n:3i2 t1 6s:nk 3iw az 3lh 15g 71:314 315 74:2xn 2xl 1pj 31a 31o 31b 7b:35x g 35z 35y 7j:3lm 3i2 t2 7o:2yt np 3iw b0 3lh 15g 9p:g b2:g ba:1h8 be:nj 3iw bh:3lh 15g cy:1xa db:zp df:nj 3iw di:3lh dk:15g e1:2 e3:56o f4:1o fd:g fx:31p
+hr-BA hr 7o:1pj no 3iw 7s:3lh 15g
 hr-HR hr
-hsb root 5t:2c4 317 2ag 2lv 2uc 2wx 2qr 355 3ap 2c5 2ry 3os 6n:3i5 8n 6s:ng 3iv 9u 3lg 158 74:2yb 2y9 77:32g 32i 7a:2oy 2of 2pj 2ns 2o3 7g:2b4 2b7 7k:3i5 8o 7o:2yv nu 3iv 9w 3lg 158 e1:2 id:y
+hsb root 5t:2c4 318 2ag 2lv 2uc 2wx 2qr 356 3aq 2c5 2ry 3ot 6n:3i6 8n 6s:ng 3iw 9u 3lh 158 74:2yb 2y9 77:32h 32j 7a:2oy 2of 2pj 2ns 2o3 7g:2b4 2b7 7k:3i6 8o 7o:2yw nu 3iw 9w 3lh 158 e1:2 ie:y
 hsb-DE hsb
-hu root 17:68 20:o 22:o 33:1xx 5t:2x6 2x7 3o4 3oe 30n 2m8 2xr 2wh 2m4 2m5 3o7 2ml 6n:3iz 77 6s:yn 3iv by 3lg 157 71:3o1 3o3 3o2 1zz 3c7 77:2mc 1df 2mm 7c:1bt 2nu 2oi 7g:28w 7l:73 7o:200 3dz 3iv 152 3lg 157 84:1z0 8b:1ya ax:1ii b1:1l4 b3:1l3 1l5 df:yo 3iv di:3lg dk:157 e1:2 f4:2r ff:2ir fx:1rm id:y
+hu root 17:68 20:o 22:o 33:1xx 5t:2x6 2x7 3o5 3of 30o 2m8 2xr 2wh 2m4 2m5 3o8 2ml 6n:3j0 77 6s:yn 3iw by 3lh 157 71:3o2 3o4 3o3 1zz 3c8 77:2mc 1df 2mm 7c:1bt 2nu 2oi 7g:28w 7l:73 7o:200 3e0 3iw 152 3lh 157 84:1z0 8b:1ya ax:1ii b1:1l4 b3:1l3 1l5 df:yo 3iw di:3lh dk:157 e1:2 f4:2r ff:2ir fx:1rm ie:y
 hu-HU hu
-hy root 5t:44z 44c 44i 44j 44y 44g 44h 44w 44u 44v 44x 44k 6o:6v 6s:27t 3kh 2e5 3lg 15k 71:44m 44n 44l 44o 44p 77:44t 44e 7b:44r 44d 44q 44s 7i:44f 7l:6u 7o:44b 3du 3kh 2f2 3lg 15k e1:2 f4:2g
+hy root 5t:450 44d 44j 44k 44z 44h 44i 44x 44v 44w 44y 44l 6o:6v 6s:27t 3ki 2e5 3lh 15k 71:44n 44o 44m 44p 44q 77:44u 44f 7b:44s 44e 44r 44t 7i:44g 7l:6u 7o:44c 3dv 3ki 2f2 3lh 15k e1:2 f4:2g
 hy-AM hy
-ia root 5t:29l 3i 2d6 2lx 2uc 2st 3a8 34k 35j 29o 23x 2j7 6n:3gw r5 6s:gq 3kh 10i 3lg 15k 74:2av 2as 77:22r 244 7d:2oq 2o4 2pj 7k:3gw r6 7o:2bs gr 3kh 10j 3lg 15k e1:2
+ia root 5t:29l 3i 2d6 2lx 2uc 2st 3a9 34l 35k 29o 23x 2j7 6n:3gx r5 6s:gq 3ki 10i 3lh 15k 74:2av 2as 77:22r 244 7d:2oq 2o4 2pj 7k:3gx r6 7o:2bs gr 3ki 10j 3lh 15k e1:2
 ia-001 ia
-id root 17:fs x1 1o:ny 3kh 16c 3lg 15c 23:o 2e:jr 3iv 2o:3lg 15c 5t:2l9 3i 2d6 2nj 2ss 26h 2qe 295 2ty 2la 38a 3fx 6n:3hv bf 6s:o0 3kh ag 3lg 15c 71:38r 74:1kp 1kf 77:1so 1tm 7c:1bj 1ab 19l 7k:3hv be 7o:1nl o7 3iv ah 3lg 15c 9k:1si av:40 ax:14h b3:1lq 1lz ba:11u be:ny 3kh 16c 3lg 15c cy:3lj df:ny 3kh di:3lg dk:15c e1:2 f4:13 fx:1to ge:ny 3kh gh:3lg 15c id:8
+id root 17:fs x1 1o:ny 3ki 16c 3lh 15c 23:o 2e:jr 3iw 2o:3lh 15c 5t:2l9 3i 2d6 2nj 2ss 26h 2qe 295 2ty 2la 38b 3fy 6n:3hw bf 6s:o0 3ki ag 3lh 15c 71:38s 74:1kp 1kf 77:1so 1tm 7c:1bj 1ab 19l 7k:3hw be 7o:1nl o7 3iw ah 3lh 15c 9k:1si av:40 ax:14h b3:1lq 1lz ba:11u be:ny 3ki 16c 3lh 15c cy:3lk df:ny 3ki di:3lh dk:15c e1:2 f4:13 fx:1to ge:ny 3ki gh:3lh 15c ie:8
 id-ID id
-ie root 5t:29l 2tr 2d6 2lw 2ud 2su 3a8 34h 35h 29n 23y 3g0 74:36f 36g 77:22p 245 7c:1bj 2nt 2oa 7g:22y 246 7k:3i7 s0 7o:1vw hr 3iv 2eq 3lg 15k e1:2 id:y
+ie root 5t:29l 2tr 2d6 2lw 2ud 2su 3a9 34i 35i 29n 23y 3g1 74:36g 36h 77:22p 245 7c:1bj 2nt 2oa 7g:22y 246 7k:3i8 s0 7o:1vw hr 3iw 2eq 3lh 15k e1:2 ie:y
 ie-EE ie
-ig root t:56m 5t:56g 1pn 1px wj 1ox 56d 56e 61:18f 56h 3w 1lh 6n:3hj 1gw 6s:lh 3kh 1in 3lg 15k 74:1wy 1wx 77:63 1yq 7c:1bs 1as 1au 7g:1pp 1po 7k:3hj 132 7p:lx 3kh 1g6 3lg 15k
+ig root t:56n 5t:56h 1pn 1px wj 1ox 56e 56f 61:18f 56i 3w 1lh 6n:3hk 1gw 6s:lh 3ki 1in 3lh 15k 74:1wy 1wx 77:63 1yq 7c:1bs 1as 1au 7g:1pp 1po 7k:3hk 132 7p:lx 3ki 1g6 3lh 15k
 ig-NG ig
-ii root 5t:5a0 5aa 59y 5a1 5a2 59w 5a5 5a3 5a7 5a8 59x 5a4 6o:vp 6s:yk 3iv 3ed 3lg 15k 74:5ac 5ad 77:59z 7e:5a9 7g:5ab 7l:vo 7o:5a6 3do 3iv 2h4 3lg 15k
+ii root 5t:5a1 5ab 59z 5a2 5a3 59x 5a6 5a4 5a8 5a9 59y 5a5 6o:vp 6s:yk 3iw 3ee 3lh 15k 74:5ad 5ae 77:5a0 7e:5aa 7g:5ac 7l:vo 7o:5a7 3dp 3iw 2h4 3lh 15k
 ii-CN ii
-in id f4:2yh
-in-ID id-ID f4:2yh
-is root 17:64 26k 33:3a0 5e:2t5 5t:286 2dv 3at 2q8 2wt 2wg 3nm 35c 3cg 3ch 3nk 3as 6n:3hg ql 6s:nf 3kh 116 3lg 15k 71:2v2 73:2v5 370 372 77:2ds 2jf 2dx 7c:1bl 2no 2p0 7g:2dw 7i:2dz 7k:3hg pz 7o:1wa nr 3kh 118 3lg 15k 85:4t 88:39m 8b:39n 9r:278 ax:pe 2cm b3:2vn 2vw e1:2 f4:2g ff:2ir fx:2jh 2ji 2jg id:9
+in id f4:2yi h9:2yh
+in-ID id-ID f4:2yi h9:2yh
+is root 17:64 26k 33:3a1 5e:2t5 5t:286 2dv 3au 2q8 2wt 2wg 3nn 35d 3ch 3ci 3nl 3at 6n:3hh ql 6s:nf 3ki 116 3lh 15k 71:2v2 73:2v5 371 373 77:2ds 2jf 2dx 7c:1bl 2no 2p0 7g:2dw 7i:2dz 7k:3hh pz 7o:1wa nr 3ki 118 3lh 15k 85:4t 88:39n 8b:39o 9r:278 ax:pe 2cm b3:2vn 2vw e1:2 f4:2g ff:2ir fx:2jh 2ji 2jg ie:9
 is-IS is
-it root 17:fs 2e:h2 3iv 2o:3lg 15k 5t:2ke 3i 2d6 2zl 2ue 2t0 3a8 34i 35n 2kf 23x 2ja 6n:3h1 qw 6s:hp 3kh b4 3lg 15k 71:2tc 2tb 74:2au 2al 77:22o 25b 235 7c:14c 2k9 2k8 7i:2s3 7k:3h1 qy 7o:f1 i0 3iz au 3lg 15k e1:2 f4:2g fx:1r1 id:y
-it-CH it 6s:lf 3kh 6v:3lg 15k 7p:m1 3iz 7s:3lg 15k e1:4
+it root 17:fs 2e:h2 3iw 2o:3lh 15k 5t:2ke 3i 2d6 2zm 2ue 2t0 3a9 34j 35o 2kf 23x 2ja 6n:3h2 qw 6s:hp 3ki b4 3lh 15k 71:2tc 2tb 74:2au 2al 77:22o 25b 235 7c:14c 2k9 2k8 7i:2s3 7k:3h2 qy 7o:f1 i0 3j0 au 3lh 15k e1:2 f4:2g fx:1r1 ie:y
+it-CH it 6s:lf 3ki 6v:3lh 15k 7p:m1 3j0 7s:3lh 15k e1:4
 it-IT it
 it-SM it
 it-VA it
-iw he f4:2yh
-iw-IL he-IL f4:2yh
-ja root 18:57o 1k:or 1o:yw 3iv 1r:3lg 16w 21:598 23:59c 25:59i 2a:85 2e:1zq 3iv 2il 2j:59u 59u 2m:59u 2o:2l8 16w 33:57d 5e:57g 5t:58s 581 591 590 57u 595 58c 59k 59r 594 58o 57b 6o:83 6s:142 3iv 2ij 3lg 16w 71:59j 74:58u 58v 77:59o 79:63 7e:t 7g:582 7l:84 7o:58u 3fg 3iv 2ik 3lg 16w 8b:57c 8l:143 3iv 8o:3lg 16w 9k:57a 9r:579 b3:57f 57f be:143 3iv bh:3lg 16w cy:58h d0:58g db:os df:145 3iv di:3e2 dk:16w f4:2w ff:57e fx:59e ge:143 3iv gh:3lg 16w id:8
+iw he f4:2yi h9:2yh
+iw-IL he-IL f4:2yi h9:2yh
+ja root 18:57p 1k:or 1o:yw 3iw 1r:3lh 16w 21:599 23:59d 25:59j 2a:85 2e:1zq 3iw 2il 2j:59v 59v 2m:59v 2o:2l8 16w 33:57e 5e:57h 5t:58t 582 592 591 57v 596 58d 59l 59s 595 58p 57c 6o:83 6s:142 3iw 2ij 3lh 16w 71:59k 74:58v 58w 77:59p 79:63 7e:t 7g:583 7l:84 7o:58v 3fh 3iw 2ik 3lh 16w 8b:57d 8l:143 3iw 8o:3lh 16w 9k:57b 9r:57a b3:57g 57g be:143 3iw bh:3lh 16w cy:58i d0:58h db:os df:145 3iw di:3e3 dk:16w f4:2w ff:57f fx:59f ge:143 3iw gh:3lh 16w ie:8
 ja-JP ja
-jgo root 6o:su 6s:j4 3iv 6v:3lg 15k 75:1wr 78:3ah 7e:1oi 7g:2sk 2sj 7l:st 7o:1wu on 3iv 7s:3lg 15k e1:2
+jgo root 6o:su 6s:j4 3iw 6v:3lh 15k 75:1wr 78:3ai 7e:1oi 7g:2sk 2sj 7l:st 7o:1wu on 3iw 7s:3lh 15k e1:2
 jgo-CM jgo
-jmc root 5t:1k9 1kc 1cv 1sq dw 1le 60:1tz 20b 63:1jg 1kb 6o:1gw 6s:lh 3iv 6v:3lg 15k 74:1b6 1ba 77:1ci 1cr 7c:1bj 19z 19i 7g:3bn 7l:1gz 7o:1bw m2 3iv 7s:3lg 15k
+jmc root 5t:1k9 1kc 1cv 1sq dw 1le 60:1tz 20b 63:1jg 1kb 6o:1gw 6s:lh 3iw 6v:3lh 15k 74:1b6 1ba 77:1ci 1cr 7c:1bj 19z 19i 7g:3bo 7l:1gz 7o:1bw m2 3iw 7s:3lh 15k
 jmc-TZ jmc
-jv root 5t:2a1 2n6 2d6 2nj 2ss 340 3ac 295 30m 2a2 38m 3fy 6n:3hb tg 6s:lc 3iv 10d 3lg 15k 74:41 40 77:1so 1tc 7c:1bj 1aa 19l 7g:188 7k:3hb ts 7o:5p lz 3iz 14s 3lg 15k b3:1ve 1vf ba:uy e1:2 id:8
+jv root 5t:2a1 2n6 2d6 2nj 2ss 341 3ad 295 30n 2a2 38n 3fz 6n:3hc tg 6s:lc 3iw 10d 3lh 15k 74:41 40 77:1so 1tc 7c:1bj 1aa 19l 7g:188 7k:3hc ts 7o:5p lz 3j0 14s 3lh 15k b3:1ve 1vf ba:uy e1:2 ie:8
 jv-ID jv
-ka root 5t:522 523 524 52f 52m 525 52a 52k 52c 52e 52l 521 6o:uv 6s:od 3j2 2fo 3lg 15k 71:52g 52h 74:52b 52d 77:52i 52j 7c:526 527 528 7i:25j 7l:q6 7o:529 of 3kh 2gu 3lg 15k e1:2 f4:27
+ka root 5t:523 524 525 52g 52n 526 52b 52l 52d 52f 52m 522 6o:uv 6s:od 3j3 2fo 3lh 15k 71:52h 52i 74:52c 52e 77:52j 52k 7c:527 528 529 7i:25j 7l:q6 7o:52a of 3ki 2gu 3lh 15k e1:2 f4:27
 ka-GE ka
-kab root 2s:2ku 5t:59 2x1 1xi 1xj 1xk 3y 60:1xn e2 1zl 56 57 6o:1fm 6s:hl 3iv 6v:3lg 2l3 74:3s 3s di 36a 35i 7c:21h 219 217 7g:2z5 2x2 7l:1fp 3s 3s di i3 3iv 7s:3lg 2l3 e1:2 id:1h
+kab root 2s:2ku 5t:59 2x1 1xi 1xj 1xk 3y 60:1xn e2 1zl 56 57 6o:1fm 6s:hl 3iw 6v:3lh 2l3 74:3s 3s di 36b 35j 7c:21h 219 217 7g:2z6 2x2 7l:1fp 3s 3s di i3 3iw 7s:3lh 2l3 e1:2 ie:1h
 kab-DZ kab
-kam root 5t:1ny 3p4 3p3 1sq 1od 1my 60:350 1ds 1dt 1n0 1e7 6o:1gw 6s:lh 3iv 6v:3lg 15k 74:20g 203 77:1ja 1jm 7c:1ni 1jr 1mz 7g:3p5 7l:1gz 7o:21k m2 3iv 7s:3lg 15k id:8
+kam root 5t:1ny 3p5 3p4 1sq 1od 1my 60:351 1ds 1dt 1n0 1e7 6o:1gw 6s:lh 3iw 6v:3lh 15k 74:20g 203 77:1ja 1jm 7c:1ni 1jr 1mz 7g:3p6 7l:1gz 7o:21k m2 3iw 7s:3lh 15k ie:8
 kam-KE kam
-kde root 5t:1es 1mb 1jb 1sq dv 1n3 60:1tz 1et ek 1n0 1p2 6o:1gw 6s:lh 3iv 6v:3lg 15k 74:1ew 1er 77:3n 46 7c:1bj 19z 1n4 7g:1md 7l:1gz 7o:1c m2 3iv 7s:3lg 15k
+kde root 5t:1es 1mb 1jb 1sq dv 1n3 60:1tz 1et ek 1n0 1p2 6o:1gw 6s:lh 3iw 6v:3lh 15k 74:1ew 1er 77:3n 46 7c:1bj 19z 1n4 7g:1md 7l:1gz 7o:1c m2 3iw 7s:3lh 15k
 kde-TZ kde
-kea root 5t:29h 23q 2d6 2zl 2uh 2sx 3a9 35t 362 29k 24e 2zm 6o:q3 6s:kj 3kh zy 3lg 15k 74:2bf 2bc 77:3d 24d 7c:1bj 1a3 196 7g:23u 7l:gj 7o:f9 kk 3kh al 3lg 15k e1:2
+kea root 5t:29h 23q 2d6 2zm 2uh 2sx 3aa 35u 363 29k 24e 2zn 6o:q3 6s:kj 3ki zy 3lh 15k 74:2bf 2bc 77:3d 24d 7c:1bj 1a3 196 7g:23u 7l:gj 7o:f9 kk 3ki al 3lh 15k e1:2
 kea-CV kea
-kgp root 18:fs fs 21:k j a 2e:kl 3iv 2o:3lg 15k 5t:2qk 3i 3cz 3oe 2wz 2qv 2qw 34t 365 366 320 568 6o:to 6s:km 3iv a0 3lg 15k 71:2ql 74:2yk 2yl 77:cf d6 7c:k j a 7l:q5 7o:1o6 ko 3iv 9z 3lg 15k df:kn 3iv di:3lg dk:15k e1:2 f4:2e id:8
+kgp root 18:fs fs 21:k j a 2e:kl 3iw 2o:3lh 15k 5t:2qk 3i 3d0 3of 2wz 2qv 2qw 34u 366 367 321 569 6o:to 6s:km 3iw a0 3lh 15k 71:2ql 74:2yl 2ym 77:cf d6 7c:k j a 7l:q5 7o:1o6 ko 3iw 9z 3lh 15k df:kn 3iw di:3lh dk:15k e1:2 f4:2e ie:8
 kgp-BR kgp
-khq root 5t:18u 3t 21p z8 1ki 15z 60:1ks 162 63:1ax 1en 6o:1fm 6s:hl 3iv 6v:3lg 15k 74:4e 4b 77:16y 17v 7c:3pt 3ps 3pr 7g:3u 7l:1fp 7o:16m i3 3iv 7s:3lg 15k
+khq root 5t:18u 3t 21p z8 1ki 15z 60:1ks 162 63:1ax 1en 6o:1fm 6s:hl 3iw 6v:3lh 15k 74:4e 4b 77:16y 17v 7c:3pu 3pt 3ps 7g:3u 7l:1fp 7o:16m i3 3iw 7s:3lh 15k
 khq-ML khq
-ki root 5t:1ny 5v:1e6 189 1oc 1n7 60:1tz 1d5 1nz 1n0 1nx 6o:1gw 6s:lh 3iv 6v:3lg 15k 74:1ck 1d8 77:1ik 1jn 7c:1by 18r 1ow 7g:1d4 7l:1gz 7o:1dz m2 3iv 7s:3lg 15k id:8
+ki root 5t:1ny 5v:1e6 189 1oc 1n7 60:1tz 1d5 1nz 1n0 1nx 6o:1gw 6s:lh 3iw 6v:3lh 15k 74:1ck 1d8 77:1ik 1jn 7c:1by 18r 1ow 7g:1d4 7l:1gz 7o:1dz m2 3iw 7s:3lh 15k ie:8
 ki-KE ki
-kk root 22:b 3s0 2e:jd 3iv 2o:3lg 15k 33:3tx 5t:3xd 3ro 3wr 40i 3xz 3uv 42t 40k 3uw 3ux 3x1 41p 6o:74 6s:yp 3iv 2eb 3lg 15k 71:41k 73:41n 3x0 3wx 77:3v7 3rz 7b:43v 43u 43w 43x 7l:7a 7o:3s5 3fc 3kh 2e3 3lg 15k 8b:3tt 9r:3ua ax:3u4 b0:3sv b3:3su 3sw e1:2 f4:2k ff:3u2
-kk-Arab root 22:4aj 4ak 2e:ou 3ko 2o:3lg 15k 5t:4ay 482 46t 49l 4br 47g 49x 49w 47j 47k 48r 4dy 6o:um 6s:ov 3j0 10e 3lg 15k 71:46r 46s 483 48t 48u 77:47m 46q 7e:4ak 7g:484 47r 7k:3kh v0 7o:488 3fb 3km 124 3lg 15k f4:2k
+kk root 22:b 3s1 2e:jd 3iw 2o:3lh 15k 33:3ty 5t:3xe 3rp 3ws 40j 3y0 3uw 42u 40l 3ux 3uy 3x2 41q 6o:74 6s:yp 3iw 2eb 3lh 15k 71:41l 73:41o 3x1 3wy 77:3v8 3s0 7b:43w 43v 43x 43y 7l:7a 7o:3s6 3fd 3ki 2e3 3lh 15k 8b:3tu 9r:3ub ax:3u5 b0:3sw b3:3sv 3sx e1:2 f4:2k ff:3u3
+kk-Arab root 22:4ak 4al 2e:ou 3kp 2o:3lh 15k 5t:4az 483 46u 49m 4bs 47h 49y 49x 47k 47l 48s 4dz 6o:um 6s:ov 3j1 10e 3lh 15k 71:46s 46t 484 48u 48v 77:47n 46r 7e:4al 7g:485 47s 7k:3ki v0 7o:489 3fc 3kn 124 3lh 15k f4:2k
 kk-Arab-CN kk-Arab
-kk-CN kk-Arab
+kk-CN kk-Arab h9:2yh
 kk-Cyrl kk
 kk-Cyrl-KZ kk-Cyrl
 kk-KZ kk
-kkj root 6o:s4 6s:io 3iv 6v:3lg 15k 75:37v 7e:30d 7l:s3 7o:36l iq 3iv 7s:3lg 15k e1:2
+kkj root 6o:s4 6s:io 3iw 6v:3lh 15k 75:37w 7e:30e 7l:s3 7o:36m iq 3iw 7s:3lh 15k e1:2
 kkj-CM kkj
-kl root 74:33z 33y 7b:2o1 7d:2oo 2o0 7p:3do 3iv 7s:3lg 15c e1:2
+kl root 74:340 33z 7b:2o1 7d:2oo 2o0 7p:3dp 3iw 7s:3lh 15c e1:2
 kl-GL kl
-kln root 5t:6j 66 172 1t6 1kj 51 60:1tw 20e 6k 1d2 1t7 6o:1gw 6s:lh 3iv 6v:3lg 15k 74:1dg 1db 77:3j 4i 7c:1nk 1mk 1mh 7g:2qd 2ps 7l:1gz 7o:1yz m2 3iv 7s:3lg 15k id:8
+kln root 5t:6j 66 172 1t6 1kj 51 60:1tw 20e 6k 1d2 1t7 6o:1gw 6s:lh 3iw 6v:3lh 15k 74:1dg 1db 77:3j 4i 7c:1nk 1mk 1mh 7g:2qd 2ps 7l:1gz 7o:1yz m2 3iw 7s:3lh 15k ie:8
 kln-KE kln
-km root 2s:2ku 5t:54w 54z 557 554 54y 54t 54v 556 558 54x 54u 555 6n:3k2 ug 6s:h8 3kh 2e7 3lg 2l2 71:55a 74:55b 55d 77:552 553 7c:550 7e:551 7i:25j 7k:3k3 uf 7n:55c 559 ht 3kh 2e6 3lg 2l2 dq:2 f4:11 id:8
+km root 2s:2ku 5t:54x 550 558 555 54z 54u 54w 557 559 54y 54v 556 6n:3k3 ug 6s:h8 3ki 2e7 3lh 2l2 71:55b 74:55c 55e 77:553 554 7c:551 7e:552 7i:25j 7k:3k4 uf 7n:55d 55a ht 3ki 2e6 3lh 2l2 dq:2 f4:11 ie:8
 km-KH km
-kn root 2s:2ku 33:4ug 5e:4ut 5t:4uj 3i 4uu 4ua 4uk 4uh 4ui 4v0 4uw 4ux 4uv 4uz 6n:3jw uz 6s:yf 3iv 2gw 3lg 2lk 71:4up 73:4uq 4un 4uo 77:4u8 4u9 7c:4uc 4ud 4ue 7i:25j 7k:3jw vc 7o:4um jk 3iv 2gi 3lg 2lk 8b:4uf 9k:4uy 9r:4ub b3:4us 4ur f4:2j ff:4ul fx:4u7 id:8
+kn root 2s:2ku 33:4uh 5e:4uu 5t:4uk 3i 4uv 4ub 4ul 4ui 4uj 4v1 4ux 4uy 4uw 4v0 6n:3jx uz 6s:yf 3iw 2gw 3lh 2lk 71:4uq 73:4ur 4uo 4up 77:4u9 4ua 7c:4ud 4ue 4uf 7i:25j 7k:3jx vc 7o:4un jk 3iw 2gi 3lh 2lk 8b:4ug 9k:4uz 9r:4uc b3:4ut 4us f4:2j ff:4um fx:4u8 ie:8
 kn-IN kn
-ko root t:56m 17:5b6 1k:12x 23:w 25:5aw 2a:81 2e:1zu 3iv 2j:5bf 5bf 2m:5bf 2o:3lg 22h 2s:2ku 33:5bn 40:1zt 3iv 4a:3lg 22h 5e:5b2 5t:5bg 5ba 5b9 5b7 5b4 5bd 5b5 5bm 5bk 5bc 5ay 5b8 6o:80 6s:yt 3iv 2er 3lg 22h 71:5bj 74:5bh 5bi 77:63 5ax 7c:w 7e:w 7g:5bb 5bb 5bb 7l:7z 7o:5bh 3fl 3iv 2es 3lg 22h 85:5be 87:5b1 5b1 8b:5b0 ay:5bp b4:5b3 ba:1j5 cy:5az db:12x f4:1j ff:5bo fx:5bl ga:12x id:8
-ko-CN ko 2s:14h 7p:3fl 3iv 7s:3lg 3g5 id:x
-ko-KP ko id:x
+ko root t:56n 17:5b7 1k:12x 23:w 25:5ax 2a:81 2e:1zu 3iw 2j:5bg 5bg 2m:5bg 2o:3lh 22h 2s:2ku 33:5bo 40:1zt 3iw 4a:3lh 22h 5e:5b3 5t:5bh 5bb 5ba 5b8 5b5 5be 5b6 5bn 5bl 5bd 5az 5b9 6o:80 6s:yt 3iw 2er 3lh 22h 71:5bk 74:5bi 5bj 77:63 5ay 7c:w 7e:w 7g:5bc 5bc 5bc 7l:7z 7o:5bi 3fm 3iw 2es 3lh 22h 85:5bf 87:5b2 5b2 8b:5b1 ay:5bq b4:5b4 ba:1j5 cy:5b0 db:12x f4:1j ff:5bp fx:5bm ga:12x ie:8
+ko-CN ko 2s:14h 7p:3fm 3iw 7s:3lh 3g6 ie:x
+ko-KP ko ie:x
 ko-KR ko
-kok root 2s:2ku 5t:4j3 3i 4li 4l9 4ki 4kq 4iw 4ma 4ln 4lo 4ld 4lh 6n:3in tb 6s:hm 3iv 2fp 3lg 2l2 71:4k3 4k4 4k3 75:4fz 4fp 4gq 4gr 4gp 4i9 7c:4i5 4ia 4ic 4i5 7h:4lk 25h 7k:3in b9 7o:4fo i4 3iv 9l 3lg 2l2 9k:4li 9r:4h8 o f4:1t id:8
+kok root 2s:2ku 5t:4j4 3i 4lj 4la 4kj 4kr 4ix 4mb 4lo 4lp 4le 4li 6n:3io tb 6s:hm 3iw 2fp 3lh 2l2 71:4k4 4k5 4k4 75:4g0 4fq 4gr 4gs 4gq 4ia 7c:4i6 4ib 4id 4i6 7h:4ll 25h 7k:3io b9 7o:4fp i4 3iw 9l 3lh 2l2 9k:4lj 9r:4h9 o f4:1t ie:8
 kok-Deva kok
 kok-Deva-IN kok-Deva
-kok-IN kok
-kok-Latn root 2s:2ku 5t:2a6 3i 3f1 3co 2ub 2td 39i 34x 36x 36y 3cs 3cc 6n:3kb 6p 6s:mm 3kh 94 3lg 25p 71:2vc 2vb 2sn 45 44 77:1cc 1dc 1du 7c:1bj 1a2 197 7h:36e 25j 7k:3kb 6q 7o:5o ms 3kh 93 3lg 25p f4:1t id:8
+kok-IN kok h9:2yh
+kok-Latn root 2s:2ku 5t:2a6 3i 3f2 3cp 2ub 2td 39j 34y 36y 36z 3ct 3cd 6n:3kc 6p 6s:mm 3ki 94 3lh 25p 71:2vc 2vb 2sn 45 44 77:1cc 1dc 1du 7c:1bj 1a2 197 7h:36f 25j 7k:3kc 6q 7o:5o ms 3ki 93 3lh 25p f4:1t ie:8
 kok-Latn-IN kok-Latn
-ks root 2s:2ku 4f:24p 5t:497 4a5 495 4dl 4bs 498 4di 49h 4dv 4dt 46z 4cc 6n:3gf zc 6s:jh 3kh 105 3lg 2l2 74:46u 47i 77:47q 4au 7a:48f 48f 48c 48g 48h 7h:47l 25j 7k:3gf uq 7o:471 jj 3kh 12a 3lg 2l2 9k:49p 9r:4be id:8
+ks root 2s:2ku 4f:24p 5t:498 4a6 496 4dm 4bt 499 4dj 49i 4dw 4du 470 4cd 6n:3gg zc 6s:jh 3ki 105 3lh 2l2 74:46v 47j 77:47r 4av 7a:48g 48g 48d 48h 48i 7h:47m 25j 7k:3gg uq 7o:472 jj 3ki 12a 3lh 2l2 9k:49q 9r:4bf ie:8
 ks-Arab ks
 ks-Arab-IN ks-Arab
-ks-Deva root 2s:2ku 5t:4j5 3i 4j4 4gv 4kf 4kb 4h0 4m9 4mg 4mh 4la 4l8 6n:3gg 6s:yf 3iv 6v:3lg 22f 74:4fu 4fw 77:63 4ga 7a:4ht 4hu 4he 4hv 4hs 7h:4kt 7k:3gh 2lq 4fv 4fv 4fi lx 3kh 2ev 3lg 22f id:8
+ks-Deva root 2s:2ku 5t:4j6 3i 4j5 4gw 4kg 4kc 4h1 4ma 4mh 4mi 4lb 4l9 6n:3gh 6s:yf 3iw 6v:3lh 22f 74:4fv 4fx 77:63 4gb 7a:4hu 4hv 4hf 4hw 4ht 7h:4ku 7k:3gi 2lq 4fw 4fw 4fj lx 3ki 2ev 3lh 22f ie:8
 ks-Deva-IN ks-Deva
 ks-IN ks-Arab-IN
-ksb root 5t:1u7 1oa 1kr 1sq dv 1os 60:1tz 1ou 1nc 1ot 1jd 6o:1gw 6s:lh 3iv 6v:3lg 15k 74:1b4 1b8 77:1ci 1cp 7c:1bj 19z 19f 7g:2sc 7l:1gz 7o:1d m2 3iv 7s:3lg 15k
+ksb root 5t:1u7 1oa 1kr 1sq dv 1os 60:1tz 1ou 1nc 1ot 1jd 6o:1gw 6s:lh 3iw 6v:3lh 15k 74:1b4 1b8 77:1ci 1cp 7c:1bj 19z 19f 7g:2sc 7l:1gz 7o:1d m2 3iw 7s:3lh 15k
 ksb-TZ ksb
-ksf root 5t:3p8 1wj ca dk 1o0 3p7 60:16p 1ws 1o1 ce 20r 6o:sm 6s:h8 3iv 6v:3lg 15k 74:382 37z 77:27x 29f 7d:3p9 3pi 7g:37i 7l:sn 7o:37d hs 3iv 7s:3lg 15k e1:2
+ksf root 5t:3p9 1wj ca dk 1o0 3p8 60:16p 1ws 1o1 ce 20r 6o:sm 6s:h8 3iw 6v:3lh 15k 74:383 380 77:27x 29f 7d:3pa 3pj 7g:37j 7l:sn 7o:37e hs 3iw 7s:3lh 15k e1:2
 ksf-CM ksf
-ksh root 1o:ne 3iv 1r:3lg 15k 5t:dq dr 3n0 1tl 1k2 1l6 1rg 1tt 20h 20j 1b3 21z 6o:qh 6s:it 3iv 1gk 3lg 15k 74:1uv 1v8 77:3bs 3d0 3by 191 7c:1bk 1an 19c 7g:3bx 1z7 7l:qi 7o:1w0 iu 3iv 1gl 3lg 15k e1:2 e3:56n id:y
+ksh root 1o:ne 3iw 1r:3lh 15k 5t:dq dr 3n1 1tl 1k2 1l6 1rg 1tt 20h 20j 1b3 21z 6o:qh 6s:it 3iw 1gk 3lh 15k 74:1uv 1v8 77:3bt 3d1 3bz 191 7c:1bk 1an 19c 7g:3by 1z7 7l:qi 7o:1w0 iu 3iw 1gl 3lh 15k e1:2 e3:56o ie:y
 ksh-DE ksh
-ku root 1k:11j 1o:yc 3iv 1r:3lg 15k 39:11i 3d:yc 3iv bu 3lg 15k 5k:11i 5o:yc 3iv bu 3lg 15k 337 6c 3nr 33o 294 2so 3nq 33x 2lf 338 33s 32q 6o:qc 6s:yc 3iv bt 3lg 15k 74:3f9 3ex 77:6b 6i 6b 7c:1sa 333 33d 7g:6d 7i:26a 7l:w2 7o:21f n4 3iv 129 3lg 15k 8h:11h 8l:yc 3iv 8o:3lg 15k ax:165 b3:2vr 2w3 e1:2
-ku-IQ root 2s:2ku id:1h
+ku root 1k:11j 1o:yc 3iw 1r:3lh 15k 39:11i 3d:yc 3iw bu 3lh 15k 5k:11i 5o:yc 3iw bu 3lh 15k 338 6c 3ns 33p 294 2so 3nr 33y 2lf 339 33t 32r 6o:qc 6s:yc 3iw bt 3lh 15k 74:3fa 3ey 77:6b 6i 6b 7c:1sa 334 33e 7g:6d 7i:26a 7l:w2 7o:21f n4 3iw 129 3lh 15k 8h:11h 8l:yc 3iw 8o:3lh 15k ax:165 b3:2vr 2w3 e1:2
+ku-IQ root 2s:2ku h9:2yh ie:1h
 ku-Latn ku
-ku-Latn-IQ ku-Latn 2s:2ku id:1h
-ku-Latn-SY ku-Latn id:1h
+ku-Latn-IQ ku-Latn 2s:2ku ie:1h
+ku-Latn-SY ku-Latn ie:1h
 ku-Latn-TR ku-Latn
 ku-SY ku-Latn-SY
 ku-TR ku
-kw root 74:1v6 2bk 77:1rq 7d:z2 2ut 7g:22y id:y
+kw root 74:1v6 2bk 77:1rq 7d:z2 2ut 7g:22y ie:y
 kw-GB kw
-kxv root 2s:2ku 5t:2a0 23q 2pf 25y 2u2 2rk 2qf 34v 3c5 3c6 25t 25z 6n:3gx 7u 6s:je 3kh 9j 3lg 2l3 74:238 237 77:25v 2qc 7c:326 325 324 7g:23u 7i:25j 7k:3h4 7f 7o:23a lx 3kh 1gh 3lg 2l3 id:8
-kxv-Deva root 2s:2ku 5t:4iz 4gg 4ie 4jq 4kg 4l6 4in 4md 4le 4lf 4jl 4jr 6o:7r 6s:je 3jd 91 3lg 2l3 74:4fy 4fx 4fj 4jo 4jn 7c:4j9 4jb 4ja 7g:4gh 4gf 4gh 7l:7j 7o:4fj lx 3jd 92 3lg 2l3 id:8
+kxv root 2s:2ku 5t:2a0 23q 2pf 25y 2u2 2rk 2qf 34w 3c6 3c7 25t 25z 6n:3gy 7u 6s:je 3ki 9j 3lh 2l3 74:238 237 77:25v 2qc 7c:327 326 325 7g:23u 7i:25j 7k:3h5 7f 7o:23a lx 3ki 1gh 3lh 2l3 ie:8
+kxv-Deva root 2s:2ku 5t:4j0 4gh 4if 4jr 4kh 4l7 4io 4me 4lf 4lg 4jm 4js 6o:7r 6s:je 3je 91 3lh 2l3 74:4fz 4fy 4fk 4jp 4jo 7c:4ja 4jc 4jb 7g:4gi 4gg 4gi 7l:7j 7o:4fk lx 3je 92 3lh 2l3 ie:8
 kxv-Deva-IN kxv-Deva
 kxv-IN kxv-Latn-IN
 kxv-Latn kxv
 kxv-Latn-IN kxv-Latn
-kxv-Orya root 2s:2ku 5t:4rc 3i 4r9 4rk 4rn 4rt 4r3 4ry 4s1 4s2 4rh 4rl 6o:7r 6s:je 3js 91 3lg 2l3 74:4qz 4qy 77:4rj 4ri 7c:4rd 4rf 4re 7g:4r2 4r0 4r1 7l:7j 7o:4qx lx 3js 92 3lg 2l3 id:8
+kxv-Orya root 2s:2ku 5t:4rd 3i 4ra 4rl 4ro 4ru 4r4 4rz 4s2 4s3 4ri 4rm 6o:7r 6s:je 3jt 91 3lh 2l3 74:4r0 4qz 77:4rk 4rj 7c:4re 4rg 4rf 7g:4r3 4r1 4r2 7l:7j 7o:4qy lx 3jt 92 3lh 2l3 ie:8
 kxv-Orya-IN kxv-Orya
-kxv-Telu root 2s:2ku 5t:4tn 3i 4tw 4tf 4to 4tp 4tm 4u5 4u1 4tz 4u3 4u4 6o:7r 6s:je 3jv 91 3lg 2l3 75:4u0 77:4td 4tc 7c:4tr 7e:4ts 7g:4tb 4t9 4ta 7l:7j 7o:4ty lx 3jv 92 3lg 2l3 id:8
+kxv-Telu root 2s:2ku 5t:4to 3i 4tx 4tg 4tp 4tq 4tn 4u6 4u2 4u0 4u4 4u5 6o:7r 6s:je 3jw 91 3lh 2l3 75:4u1 77:4te 4td 7c:4ts 7e:4tt 7g:4tc 4ta 4tb 7l:7j 7o:4tz lx 3jw 92 3lh 2l3 ie:8
 kxv-Telu-IN kxv-Telu
-ky root 5t:3xd 3to 3x2 40c 3yd 3uv 42n 40k 3uw 3uy 3x1 41q 6o:w8 6s:j3 3iv 2ee 3lg 15k 71:41m 73:41l 3ww 3wy 77:3v8 3vg 7a:3up 3ur 3ul 435 43c 7g:41j 412 7l:vv 7o:3s6 3dy 3iv 2ef 3lg 15k e1:2 f4:2k
+ky root 5t:3xe 3tp 3x3 40d 3ye 3uw 42o 40l 3ux 3uz 3x2 41r 6o:w8 6s:j3 3iw 2ee 3lh 15k 71:41n 73:41m 3wx 3wz 77:3v9 3vh 7a:3uq 3us 3um 436 43d 7g:41k 413 7l:vv 7o:3s7 3dz 3iw 2ef 3lh 15k e1:2 f4:2k
 ky-KG ky
-lag root 5t:1u9 1lm 1lk 1wh dx 1ne 60:1u0 20u 1ua 1n2 1ll 6o:1gw 6s:lh 3iv 6v:3lg 15k 74:1r9 1bd 77:1cn 1eb 7c:y1 y5 1ec 7g:1x4 7l:1gz 7o:1r8 m2 3iv 7s:3lg 15k
+lag root 5t:1u9 1lm 1lk 1wh dx 1ne 60:1u0 20u 1ua 1n2 1ll 6o:1gw 6s:lh 3iw 6v:3lh 15k 74:1r9 1bd 77:1cn 1eb 7c:y1 y5 1ec 7g:1x4 7l:1gz 7o:1r8 m2 3iw 7s:3lh 15k
 lag-TZ lag
-lb root 2e:nb 3iv 2o:3lg 15k 5t:ds dt wx 1us 1kn 1lg 1re 1tx 20h 20k 1b2 22b 6o:t6 6s:ni 3iv 1fz 3lg 15k 74:1ue 1ug 77:3bs 7a:1aj 7c:1bj 18z 19p 7g:2vd 7i:2va 7l:q1 1up 7o:1w0 ns 3iv 14y 3lg 15k e1:2 fx:3kw id:y
+lb root 2e:nb 3iw 2o:3lh 15k 5t:ds dt wx 1us 1kn 1lg 1re 1tx 20h 20k 1b2 22b 6o:t6 6s:ni 3iw 1fz 3lh 15k 74:1ue 1ug 77:3bt 7a:1aj 7c:1bj 18z 19p 7g:2vd 7i:2va 7l:q1 1up 7o:1w0 ns 3iw 14y 3lh 15k e1:2 fx:3kx ie:y
 lb-LU lb
-lg root 5t:1f4 3i 1mg 1sv du 1nd 60:1cz 1sx 1f5 1n0 1ur 6o:1gw 6s:lh 3iv 6v:3lg 15k 74:1t1 1sy 77:63 1dj 7c:1bj 1ad 19u 7l:1gz 7o:1vo m2 3iv 7s:3lg 15k
+lg root 5t:1f4 3i 1mg 1sv du 1nd 60:1cz 1sx 1f5 1n0 1ur 6o:1gw 6s:lh 3iw 6v:3lh 15k 74:1t1 1sy 77:63 1dj 7c:1bj 1ad 19u 7l:1gz 7o:1vo m2 3iw 7s:3lh 15k
 lg-UG lg
-lij root 75:2ak 7e:28v 7l:2lt e1:2 f4:2i id:y
+lij root 75:2ak 7e:28v 7l:2lt e1:2 f4:2i ie:y
 lij-IT lij
-lkt root 2s:2ku 5t:5s 5w:1qf 1qg 20t 60:1py 1q0 1q1 3n9 75:5t 5q 7e:20f 7p:jj 3iv 7s:3lg 2l3 id:8
+lkt root 2s:2ku 5t:5s 5w:1qf 1qg 20t 60:1py 1q0 1q1 3na 75:5t 5q 7e:20f 7p:jj 3iw 7s:3lh 2l3 ie:8
 lkt-US lkt
-lmo root 75:2aj 7e:35o 7h:291 7l:3eh e1:2 id:y
+lmo root 75:2aj 7e:35p 7h:291 7l:3ei e1:2 ie:y
 lmo-IT lmo
-ln root 5t:1l7 wk 1p7 1om 1ld 1wi 60:1wv 1rb 1l8 1l0 1p6 6o:sm 6s:h8 3iv 6v:3lg 15k 74:2do 2dn 77:2rq 212 7c:3f7 3eq 37h 7g:2yj 7l:sn 7o:2dq hs 3iv 7s:3lg 15k e1:2
+ln root 5t:1l7 wk 1p7 1om 1ld 1wi 60:1wv 1rb 1l8 1l0 1p6 6o:sm 6s:h8 3iw 6v:3lh 15k 74:2do 2dn 77:2rq 212 7c:3f8 3er 37i 7g:2yk 7l:sn 7o:2dq hs 3iw 7s:3lh 15k e1:2
 ln-AO ln
 ln-CD ln
 ln-CF ln
 ln-CG ln
-lo root 17:4yf 23:o 25:4yy 2e:jr 3iv 2o:3lg 14n 2z:4z2 4z2 32:4z1 4z0 5e:4z3 5t:4ym 4y2 4yt 4y6 4yc 4yz 4z4 4ys 4yv 4yn 4yd 4yx 6o:s9 6s:p9 3kh 2g7 3lg 14n 71:4ya 4yb 4y9 4yw 4yr 77:4y0 4y1 7d:4yj 4yl 7g:4y3 7l:fx 7o:4yu lw 3kh 2g8 3lg 14n 8b:4y7 9k:4yk 9n:4y4 9q:4y5 4y4 b0:4yp b3:4yq 4yo ba:14l be:on 3kh bh:3lg 14n cy:4y8 e1:2 f4:28 f8:4ye fb:4yh fe:4yi 4yg fx:4xz id:8
+lo root 17:4yg 23:o 25:4yz 2e:jr 3iw 2o:3lh 14n 2z:4z3 4z3 32:4z2 4z1 5e:4z4 5t:4yn 4y3 4yu 4y7 4yd 4z0 4z5 4yt 4yw 4yo 4ye 4yy 6o:s9 6s:p9 3ki 2g7 3lh 14n 71:4yb 4yc 4ya 4yx 4ys 77:4y1 4y2 7d:4yk 4ym 7g:4y4 7l:fx 7o:4yv lw 3ki 2g8 3lh 14n 8b:4y8 9k:4yl 9n:4y5 9q:4y6 4y5 b0:4yq b3:4yr 4yp ba:14l be:on 3ki bh:3lh 14n cy:4y9 e1:2 f4:28 f8:4yf fb:4yi fe:4yj 4yh fx:4y0 ie:8
 lo-LA lo
-lrc root 1v:30q 4f:24p 5t:49e 4dk 49i 49j 491 4b3 4d4 487 4do 49f 49o 499 6u:2ev 7e:48e 7r:2ev id:1h
-lrc-IQ lrc 1v:2kk 2s:2ku 7p:3do 3iv 7s:3lg 2l2
+lrc root 1v:30r 4f:24p 5t:49f 4dl 49j 49k 492 4b4 4d5 488 4dp 49g 49p 49a 6u:2ev 7e:48f 7r:2ev ie:1h
+lrc-IQ lrc 1v:2kk 2s:2ku 7p:3dp 3iw 7s:3lh 2l2
 lrc-IR lrc
-lt root 23:o 2a:zf 2e:1z3 3iv 1id 2o:3lg 15k 5t:29p 2mq 2d6 3c2 2uk 2ww 2q0 359 346 347 2t8 2rd 6o:gn 6s:3dk 3iv 1gj 3lg 15k 71:3cd 74:369 34w 77:318 31l 7b:345 1wd 343 344 7g:31m 7i:31b 7l:gd 7o:1wb 3dh 3iv af 3lg 15k cy:3kv e1:2 e3:56n f4:2g fx:1r0 id:y
+lt root 23:o 2a:zf 2e:1z3 3iw 1id 2o:3lh 15k 5t:29p 2mq 2d6 3c3 2uk 2ww 2q0 35a 347 348 2t8 2rd 6o:gn 6s:3dl 3iw 1gj 3lh 15k 71:3ce 74:36a 34x 77:319 31m 7b:346 1wd 344 345 7g:31n 7i:31c 7l:gd 7o:1wb 3di 3iw af 3lh 15k cy:3kw e1:2 e3:56o f4:2g fx:1r0 ie:y
 lt-LT lt
-lu root 5t:el 1mq 1yo e8 1d0 1ol 60:1d1 1ey em 1ym 1pe 6o:sm 6s:h8 3iv 6v:3lg 15k 74:1f3 1f2 77:2q9 1dl 7c:dd d0 cz 7g:ej 7l:sn 7o:1fb hs 3iv 7s:3lg 15k e1:2
+lu root 5t:el 1mq 1yo e8 1d0 1ol 60:1d1 1ey em 1ym 1pe 6o:sm 6s:h8 3iw 6v:3lh 15k 74:1f3 1f2 77:2q9 1dl 7c:dd d0 cz 7g:ej 7l:sn 7o:1fb hs 3iw 7s:3lh 15k e1:2
 lu-CD lu
-luo root 5t:27c 2ze 2x9 33g 287 2bj 60:2yn 2pi 2xa 2lm 2pq 6o:1gw 6s:lh 3iv 6v:3lg 15k 74:18s 1bb 77:63 1cy 7c:dh do eu 7g:1pq 7l:1gz 7o:1c1 m2 3iv 7s:3lg 15k id:8
+luo root 5t:27c 2zf 2x9 33h 287 2bj 60:2yo 2pi 2xa 2lm 2pq 6o:1gw 6s:lh 3iw 6v:3lh 15k 74:18s 1bb 77:63 1cy 7c:dh do eu 7g:1pq 7l:1gz 7o:1c1 m2 3iw 7s:3lh 15k ie:8
 luo-KE luo
-luy root 5t:1rx 1zy 1ry 17u 173 1n7 60:1tz 1rz 1ln 1mc 161 6o:1gw 6s:lh 3iv 6v:3lg 15k 74:18o 1bc 77:63 17i 7c:1bj 1a9 19h 7g:22y 7l:1gz 7p:m2 3iv 7s:3lg 15k id:8
+luy root 5t:1rx 1zy 1ry 17u 173 1n7 60:1tz 1rz 1ln 1mc 161 6o:1gw 6s:lh 3iw 6v:3lh 15k 74:18o 1bc 77:63 17i 7c:1bj 1a9 19h 7g:22y 7l:1gz 7p:m2 3iw 7s:3lh 15k ie:8
 luy-KE luy
-lv root 17:5x 26g 2w:3l8 3l9 33:39y 5e:2t3 5t:29p 31j 3ow 36p 2uq 2wv 273 357 2xo 2xp 2jt 2rc 6n:3hu gi 6s:oo 3kh 2i1 3lg 15k 71:322 323 74:378 379 77:307 30u 7c:1bj 2oj 2on 7g:31i 31k 7l:gh 1vj 1vk 1wc op 3iv zt 3lg 15k 85:2qb 8b:39r 9r:3oo ay:32e b4:2vt e1:2 f4:2h f8:30p 30r ff:2iz fx:30w 30x 30v
+lv root 17:5x 26g 2w:3l9 3la 33:39z 5e:2t3 5t:29p 31k 3ox 36q 2uq 2wv 273 358 2xo 2xp 2jt 2rc 6n:3hv gi 6s:oo 3ki 2i1 3lh 15k 71:323 324 74:379 37a 77:308 30v 7c:1bj 2oj 2on 7g:31j 31l 7l:gh 1vj 1vk 1wc op 3iw zt 3lh 15k 85:2qb 8b:39s 9r:3op ay:32f b4:2vt e1:2 f4:2h f8:30q 30s ff:2iz fx:30x 30y 30w
 lv-LV lv
-mai root 2s:2ku 5t:4iy 4jd 4k9 4gw 4kf 4k8 4io 4m9 4lp 4ls 4lb 4ly 6n:3je 6s:y9 3kh 6v:3lg 2l2 74:4l1 4l0 77:4gb 7a:4i2 7c:4hc 4i4 4ho 7g:4jw 7k:3je 7g 7o:4kv lx 3kh 7s:3lg 2l2 9k:4li 9r:4h4 id:8
+mai root 2s:2ku 5t:4iz 4je 4ka 4gx 4kg 4k9 4ip 4ma 4lq 4lt 4lc 4lz 6n:3jf 6s:y9 3ki 6v:3lh 2l2 74:4l2 4l1 77:4gc 7a:4i3 7c:4hd 4i5 4hp 7g:4jx 7k:3jf 7g 7o:4kw lx 3ki 7s:3lh 2l2 9k:4lj 9r:4h5 ie:8
 mai-IN mai
-mas root 5t:3q7 3q4 3q6 3q9 1q3 3py 60:1tz xa 3q8 3pz 3qa 6o:1gw 6s:lh 3iv 6v:3lg 15k 74:1b6 1be 77:1j9 1k8 7d:dy 1q2 7g:3q5 7l:1gz 7o:1c m2 3iv 7s:3lg 15k id:8
+mas root 5t:3q8 3q5 3q7 3qa 1q3 3pz 60:1tz xa 3q9 3q0 3qb 6o:1gw 6s:lh 3iw 6v:3lh 15k 74:1b6 1be 77:1j9 1k8 7d:dy 1q2 7g:3q6 7l:1gz 7o:1c m2 3iw 7s:3lh 15k ie:8
 mas-KE mas
-mas-TZ mas id:x
-mer root 5t:1p4 1ny 3p1 3p2 1ob 1n7 60:1tv 1d5 1p5 1n0 14g 6o:1gw 6s:lh 3iv 6v:3lg 15k 74:1cg 1d6 77:1ij 1jo 7c:1bu 18p 19s 7g:1se 7l:1gz 7o:1dx m2 3iv 7s:3lg 15k id:8
+mas-TZ mas ie:x
+mer root 5t:1p4 1ny 3p2 3p3 1ob 1n7 60:1tv 1d5 1p5 1n0 14g 6o:1gw 6s:lh 3iw 6v:3lh 15k 74:1cg 1d6 77:1ij 1jo 7c:1bu 18p 19s 7g:1se 7l:1gz 7o:1dx m2 3iw 7s:3lh 15k ie:8
 mer-KE mer
-mfe root 5t:222 1qt 1eo 1ep 1kh 1mw 60:1tr 1u2 223 1ej 1qu 6o:1fm 6s:hl 3iv 6v:3lg 15k 74:29x 29u 77:256 257 7c:3g9 3fq 3fn 7l:1fp 7o:2bt i3 3iv 7s:3lg 15k
+mfe root 5t:222 1qt 1eo 1ep 1kh 1mw 60:1tr 1u2 223 1ej 1qu 6o:1fm 6s:hl 3iw 6v:3lh 15k 74:29x 29u 77:256 257 7c:3ga 3fr 3fo 7l:1fp 7o:2bt i3 3iw 7s:3lh 15k
 mfe-MU mfe
-mg root 5t:4p 3i 5w:1qa 1kk 1zx 60:1tq 163 63:1xl 6o:1fk 6s:hl 3iv 6v:3lg 15k 74:4a 49 77:63 4g 7c:1bj 1ac 19d 7l:w9 7o:5j i7 3iv 1ic 3lg 15k
+mg root 5t:4p 3i 5w:1qa 1kk 1zx 60:1tq 163 63:1xl 6o:1fk 6s:hl 3iw 6v:3lh 15k 74:4a 49 77:63 4g 7c:1bj 1ac 19d 7l:w9 7o:5j i7 3iw 1ic 3lh 15k
 mg-MG mg
-mgh root 5t:2y5 5v:2po 2n3 2mj 2w9 60:2n4 2n8 2y6 3em 6o:sq 6s:lh 3iv 6v:3lg 15k 74:1t2 1sw 77:15v 167 7c:1e2 1dq 1na 7g:3d7 7l:sr 7o:1vs m2 3iv 7s:3lg 15k e1:2 id:8
+mgh root 5t:2y5 5v:2po 2n3 2mj 2w9 60:2n4 2n8 2y6 3en 6o:sq 6s:lh 3iw 6v:3lh 15k 74:1t2 1sw 77:15v 167 7c:1e2 1dq 1na 7g:3d8 7l:sr 7o:1vs m2 3iw 7s:3lh 15k e1:2 ie:8
 mgh-MZ mgh
-mgo root 5t:24i 5y:2mu 61:2ye 24j 2j0 6s:j4 3iv 6v:3lg 15k 75:4q 7c:1gn 2sl 2mv 7o:n on 3iv 7s:3lg 15k
+mgo root 5t:24i 5y:2mu 61:2ye 24j 2j0 6s:j4 3iw 6v:3lh 15k 75:4q 7c:1gn 2sl 2mv 7o:n on 3iw 7s:3lh 15k
 mgo-CM mgo
-mi root 2s:2ku 5t:33e 2mb 38d 2m9 2sr 2sf 2lc 2ma 3d8 33f 38l 335 6s:lc 3iv 2eo 3lg 2l3 74:1sd 1sc 7b:16r 16l 16s 16q 7k:3is tl 7o:1s6 lz 3iv 2en 3lg 2l3
+mi root 2s:2ku 5t:33f 2mb 38e 2m9 2sr 2sf 2lc 2ma 3d9 33g 38m 336 6s:lc 3iw 2eo 3lh 2l3 74:1sd 1sc 7b:16r 16l 16s 16q 7k:3it tl 7o:1s6 lz 3iw 2en 3lh 2l3
 mi-NZ mi
-mk root 1k:v6 1o:oc 3iv 2ed 3lg 15k 33:41g 3d:oc 3iv 3g:3lg 15k 5e:3xs 5t:3w8 3zv 3wu 42g 3y0 3xq 41e 40l 40j 3w9 3vx 3vq 6n:3id fk 6s:mb 3iv ae 3lg 15k 71:3zc 73:3z8 3ym 3yp 77:3zm 3zs 7c:43h 43i 43q 7g:3zu 7k:3k9 tq 7o:3yi md 3kh ad 3lg 15k 8b:417 8h:v6 8l:oc 3iv 2ed 3lg 15k 9k:3td 9r:42b b3:3y4 3y8 ba:v6 be:oc 3iv 2ed 3lg 15k e1:2 f4:1w f8:3rq ff:41t fx:3zl 3zr
+mk root 1k:v6 1o:oc 3iw 2ed 3lh 15k 33:41h 3d:oc 3iw 3g:3lh 15k 5e:3xt 5t:3w9 3zw 3wv 42h 3y1 3xr 41f 40m 40k 3wa 3vy 3vr 6n:3ie fk 6s:mb 3iw ae 3lh 15k 71:3zd 73:3z9 3yn 3yq 77:3zn 3zt 7c:43i 43j 43r 7g:3zv 7k:3ka tq 7o:3yj md 3ki ad 3lh 15k 8b:418 8h:v6 8l:oc 3iw 2ed 3lh 15k 9k:3te 9r:42c b3:3y5 3y9 ba:v6 be:oc 3iw 2ed 3lh 15k e1:2 f4:1w f8:3rr ff:41u fx:3zm 3zs
 mk-MK mk
-ml root 2s:2ku 31:4vi 33:4vj 5c:4vy 5e:4vz 5t:4vm 3i 4v6 4vr 4vt 4vs 4vn 4w3 4v4 4v5 4w0 4w2 6n:3kc 7c 6s:yf 3kh 2gn 3lg 3g7 71:4v3 73:4v2 4vh 4vf 4vd 4vq 4v7 7c:4va 4vb 4vc 7k:3kc 7y 7n:4vg 4ve 3dn 3kh 2e4 3lg 3g7 89:4vk 8b:4vl 9k:4w1 9q:4v9 4v8 ax:4w4 b1:4vw 4vu 4vv 4vx f4:1k fd:4vo ff:4vp fx:1ri 1rj id:8
+ml root 2s:2ku 31:4vj 33:4vk 5c:4vz 5e:4w0 5t:4vn 3i 4v7 4vs 4vu 4vt 4vo 4w4 4v5 4v6 4w1 4w3 6n:3kd 7c 6s:yf 3ki 2gn 3lh 3g8 71:4v4 73:4v3 4vi 4vg 4ve 4vr 4v8 7c:4vb 4vc 4vd 7k:3kd 7y 7n:4vh 4vf 3do 3ki 2e4 3lh 3g8 89:4vl 8b:4vm 9k:4w2 9q:4va 4v9 ax:4w5 b1:4vx 4vv 4vw 4vy f4:1k fd:4vp ff:4vq fx:1ri 1rj ie:8
 ml-IN ml
-mn root 23:d 2e:32u 3iv 2o:3lg 15f 5t:44a 442 42x 428 3xz 40e 41s 40k 3wo 3vv 3wz 429 6o:6r 6s:yq 3iv 2go 3lg 15f 71:42v 74:3t3 3z2 77:3si 3xo 7b:3t0 18j d 3yz 7g:443 7j:3ll 7l:6s 7n:3t4 3t3 3fd 3iv 2gd 3lg 15f eg:2 f4:2k
+mn root 23:d 2e:32v 3iw 2o:3lh 15f 5t:44b 443 42y 429 3y0 40f 41t 40l 3wp 3vw 3x0 42a 6o:6r 6s:yq 3iw 2go 3lh 15f 71:42w 74:3t4 3z3 77:3sj 3xp 7b:3t1 18j d 3z0 7g:444 7j:3lm 7l:6s 7n:3t5 3t4 3fe 3iw 2gd 3lh 15f eg:2 f4:2k
 mn-MN mn
-mni root 2s:2ku 4f:260 5t:4o1 4mv 4n3 4o5 4og 4nv 4oc 4ou 4n4 4n5 4n6 4nq 6n:3jq 6s:1j1 3iw 2e2 3lg 2l2 75:4o4 4o3 4mx 7a:4nl 4no 4nf 4nb 4nc 4ng 4o0 4mw 7k:3jr 13l 7o:4o2 1j2 3kh 7s:3lg 2l2 id:8
+mni root 2s:2ku 4f:260 5t:4o2 4mw 4n4 4o6 4oh 4nw 4od 4ov 4n5 4n6 4n7 4nr 6n:3jr 6s:1j1 3ix 2e2 3lh 2l2 75:4o5 4o4 4my 7a:4nm 4np 4ng 4nc 4nd 4nh 4o1 4mx 7k:3js 13l 7o:4o3 1j2 3ki 7s:3lh 2l2 ie:8
 mni-Beng mni
 mni-Beng-IN mni-Beng
 mni-IN mni-Beng-IN
-mo ro f4:2yh
-mr root 17:4g4 4g5 2s:2ku 31:4ms 33:4is 4f:296 5c:4ms 5e:4kn 5t:4j0 3i 4ks 4il 4kg 4k6 4io 4ma 4fs 4ft 4lb 4if 6n:3io 7k 6s:mo 3kh 2gl 3lg 2l2 71:4k1 73:4jz 4l2 4l4 77:4g6 4g8 7c:4i5 4i8 4ib 7i:25j 7k:3jn 7q 7o:4kv mt 3kh 2gb 3lg 2l2 85:4ge 89:4mt 8b:4ip 9k:4li 9p:4mr 4h7 4h8 ax:4mn 4mo b2:4mr 4ko 4kp f4:22 fd:4mr ff:4jf fx:4g0 id:8
+mo ro f4:2yi h9:2yh
+mr root 17:4g5 4g6 2s:2ku 31:4mt 33:4it 4f:296 5c:4mt 5e:4ko 5t:4j1 3i 4kt 4im 4kh 4k7 4ip 4mb 4ft 4fu 4lc 4ig 6n:3ip 7k 6s:mo 3ki 2gl 3lh 2l2 71:4k2 73:4k0 4l3 4l5 77:4g7 4g9 7c:4i6 4i9 4ic 7i:25j 7k:3jo 7q 7o:4kw mt 3ki 2gb 3lh 2l2 85:4gf 89:4mu 8b:4iq 9k:4lj 9p:4ms 4h8 4h9 ax:4mo 4mp b2:4ms 4kp 4kq f4:22 fd:4ms ff:4jg fx:4g1 ie:8
 mr-IN mr
-ms root u:4 21:1b0 1a0 19k 1az 2e:l2 3iv 2o:3lg 2l3 2s:2ku 5t:2l9 1qm 2d6 2nj 2u0 26h 36w 33m 2ty 160 38a 3fu 6n:3ht te 6s:ln 3iv 110 3lg 2l3 71:3le 3lf 74:43 3z 77:1sg 7c:1bk 1a0 19k 7g:1qn 7k:3ht u7 7o:5l ly 3iz 111 3lg 2l3 8h:3ds 8l:ln 3iz 8o:3lg 2l3 ax:14h 3b b3:1ls 1ly ba:11w f4:1a fy:1tn 1tk
-ms-BN ms 1o:28l 3iv 1r:3lg 2l3 6s:28l 3iv 6v:3lg 2l3 7p:28m 3iz 7s:3lg 2l3 be:28l 3iv bh:3lg 2l3 e1:2
-ms-ID ms 1o:o0 3iv 1r:3lg 15c 2s:14h 6s:o0 3iv 6v:3lg 15c 7l:bh 7p:o7 3iz bo 3lg 15c be:o0 3iv bh:3lg 15c e1:2 id:8
+ms root u:4 21:1b0 1a0 19k 1az 2e:l2 3iw 2o:3lh 2l3 2s:2ku 5t:2l9 1qm 2d6 2nj 2u0 26h 36x 33n 2ty 160 38b 3fv 6n:3hu te 6s:ln 3iw 110 3lh 2l3 71:3lf 3lg 74:43 3z 77:1sg 7c:1bk 1a0 19k 7g:1qn 7k:3hu u7 7o:5l ly 3j0 111 3lh 2l3 8h:3dt 8l:ln 3j0 8o:3lh 2l3 ax:14h 3b b3:1ls 1ly ba:11w f4:1a fy:1tn 1tk
+ms-BN ms 1o:28l 3iw 1r:3lh 2l3 6s:28l 3iw 6v:3lh 2l3 7p:28m 3j0 7s:3lh 2l3 be:28l 3iw bh:3lh 2l3 e1:2
+ms-ID ms 1o:o0 3iw 1r:3lh 15c 2s:14h 6s:o0 3iw 6v:3lh 15c 7l:bh 7p:o7 3j0 bo 3lh 15c be:o0 3iw bh:3lh 15c e1:2 ie:8
 ms-MY ms
-ms-SG ms id:8
-mt root 5t:2pg 3i 5w:35r 2uc 3dc 60:34y 3ox 2ph 1u3 3pq 6o:1h2 6s:kp 3iv 1gi 3lg 15k 74:3oy 17c 3p0 1rc 1rd 7c:1b1 1am 19a 1bp 7i:23u 7l:w7 7o:3oz kq 3iv 1ia 3lg 15k id:8
+ms-SG ms ie:8
+mt root 5t:2pg 3i 5w:35s 2uc 3dd 60:34z 3oy 2ph 1u3 3pr 6o:1h2 6s:kp 3iw 1gi 3lh 15k 74:3oz 17c 3p1 1rc 1rd 7c:1b1 1am 19a 1bp 7i:23u 7l:w7 7o:3p0 kq 3iw 1ia 3lh 15k ie:8
 mt-MT mt
-mua root 5t:21o 5v:1vm d1 d3 y6 60:d2 1ez 1e9 1vl 206 6o:sm 6s:h8 3iv 6v:3lg 15k 74:d7 d4 77:1cj 1e8 7c:1qh xg y7 7g:27h 7l:sn 7o:21i hs 3iv 7s:3lg 15k e1:2
+mua root 5t:21o 5v:1vm d1 d3 y6 60:d2 1ez 1e9 1vl 206 6o:sm 6s:h8 3iw 6v:3lh 15k 74:d7 d4 77:1cj 1e8 7c:1qh xg y7 7g:27h 7l:sn 7o:21i hs 3iw 7s:3lh 15k e1:2
 mua-CM mua
-my root 4f:2wc 5t:51d 50s 508 50q 517 51e 51m 509 50x 50r 50u 50d 6o:70 6s:gu 3iv 2fl 3lg 3g4 71:51l 75:50g 77:516 507 7c:50a 50b 50c 7g:50t 7j:3lo 7l:72 7o:50f 3dj 3iv 2fj 3lg 3g4 f4:12 id:8
+my root 4f:2wc 5t:51e 50t 509 50r 518 51f 51n 50a 50y 50s 50v 50e 6o:70 6s:gu 3iw 2fl 3lh 3g5 71:51m 75:50h 77:517 508 7c:50b 50c 50d 7g:50u 7j:3lp 7l:72 7o:50g 3dk 3iw 2fj 3lh 3g5 f4:12 ie:8
 my-MM my
-mzn root 1v:30q 4f:24p 5t:49c 4a4 47v 49n 493 4b4 49a 486 4c0 4c1 49o 49g 77:4cz 4as 7e:4dd id:1h
+mzn root 1v:30r 4f:24p 5t:49d 4a5 47w 49o 494 4b5 49b 487 4c1 4c2 49p 49h 77:4d0 4at 7e:4de ie:1h
 mzn-IR mzn
-naq root 2s:2ku 5t:1yl 3qh 3qe 178 15y 3qf 60:3qc 209 20a 1dm 3qd 6o:1gw 6s:lh 3iv 6v:3lg 2l3 74:1ul 1uj 77:63 20w 7c:1bj 1a8 3qi 7g:3qg 7l:1gz 7o:1w2 m2 3iv 7s:3lg 2l3
+naq root 2s:2ku 5t:1yl 3qi 3qf 178 15y 3qg 60:3qd 209 20a 1dm 3qe 6o:1gw 6s:lh 3iw 6v:3lh 2l3 74:1ul 1uj 77:63 20w 7c:1bj 1a8 3qj 7g:3qh 7l:1gz 7o:1w2 m2 3iw 7s:3lh 2l3
 naq-NA naq
-nb no id:y
-nd root 5t:17d 5w:176 1zh 17q 60:181 18c 17e 1zd 186 6o:1gw 6s:lh 3iv 6v:3lg 15k 74:1uo 1uk 77:63 1z5 7c:22a 21y 21x 7l:1gz 7o:1w3 m2 3iv 7s:3lg 15k id:8
+nb no ie:y
+nd root 5t:17d 5w:176 1zh 17q 60:181 18c 17e 1zd 186 6o:1gw 6s:lh 3iw 6v:3lh 15k 74:1uo 1uk 77:63 1z5 7c:22a 21y 21x 7l:1gz 7o:1w3 m2 3iw 7s:3lh 15k ie:8
 nd-ZW nd
-nds root 75:1wk 7e:19e 7l:169 e1:2 id:y
+nds root 75:1wk 7e:19e 7l:169 e1:2 ie:y
 nds-DE nds
 nds-NL nds
-ne root 4f:296 5t:4jk 4jc 4go 4gx 4kj 4k6 4iv 4md 4me 4mf 4lb 4gt 6n:3ke 13o 6s:yf 3ki 2h3 3lg 15k 71:4k0 74:4fq 4fr 77:4g9 7c:4hm 7e:4i0 4hl 4je 7k:3kl ux 7o:4fn 3dp 3iz 2g2 3lg 15k 9k:4m4 9o:4h2 4mr 4h3 4h5 f4:1q id:8
-ne-IN ne 2s:2ku 7p:3dp 3iz 7s:3lg 2l2
+ne root 4f:296 5t:4jl 4jd 4gp 4gy 4kk 4k7 4iw 4me 4mf 4mg 4lc 4gu 6n:3kf 13o 6s:yf 3kj 2h3 3lh 15k 71:4k1 74:4fr 4fs 77:4ga 7c:4hn 7e:4i1 4hm 4jf 7k:3km ux 7o:4fo 3dq 3j0 2g2 3lh 15k 9k:4m5 9o:4h3 4ms 4h4 4h6 f4:1q ie:8
+ne-IN ne 2s:2ku 7p:3dq 3j0 7s:3lh 2l2
 ne-NP ne
-nl root 1o:hd 3iv 1r:3lg 15k 22:2v7 2s9 2a:ro 2e:h1 3iv 2ls 2o:3lg 15k 33:1yt 3d:hd 3iv 3g:3lg 15k 3v:3hr zg 40:h3 3iv 4a:3lg 15k 5e:1nr 5o:hd 3iv 5r:3lg 15k 283 22x 39d 3bo 2ul 2s8 2qq 34h 3d5 284 2ng 39e 6n:3hs ru 6s:hd 3kg zz 3lg 15k 71:2te 74:3g2 3fz 77:3bw 3cl 3bv 7c:1bj 2ow 2o5 7g:22y 7k:3hs rv 7o:229 hw 3kh 100 3lg 15k 8b:1y9 8h:1gp 8l:hd 3iv 8o:3lg 15k 9r:cq a1:hd 3iv a4:3lg 15k ay:1tj b3:1l1 1l2 be:hd 3iv bh:3lg 15k cy:3lq d0:3ls df:hd 3iv di:3lg dk:15k e1:2 f4:2f fp:hd 3iv fs:3lg 15k fx:3cn ge:hd 3iv gh:3lg 15k id:y
-nl-AW nl id:x
-nl-BE nl 6o:1gt 6s:hb 3kg 1ht 3lg 15k 7l:1gs 7p:hu 3kh 1hu 3lg 15k
-nl-BQ nl id:x
-nl-CW nl id:x
+nl root 1o:hd 3iw 1r:3lh 15k 22:2v7 2s9 2a:ro 2e:h1 3iw 2ls 2o:3lh 15k 33:1yt 3d:hd 3iw 3g:3lh 15k 3v:3hs zg 40:h3 3iw 4a:3lh 15k 5e:1nr 5o:hd 3iw 5r:3lh 15k 283 22x 39e 3bp 2ul 2s8 2qq 34i 3d6 284 2ng 39f 6n:3ht ru 6s:hd 3kh zz 3lh 15k 71:2te 74:3g3 3g0 77:3bx 3cm 3bw 7c:1bj 2ow 2o5 7g:22y 7k:3ht rv 7o:229 hw 3ki 100 3lh 15k 8b:1y9 8h:1gp 8l:hd 3iw 8o:3lh 15k 9r:cq a1:hd 3iw a4:3lh 15k ay:1tj b3:1l1 1l2 be:hd 3iw bh:3lh 15k cy:3lr d0:3lt df:hd 3iw di:3lh dk:15k e1:2 f4:2f fp:hd 3iw fs:3lh 15k fx:3co ge:hd 3iw gh:3lh 15k ie:y
+nl-AW nl ie:x
+nl-BE nl 6o:1gt 6s:hb 3kh 1ht 3lh 15k 7l:1gs 7p:hu 3ki 1hu 3lh 15k
+nl-BQ nl ie:x
+nl-CW nl ie:x
 nl-NL nl
-nl-SR nl id:x
-nl-SX nl id:x
-nmg root 5t:et 1np 1ra 20o 1lj 1oo 60:1pb 1wt 63:1js 1p0 6o:sm 6s:h8 3iv 6v:3lg 15k 74:384 381 77:6a cd 7d:2xv 2xy 7g:2se 7l:sn 7o:37g hs 3iv 7s:3lg 15k e1:2
+nl-SR nl ie:x
+nl-SX nl ie:x
+nmg root 5t:et 1np 1ra 20o 1lj 1oo 60:1pb 1wt 63:1js 1p0 6o:sm 6s:h8 3iw 6v:3lh 15k 74:385 382 77:6a cd 7d:2xv 2xy 7g:2se 7l:sn 7o:37h hs 3iw 7s:3lh 15k e1:2
 nmg-CM nmg
-nn no 5y:2wm 61:3ca 3cb 72:2tk 74:37n 37r 7g:2dy 7l:pt 37s 7p:ij 3it 1k0 3lg 15k id:y
+nn no 5y:2wm 61:3cb 3cc 72:2tk 74:37o 37s 7g:2dy 7l:pt 37t 7p:ij 3iu 1k0 3lh 15k ie:y
 nn-NO nn
-nnh root 5t:2rv 5v:3ag 2jr 62:2xz 2y1 6o:3e6 6s:gs 3kj 6v:3lg 15k 75:2ru 77:2s1 2wo 7e:349 7g:2si 7l:3e6 7p:gt 3kj 7s:3lg 15k e1:2
+nnh root 5t:2rv 5v:3ah 2jr 62:2xz 2y1 6o:3e7 6s:gs 3kk 6v:3lh 15k 75:2ru 77:2s1 2wo 7e:34a 7g:2si 7l:3e7 7p:gt 3kk 7s:3lh 15k e1:2
 nnh-CM nnh
-no root t:46p 2 w:56l 1q:2l0 2a:qr 2e:ib 3iv 2i7 2o:3lg 15k 33:3a0 3f:2l0 5e:2t5 5q:2l0 5t:283 22x 398 39g 2uf 2wn 2qo 354 3b5 3b6 3no 399 6n:3hf qk 6s:if 3iv 2hw 3lg 15k 71:2tg 2tj 2v6 37o 37q 77:2ds 2jo 7a:2or 7c:1bj 2np 2o8 7g:22y 7i:25j 7k:3hg pf 7o:1w6 ij 3kh 2hv 3lg 15k 8b:39n 8n:2l0 9k:33r 9r:278 a3:2l0 b0:2vo b3:2vp 2vx bg:2l0 cy:3lr df:id 3iv 2l0 3lg dk:15k e1:2 e3:56n f4:2o ff:2ir fr:2l0 fx:y4 y3 gg:2l0
-no-NO no
-no-NO-NY nn-NO
-nqo root 4f:2yf 5t:4fd 4f3 4f1 4f2 4fg 4f9 4fh 4f7 4fe 4ff 4f5 4f6 74:4fb 4fc 77:4ev 4ex 4ew 7c:4ey 4ez 4f0 7g:4f4 7l:3ek 4fa 7o:4f8
+no root t:46q 2 w:56m 1q:2l0 2a:qr 2e:ib 3iw 2i7 2o:3lh 15k 33:3a1 3f:2l0 5e:2t5 5q:2l0 5t:283 22x 399 39h 2uf 2wn 2qo 355 3b6 3b7 3np 39a 6n:3hg qk 6s:if 3iw 2hw 3lh 15k 71:2tg 2tj 2v6 37p 37r 77:2ds 2jo 7a:2or 7c:1bj 2np 2o8 7g:22y 7i:25j 7k:3hh pf 7o:1w6 ij 3ki 2hv 3lh 15k 8b:39o 8n:2l0 9k:33s 9r:278 a3:2l0 b0:2vo b3:2vp 2vx bg:2l0 cy:3ls df:id 3iw 2l0 3lh dk:15k e1:2 e3:56o f4:2o ff:2ir fr:2l0 fx:y4 y3 gg:2l0
+no-NO no h9:2yh
+no-NO-NY nn-NO h9:2yh
+nqo root 4f:2yf 5t:4fe 4f4 4f2 4f3 4fh 4fa 4fi 4f8 4ff 4fg 4f6 4f7 74:4fc 4fd 77:4ew 4ey 4ex 7c:4ez 4f0 4f1 7g:4f5 7l:3el 4fb 7o:4f9
 nqo-GN nqo
-nso root 74:1ei 1eh 77:63 6g 7c:1r5 1af 198 7i:25j 7l:wd 7o:1fa 3do 3he 1ic 3lg 15k id:8
+nso root 74:1ei 1eh 77:63 6g 7c:1r5 1af 198 7i:25j 7l:wd 7o:1fa 3dp 3hf 1ic 3lh 15k ie:8
 nso-ZA nso
-nus root 2s:2ku 5t:dl 5v:z7 1xt 1kh 1qp 60:1y2 1ay 1ov 1s7 6o:sv 6s:ha 3iv 6v:3lg 3g8 74:dn dm 77:3o 2y 7c:1yy 1y5 1y4 7g:1rs 7l:sw 7o:dc hu 3iv 7s:3lg 3g8
+nus root 2s:2ku 5t:dl 5v:z7 1xt 1kh 1qp 60:1y2 1ay 1ov 1s7 6o:sv 6s:ha 3iw 6v:3lh 3g9 74:dn dm 77:3o 2y 7c:1yy 1y5 1y4 7g:1rs 7l:sw 7o:dc hu 3iw 7s:3lh 3g9
 nus-SS nus
-nyn root 5t:wf 1pc 1pt 1u4 vq 1q9 60:1ps x4 wg 1q8 x6 6o:1gw 6s:lh 3iv 6v:3lg 15k 74:1sj 1tf 77:63 1dn 7c:1bj 1cd 1pz 7l:1gz 7o:1vt m2 3iv 7s:3lg 15k
+nyn root 5t:wf 1pc 1pt 1u4 vq 1q9 60:1ps x4 wg 1q8 x6 6o:1gw 6s:lh 3iw 6v:3lh 15k 74:1sj 1tf 77:63 1dn 7c:1bj 1cd 1pz 7l:1gz 7o:1vt m2 3iw 7s:3lh 15k
 nyn-UG nyn
-oc root 75:29w 7e:28r 7l:16a e1:2 id:y
-oc-ES oc o:4 x:4 z:4 12:4 1t:4 2q:4 4c:4 65:4 6x:4 6z:4 79:22m 7u:4 7x:4 7z:4 8r:4 dl:4 dn:4 dq:4 ds:4 dv:4 dx:4 dz:4 e4:4 e6:4 ed:4 eg:4 ej:4 el:4 ep:4 eu:4 ew:4 ez:4 f1:4 gj:4 gl:4 go:4 gs:4 gu:4 gx:4 gz:4 h1:4 h3:4 h5:4 h7:4 i9:4
+oc root 75:29w 7e:28r 7l:16a e1:2 ie:y
+oc-ES oc o:4 x:4 z:4 12:4 1t:4 2q:4 4c:4 65:4 6x:4 6z:4 79:22m 7u:4 7x:4 7z:4 8r:4 dl:4 dn:4 dq:4 ds:4 dv:4 dx:4 dz:4 e4:4 e6:4 ed:4 eg:4 ej:4 el:4 ep:4 eu:4 ew:4 ez:4 f1:4 gj:4 gl:4 go:4 gs:4 gu:4 gx:4 gz:4 h1:4 h3:4 h5:4 h7:4 ia:4
 oc-FR oc
-om root 2s:2ku 5a:y2 5d:xy xw 5t:2kl 201 25s 34a 28d 2pa 2qj 353 39x 2km 3d1 3g1 6n:3il zk 6s:jh 3kh 107 3lg 2l3 74:ed ec 77:e3 e4 e5 7c:5k 4m 4l 7g:202 7k:3il w6 7o:fc jj 3kh 10g 3lg 2l3 id:8
+om root 2s:2ku 5a:y2 5d:xy xw 5t:2kl 201 25s 34b 28d 2pa 2qj 354 39y 2km 3d2 3g2 6n:3im zk 6s:jh 3ki 107 3lh 2l3 74:ed ec 77:e3 e4 e5 7c:5k 4m 4l 7g:202 7k:3im w6 7o:fc jj 3ki 10g 3lh 2l3 ie:8
 om-ET om
-om-KE om 2s:14h 77:1ce 7o:fd jj 3kh 7s:3lg 15k
-or root 2s:2ku 5t:4rb 3i 4rp 4r5 4ro 4rm 4ra 4rz 4rv 4ru 4rg 4rw 6n:3jt ul 6s:jh 3kh 2ga 3lg 2l2 74:4rr 4rs 77:63 4r4 7c:4r7 7e:4r8 7k:3gj uk 7o:4rq jj 3kh 2g3 3lg 2l2 9k:4rx 9r:4r6 id:8
+om-KE om 2s:14h 77:1ce 7o:fd jj 3ki 7s:3lh 15k
+or root 2s:2ku 5t:4rc 3i 4rq 4r6 4rp 4rn 4rb 4s0 4rw 4rv 4rh 4rx 6n:3ju ul 6s:jh 3ki 2ga 3lh 2l2 74:4rs 4rt 77:63 4r5 7c:4r8 7e:4r9 7k:3gk uk 7o:4rr jj 3ki 2g3 3lh 2l2 9k:4ry 9r:4r7 ie:8
 or-IN or
-os root 5t:3rx 3ry 3s4 3tg 3sl 3sx 60:3th 3se 3sf 3rs 3t9 6o:1hi 6s:mv 3kh 2gx 3lg 15k 74:426 425 77:3yg 7a:3uo 3us 3ul 436 43b 7h:449 7l:1hj 3u7 3u6 3u3 mw 3kh 2gx 3lg 15k e1:2
+os root 5t:3ry 3rz 3s5 3th 3sm 3sy 60:3ti 3sf 3sg 3rt 3ta 6o:1hi 6s:mv 3ki 2gx 3lh 15k 74:427 426 77:3yh 7a:3up 3ut 3um 437 43c 7h:44a 7l:1hj 3u8 3u7 3u4 mw 3ki 2gx 3lh 15k e1:2
 os-GE os
-os-RU os id:y
-pa root r:4 t:3 w:3 17:4p6 19:4p3 1j:3gi 1o:nz 3kh 1r:3lg 2l2 2s:2ku 33:4ph 5e:4pr 5t:4pk 3i 4pv 4pb 4pn 4pm 4pi 4ps 4pw 4px 4pu 4p2 6o:6z 6s:nz 3iz 2h0 3lg 2l2 71:4p0 74:4p9 4pa 77:4p4 4p7 4p5 7c:4pe 4pf 4pg 7h:3k 3k 7l:76 4p9 4pa 4p8 lx 3iz 2gt 3lg 2l2 8b:4pj 9k:4pt 9p:4pz 9r:4pd b1:4pq b3:4po 4pp ba:11v f4:1s ff:4pl fx:4p1 4pc id:8
-pa-Arab root 2s:2ku 4f:24p 5t:490 5w:4dm 4bk 4bt 61:4du 4dw 4ca 4cw 6o:15r 6s:nz 3iv 6v:3lg 2l2 75:473 77:47h 7e:48p 7l:15q 7p:o6 3iv 7s:3lg 2l2 e3:56i f4:1s id:8
+os-RU os ie:y
+pa root r:4 t:3 w:3 17:4p7 19:4p4 1j:3gj 1o:nz 3ki 1r:3lh 2l2 2s:2ku 33:4pi 5e:4ps 5t:4pl 3i 4pw 4pc 4po 4pn 4pj 4pt 4px 4py 4pv 4p3 6o:6z 6s:nz 3j0 2h0 3lh 2l2 71:4p1 74:4pa 4pb 77:4p5 4p8 4p6 7c:4pf 4pg 4ph 7h:3k 3k 7l:76 4pa 4pb 4p9 lx 3j0 2gt 3lh 2l2 8b:4pk 9k:4pu 9p:4q0 9r:4pe b1:4pr b3:4pp 4pq ba:11v f4:1s ff:4pm fx:4p2 4pd ie:8
+pa-Arab root 2s:2ku 4f:24p 5t:491 5w:4dn 4bl 4bu 61:4dv 4dx 4cb 4cx 6o:15r 6s:nz 3iw 6v:3lh 2l2 75:474 77:47i 7e:48q 7l:15q 7p:o6 3iw 7s:3lh 2l2 e3:56j f4:1s ie:8
 pa-Arab-PK pa-Arab
 pa-Guru pa
 pa-Guru-IN pa-Guru
 pa-IN pa-Guru-IN
 pa-PK pa-Arab-PK
-pcm root 5t:fe 2js 1xh 5c 1nu 1o5 1dr 1ww 20c ff 21c 1xq 6n:3ha wa 6s:lh 3kh 6v:3lg 15j 74:1x0 1wz 77:69 c0 7a:1c7 7c:1bj 1c6 1c8 7g:xh y8 7k:3ha ud 7p:m2 3kh zv 3lg 15j
+pcm root 5t:fe 2js 1xh 5c 1nu 1o5 1dr 1ww 20c ff 21c 1xq 6n:3hb wa 6s:lh 3ki 6v:3lh 15j 74:1x0 1wz 77:69 c0 7a:1c7 7c:1bj 1c6 1c8 7g:xh y8 7k:3hb ud 7p:m2 3ki zv 3lh 15j
 pcm-NG pcm
-pl root 17:2cf 20:o 22:o 2e:kz 3iv 2o:3lg 15k 5t:2bl 332 2d6 2ki 2uc 2ts 2qs 355 3ao 2bm 339 36o 6o:tu 6s:ld 3kh 117 3lg 15k 71:2za 73:2z9 2y3 2y4 2yw 309 31z 7b:36q 1vv 36t 36r 37c 7i:25j 7l:q2 7o:1pk lv 3iz 10u 3lg 15k 8b:1yb 9r:3om b3:1lr 1m4 e1:2 f4:2q ff:xq fx:1r4 31y 31y id:y
+pl root 17:2cf 20:o 22:o 2e:kz 3iw 2o:3lh 15k 5t:2bl 333 2d6 2ki 2uc 2ts 2qs 356 3ap 2bm 33a 36p 6o:tu 6s:ld 3ki 117 3lh 15k 71:2zb 73:2za 2y3 2y4 2yx 30a 320 7b:36r 1vv 36u 36s 37d 7i:25j 7l:q2 7o:1pk lv 3j0 10u 3lh 15k 8b:1yb 9r:3on b3:1lr 1m4 e1:2 f4:2q ff:xq fx:1r4 31z 31z ie:y
 pl-PL pl
-pms root 75:2bg 7e:2ka 7l:2lr e1:2 id:y
+pms root 75:2bg 7e:2ka 7l:2lr e1:2 ie:y
 pms-IT pms
-prg root 75:2x5 7e:330 7h:23w 7l:16d e1:2 id:y
+prg root 75:2x5 7e:331 7h:23w 7l:16d e1:2 ie:y
 prg-PL prg
-ps root 1v:30q 4f:24p 5t:4c8 4c9 495 49m 492 4bq 4d1 485 47f 48z 4dg 4c7 6o:14k 6s:yg 3iv 2fu 3lg 154 75:4cm 77:4b0 4b1 7a:48k 48n 489 7e:48l 48b 4a7 4a7 4a7 7k:3ja 13p 7p:is 3iv 2h6 3lg 154 9k:49p 9r:4d5 b0:4b9 4bc b3:4b9 4bc ba:11s be:yg 3iv bh:3lg 154 e1:2 e3:56k fd:4e6 ff:4cb id:1h
+ps root 1v:30r 4f:24p 5t:4c9 4ca 496 49n 493 4br 4d2 486 47g 490 4dh 4c8 6o:14k 6s:yg 3iw 2fu 3lh 154 75:4cn 77:4b1 4b2 7a:48l 48o 48a 7e:48m 48c 4a8 4a8 4a8 7k:3jb 13p 7p:is 3iw 2h6 3lh 154 9k:49q 9r:4d6 b0:4ba 4bd b3:4ba 4bd ba:11s be:yg 3iw bh:3lh 154 e1:2 e3:56l fd:4e7 ff:4cc ie:1h
 ps-AF ps
-ps-PK ps 1v:2kk 2s:2ku 7p:is 3iv 7s:3lg 2l2 b4:4b5 id:8
-pt root 18:fs fs 23:1nt 2a:pu 2e:ju 3iv 2o:3lg 15k 5t:29h 3i 2d6 2lx 2ue 2wp 3a8 34p 35g 29i 242 2j9 6n:3ib ga 6s:k0 3iv bw 3lg 15k 71:2sp 74:2ai 2ap 77:22o 247 7c:1bj 2nv 2ny 7k:3ib g8 7o:fa k9 3iv av 3lg 15k df:k6 3iv di:3lg dk:15k e1:2 f4:2e fx:4x id:8
-pt-AO pt-PT id:x
+ps-PK ps 1v:2kk 2s:2ku 7p:is 3iw 7s:3lh 2l2 b4:4b6 ie:8
+pt root 18:fs fs 23:1nt 2a:pu 2e:ju 3iw 2o:3lh 15k 5t:29h 3i 2d6 2lx 2ue 2wp 3a9 34q 35h 29i 242 2j9 6n:3ic ga 6s:k0 3iw bw 3lh 15k 71:2sp 74:2ai 2ap 77:22o 247 7c:1bj 2nv 2ny 7k:3ic g8 7o:fa k9 3iw av 3lh 15k df:k6 3iw di:3lh dk:15k e1:2 f4:2e fx:4x ie:8
+pt-AO pt-PT ie:x
 pt-BR pt
-pt-CH pt-PT id:y
-pt-CV pt-PT id:x
-pt-GQ pt-PT id:x
-pt-GW pt-PT id:x
-pt-LU pt-PT id:y
-pt-MO pt-PT 2s:2ku 7p:ki 3kh 7s:3lg 2l3 id:8
-pt-MZ pt-PT id:8
-pt-PT pt 18:65 65 22:1go 2e:jt 3iv 2o:3lg 15k 5u:23q 6n:3kh 12m 6s:jx 3kh 10o 3lg 15k 73:2sq 2aq 7g:22y 280 7l:12n 7p:ki 3kh 128 3lg 15k df:k4 3kh di:3lg dk:15k id:9
-pt-ST pt-PT id:x
-pt-TL pt-PT id:x
-qu root 2s:2ku 5t:321 22n 5w:3bc 2uh 2q2 3a7 34r 362 363 3d3 3bd 6n:3iz tn 6s:ls 3iv 10h 3lg 2l3 74:er ep 77:22u 3oc 3l1 7d:wr wo 7g:22y 7k:3iz w4 7o:f6 mr 3ir 12d 3lg 2l3 id:8
-qu-BO qu e1:2 id:x
-qu-EC qu id:x
+pt-CH pt-PT ie:y
+pt-CV pt-PT ie:x
+pt-GQ pt-PT ie:x
+pt-GW pt-PT ie:x
+pt-LU pt-PT ie:y
+pt-MO pt-PT 2s:2ku 7p:ki 3ki 7s:3lh 2l3 ie:8
+pt-MZ pt-PT ie:8
+pt-PT pt 18:65 65 22:1go 2e:jt 3iw 2o:3lh 15k 5u:23q 6n:3ki 12m 6s:jx 3ki 10o 3lh 15k 73:2sq 2aq 7g:22y 280 7l:12n 7p:ki 3ki 128 3lh 15k df:k4 3ki di:3lh dk:15k ie:9
+pt-ST pt-PT ie:x
+pt-TL pt-PT ie:x
+qu root 2s:2ku 5t:322 22n 5w:3bd 2uh 2q2 3a8 34s 363 364 3d4 3be 6n:3j0 tn 6s:ls 3iw 10h 3lh 2l3 74:er ep 77:22u 3od 3l2 7d:wr wo 7g:22y 7k:3j0 w4 7o:f6 mr 3is 12d 3lh 2l3 ie:8
+qu-BO qu e1:2 ie:x
+qu-EC qu ie:x
 qu-PE qu
-raj root 2s:2ku 4f:296 75:4l3 7e:4hp 7h:4lw 7p:3do 3iv 7s:3lg 2l2 id:8
+raj root 2s:2ku 4f:296 75:4l4 7e:4hq 7h:4lx 7p:3dp 3iw 7s:3lh 2l2 ie:8
 raj-IN raj
-rm root 5t:29e 3i 3nw 3bc 2uc 2sb 32r 34k 2cr 29g 2zi 3fv 6n:3gr r8 6s:iv 3kh 114 3lg 15k 74:2bi 2bb 77:22s 258 7b:34c 1vq 34b 282 7i:25j 7k:3gr r7 7o:ew iw 3kh 115 3lg 15k e1:2 id:y
+rm root 5t:29e 3i 3nx 3bd 2uc 2sb 32s 34l 2cr 29g 2zj 3fw 6n:3gs r8 6s:iv 3ki 114 3lh 15k 74:2bi 2bb 77:22s 258 7b:34d 1vq 34c 282 7i:25j 7k:3gs r7 7o:ew iw 3ki 115 3lh 15k e1:2 ie:y
 rm-CH rm
-rn root 5t:1zg 1ft 175 17y 1zf 1z8 60:180 17m 17l 1zi 17z 6o:sm 6s:h8 3iv 6v:3lg 15k 74:27j 1di 77:1jl 1jp 7d:1mp 1pf 7g:21m 7l:sn 7p:hs 3iv 7s:3lg 15k e1:2
+rn root 5t:1zg 1ft 175 17y 1zf 1z8 60:180 17m 17l 1zi 17z 6o:sm 6s:h8 3iw 6v:3lh 15k 74:27j 1di 77:1jl 1jp 7d:1mp 1pf 7g:21m 7l:sn 7p:hs 3iw 7s:3lh 15k e1:2
 rn-BI rn
-ro root 17:2cf 2da 1q:a4 20:o 22:o 2w:3kq 3l3 33:1xz 5e:2t4 5t:3fs 22x 2dg 2zs 2ub 2rt 3aa 34l 37t 3ft 23v 2j5 6n:3hi rb 6s:lm 3kh 10k 3lg 15k 71:2tt 2ra 74:2ba 2bd 77:3o8 3oa 7c:18i 2me 2mf 7g:22y 7k:3hi ra 7o:f3 m0 3kh 10l 3lg 15k 84:33 8b:1ye 9r:cp ay:32 e1:2 f4:26 f8:35 4v ff:xl fx:3o9 3ob
+ro root 17:2cf 2da 1q:a4 20:o 22:o 2w:3kr 3l4 33:1xz 5e:2t4 5t:3ft 22x 2dg 2zt 2ub 2rt 3ab 34m 37u 3fu 23v 2j5 6n:3hj rb 6s:lm 3ki 10k 3lh 15k 71:2tt 2ra 74:2ba 2bd 77:3o9 3ob 7c:18i 2me 2mf 7g:22y 7k:3hj ra 7o:f3 m0 3ki 10l 3lh 15k 84:33 8b:1ye 9r:cp ay:32 e1:2 f4:26 f8:35 4v ff:xl fx:3oa 3oc
 ro-MD ro 72:2tt 2tu es 7o:ex
 ro-RO ro
-rof root 5t:1k9 1oy 1cv 17u dv 1n7 60:1tz 18e 1ka 1lo 1kb 6o:1gw 6s:lh 3iv 6v:3lg 15k 74:179 17a 77:1cl 1cs 7c:1dw 1go 1n8 7g:2pp 7l:1gz 7o:1c m2 3iv 7s:3lg 15k
+rof root 5t:1k9 1oy 1cv 17u dv 1n7 60:1tz 18e 1ka 1lo 1kb 6o:1gw 6s:lh 3iw 6v:3lh 15k 74:179 17a 77:1cl 1cs 7c:1dw 1go 1n8 7g:2pp 7l:1gz 7o:1c m2 3iw 7s:3lh 15k
 rof-TZ rof
-root - 0:@74 @75 @76 @77 @78 @79 @7a @7b @7c @7d @7e @7f @7h @7i 3iu 8x @7m @7n @7o 3do 3iv 2hj 3lg 15k p:5eo 5cs 4ct 4cq 46o 4ct 4e5 56j y:55k 10:4ow 5cw 13:5bu @74 @75 @76 65 @17 @17 @7a @7b @7c @7d @7e @7f @7h @7i @6m 1k:@6o @7m @7n @7o @6s @6t @6u @6v @6w 1u:5ci 2kk @74 @75 @76 @22 @23 o @23 1gm @21 2p7 @7h @7i 3iu 2a:8w @7m @7n @7o 32w 3iv 2hk @2l @2m 3gl 3gm @2m 3gm @2j 3lg 15k 2r:5au 14h @74 @75 @76 3ks @2w @2w @32 @33 p @33 1yg @31 @7h @7i @6m 39:@6o @7m @7n @7o @6s @6t @6u @6v @6w @1w @1x @1y @1z @20 @21 @22 @23 @24 @25 @26 @27 @28 3w:@2a @2b @2c @2d @2e @2f @2g @2h @2i @2j @2k @2l @2m @2n @2o @2p 4d:4mq 5cu 2rg @54 @55 @56 37 @4j @4j @5a @5b @5c @5d @5e @5f @5g @5h @5i @5k @5l @5m @5n @5o @5p @5q @5r @5s @74 @75 @76 38 @57 @57 @5d @5e p @5e 1k6 @5c @7h @7i @6m 5k:@6o @7m @7n @7o @6s @6t @6u @6v @6w dz e1 x0 16i 1kl 1lb 1rf 1tp 207 e0 216 221 66:5bq 5bt @74 @75 @76 qd @6b @6b @6h @6i o @6i 1gm @6g @7h @7i 3iu 6o:8v @7m @7n @7o yf 3iv 2hh 3lg 15k 6y:5cy 70:5cx 74:@75 1vc @7o 62 @77 @77 @7d @7e o @7e 1gm @7c 3k @7g @7g 3iu 7l:8u @74 @75 1w8 3do 3iv 2hi 3lg 15k 7v:4qw 5d1 7y:4py 80:578 @74 @75 @76 3g @84 @84 @8a @8b q @8b 1y7 @89 @7h @7i @6m 8h:@6o @7m @7n @7o @6s @6t @6u @6v @6w 5d4 8s:5dc @au @av @aw @ax @ay @az @b0 @b1 @b2 @b3 @b4 @b5 @b6 @b7 @b8 @ba @bb @bc @bd @be @bf @bg @bh @bi @74 @75 @76 3pl @9k @9k @9q @9r o @9r co @9p @7h @7i @6m 9x:@6o @7m @7n @7o @6s @6t @6u @6v @6w @au @av @aw @ax @ay @az @b0 @b1 @b2 @b3 @b4 @b5 @b6 @b7 @b8 @ba @bb @bc @bd @be @bf @bg @bh @bi @74 @75 @76 3c @ax @ax @b3 @b4 o 1lt 1m5 @b2 @7h @7i @6m ba:@6o @7m @7n @7o @6s @6t @6u @6v @6w @au @av @aw @ax @ay @az @b0 @b1 @b2 @b3 @b4 @b5 @b6 @b7 @b8 @ba @bb @bc @bd @be @bf @bg @bh @bi @au @av @aw @ax @ay @az @b0 @b1 @b2 @b3 @b4 @b5 @b6 @b7 @b8 @ba @bb @bc @bd @be @bf @bg @bh @bi @74 @75 @76 1xc @cy 1xd @7a @7b @7c @7d @7e @7f @7h @7i @6m db:@6o @7m @7n @7o @6s @6t @6u @6v 1g @6w dm:5as do:5ar 5d0 dr:55e dt:4v1 5d5 dw:55i dy:55j e0:4z5 4 5 3 e5:55m e7:55g 5d7 5d8 5db 5da 5d9 ee:4w5 5co eh:55f 5d2 ek:5av em:51r 5cr 5cq eq:520 5at 5de 5cm ev:4eu ex:55n 5df f0:4s0 f2:5br 5d6 2yh @74 @75 @76 3m @f8 @f8 @fe @ff o @ff xm @fd @7h @7i @6m fl:@6o @7m @7n @7o @6s @6t @6u @6v @6w @74 @75 @76 6e @fx @fx @7a @7b @7c @7d @7e @7f @7h @7i @6m ga:@6o @7m @7n @7o @6s @6t @6u @6v @6w gk:5bs gm:5aq 5et gp:5ck 5cl 4wt gt:5bv gv:55l 5cv gy:5cp h0:55h h2:4t4 h4:4u6 h6:4xy h8:4z6 5cn 5d3 5cz 2dj 2n5 27a 3ad 3ad 3ad 3ad 3ad 2rn 2ro 263 2mn 31x 38p 3b7 24l 252 26x 26w 26w 26q 26w 26p 27f 27f 27g 2k0 2v8 2wb 3az 3az 3bi 3bh ia:5ap 5ct 5dd x
-ru root 18:3vj 3vl 20:o 22:o 2a:tt 2e:l0 3iv 2o:3lg 15k 2w:3me 3mf 33:41b 5e:3xr 5t:3wb 3i 42w 42g 3y0 3xv 3xb 40l 3yq 3wc 3vw 42k 6n:3ic g4 6s:ma 3kh 2i8 3lg 15k 71:3za 3zb 3z9 3vr 3vo 77:3wi 3wg 3wk 438 43c 3ul 437 43d 7k:3ic g5 7o:3s1 mf 3kh 2g4 3lg 15k 85:3z3 8b:414 9k:3td 9r:42d ay:3zk b3:3y3 3y9 cy:3uf e1:2 f4:1n f8:3z6 3z7 ff:41u fx:3kw 3wm 3wn id:y
-ru-BY ru id:x
-ru-KG ru id:x
-ru-KZ ru id:x
-ru-MD ru id:x
+root - 0:@74 @75 @76 @77 @78 @79 @7a @7b @7c @7d @7e @7f @7h @7i 3iv 8x @7m @7n @7o 3dp 3iw 2hj 3lh 15k p:5ep 5ct 4cu 4cr 46p 4cu 4e6 56k y:55l 10:4ox 5cx 13:5bv @74 @75 @76 65 @17 @17 @7a @7b @7c @7d @7e @7f @7h @7i @6m 1k:@6o @7m @7n @7o @6s @6t @6u @6v @6w 1u:5cj 2kk @74 @75 @76 @22 @23 o @23 1gm @21 2p7 @7h @7i 3iv 2a:8w @7m @7n @7o 32x 3iw 2hk @2l @2m 3gm 3gn @2m 3gn @2j 3lh 15k 2r:5av 14h @74 @75 @76 3kt @2w @2w @32 @33 p @33 1yg @31 @7h @7i @6m 39:@6o @7m @7n @7o @6s @6t @6u @6v @6w @1w @1x @1y @1z @20 @21 @22 @23 @24 @25 @26 @27 @28 3w:@2a @2b @2c @2d @2e @2f @2g @2h @2i @2j @2k @2l @2m @2n @2o @2p 4d:4mr 5cv 2rg @54 @55 @56 37 @4j @4j @5a @5b @5c @5d @5e @5f @5g @5h @5i @5k @5l @5m @5n @5o @5p @5q @5r @5s @74 @75 @76 38 @57 @57 @5d @5e p @5e 1k6 @5c @7h @7i @6m 5k:@6o @7m @7n @7o @6s @6t @6u @6v @6w dz e1 x0 16i 1kl 1lb 1rf 1tp 207 e0 216 221 66:5br 5bu @74 @75 @76 qd @6b @6b @6h @6i o @6i 1gm @6g @7h @7i 3iv 6o:8v @7m @7n @7o yf 3iw 2hh 3lh 15k 6y:5cz 70:5cy 74:@75 1vc @7o 62 @77 @77 @7d @7e o @7e 1gm @7c 3k @7g @7g 3iv 7l:8u @74 @75 1w8 3dp 3iw 2hi 3lh 15k 7v:4qx 5d2 7y:4pz 80:579 @74 @75 @76 3g @84 @84 @8a @8b q @8b 1y7 @89 @7h @7i @6m 8h:@6o @7m @7n @7o @6s @6t @6u @6v @6w 5d5 8s:5dd @au @av @aw @ax @ay @az @b0 @b1 @b2 @b3 @b4 @b5 @b6 @b7 @b8 @ba @bb @bc @bd @be @bf @bg @bh @bi @74 @75 @76 3pm @9k @9k @9q @9r o @9r co @9p @7h @7i @6m 9x:@6o @7m @7n @7o @6s @6t @6u @6v @6w @au @av @aw @ax @ay @az @b0 @b1 @b2 @b3 @b4 @b5 @b6 @b7 @b8 @ba @bb @bc @bd @be @bf @bg @bh @bi @74 @75 @76 3c @ax @ax @b3 @b4 o 1lt 1m5 @b2 @7h @7i @6m ba:@6o @7m @7n @7o @6s @6t @6u @6v @6w @au @av @aw @ax @ay @az @b0 @b1 @b2 @b3 @b4 @b5 @b6 @b7 @b8 @ba @bb @bc @bd @be @bf @bg @bh @bi @au @av @aw @ax @ay @az @b0 @b1 @b2 @b3 @b4 @b5 @b6 @b7 @b8 @ba @bb @bc @bd @be @bf @bg @bh @bi @74 @75 @76 1xc @cy 1xd @7a @7b @7c @7d @7e @7f @7h @7i @6m db:@6o @7m @7n @7o @6s @6t @6u @6v 1g @6w dm:5at do:5as 5d1 dr:55f dt:4v2 5d6 dw:55j dy:55k e0:4z6 4 5 3 e5:55n e7:55h 5d8 5d9 5dc 5db 5da ee:4w6 5cp eh:55g 5d3 ek:5aw em:51s 5cs 5cr eq:521 5au 5df 5cn ev:4ev ex:55o 5dg f0:4s1 f2:5bs 5d7 2yi @74 @75 @76 3m @f8 @f8 @fe @ff o @ff xm @fd @7h @7i @6m fl:@6o @7m @7n @7o @6s @6t @6u @6v @6w @74 @75 @76 6e @fx @fx @7a @7b @7c @7d @7e @7f @7h @7i @6m ga:@6o @7m @7n @7o @6s @6t @6u @6v @6w gk:5bt gm:5ar 5eu gp:5cl 5cm 4wu gt:5bw gv:55m 5cw gy:5cq h0:55i h2:4t5 h4:4u7 h6:4xz h8:4z7 ha:5co 5d4 5d0 2dj 2n5 27a 3ae 3ae 3ae 3ae 3ae 2rn 2ro 263 2mn 31y 38q 3b8 24l 252 26x 26w 26w 26q 26w 26p 27f 27f 27g 2k0 2v8 2wb 3b0 3b0 3bj 3bi ib:5aq 5cu 5de x
+ru root 18:3vk 3vm 20:o 22:o 2a:tt 2e:l0 3iw 2o:3lh 15k 2w:3mf 3mg 33:41c 5e:3xs 5t:3wc 3i 42x 42h 3y1 3xw 3xc 40m 3yr 3wd 3vx 42l 6n:3id g4 6s:ma 3ki 2i8 3lh 15k 71:3zb 3zc 3za 3vs 3vp 77:3wj 3wh 3wl 439 43d 3um 438 43e 7k:3id g5 7o:3s2 mf 3ki 2g4 3lh 15k 85:3z4 8b:415 9k:3te 9r:42e ay:3zl b3:3y4 3ya cy:3ug e1:2 f4:1n f8:3z7 3z8 ff:41v fx:3kx 3wn 3wo ie:y
+ru-BY ru ie:x
+ru-KG ru ie:x
+ru-KZ ru ie:x
+ru-MD ru ie:x
 ru-RU ru
-ru-UA ru 7l:3e7 7r:3ea id:x
-rw root 6s:j6 3iv 6v:3lg 15k 74:d9 1dh 7d:1mp 1mr 7l:th 7r:11c e1:2
+ru-UA ru 7l:3e8 7r:3eb ie:x
+rw root 6s:j6 3iw 6v:3lh 15k 74:d9 1dh 7d:1mp 1mr 7l:th 7r:11c e1:2
 rw-RW rw
-rwk root 5t:1k9 1kc 1cv 1sq dw 1le 60:1tz 20b 63:1jg 1kb 6o:1gw 6s:lh 3iv 6v:3lg 15k 74:1b6 1ba 77:1ci 1cr 7c:1bj 19z 19i 7g:3bn 7l:1gz 7o:1bw m2 3iv 7s:3lg 15k
+rwk root 5t:1k9 1kc 1cv 1sq dw 1le 60:1tz 20b 63:1jg 1kb 6o:1gw 6s:lh 3iw 6v:3lh 15k 74:1b6 1ba 77:1ci 1cr 7c:1bj 19z 19i 7g:3bo 7l:1gz 7o:1bw m2 3iw 7s:3lh 15k
 rwk-TZ rwk
-sa root 2s:2ku 4f:296 5t:4lg 4jd 4ks 4mp 4j8 4ka 4iu 4gs 4lr 4lt 4lc 4lz 6n:3jk 6s:y9 3kh 2h7 3lg 2l2 74:4l1 4l5 7d:4hn 4i1 4hc 7h:4je 7k:3ji 7j 7o:4kv lx 3kh 2ev 3lg 2l2 id:8
+sa root 2s:2ku 4f:296 5t:4lh 4je 4kt 4mq 4j9 4kb 4iv 4gt 4ls 4lu 4ld 4m0 6n:3jl 6s:y9 3ki 2h7 3lh 2l2 74:4l2 4l6 7d:4ho 4i2 4hd 7h:4jf 7k:3jj 7j 7o:4kw lx 3ki 2ev 3lh 2l2 ie:8
 sa-IN sa
-sah root 5t:3sh 3ud 3uh 3u8 3st 3uc 3ub 3tl 3t1 3t2 3tk 3sg 6s:yr 3iv 6v:3lg 15k 74:3vh 3vd 77:3v5 7b:41c 3tm 3tv 3tw 7g:3ue 7l:w1 7o:3ru 3fe 3iv 2h5 3lg 15k e1:2 id:y
+sah root 5t:3si 3ue 3ui 3u9 3su 3ud 3uc 3tm 3t2 3t3 3tl 3sh 6s:yr 3iw 6v:3lh 15k 74:3vi 3ve 77:3v6 7b:41d 3tn 3tw 3tx 7g:3uf 7l:w1 7o:3rv 3ff 3iw 2h5 3lh 15k e1:2 ie:y
 sah-RU sah
-saq root 5t:1li 1x6 1p8 1ss 174 1ek 60:184 1t5 63:1em 1jf 6o:1gw 6s:lh 3iv 6v:3lg 15k 74:52 1k1 77:1ci 1co 7c:1qj 1pr 1el 7g:1xr 7l:1gz 7o:5n m2 3iv 7s:3lg 15k id:8
+saq root 5t:1li 1x6 1p8 1ss 174 1ek 60:184 1t5 63:1em 1jf 6o:1gw 6s:lh 3iw 6v:3lh 15k 74:52 1k1 77:1ci 1co 7c:1qj 1pr 1el 7g:1xr 7l:1gz 7o:5n m2 3iw 7s:3lh 15k ie:8
 saq-KE saq
-sat root 2s:2ku 4f:2zh 5t:55s 55w 55r 564 566 561 562 565 560 55z 55y 563 74:55u 55v 77:567 7c:55o 55p 55q 7h:55x 7o:55t lx 3iv 7s:3lg 2l2 id:8
+sat root 2s:2ku 4f:2zi 5t:55t 55x 55s 565 567 562 563 566 561 560 55z 564 74:55v 55w 77:568 7c:55p 55q 55r 7h:55y 7o:55u lx 3iw 7s:3lh 2l2 ie:8
 sat-IN sat-Olck-IN
 sat-Olck sat
 sat-Olck-IN sat-Olck
-sbp root 5t:1f6 1zb 1z9 17g 174 1nb 60:185 17f 1zc 1n1 1za 6o:so 6s:lh 3iv 6v:3lg 15k 74:1mj 1mi 77:3f 58 7d:1mo 1mn 7g:1f8 7l:sp 7o:1ng m2 3iv 7s:3lg 15k
+sbp root 5t:1f6 1zb 1z9 17g 174 1nb 60:185 17f 1zc 1n1 1za 6o:so 6s:lh 3iw 6v:3lh 15k 74:1mj 1mi 77:3f 58 7d:1mo 1mn 7g:1f8 7l:sp 7o:1ng m2 3iw 7s:3lh 15k
 sbp-TZ sbp
-sc root 17:fr 2d8 fs 1k:120 1o:gv 3kh 10s 3lg 15k 22:2s5 36u 29:3gv rq 2e:ik 3kh 1hv 2m:3gb 2o:3lg 15k 2w:3kx 3ky 33:3a0 39:120 3d:gv 3kh 11e 3lg 15k 40:ik 3kh 4a:3lg 15k 4j:22w 23z 5d:2sz 2t5 5q:a6 5t:29l 3i 2d6 2zl 2uh 2t0 3a8 34r 27b 29m 23y 2jb 6n:3gv ry 6s:gv 3kh 102 3lg 15k 74:2az 2b1 77:22q 2mw 7c:14d 2kd 2kc 7i:2s2 7k:3gv rx 7o:f0 gw 3kh 10n 3lg 15k 84:22w 23z 8a:39k 39n 8h:120 8l:gv 3kh 10s 3lg 15k 9l:2d7 1sf 9q:274 278 9x:120 a1:gv 3kh 10s 3lg 15k ax:2ce 2db xb b3:2vp 2vv ba:120 be:gv 3kh 10s 3lg 15k db:120 df:gv 3kh 10r 3lg dk:15k e1:2 f8:230 240 fe:2in 2ir fl:120 fp:gv 3kh 10s 3lg 15k fx:22t 2mx ga:120 ge:gv 3kh 10s 3lg 15k id:y
+sc root 17:fr 2d8 fs 1k:120 1o:gv 3ki 10s 3lh 15k 22:2s5 36v 29:3gw rq 2e:ik 3ki 1hv 2m:3gc 2o:3lh 15k 2w:3ky 3kz 33:3a1 39:120 3d:gv 3ki 11e 3lh 15k 40:ik 3ki 4a:3lh 15k 4j:22w 23z 5d:2sz 2t5 5q:a6 5t:29l 3i 2d6 2zm 2uh 2t0 3a9 34s 27b 29m 23y 2jb 6n:3gw ry 6s:gv 3ki 102 3lh 15k 74:2az 2b1 77:22q 2mw 7c:14d 2kd 2kc 7i:2s2 7k:3gw rx 7o:f0 gw 3ki 10n 3lh 15k 84:22w 23z 8a:39l 39o 8h:120 8l:gv 3ki 10s 3lh 15k 9l:2d7 1sf 9q:274 278 9x:120 a1:gv 3ki 10s 3lh 15k ax:2ce 2db xb b3:2vp 2vv ba:120 be:gv 3ki 10s 3lh 15k db:120 df:gv 3ki 10r 3lh dk:15k e1:2 f8:230 240 fe:2in 2ir fl:120 fp:gv 3ki 10s 3lh 15k fx:22t 2mx ga:120 ge:gv 3ki 10s 3lh 15k ie:y
 sc-IT sc
-scn root 5t:2pb 3i 3nv 3bc 2uh 2uu 3a9 35q 362 2pc 23y 2jc 6n:3gq rn 6s:hf 3iv 10y 3lg 15k 74:2be 2bh 77:304 31w 30a 7c:1bi 2p9 2p8 7k:3gp rc 7o:2bs ht 3iv bs 3lg 15k e1:2 f4:1m id:y
+scn root 5t:2pb 3i 3nw 3bd 2uh 2uu 3aa 35r 363 2pc 23y 2jc 6n:3gr rn 6s:hf 3iw 10y 3lh 15k 74:2be 2bh 77:305 31x 30b 7c:1bi 2p9 2p8 7k:3gq rc 7o:2bs ht 3iw bs 3lh 15k e1:2 f4:1m ie:y
 scn-IT scn
-sd root r:4 u:4 2s:2ku 4f:24o 5t:4db 4a1 495 4dj 4bl 4bm 4cy 49s 4c2 4c3 49o 4cx 6o:13n 6u:2f7 75:46y 46x 4ac 4aq 7c:1bj 7e:48m 7g:4a2 4a3 4a2 7l:fw 7o:46x jo 3iv 2fc 3lg 2l2 9k:49q 9r:4d3 b3:4b8 4b8 id:8
+sd root r:4 u:4 2s:2ku 4f:24o 5t:4dc 4a2 496 4dk 4bm 4bn 4cz 49t 4c3 4c4 49p 4cy 6o:13n 6u:2f7 75:46z 46y 4ad 4ar 7c:1bj 7e:48n 7g:4a3 4a4 4a3 7l:fw 7o:46y jo 3iw 2fc 3lh 2l2 9k:49r 9r:4d4 b3:4b9 4b9 ie:8
 sd-Arab sd
 sd-Arab-PK sd-Arab
-sd-Deva root u:4 2s:2ku 5t:4j1 4j2 4j6 4gn 4kd 4k7 4ig 4mb 4mm 4mj 4m7 4l7 6n:3jj 6s:jh 3kh 2ev 3lg 2l2 74:4g2 4g3 4fm 4jp 7a:4hk 4hz 4hf 4hj 4hy 4hh 7h:4m8 7k:3jj ur 4fk 4g1 4fl jj 3kh 2ev 3lg 2l2 id:8
+sd-Deva root u:4 2s:2ku 5t:4j2 4j3 4j7 4go 4ke 4k8 4ih 4mc 4mn 4mk 4m8 4l8 6n:3jk 6s:jh 3ki 2ev 3lh 2l2 74:4g3 4g4 4fn 4jq 7a:4hl 4i0 4hg 4hk 4hz 4hi 7h:4m9 7k:3jk ur 4fl 4g2 4fm jj 3ki 2ev 3lh 2l2 ie:8
 sd-Deva-IN sd-Deva
 sd-IN sd-Deva-IN
 sd-PK sd-Arab-PK
-se root 5t:25w 25x 3o4 29r 2u4 2wf 60:355 3cx 3cy 2pl 3ni 74:36k 36j 77:2zc 2zu 7c:1qi 301 300 7g:2md 2nd 7l:wc 7o:1we 7r:1ic e1:2 e3:56n id:y
-se-FI se 5u:2mg 3nj 5z:2y8 61:3c1 3c0 2nh 6o:s2 6s:h7 3iv 1g3 3lg 15k 74:36m 36i 1vz 2zd 2zv 7a:302 7d:302 7g:2mh 2mh 2nc 7l:up 36m 36i 1vz hy 3iv 1g7 3lg 15k
+se root 5t:25w 25x 3o5 29r 2u4 2wf 60:356 3cy 3cz 2pl 3nj 74:36l 36k 77:2zd 2zv 7c:1qi 302 301 7g:2md 2nd 7l:wc 7o:1we 7r:1ic e1:2 e3:56o ie:y
+se-FI se 5u:2mg 3nk 5z:2y8 61:3c2 3c1 2nh 6o:s2 6s:h7 3iw 1g3 3lh 15k 74:36n 36j 1vz 2ze 2zw 7a:303 7d:303 7g:2mh 2mh 2nc 7l:up 36n 36j 1vz hy 3iw 1g7 3lh 15k
 se-NO se
 se-SE se
-seh root 5t:1p3 5w:16g 1km 1nd 60:1ts 63:cs 6o:15m 6s:jy 3iv 6v:3lg 15k 74:eg ef 77:3a 4y 7c:1bj 1al 195 7l:15n 7o:f8 k8 3iv 7s:3lg 15k e1:2 id:8
+seh root 5t:1p3 5w:16g 1km 1nd 60:1ts 63:cs 6o:15m 6s:jy 3iw 6v:3lh 15k 74:eg ef 77:3a 4y 7c:1bj 1al 195 7l:15n 7o:f8 k8 3iw 7s:3lh 15k e1:2 ie:8
 seh-MZ seh
-ses root 5t:21n 3t 21p z8 1ki 15z 60:1ks 162 63:1ax 1en 6o:1fm 6s:hl 3iv 6v:3lg 15k 74:4f 4c 77:16y 17w 7c:3pt 3ps 3pr 7g:3u 7l:1fp 7o:16m i3 3iv 7s:3lg 15k
+ses root 5t:21n 3t 21p z8 1ki 15z 60:1ks 162 63:1ax 1en 6o:1fm 6s:hl 3iw 6v:3lh 15k 74:4f 4c 77:16y 17w 7c:3pu 3pt 3ps 7g:3u 7l:1fp 7o:16m i3 3iw 7s:3lh 15k
 ses-ML ses
-sg root 5t:1fc 1o8 1e5 1oj 1oh 1pd 60:1pg ei cc 1oq 224 6o:1fn 6s:hl 3iv 6v:3lg 15k 74:c6 c1 77:1da 1e4 7c:1ph 1pa 1p9 7g:1o7 7l:1fq 7o:1e1 i3 3iv 7s:3lg 15k e1:2
+sg root 5t:1fc 1o8 1e5 1oj 1oh 1pd 60:1pg ei cc 1oq 224 6o:1fn 6s:hl 3iw 6v:3lh 15k 74:c6 c1 77:1da 1e4 7c:1ph 1pa 1p9 7g:1o7 7l:1fq 7o:1e1 i3 3iw 7s:3lh 15k e1:2
 sg-CF sg
-sh sr-Latn f4:2yh
-sh-BA sr-Latn-BA f4:2yh
-sh-CS sr-Latn-RS f4:2yh
-sh-YU sr-Latn-RS f4:2yh
-shi root 5t:56t 576 573 574 577 56v 60:572 56z 56u 56s 56o 6o:1fn 6s:hl 3iv 6v:3lg 15k 74:56p 56r 77:56w 56x 7c:56y 570 571 7g:575 7l:1fq 7p:i3 3iv 7s:3lg 15k e1:2
-shi-Latn root 5t:24w 39p 38k 38j 3al 25g 60:38i 2mt 24x 24v 23l 6o:1fn 6s:hl 3iv 6v:3lg 15k 74:24u 24t 77:28k 28g 7c:2nb 2n0 2mz 7g:39c 7l:1fq 7p:i3 3iv 7s:3lg 15k e1:2
+sh sr-Latn f4:2yi h9:2yh
+sh-BA sr-Latn-BA f4:2yi h9:2yh
+sh-CS sr-Latn-RS f4:2yi h9:2yh
+sh-YU sr-Latn-RS f4:2yi h9:2yh
+shi root 5t:56u 577 574 575 578 56w 60:573 570 56v 56t 56p 6o:1fn 6s:hl 3iw 6v:3lh 15k 74:56q 56s 77:56x 56y 7c:56z 571 572 7g:576 7l:1fq 7p:i3 3iw 7s:3lh 15k e1:2
+shi-Latn root 5t:24w 39q 38l 38k 3am 25g 60:38j 2mt 24x 24v 23l 6o:1fn 6s:hl 3iw 6v:3lh 15k 74:24u 24t 77:28k 28g 7c:2nb 2n0 2mz 7g:39d 7l:1fq 7p:i3 3iw 7s:3lh 15k e1:2
 shi-Latn-MA shi-Latn
 shi-MA shi-Tfng-MA
 shi-Tfng shi
 shi-Tfng-MA shi-Tfng
-shn root 17:50v 511 50v 1j:3jz u1 1o:ye 3iv 127 3lg 15k 1z:51g 51g 22:51g 51g 2a:u4 2e:32v 3iv 1ib 2o:3lg 15k 2z:50p 50p 32:50p 50p 38:3jz u1 3d:ye 3iv 126 3lg 15k 3l:51g 51g 3o:51g 51g 3w:u4 40:32v 3iv 1ib 4a:3lg 15k 5a:51c 51c 5d:51c 51c 5j:3jz u3 5o:yd 3iv 12t 3lg 15k 51i 51t 515 519 518 51f 51n 51p 51h 51k 50z 51w 6n:3jz u3 6s:yd 3iv 12t 3lg 15k 74:50i 51j 50h 514 51q 514 51x 51y 51v 51x 51y 51v 50l 50k 51u 7l:u2 50i 50i 50h 3di 3iv 12u 3lg 15k 84:50e 50e 50e 50j 50j 8a:50j 50j 8g:3jz u3 8l:yd 3iv 12t 3lg 15k 9k:51o 51o 51o 51s 51s 9q:51s 51s 9w:3jz u3 a1:yd 3iv 12t 3lg 15k ax:50w 513 50w 51a 51b b3:51a 51b b9:3jz u3 be:yd 3iv 12t 3lg 15k cy:50m 50n 50o da:3jz u3 df:yd 3iv 12t 3lg dk:15k f8:510 510 510 51z 51z fe:51z 51z fk:3jz u3 fp:yd 3iv 12t 3lg 15k fx:50y 512 50y g9:3jz u3 ge:yd 3iv 12t 3lg 15k id:8
+shn root 17:50w 512 50w 1j:3k0 u1 1o:ye 3iw 127 3lh 15k 1z:51h 51h 22:51h 51h 2a:u4 2e:32w 3iw 1ib 2o:3lh 15k 2z:50q 50q 32:50q 50q 38:3k0 u1 3d:ye 3iw 126 3lh 15k 3l:51h 51h 3o:51h 51h 3w:u4 40:32w 3iw 1ib 4a:3lh 15k 5a:51d 51d 5d:51d 51d 5j:3k0 u3 5o:yd 3iw 12t 3lh 15k 51j 51u 516 51a 519 51g 51o 51q 51i 51l 510 51x 6n:3k0 u3 6s:yd 3iw 12t 3lh 15k 74:50j 51k 50i 515 51r 515 51y 51z 51w 51y 51z 51w 50m 50l 51v 7l:u2 50j 50j 50i 3dj 3iw 12u 3lh 15k 84:50f 50f 50f 50k 50k 8a:50k 50k 8g:3k0 u3 8l:yd 3iw 12t 3lh 15k 9k:51p 51p 51p 51t 51t 9q:51t 51t 9w:3k0 u3 a1:yd 3iw 12t 3lh 15k ax:50x 514 50x 51b 51c b3:51b 51c b9:3k0 u3 be:yd 3iw 12t 3lh 15k cy:50n 50o 50p da:3k0 u3 df:yd 3iw 12t 3lh dk:15k f8:511 511 511 520 520 fe:520 520 fk:3k0 u3 fp:yd 3iw 12t 3lh 15k fx:50z 513 50z g9:3k0 u3 ge:yd 3iw 12t 3lh 15k ie:8
 shn-MM shn
 shn-TH shn 1v:26e
-si root 5t:4wd 4wi 4wn 4wg 4wp 4wk 4wb 4wc 4wr 4ws 4wo 4wq 6n:3jx 71 6s:yf 3iv 2gh 3lg 15c 71:4wm 73:4wl 4w7 4w8 77:4w9 4wa 7a:4wf 4wf 4we 4wf 4wf 4we 4wh 7i:4wj 7k:3jx 6x 7o:4w6 3do 3iv 2g9 3lg 15c f4:2u
+si root 5t:4we 4wj 4wo 4wh 4wq 4wl 4wc 4wd 4ws 4wt 4wp 4wr 6n:3jy 71 6s:yf 3iw 2gh 3lh 15c 71:4wn 73:4wm 4w8 4w9 77:4wa 4wb 7a:4wg 4wg 4wf 4wg 4wg 4wf 4wi 7i:4wk 7k:3jy 6x 7o:4w7 3dp 3iw 2g9 3lh 15c f4:2u
 si-LK si
-sk root 33:39z 5e:2t6 5t:299 3i 2rm 2lu 2uo 2t2 3pn 355 3ay 29a 339 3or 6n:3hp pk 6s:n9 3kh ao 3lg 157 71:2z7 2z8 2z6 2xt 2xj 77:31d 31e 7b:2oh 2pj 2ov 2og 7k:3ho qo 7o:2yt ih 3kg ap 3lg 157 8b:39q 9k:3pm 9r:3op b3:2vm 23m e1:2 f4:1y ff:2it fx:31h id:y
+sk root 33:3a0 5e:2t6 5t:299 3i 2rm 2lu 2uo 2t2 3po 356 3az 29a 33a 3os 6n:3hq pk 6s:n9 3ki ao 3lh 157 71:2z8 2z9 2z7 2xt 2xj 77:31e 31f 7b:2oh 2pj 2ov 2og 7k:3hp qo 7o:2yu ih 3kh ap 3lh 157 8b:39r 9k:3pn 9r:3oq b3:2vm 23m e1:2 f4:1y ff:2it fx:31i ie:y
 sk-SK sk
-sl root 17:26c 26f 68 5t:288 2b6 2ag 3bc 2uc 2t1 3ot 355 38o 28c 2rl 3oq 6n:3hq g0 6s:oh 3iv 2ht 3lg 15k 71:2zj 2zk 1b 2xf 2xi 77:318 31f 7c:2pj 2nn 2o7 7g:2b4 7i:2bv 7k:3hq g6 7o:2yr nq 3iz 2hu 3lg 15k e1:2 e3:56n f4:2p fx:31g
+sl root 17:26c 26f 68 5t:288 2b6 2ag 3bd 2uc 2t1 3ou 356 38p 28c 2rl 3or 6n:3hr g0 6s:oh 3iw 2ht 3lh 15k 71:2zk 2zl 1b 2xf 2xi 77:319 31g 7c:2pj 2nn 2o7 7g:2b4 7i:2bv 7k:3hr g6 7o:2ys nq 3j0 2hu 3lh 15k e1:2 e3:56o f4:2p fx:31h
 sl-SI sl
-smn root 6n:3hz qs 6s:26y 3iv 1fw 3lg 14q 74:30k 30i 328 2zd 1qe 7c:1zo 3bp 3bq 7g:2n2 7k:3hz pg 7n:30j 7p:272 3iv 2i2 3lg 14q e1:2 id:y
+smn root 6n:3i0 qs 6s:26y 3iw 1fw 3lh 14q 74:30l 30j 329 2ze 1qe 7c:1zo 3bq 3br 7g:2n2 7k:3i0 pg 7n:30k 7p:272 3iw 2i2 3lh 14q e1:2 ie:y
 smn-FI smn
-sn root 5t:225 5v:1mf 5c 1ke 1n5 60:1tv 1zw 226 z6 1on 6o:1gw 6s:lh 3iv 6v:3lg 15k 74:1vi 1vh 77:63 1dd 7c:1pi 1og 1oe 7i:25j 7l:wb 7o:1vy 7r:1ic id:8
+sn root 5t:225 5v:1mf 5c 1ke 1n5 60:1tv 1zw 226 z6 1on 6o:1gw 6s:lh 3iw 6v:3lh 15k 74:1vi 1vh 77:63 1dd 7c:1pi 1og 1oe 7i:25j 7l:wb 7o:1vy 7r:1ic ie:8
 sn-ZW sn
-so root 1q:a4 20:c3 22:c5 c4 2s:2ku 3f:a4 42:a9 5q:a4 5t:2s6 yx 33t 1sr 28e c2 33a 2ms 1yf 2s7 33w 3d2 6n:3iz zj 6s:jh 3iv 104 3lg 2l3 74:5f 5e 77:63 cy cb 7b:199 1bn 1a4 192 7g:yy 7i:2m3 7k:3h9 zi 7o:5m jn 3iv 108 3lg 2l3 8g:3h5 8l:jh 3kh a4 3lg 2l3 9w:3h5 a1:jh 3kh a4 3lg 2l3 b0:1ms 1mu b3:1mt 1mv ba:11r bg:a4 dh:a4 ff:193 fr:a4 fx:1cx gg:a4
-so-DJ so id:1h
-so-ET so id:8
-so-KE so 2s:14h 7p:jn 3iv 7s:3lg 15k id:8
+so root 1q:a4 20:c3 22:c5 c4 2s:2ku 3f:a4 42:a9 5q:a4 5t:2s6 yx 33u 1sr 28e c2 33b 2ms 1yf 2s7 33x 3d3 6n:3j0 zj 6s:jh 3iw 104 3lh 2l3 74:5f 5e 77:63 cy cb 7b:199 1bn 1a4 192 7g:yy 7i:2m3 7k:3ha zi 7o:5m jn 3iw 108 3lh 2l3 8g:3h6 8l:jh 3ki a4 3lh 2l3 9w:3h6 a1:jh 3ki a4 3lh 2l3 b0:1ms 1mu b3:1mt 1mv ba:11r bg:a4 dh:a4 ff:193 fr:a4 fx:1cx gg:a4
+so-DJ so ie:1h
+so-ET so ie:8
+so-KE so 2s:14h 7p:jn 3iw 7s:3lh 15k ie:8
 so-SO so
-sq root 2s:2ku 5t:2a8 30h 2df 2zr 2uj 2vk 3a6 351 2p3 2a9 3ci 26b 6n:3hm g1 6s:ks 3kh an 3lg 2l4 71:2ca 74:29q 2c9 77:305 30g 7c:2pk 2oz 2nx 7g:306 2cb 7j:3ln 3hm g7 7o:2br lu 3kh am 3lg 2l4 ax:14p b0:1lw 1ma b3:2vs 2w2 ba:11o be:l8 3kh bh:3lg 2l4 e1:2 f4:1x
+sq root 2s:2ku 5t:2a8 30i 2df 2zs 2uj 2vk 3a7 352 2p3 2a9 3cj 26b 6n:3hn g1 6s:ks 3ki an 3lh 2l4 71:2ca 74:29q 2c9 77:306 30h 7c:2pk 2oz 2nx 7g:307 2cb 7j:3lo 3hn g7 7o:2br lu 3ki am 3lh 2l4 ax:14p b0:1lw 1ma b3:2vs 2w2 ba:11o be:l8 3ki bh:3lh 2l4 e1:2 f4:1x
 sq-AL sq
-sq-MK sq 2s:14h 7p:lu 3kh 7s:3lg 15k
-sq-XK sq 2s:14h 7p:lu 3kh 7s:3lg 15k
-sr root 17:3rv 33:3ts 5e:3sj 5t:3w2 3i 3wu 40f 3xz 3xq 3xb 40k 3ys 3w3 3vx 3vq 6o:bl 6s:nl 3iv 2gq 3lg 15k 71:3zf 74:3yn 3yt 77:3z4 3zq 3z5 7c:43h 43j 43o 7l:bk 7o:3yj nm 3iv 2gp 3lg 15k 8b:3tu 9k:3tb 9r:3u9 ax:3rr b1:3sp b3:3sn 3so ba:11n cy:3tp df:ji 3iv di:3lg dk:15k e1:2 f4:2k ff:3u1 fx:3t8
+sq-MK sq 2s:14h 7p:lu 3ki 7s:3lh 15k
+sq-XK sq 2s:14h 7p:lu 3ki 7s:3lh 15k
+sr root 17:3rw 33:3tt 5e:3sk 5t:3w3 3i 3wv 40g 3y0 3xr 3xc 40l 3yt 3w4 3vy 3vr 6o:bl 6s:nl 3iw 2gq 3lh 15k 71:3zg 74:3yo 3yu 77:3z5 3zr 3z6 7c:43i 43k 43p 7l:bk 7o:3yk nm 3iw 2gp 3lh 15k 8b:3tv 9k:3tc 9r:3ua ax:3rs b1:3sq b3:3so 3sp ba:11n cy:3tq df:ji 3iw di:3lh dk:15k e1:2 f4:2k ff:3u2 fx:3t9
 sr-BA sr-Cyrl-BA
-sr-CS sr-RS
+sr-CS sr-RS h9:2yh
 sr-Cyrl sr
-sr-Cyrl-BA sr-Cyrl 5u:3zz 5y:3yc 61:40j 3w4 73:3ze 3yo 3yw 78:3zx 7g:403 401
-sr-Cyrl-CS sr-Cyrl-RS
-sr-Cyrl-ME sr-Cyrl 6u:1ix 71:3zi 73:3zh 75:3yv 78:3zx 7d:43l 7g:403 401
+sr-Cyrl-BA sr-Cyrl 5u:400 5y:3yd 61:40k 3w5 73:3zf 3yp 3yx 78:3zy 7g:404 402
+sr-Cyrl-CS sr-Cyrl-RS h9:2yh
+sr-Cyrl-ME sr-Cyrl 6u:1ix 71:3zj 73:3zi 75:3yw 78:3zy 7d:43m 7g:404 402
 sr-Cyrl-RS sr-Cyrl
-sr-Cyrl-XK sr-Cyrl 6u:1iw 71:3zj 73:3zh 7d:43l
-sr-Cyrl-YU sr-Cyrl-RS
-sr-Latn root 17:65 33:1xp 5e:1k5 5t:288 3i 2d6 342 2ub 2t1 2qo 354 2xg 289 2kh 3ct 6o:bl 6s:nl 3iv 2hm 3lg 15k 71:316 74:2xm 2xh 77:303 31c 309 7c:2pj 2ot 2od 7l:bk 7o:2ys nm 3iv 2hl 3lg 15k 8b:1yd 9k:1si 9r:3on ax:3b b1:1m1 b3:1lv 1m0 ba:11n cy:1xe df:ji 3iv di:3lg dk:15k e1:2 f4:2k ff:xk fx:1qz
-sr-Latn-BA sr-Latn 5u:31r 5y:2v4 61:34m 28a 73:312 2xn 2xl 78:31p 7g:31v 31s
-sr-Latn-CS sr-Latn-RS
-sr-Latn-ME sr-Latn 6u:1iy 71:310 73:311 75:2xk 78:31p 7d:2op 7g:31v 31s
+sr-Cyrl-XK sr-Cyrl 6u:1iw 71:3zk 73:3zi 7d:43m
+sr-Cyrl-YU sr-Cyrl-RS h9:2yh
+sr-Latn root 17:65 33:1xp 5e:1k5 5t:288 3i 2d6 343 2ub 2t1 2qo 355 2xg 289 2kh 3cu 6o:bl 6s:nl 3iw 2hm 3lh 15k 71:317 74:2xm 2xh 77:304 31d 30a 7c:2pj 2ot 2od 7l:bk 7o:2yt nm 3iw 2hl 3lh 15k 8b:1yd 9k:1si 9r:3oo ax:3b b1:1m1 b3:1lv 1m0 ba:11n cy:1xe df:ji 3iw di:3lh dk:15k e1:2 f4:2k ff:xk fx:1qz
+sr-Latn-BA sr-Latn 5u:31s 5y:2v4 61:34n 28a 73:313 2xn 2xl 78:31q 7g:31w 31t
+sr-Latn-CS sr-Latn-RS h9:2yh
+sr-Latn-ME sr-Latn 6u:1iy 71:311 73:312 75:2xk 78:31q 7d:2op 7g:31w 31t
 sr-Latn-RS sr-Latn
-sr-Latn-XK sr-Latn 6u:1iz 71:30z 73:311 7d:2op
-sr-Latn-YU sr-Latn-RS
+sr-Latn-XK sr-Latn 6u:1iz 71:310 73:312 7d:2op
+sr-Latn-YU sr-Latn-RS h9:2yh
 sr-ME sr-Latn-ME
 sr-RS sr-Cyrl-RS
 sr-XK sr-Cyrl-XK
-sr-YU sr-RS
-st root 74:1um 1ui 7d:1qx 1qw 7h:16h 7l:wc 7r:1ic id:8
-st-LS st 2s:2ku 7p:3do 3iv 7s:3lg 2l3 id:x
+sr-YU sr-RS h9:2yh
+st root 74:1um 1ui 7d:1qx 1qw 7h:16h 7l:wc 7r:1ic ie:8
+st-LS st 2s:2ku 7p:3dp 3iw 7s:3lh 2l3 ie:x
 st-ZA st
-su root 5t:2a3 3i 3o4 2nj 2ss 341 3ac 295 2ty 2a4 38m 3fx 6n:3hc 6s:la 3kh 6v:3lg 14q 74:1kx 1kg 77:1so 7c:1bz 1ao 19m 7k:3hc bj 7o:1nl lx 3kh 7s:3lg 14q e1:2 id:8
+su root 5t:2a3 3i 3o5 2nj 2ss 342 3ad 295 2ty 2a4 38n 3fy 6n:3hd 6s:la 3ki 6v:3lh 14q 74:1kx 1kg 77:1so 7c:1bz 1ao 19m 7k:3hd bj 7o:1nl lx 3ki 7s:3lh 14q e1:2 ie:8
 su-ID su-Latn-ID
 su-Latn su
 su-Latn-ID su-Latn
-sv root t:46p 2 w:56l 18:c8 1k:1j8 1o:hg 3iv 12g 3lg 15k 22:i 2jm 2a:rs 2e:h5 3iv 1hq 2o:3lg 15k 2z:1yh 1yh 33:3a3 3f:9x 5a:1nq 1nq 5e:2wl 5t:283 2j1 2d6 39j 2ub 2wm 2qo 354 3c8 3c9 3no 39a 6n:3hf rg 6s:h6 3iv ay 3lg 15k 71:2ti 2tl 2th 37m 37l 77:2ds 2jj 7c:1bj 2nq 2o6 7g:2j2 7k:3hf rf 7o:1w6 i1 3iv 2hs 3lg 15k 85:4t 87:1y8 1y8 8b:39o 8n:a4 9k:1si 1tb 9n:cr cr 9r:279 ay:2cl b1:1m8 b4:2w0 bg:bq cy:3lk dh:a4 e1:2 e3:56n f4:2a f9:4u fb:xn xn ff:2is fr:a4 fx:2jk 2jl 2du id:y
-sv-AX sv 6s:hn 3iv 13y 3lg 15k 7l:13q 7p:i5 3iv 12p 3lg 15k
-sv-FI sv 7l:bg 7p:hq 3iv bp 3lg 15b
+sv root t:46q 2 w:56m 18:c8 1k:1j8 1o:hg 3iw 12g 3lh 15k 22:i 2jm 2a:rs 2e:h5 3iw 1hq 2o:3lh 15k 2z:1yh 1yh 33:3a4 3f:9x 5a:1nq 1nq 5e:2wl 5t:283 2j1 2d6 39k 2ub 2wm 2qo 355 3c9 3ca 3np 39b 6n:3hg rg 6s:h6 3iw ay 3lh 15k 71:2ti 2tl 2th 37n 37m 77:2ds 2jj 7c:1bj 2nq 2o6 7g:2j2 7k:3hg rf 7o:1w6 i1 3iw 2hs 3lh 15k 85:4t 87:1y8 1y8 8b:39p 8n:a4 9k:1si 1tb 9n:cr cr 9r:279 ay:2cl b1:1m8 b4:2w0 bg:bq cy:3ll dh:a4 e1:2 e3:56o f4:2a f9:4u fb:xn xn ff:2is fr:a4 fx:2jk 2jl 2du ie:y
+sv-AX sv 6s:hn 3iw 13y 3lh 15k 7l:13q 7p:i5 3iw 12p 3lh 15k
+sv-FI sv 7l:bg 7p:hq 3iw bp 3lh 15b
 sv-SE sv
-sw root 5t:35z 3i 2d3 33g 287 2wa 334 356 3d8 360 2w8 33j 6n:3kh r4 6s:lh 3iv 10a 3lg 15k 71:33h 33i 3bj 75:1b9 77:1ci 1cq 7c:1bj 19z 19h 7i:23u 7k:3kh qv 7p:m2 3iv 10b 3lg 15k f4:20
+sw root 5t:360 3i 2d3 33h 287 2wa 335 357 3d9 361 2w8 33k 6n:3ki r4 6s:lh 3iw 10a 3lh 15k 71:33i 33j 3bk 75:1b9 77:1ci 1cq 7c:1bj 19z 19h 7i:23u 7k:3ki qv 7p:m2 3iw 10b 3lh 15k f4:20
 sw-CD sw 5u:1lp 204 61:1b7 1u8 64:1jf 6o:1iq e1:2
-sw-KE sw 6n:3hx 6s:lh 3kh 6v:3lg 15k 7k:3hx 13s 7p:m2 3iv 7s:3lg 15k id:8
+sw-KE sw 6n:3hy 6s:lh 3ki 6v:3lh 15k 7k:3hy 13s 7p:m2 3iw 7s:3lh 15k ie:8
 sw-TZ sw
 sw-UG sw
-syr root 2s:2ku 5t:4ee 4em 4ea 4et 4eo 4eg 4ep 4eq 4er 4ef 4es 4el 6n:3jc u0 6s:p2 3ko 2ec 3lg 2l2 74:4ec 4ed 77:4e8 4en 7c:4eh 4ej 4ei 4eh 4e7 7i:4e9 7k:3jc tz 7o:4eb p3 3ko zx 3lg 2l2 b1:4ek b4:4ek id:1h
+syr root 2s:2ku 5t:4ef 4en 4eb 4eu 4ep 4eh 4eq 4er 4es 4eg 4et 4em 6n:3jd u0 6s:p2 3kp 2ec 3lh 2l2 74:4ed 4ee 77:4e9 4eo 7c:4ei 4ek 4ej 4ei 4e8 7i:4ea 7k:3jd tz 7o:4ec p3 3kp zx 3lh 2l2 b1:4el b4:4el ie:1h
 syr-IQ syr
 syr-SY syr
-szl root 75:2y7 7e:36s 7g:2b9 2af 7l:3ej 7r:2ho e1:2 id:y
+szl root 75:2y7 7e:36t 7g:2b9 2af 7l:3ek 7r:2ho e1:2 ie:y
 szl-PL szl
-ta root 22:4sw 4sy 2e:1z4 3iv 2o:3lg 2l2 2s:2ku 2z:4sk 32:4sj 4sl 5d:4su 4sv 5t:4sq 3i 4s6 4st 4sr 4sx 4s7 4t3 4t2 4t1 4s5 4ss 6n:3ju 7o 6s:mo 3iz 2gk 3lg 2l2 71:4sp 73:4so 4sh 4si 77:4s8 4s9 7c:4sd 4se 4sf 7k:3ju 7s 7o:4sg mt 3kh 2gg 3lg 2l2 8a:4sm 4sn 9k:4sa 9q:4sb 4sc b3:4sz 4t0 f4:1l fe:4s3 4s4 fx:1rr 1rk id:8
+ta root 22:4sx 4sz 2e:1z4 3iw 2o:3lh 2l2 2s:2ku 2z:4sl 32:4sk 4sm 5d:4sv 4sw 5t:4sr 3i 4s7 4su 4ss 4sy 4s8 4t4 4t3 4t2 4s6 4st 6n:3jv 7o 6s:mo 3j0 2gk 3lh 2l2 71:4sq 73:4sp 4si 4sj 77:4s9 4sa 7c:4se 4sf 4sg 7k:3jv 7s 7o:4sh mt 3ki 2gg 3lh 2l2 8a:4sn 4so 9k:4sb 9q:4sc 4sd b3:4t0 4t1 f4:1l fe:4s4 4s5 fx:1rr 1rk ie:8
 ta-IN ta
-ta-LK ta 2s:14h 7p:mt 3kh 7s:3lg 15k id:x
-ta-MY ta id:x
+ta-LK ta 2s:14h 7p:mt 3ki 7s:3lh 15k ie:x
+ta-MY ta ie:x
 ta-SG ta
-te root 2s:2ku 33:4tl 5e:4tv 5t:4tx 3i 4tw 4tf 4to 4tp 4tm 4u5 4u1 4tz 4u3 4u4 6o:6w 6s:hc 3iv 2ex 3lg 2l2 71:4t5 74:4t7 4t8 77:4td 4te 7c:4th 4ti 4tj 7k:3j4 fv 7o:4t6 27w 3iv 2ew 3lg 2l2 8b:4tk 9k:4u2 9r:4tg b1:4tu b3:4tt f4:2j ff:4tq fx:1ro id:8
+te root 2s:2ku 33:4tm 5e:4tw 5t:4ty 3i 4tx 4tg 4tp 4tq 4tn 4u6 4u2 4u0 4u4 4u5 6o:6w 6s:hc 3iw 2ex 3lh 2l2 71:4t6 74:4t8 4t9 77:4te 4tf 7c:4ti 4tj 4tk 7k:3j5 fv 7o:4t7 27w 3iw 2ew 3lh 2l2 8b:4tl 9k:4u3 9r:4th b1:4tv b3:4tu f4:2j ff:4tr fx:1ro ie:8
 te-IN te
-teo root 5t:4z 1x1 wv x2 174 wi 60:183 x9 63:wh 1jf 6o:1gw 6s:lh 3iv 6v:3lg 15k 74:1bf 1o9 77:1ci 1co 7c:1s9 1rt 1qb 7g:1xm 7l:1gz 7o:1bh m2 3iv 7s:3lg 15k
-teo-KE teo id:8
+teo root 5t:4z 1x1 wv x2 174 wi 60:183 x9 63:wh 1jf 6o:1gw 6s:lh 3iw 6v:3lh 15k 74:1bf 1o9 77:1ci 1co 7c:1s9 1rt 1qb 7g:1xm 7l:1gz 7o:1bh m2 3iw 7s:3lh 15k
+teo-KE teo ie:8
 teo-UG teo
-tg root 5t:408 40u 3xn 40n 3w5 3y1 42o 40p 446 409 40o 3xy 6n:3if vw 6s:o2 3iv ac 3lg 15k 74:3ut 3um 77:3t6 3t7 7c:3ul 3up 3uq 7k:3if vx 7o:3uk o8 3iv 2fd 3lg 15k ax:3tc b1:3sr b3:3sq 3ss ba:v5 be:mj 3iv bh:3lg 15k e1:2 ff:41v fp:mk 3iv fs:3lg 15k
+tg root 5t:409 40v 3xo 40o 3w6 3y2 42p 40q 447 40a 40p 3xz 6n:3ig vw 6s:o2 3iw ac 3lh 15k 74:3uu 3un 77:3t7 3t8 7c:3um 3uq 3ur 7k:3ig vx 7o:3ul o8 3iw 2fd 3lh 15k ax:3td b1:3ss b3:3sr 3st ba:v5 be:mj 3iw bh:3lh 15k e1:2 ff:41w fp:mk 3iw fs:3lh 15k
 tg-TJ tg
-th root 17:4x6 4x7 1k:11p 1o:p6 3iv 16b 3lg 14m 1v:26e 23:o 25:4xq 2e:js 3iv 2o:3lg 14m 33:4xt 3r:4xr 5e:4xw 5t:4xf 4wy 4xj 4wx 4x1 4xs 4xx 4xi 4xk 4xg 4x2 4xp 6n:3jy sa 6s:p4 3iv 2ea 3lg 14m 71:4xv 73:4xu 4xm 4xh 77:4wu 4x3 7c:4x9 4x9 4xb 7h:4wv 25j 7k:3jy ps 4xm 7o:4xl p5 3iv 2fm 3lg 14m 84:4xe 8b:4x0 9k:4xa 9r:4ww ax:4xn 4xo b3:4xd 4xc ba:1h9 cy:4wz db:1he df:p8 3iv di:3lg dk:14m f4:2l f8:4x5 ff:4x8 fx:4x4 ga:zq ge:p7 3iv gh:3lg 14m id:8
+th root 17:4x7 4x8 1k:11p 1o:p6 3iw 16b 3lh 14m 1v:26e 23:o 25:4xr 2e:js 3iw 2o:3lh 14m 33:4xu 3r:4xs 5e:4xx 5t:4xg 4wz 4xk 4wy 4x2 4xt 4xy 4xj 4xl 4xh 4x3 4xq 6n:3jz sa 6s:p4 3iw 2ea 3lh 14m 71:4xw 73:4xv 4xn 4xi 77:4wv 4x4 7c:4xa 4xa 4xc 7h:4ww 25j 7k:3jz ps 4xn 7o:4xm p5 3iw 2fm 3lh 14m 84:4xf 8b:4x1 9k:4xb 9r:4wx ax:4xo 4xp b3:4xe 4xd ba:1h9 cy:4x0 db:1he df:p8 3iw di:3lh dk:14m f4:2l f8:4x6 ff:4x9 fx:4x5 ga:zq ge:p7 3iw gh:3lh 14m ie:8
 th-TH th
-ti root 2s:2ku 5a:52n 52n 5d:52n 52n 5t:52p 536 53i 52z 53m 53d 52t 531 52v 52q 53h 53j 6n:3k0 un 6s:jh 3iv 2g1 3lg 2l2 74:52w 52x 77:53e 534 7b:53t 53r 53s 53t 7g:533 7k:3k0 qb 7o:52u pc 3iv 2fy 3lg 2l2 ba:v1 be:jh 3iv bh:3lg 2l2 id:8
-ti-ER ti 6s:pa 3iv 6v:3lg 2l2 78:53f be:jh 3iv bh:3lg 2l2 id:x
+ti root 2s:2ku 5a:52o 52o 5d:52o 52o 5t:52q 537 53j 530 53n 53e 52u 532 52w 52r 53i 53k 6n:3k1 un 6s:jh 3iw 2g1 3lh 2l2 74:52x 52y 77:53f 535 7b:53u 53s 53t 53u 7g:534 7k:3k1 qb 7o:52v pc 3iw 2fy 3lh 2l2 ba:v1 be:jh 3iw bh:3lh 2l2 ie:8
+ti-ER ti 6s:pa 3iw 6v:3lh 2l2 78:53g be:jh 3iw bh:3lh 2l2 ie:x
 ti-ET ti
-tk root 5t:2kp 2kq 2d6 33p 2ub 25m 3nu 35a 2lh 2li 3ol 33q 6n:3hy g3 6s:27o 3iv 1g1 3lg 15k 74:3oj 3ok 77:5z 17x 7a:3nd 3nc 3nh 3oi 3oh 7g:2kg 2kr 3og 7k:3hy gb 3ne 3nf 3ng 27m 3iv b6 3lg 15k ax:15t b3:5v 5u ba:vf be:mn 3iv bh:3lg 15k e1:2
+tk root 5t:2kp 2kq 2d6 33q 2ub 25m 3nv 35b 2lh 2li 3om 33r 6n:3hz g3 6s:27o 3iw 1g1 3lh 15k 74:3ok 3ol 77:5z 17x 7a:3ne 3nd 3ni 3oj 3oi 7g:2kg 2kr 3oh 7k:3hz gb 3nf 3ng 3nh 27m 3iw b6 3lh 15k ax:15t b3:5v 5u ba:vf be:mn 3iw bh:3lh 15k e1:2
 tk-TM tk
-tl fil f4:2yh
-tl-PH fil-PH f4:2yh
-tn root 74:1yp 1yn 77:63 1qs 7d:xt xr 7i:25j 7l:wc 7p:3do 3he 1ic 3lg 15k id:8
+tl fil f4:2yi h9:2yh
+tl-PH fil-PH f4:2yi h9:2yh
+tn root 74:1yp 1yn 77:63 1qs 7d:xt xr 7i:25j 7l:wc 7p:3dp 3hf 1ic 3lh 15k ie:8
 tn-BW tn
 tn-ZA tn
-to root t:56m 2s:2ku 5t:3qr 15e 2qi 2m0 2u1 2wu 2qg 352 3b4 3qs 38n 38b 6o:ri 6s:h9 3kh 101 3lg 2l3 74:1wp 1wo 77:1cm 2q1 7b:1wl 1vr 1wn 1wm 7g:15s 2lg 7l:rj 7o:1w7 ht 3kg 103 3lg 2l3
+to root t:56n 2s:2ku 5t:3qs 15e 2qi 2m0 2u1 2wu 2qg 353 3b5 3qt 38o 38c 6o:ri 6s:h9 3ki 101 3lh 2l3 74:1wp 1wo 77:1cm 2q1 7b:1wl 1vr 1wn 1wm 7g:15s 2lg 7l:rj 7o:1w7 ht 3kh 103 3lh 2l3
 to-TO to
-tok root 5t:38y 5v:38s 38u 5y:38v 61:38t 63:38x 2x8 75:375 1i 7e:38w 7h:30s 7l:6m 7o:1i 1 3iv 7s:3lg 3g3 e1:2
+tok root 5t:38z 5v:38t 38v 5y:38w 61:38u 63:38y 2x8 75:376 1i 7e:38x 7h:30t 7l:6m 7o:1i 1 3iw 7s:3lh 3g4 e1:2
 tok-001 tok
-tr root 33:1z1 5e:1k7 5t:2kp 3na 3ns 33m 287 25e 3nt 33v 2l5 2l7 3f8 33n 6o:7l 6s:ya 3iv 9f 3lg 15k 71:2k2 73:2k3 1qr 1qq 77:1nn 1kd 7c:1qk 1pw 1pv 7g:3nb 7i:3of 7l:7m 7o:1r7 27l 3iv 9e 3lg 15k 8b:1yc ax:164 b3:1lx 1m9 ba:11g df:27n 3iv di:3lg dk:15k e1:2 f4:2m ff:xs fx:3kw 1rn
-tr-CY tr 2s:2ku 7p:27l 3iv 7s:3lg 2l3
+tr root 33:1z1 5e:1k7 5t:2kp 3nb 3nt 33n 287 25e 3nu 33w 2l5 2l7 3f9 33o 6o:7l 6s:ya 3iw 9f 3lh 15k 71:2k2 73:2k3 1qr 1qq 77:1nn 1kd 7c:1qk 1pw 1pv 7g:3nc 7i:3og 7l:7m 7o:1r7 27l 3iw 9e 3lh 15k 8b:1yc ax:164 b3:1lx 1m9 ba:11g df:27n 3iw di:3lh dk:15k e1:2 f4:2m ff:xs fx:3kx 1rn
+tr-CY tr 2s:2ku 7p:27l 3iw 7s:3lh 2l3
 tr-TR tr
-tt root 5t:3xl 3i 42w 40y 3xz 3uv 3xb 40k 3uz 3v0 3wt 3vn 6o:zb 6s:27u 3kh 2fs 3lg 157 74:431 434 77:3va 3ve 7d:3vy 3vz 7k:3im q9 7o:3uj 27v 3kh 2fr 3lg 157 e1:2 id:y
+tt root 5t:3xm 3i 42x 40z 3y0 3uw 3xc 40l 3v0 3v1 3wu 3vo 6o:zb 6s:27u 3ki 2fs 3lh 157 74:432 435 77:3vb 3vf 7d:3vz 3w0 7k:3in q9 7o:3uk 27v 3ki 2fr 3lh 157 e1:2 ie:y
 tt-RU tt
-twq root 5t:21n 1uy 21p z8 1ki 15z 60:1ks 162 63:1ax 1en 6o:sm 6s:h8 3iv 6v:3lg 15k 74:4f 4c 77:16y 17w 7c:3pt 3ps 3pr 7g:1v0 1uz 7l:sn 7o:16m hs 3iv 7s:3lg 15k
+twq root 5t:21n 1uy 21p z8 1ki 15z 60:1ks 162 63:1ax 1en 6o:sm 6s:h8 3iw 6v:3lh 15k 74:4f 4c 77:16y 17w 7c:3pu 3pt 3ps 7g:1v0 1uz 7l:sn 7o:16m hs 3iw 7s:3lh 15k
 twq-NE twq
-tyv root 5t:427 3i 42w 42r 3y0 3uv 3xb 40l 42l 42m 42p 42s 74:3tz 3u0 3ty 3rw 3u5 7a:3un 3ur 3ul 3un 3ur 3ul 7k:3kh g2 3tz 3u0 3ty 3dv 3kh zs 3lg 15k id:y
+tyv root 5t:428 3i 42x 42s 3y1 3uw 3xc 40m 42m 42n 42q 42t 74:3u0 3u1 3tz 3rx 3u6 7a:3uo 3us 3um 3uo 3us 3um 7k:3ki g2 3u0 3u1 3tz 3dw 3ki zs 3lh 15k ie:y
 tyv-RU tyv
-tzm root 5t:59 21q 1xi 1xo 1yr 5h 60:1ys 17h 5a 5b 57 6o:1gw 6s:lh 3iv 6v:3lg 15k 74:55 54 77:22c 21s 7c:21l 21a 218 7g:21t 21r 7l:1gz 7o:5i m2 3iv 7s:3lg 15k e1:2
+tzm root 5t:59 21q 1xi 1xo 1yr 5h 60:1ys 17h 5a 5b 57 6o:1gw 6s:lh 3iw 6v:3lh 15k 74:55 54 77:22c 21s 7c:21l 21a 218 7g:21t 21r 7l:1gz 7o:5i m2 3iw 7s:3lh 15k e1:2
 tzm-MA tzm
-ug root 18:47p 22:1ky 1lc 2e:ot 3iv 2o:3lg 15k 5t:4az 4d6 4bn 49k 4bp 470 60:49v 4dq 4dr 4cn 4dz 6o:uu 6s:ov 3j0 2gm 3lg 15k 74:4co 4cp 77:3mh 4bo 7e:4ch 7g:4d2 4d7 47o 7l:uw 7o:4cd 3dr 3j0 2gf 3lg 15k ax:4dp b3:4bv 4bv ba:1jx be:p0 3j0 bh:3lg 15k df:jq 3j0 di:3lg dk:15k fx:3mi 48s
+ug root 18:47q 22:1ky 1lc 2e:ot 3iw 2o:3lh 15k 5t:4b0 4d7 4bo 49l 4bq 471 60:49w 4dr 4ds 4co 4e0 6o:uu 6s:ov 3j1 2gm 3lh 15k 74:4cp 4cq 77:3mi 4bp 7e:4ci 7g:4d3 4d8 47p 7l:uw 7o:4ce 3ds 3j1 2gf 3lh 15k ax:4dq b3:4bw 4bw ba:1jx be:p0 3j1 bh:3lh 15k df:jq 3j1 di:3lh dk:15k fx:3mj 48t
 ug-CN ug
-uk root 17:3v3 19:3v6 2z:419 32:418 41a 5b:3xt 7 3xp 3xu 5t:3wb 3wp 3wu 3vx 421 3yb 3xb 40l 413 3wd 407 42j 6n:3ie ti 6s:mh 3kh 2g6 3lg 15k 71:3yy 74:3yl 3yu 77:3wh 3wl 3wj 7b:40w 3ta 40v 40x 40a 3wq 7k:3ie tf 7o:3sy mi 3kh 2g5 3lg 15k 8b:41i 9q:42c 42f b0:3y6 b3:3y5 3ya cy:3lu e1:2 f4:1m ff:41w
+uk root 17:3v4 19:3v7 2z:41a 32:419 41b 5b:3xu 7 3xq 3xv 5t:3wc 3wq 3wv 3vy 422 3yc 3xc 40m 414 3we 408 42k 6n:3if ti 6s:mh 3ki 2g6 3lh 15k 71:3yz 74:3ym 3yv 77:3wi 3wm 3wk 7b:40x 3tb 40w 40y 40b 3wr 7k:3if tf 7o:3sz mi 3ki 2g5 3lh 15k 8b:41j 9q:42d 42g b0:3y7 b3:3y6 3yb cy:3lv e1:2 f4:1m ff:41x
 uk-UA uk
-ur root r:46n 2s:2ku 33:4cu 5e:4bh 5t:494 4ap 4a6 4dn 4bk 4bu 49t 49u 4du 4dx 49o 4bj 6n:3j1 ge 6s:oz 3iv 2fq 3lg 2l2 71:46w 46v 4bw 75:472 77:4ar 7c:1bj 7e:48q 7i:25j 7k:3jb uj 7p:p1 3iv 2ff 3lg 2l2 8b:4cv 9k:49p 9n:4d8 9q:4d9 4d8 ax:4ds b0:4bb b3:4ba 4b6 ba:11x e3:56i f4:1r ff:4aa fx:4am id:8
-ur-IN ur 4f:24p 5v:495
+ur root r:46o 2s:2ku 33:4cv 5e:4bi 5t:495 4aq 4a7 4do 4bl 4bv 49u 49v 4dv 4dy 49p 4bk 6n:3j2 ge 6s:oz 3iw 2fq 3lh 2l2 71:46x 46w 4bx 75:473 77:4as 7c:1bj 7e:48r 7i:25j 7k:3jc uj 7p:p1 3iw 2ff 3lh 2l2 8b:4cw 9k:49q 9n:4d9 9q:4da 4d9 ax:4dt b0:4bc b3:4bb 4b7 ba:11x e3:56j f4:1r ff:4ab fx:4an ie:8
+ur-IN ur 4f:24p 5v:496
 ur-PK ur
-uz root w:3 5t:2qh 1x3 2d6 36c 28f 2zw 27d 36h 2l5 2l6 3f0 3c4 6o:7w 6s:n7 3kh 97 3lg 155 71:3et 74:211 3en 77:2s0 2tv 7a:214 213 21g 3er 3eo 7g:1x5 7l:79 7o:21e n8 3kh 96 3lg 155 ax:2ln b3:1lu 1m7 ba:3f6 e1:2 f4:2n f8:2j3 fb:2ix 2iy ff:2iw
+uz root w:3 5t:2qh 1x3 2d6 36d 28f 2zx 27d 36i 2l5 2l6 3f1 3c5 6o:7w 6s:n7 3ki 97 3lh 155 71:3eu 74:211 3eo 77:2s0 2tv 7a:214 213 21g 3es 3ep 7g:1x5 7l:79 7o:21e n8 3ki 96 3lh 155 ax:2ln b3:1lu 1m7 ba:3f7 e1:2 f4:2n f8:2j3 fb:2ix 2iy ff:2iw
 uz-AF uz-Arab-AF
-uz-Arab root 1v:30q 4f:24p 74:4e0 4e3 7d:48i 48o e1:2 e3:56k f4:2n id:1h
+uz-Arab root 1v:30r 4f:24p 74:4e1 4e4 7d:48j 48p e1:2 e3:56l f4:2n ie:1h
 uz-Arab-AF uz-Arab
-uz-Cyrl root t:3 w:3 5t:3sc 3sd 3ug 3ti 3s3 3t5 60:3tj 444 445 3s8 3sk 6s:j5 3iv 2ev 3lg 15f 71:43g 74:432 433 77:3xm 3xw 7c:3ul 439 43a 7g:3tn 7l:7x 7o:3ui oe 3iv 2gj 3lg 15f e1:2 f4:2n
+uz-Cyrl root t:3 w:3 5t:3sd 3se 3uh 3tj 3s4 3t6 60:3tk 445 446 3s9 3sl 6s:j5 3iw 2ev 3lh 15f 71:43h 74:433 434 77:3xn 3xx 7c:3um 43a 43b 7g:3to 7l:7x 7o:3uj oe 3iw 2gj 3lh 15f e1:2 f4:2n
 uz-Cyrl-UZ uz-Cyrl
 uz-Latn uz
 uz-Latn-UZ uz-Latn
 uz-UZ uz-Latn-UZ
-vai root 2s:2ku 5t:5ae 5w:5ai 5ah 5am 60:5al 5af 5ag 5ak 6o:1h0 6s:lh 3iv 6v:3lg 2l2 75:5aj 7d:5ao 5an 7l:1h1 7p:m2 3iv 7s:3lg 2l2
+vai root 2s:2ku 5t:5af 5w:5aj 5ai 5an 60:5am 5ag 5ah 5al 6o:1h0 6s:lh 3iw 6v:3lh 2l2 75:5ak 7d:5ap 5ao 7l:1h1 7p:m2 3iw 7s:3lh 2l2
 vai-LR vai-Vaii-LR
-vai-Latn root 2s:2ku 5t:38q 5w:2ld 2tz 2pn 60:2ni 3d8 3d9 348 6o:so 6s:lg 3iv 6v:3lg 2l3 75:2rb 7l:sp 7p:m2 3iv 7s:3lg 2l3
+vai-Latn root 2s:2ku 5t:38r 5w:2ld 2tz 2pn 60:2ni 3d9 3da 349 6o:so 6s:lg 3iw 6v:3lh 2l3 75:2rb 7l:sp 7p:m2 3iw 7s:3lh 2l3
 vai-Latn-LR vai-Latn
 vai-Vaii vai
 vai-Vaii-LR vai-Vaii
-vec root 5t:2bx 3i 2d6 2zl 2sv 2ta 3a8 34o 35k 2by 242 2jd 6n:3gs rw 6s:hf 3kh ai 3lg 15k 74:2aw 2b0 77:3bu 3c3 7a:2p5 2p4 1bm 2p5 2p4 7l:rz 7o:f5 i0 3kh aw 3lg 15k e1:2 id:y
+vec root 5t:2bx 3i 2d6 2zm 2sv 2ta 3a9 34p 35l 2by 242 2jd 6n:3gt rw 6s:hf 3ki ai 3lh 15k 74:2aw 2b0 77:3bv 3c4 7a:2p5 2p4 1bm 2p5 2p4 7l:rz 7o:f5 i0 3ki aw 3lh 15k e1:2 ie:y
 vec-IT vec
-vi root 1k:1fg 1o:j2 3ge a3 3lg 15k 23:o 25:z3 2a:8k 2e:j0 3iv bv 2j:3ga 3ga 2m:3ga 2o:3lg 15k 3f:a3 42:b7 5q:a3 5t:1op 1sh 394 z5 1qy 1y0 1rh z4 1yu 2y0 1pm 1nw 6n:0 8j 6s:iz 3ge 9p 3lg 15k 71:2z2 2z4 2z3 ci cx 77:1x2 1yj 3ku 1y1 1y1 7d:38z 393 7g:1sk 7i:37a 7k:0 8i 7o:ch mt 3ge 9q 3lg 15k 8n:a3 a3:a3 bg:a3 df:j1 3ge a3 3lg dk:15k e1:2 f4:1o fr:a3 fx:1yk ga:1ff ge:j2 3ge a3 3lg 15k
+vi root 1k:1fg 1o:j2 3gf a3 3lh 15k 23:o 25:z3 2a:8k 2e:j0 3iw bv 2j:3gb 3gb 2m:3gb 2o:3lh 15k 3f:a3 42:b7 5q:a3 5t:1op 1sh 395 z5 1qy 1y0 1rh z4 1yu 2y0 1pm 1nw 6n:0 8j 6s:iz 3gf 9p 3lh 15k 71:2z3 2z5 2z4 ci cx 77:1x2 1yj 3kv 1y1 1y1 7d:390 394 7g:1sk 7i:37b 7k:0 8i 7o:ch mt 3gf 9q 3lh 15k 8n:a3 a3:a3 bg:a3 df:j1 3gf a3 3lh dk:15k e1:2 f4:1o fr:a3 fx:1yk ga:1ff ge:j2 3gf a3 3lh 15k
 vi-VN vi
-vmw root 75:2dk 7e:2nz 7h:3bz 7l:3ei 7r:2ep e1:2 id:8
+vmw root 75:2dk 7e:2nz 7h:3c0 7l:3ej 7r:2ep e1:2 ie:8
 vmw-MZ vmw
-vun root 5t:1k9 1kc 1cv 1sq dw 1le 60:1tz 20b 63:1jg 1kb 6o:1gw 6s:lh 3iv 6v:3lg 15k 74:1b6 1ba 77:1ci 1cr 7c:1bj 19z 19i 7g:3bn 7l:1gz 7o:1bw m2 3iv 7s:3lg 15k
+vun root 5t:1k9 1kc 1cv 1sq dw 1le 60:1tz 20b 63:1jg 1kb 6o:1gw 6s:lh 3iw 6v:3lh 15k 74:1b6 1ba 77:1ci 1cr 7c:1bj 19z 19i 7g:3bo 7l:1gz 7o:1bw m2 3iw 7s:3lh 15k
 vun-TZ vun
-wae root 2a:2kw 2g:a2 5t:1x7 3i wz 1tl 1nv 1no 60:1ty 20p 20q 1c2 220 6o:qq 6s:nd 3iv a1 3lg 15k 74:1vd 1v9 77:3br 7c:1bv 1at 1ar 7l:qp 7o:1w9 nt 3iv a1 3lg 15k e1:2 id:y
+wae root 2a:2kw 2g:a2 5t:1x7 3i wz 1tl 1nv 1no 60:1ty 20p 20q 1c2 220 6o:qq 6s:nd 3iw a1 3lh 15k 74:1vd 1v9 77:3bs 7c:1bv 1at 1ar 7l:qp 7o:1w9 nt 3iw a1 3lh 15k e1:2 ie:y
 wae-CH wae
-wo root 5t:2im 1ux 2nk 3d4 364 3d6 3od 33g 25f 264 250 2kj 6n:3h6 tv 6s:ku 3ij 6v:3lg 15k 74:e9 ea 77:18q 254 7d:1te 1td 7g:1v1 7k:3h6 tp 7o:e9 kv 3ij 7s:3lg 15k e1:2
+wo root 5t:2im 1ux 2nk 3d5 365 3d7 3oe 33h 25f 264 250 2kj 6n:3h7 tv 6s:ku 3ik 6v:3lh 15k 74:e9 ea 77:18q 254 7d:1te 1td 7g:1v1 7k:3h7 tp 7o:e9 kv 3ik 7s:3lh 15k e1:2
 wo-SN wo
-xh root 5t:3bk 1do 2n9 2na 3b9 2n1 2mr 3ba 2n7 3bl 3bb 2my 6n:3h3 u8 6s:jh 3kh 106 3lg 15k 74:cm ck df 63 1qv 7a:1ah 19v 1bj 1ag 19w 1bj 7k:3hl we cl 7o:de jj 3iv 1g4 3lg 15k id:8
+xh root 5t:3bl 1do 2n9 2na 3ba 2n1 2mr 3bb 2n7 3bm 3bc 2my 6n:3h4 u8 6s:jh 3ki 106 3lh 15k 74:cm ck df 63 1qv 7a:1ah 19v 1bj 1ag 19w 1bj 7k:3hm we cl 7o:de jj 3iw 1g4 3lh 15k ie:8
 xh-ZA xh
-xnr root 2s:2ku 5t:4j7 4jx 4ks 4gw 4kc 4kk 4im 4ll 4mi 4ml 4m7 4ih 6n:3jh v7 6s:y9 3kh 1gf 3lg 2l2 74:4iq 4ir 77:4gd 3mk 7c:4hg 4i4 4hx 7g:4jy 7l:7i 7o:4ii lx 3kh 1gg 3lg 2l2 9k:4lj 9r:4h6 id:8
+xnr root 2s:2ku 5t:4j8 4jy 4kt 4gx 4kd 4kl 4in 4lm 4mj 4mm 4m8 4ii 6n:3ji v7 6s:y9 3ki 1gf 3lh 2l2 74:4ir 4is 77:4ge 3ml 7c:4hh 4i5 4hy 7g:4jz 7l:7i 7o:4ij lx 3ki 1gg 3lh 2l2 9k:4lk 9r:4h7 ie:8
 xnr-IN xnr
-xog root 5t:1q5 2w4 wm x7 vq 1q9 60:1pu x3 1q4 1q8 x8 6o:1gw 6s:lh 3iv 6v:3lg 15k 74:1t0 1sz 77:3p 1dk 7c:1bj 1ad 19u 7g:1mm 7l:1gz 7o:1vn m2 3iv 7s:3lg 15k
+xog root 5t:1q5 2w4 wm x7 vq 1q9 60:1pu x3 1q4 1q8 x8 6o:1gw 6s:lh 3iw 6v:3lh 15k 74:1t0 1sz 77:3p 1dk 7c:1bj 1ad 19u 7g:1mm 7l:1gz 7o:1vn m2 3iw 7s:3lh 15k
 xog-UG xog
-yav root 5t:327 2q6 2q4 2q5 2un 2zz 60:37k 37x 2t9 3fa 2q3 6o:sm 6s:h8 3iv 6v:3lg 15k 74:34d 37y 77:2pm 2pu 7d:2zb 30t 7g:2q7 7l:sn 7o:37e hs 3iv 7s:3lg 15k e1:2
+yav root 5t:328 2q6 2q4 2q5 2un 300 60:37l 37y 2t9 3fb 2q3 6o:sm 6s:h8 3iw 6v:3lh 15k 74:34e 37z 77:2pm 2pu 7d:2zc 30u 7g:2q7 7l:sn 7o:37f hs 3iw 7s:3lh 15k e1:2
 yav-CM yav
-yi root 5t:45c 5v:46g 46f 461 45x 60:464 456 45d 45i 467 6s:yf 3iv 2ev 3lg 15k 75:457 7a:45g 7e:45h 7g:465 7j:3lo 7l:sz 7p:om 3iy 2h1 3lg 15k 84:45p 87:46l 46l 46i 8b:46k 8h:135 8l:m5 3iv 8o:2le 15k
+yi root 5t:45d 5v:46h 46g 462 45y 60:465 457 45e 45j 468 6s:yf 3iw 2ev 3lh 15k 75:458 7a:45h 7e:45i 7g:466 7j:3lp 7l:sz 7p:om 3iz 2h1 3lh 15k 84:45q 87:46m 46m 46j 8b:46l 8h:135 8l:m5 3iw 8o:2le 15k
 yi-UA yi
-yo root 5t:56a 3mw 37j 20s 3n5 1qd 3n2 3n6 56f 56b 569 3x 6n:3hn 13t 6s:kr 3iv 6v:3lg 15i 74:3mz 56c 77:3kr 1t8 7c:1wg 7e:1ql 7g:3mx 7k:3hn tr 7n:3mz 3mt kt 3iv 11b 3lg 15i
-yo-BJ yo 5t:3pv 3mu 5x:3n3 5z:3n1 3n4 3q3 3pw 3pu 74:3my 3px 7c:1wf 7e:1qc 7g:3mv 7n:3my 3ms
+yo root 5t:56b 3mx 37k 20s 3n6 1qd 3n3 3n7 56g 56c 56a 3x 6n:3ho 13t 6s:kr 3iw 6v:3lh 15i 74:3n0 56d 77:3ks 1t8 7c:1wg 7e:1ql 7g:3my 7k:3ho tr 7n:3n0 3mu kt 3iw 11b 3lh 15i
+yo-BJ yo 5t:3pw 3mv 5x:3n4 5z:3n2 3n5 3q4 3px 3pv 74:3mz 3py 7c:1wf 7e:1qc 7g:3mw 7n:3mz 3mt
 yo-NG yo
-yrl root 18:fs fs 22:210 215 2e:l1 3iv 2o:3lg 15k 5t:24m 3i 2d6 2m2 2uh 3eu 2w7 34s 386 24n 23k 2cq 6o:tm 6s:lh 3iv bx 3lg 15k 71:30y 74:2ux 2uw 77:1cb 1d3 7c:21j 3ez 3ey 7l:q4 7o:1nj m2 3iv 9y 3lg 15k df:lo 3iv di:3lg dk:15k e1:2 f4:2e id:8
+yrl root 18:fs fs 22:210 215 2e:l1 3iw 2o:3lh 15k 5t:24m 3i 2d6 2m2 2uh 3ev 2w7 34t 387 24n 23k 2cq 6o:tm 6s:lh 3iw bx 3lh 15k 71:30z 74:2ux 2uw 77:1cb 1d3 7c:21j 3f0 3ez 7l:q4 7o:1nj m2 3iw 9y 3lh 15k df:lo 3iw di:3lh dk:15k e1:2 f4:2e ie:8
 yrl-BR yrl
-yrl-CO yrl 2s:2ku 5u:232 7g:234 233 234 7p:m2 3iv 7s:3lg 2l3
-yrl-VE yrl 2s:2ku 5u:232 7g:234 233 234 7p:m2 3iv 7s:3lg 2l3
-yue root 17:57s 1k:vn 1o:149 3iv 1r:3lg 23f 21:597 23:59b 25:59i 2a:vh 2e:1z2 3iv 2if 2j:59u 59u 2m:59u 2o:27z 23f 2s:2ku 33:u 3l:59c 59c 598 59c 59c 598 40:1zr 3iv 4a:3lg 23f 5e:u 5t:58s 57k 58p 58m 57v 595 58j 59k 59r 59s 58o 592 6n:3iv 8d 6s:ys 3iv 2ib 3lg 23f 71:586 75:58z 77:59q 7e:t 7g:57n 57n 57n 7k:3ix 8f 7o:58t 3ff 3ix 2ic 3lg 23f 84:580 8b:58r 8l:149 3iv 8o:3lg 23f 9k:588 9r:57z ax:57q b3:59m 59m ba:vn be:149 3iv bh:3lg 23f cy:58i db:vl df:149 3iv di:3lg dk:23f f4:2d f8:59h ff:t fx:59f ga:vn ge:141 3iv gh:3lg 23f id:8
+yrl-CO yrl 2s:2ku 5u:232 7g:234 233 234 7p:m2 3iw 7s:3lh 2l3
+yrl-VE yrl 2s:2ku 5u:232 7g:234 233 234 7p:m2 3iw 7s:3lh 2l3
+yue root 17:57t 1k:vn 1o:149 3iw 1r:3lh 23f 21:598 23:59c 25:59j 2a:vh 2e:1z2 3iw 2if 2j:59v 59v 2m:59v 2o:27z 23f 2s:2ku 33:u 3l:59d 59d 599 59d 59d 599 40:1zr 3iw 4a:3lh 23f 5e:u 5t:58t 57l 58q 58n 57w 596 58k 59l 59s 59t 58p 593 6n:3iw 8d 6s:ys 3iw 2ib 3lh 23f 71:587 75:590 77:59r 7e:t 7g:57o 57o 57o 7k:3iy 8f 7o:58u 3fg 3iy 2ic 3lh 23f 84:581 8b:58s 8l:149 3iw 8o:3lh 23f 9k:589 9r:580 ax:57r b3:59n 59n ba:vn be:149 3iw bh:3lh 23f cy:58j db:vl df:149 3iw di:3lh dk:23f f4:2d f8:59i ff:t fx:59g ga:vn ge:141 3iw gh:3lh 23f ie:8
 yue-CN yue-Hans-CN
 yue-HK yue-Hant-HK
-yue-Hans root 17:57r 1k:vn 1o:149 3iv 1r:3lg 15h 21:596 23:59a 25:59i 2a:vh 2e:1z2 3iv 2ie 2j:59v 59v 2m:59v 2o:27z 15h 33:u 3l:59c 59c 598 59c 59c 598 40:1zr 3iv 4a:3lg 15h 5e:u 5t:58s 57k 58p 58l 57w 595 58j 59k 589 58a 58o 58w 6n:3iv 89 6s:ys 3iv 2i9 3lg 15h 71:585 75:58z 77:59q 7e:t 7g:57m 57m 57m 7k:3iv 8e 7o:58t 3ff 3iv 2ia 3lg 15h 84:57x 8b:58q 8l:149 3iv 8o:3lg 15h 9k:587 9r:57y ax:57p b3:59l 59l ba:vn be:149 3iv bh:3lg 15h cy:58f db:vl df:149 3iv di:3lg dk:15h f4:2d f8:59g ff:t fx:59e ga:vn ge:141 3iv gh:3lg 15h
+yue-Hans root 17:57s 1k:vn 1o:149 3iw 1r:3lh 15h 21:597 23:59b 25:59j 2a:vh 2e:1z2 3iw 2ie 2j:59w 59w 2m:59w 2o:27z 15h 33:u 3l:59d 59d 599 59d 59d 599 40:1zr 3iw 4a:3lh 15h 5e:u 5t:58t 57l 58q 58m 57x 596 58k 59l 58a 58b 58p 58x 6n:3iw 89 6s:ys 3iw 2i9 3lh 15h 71:586 75:590 77:59r 7e:t 7g:57n 57n 57n 7k:3iw 8e 7o:58u 3fg 3iw 2ia 3lh 15h 84:57y 8b:58r 8l:149 3iw 8o:3lh 15h 9k:588 9r:57z ax:57q b3:59m 59m ba:vn be:149 3iw bh:3lh 15h cy:58g db:vl df:149 3iw di:3lh dk:15h f4:2d f8:59h ff:t fx:59f ga:vn ge:141 3iw gh:3lh 15h
 yue-Hans-CN yue-Hans
 yue-Hant yue
-yue-Hant-CN yue-Hant 2s:14h 7p:3ff 3ix 7s:3lg 15h id:x
+yue-Hant-CN yue-Hant 2s:14h 7p:3fg 3iy 7s:3lh 15h ie:x
 yue-Hant-HK yue-Hant
 yue-Hant-MO yue-Hant
-yue-MO yue
+yue-MO yue h9:2yh
 za root 75:2xw 7e:2xb 7h:25r 7l:16e
 za-CN za
-zgh root 5t:56t 576 573 574 577 56v 60:572 56z 56u 56s 56o 6o:1fs 6s:hl 3iv 6v:3lg 15k 74:56p 56q 77:56w 56x 7c:56y 570 571 7g:575 7l:1fr 7p:i3 3iv 2ev 3lg 15k e1:2
+zgh root 5t:56u 577 574 575 578 56w 60:573 570 56v 56t 56p 6o:1fs 6s:hl 3iw 6v:3lh 15k 74:56q 56r 77:56x 56y 7c:56z 571 572 7g:576 7l:1fr 7p:i3 3iw 2ev 3lh 15k e1:2
 zgh-MA zgh
-zh root l:1j0 17:57r 1k:12z 1o:147 3iv 1im 3lg 3g5 21:596 23:59d 599 59i 2a:86 2e:32z 3iv 2hp 2j:59v 59v 2m:59v 2o:27z 3g5 2w:3mp 32:u 57i 3d:140 3iv 3g:3lg 3g5 5d:u 57i 5o:140 3iv 5r:3lg 3g5 58s 57k 59p 58l 57w 595 58k 59k 589 58x 58o 58w 6o:87 6s:149 3iv 2f4 3lg 3g5 71:583 584 74:58b 58z 77:57t 7d:t 57h 7g:57l 7j:3lp 7l:88 7o:58t 3fk 3iv 2f3 3lg 3g5 84:58n 8a:v 57j 8h:12y 8l:144 3iv 1im 3lg 3g5 9k:587 9q:t 57h 9x:12y a1:13z 3iv 1im 3lg 3g5 ax:57p b3:t 57h ba:11l cy:58d d0:58e db:13m df:148 3iv di:3lg dk:3g5 f4:2d f8:59g fe:t 57h fx:59e ga:11m gg:1im
+zh root l:1j0 17:57s 1k:12z 1o:147 3iw 1im 3lh 3g6 21:597 23:59e 59a 59j 2a:86 2e:330 3iw 2hp 2j:59w 59w 2m:59w 2o:27z 3g6 2w:3mq 32:u 57j 3d:140 3iw 3g:3lh 3g6 5d:u 57j 5o:140 3iw 5r:3lh 3g6 58t 57l 59q 58m 57x 596 58l 59l 58a 58y 58p 58x 6o:87 6s:149 3iw 2f4 3lh 3g6 71:584 585 74:58c 590 77:57u 7d:t 57i 7g:57m 7j:3lq 7l:88 7o:58u 3fl 3iw 2f3 3lh 3g6 84:58o 8a:v 57k 8h:12y 8l:144 3iw 1im 3lh 3g6 9k:588 9q:t 57i 9x:12y a1:13z 3iw 1im 3lh 3g6 ax:57q b3:t 57i ba:11l cy:58e d0:58f db:13m df:148 3iw di:3lh dk:3g6 f4:2d f8:59h fe:t 57i fx:59f ga:11m gg:1im
 zh-CN zh-Hans-CN
 zh-HK zh-Hant-HK
 zh-Hans zh
 zh-Hans-CN zh-Hans
-zh-Hans-HK zh-Hans 1k:1fi 1o:146 3iv 2i6 3lg 3g6 2e:1zs 3iv 2o:2l8 3g6 2s:2ku 6o:15o 6s:14a 3iv 2i5 3lg 3g6 7l:15p 7p:3fi 3iv 2i5 3lg 3g6 be:146 3iv bh:3lg 3g6 db:1ho df:146 3iv di:3lg dk:3g6 ga:1fj ge:146 3iv gh:3lg 3g6 id:8
-zh-Hans-MO zh-Hans 1q:2i6 2e:1zs 3iv 2o:2l8 3g6 2s:2ku 6o:1hm 6s:14a 3iv 2i4 3lg 3g6 7l:1hb 7p:3fi 3iv 2i3 3lg 3g6 be:146 3iv bh:3lg 3g6 ga:1il ge:146 3iv gh:3lg 3g6 id:8
-zh-Hans-MY zh-Hans 2s:2ku 7p:3fk 3iv 7s:3lg 3g6
-zh-Hans-SG zh-Hans 1o:146 3iv 2ii 3lg 3g6 2e:1zs 3iv 2o:2l8 3g6 2s:2ku 6o:1hm 6s:14b 3iv 2ih 3lg 3g6 7l:1hl 7p:3fj 3iv 2ig 3lg 3g6 be:146 3iv bh:3lg 3g6 db:1ho df:146 3iv di:3lg dk:3g6 ga:1il ge:146 3iv gh:3lg 3g6 id:8
-zh-Hant root t:3 17:57s 1k:vk 1o:149 3iv 1r:3lg b8 21:597 23:59b 25:59i 2a:8b 2e:32y 3iv 2id 2j:59u 59u 2m:59u 2o:27z b8 2s:2ku 33:u 3l:59c 59c 598 59c 59c 598 3w:vg 40:1zr 3iv 4a:3lg b8 5e:u 5t:58s 593 59n 58m 57v 595 58k 59k 59r 58x 58o 592 6o:8a 6s:ys 3iv 16f 3lg b8 71:584 74:59t 58z 77:59q 7e:t 7g:57l 7k:3ix 8c 7o:58t 3ff 3ix 9m 3lg b8 84:580 8b:58r 8l:149 3iv 8o:3lg b8 9k:588 9r:57z ax:57q b3:59m 59m ba:vj be:149 3iv bh:3lg b8 cy:58i d0:58i db:vm df:149 3iv di:3lg dk:b8 f4:2d f8:59h ff:t fx:59f ga:zd ge:141 3iv gh:3lg b8 id:8
-zh-Hant-HK zh-Hant 1k:1hn 21:598 23:59c 2a:vi 2e:1zv 3iz 2kx 2o:3lg 23f 61:58x 58y 6o:gc 6s:149 3iv 1ie 3lg 23f 71:583 77:57t 7l:vt 7p:3fh 3ix 1if 3lg 23f db:2kv ga:1hp
+zh-Hans-HK zh-Hans 1k:1fi 1o:146 3iw 2i6 3lh 3g7 2e:1zs 3iw 2o:2l8 3g7 2s:2ku 6o:15o 6s:14a 3iw 2i5 3lh 3g7 7l:15p 7p:3fj 3iw 2i5 3lh 3g7 be:146 3iw bh:3lh 3g7 db:1ho df:146 3iw di:3lh dk:3g7 ga:1fj ge:146 3iw gh:3lh 3g7 ie:8
+zh-Hans-MO zh-Hans 1q:2i6 2e:1zs 3iw 2o:2l8 3g7 2s:2ku 6o:1hm 6s:14a 3iw 2i4 3lh 3g7 7l:1hb 7p:3fj 3iw 2i3 3lh 3g7 be:146 3iw bh:3lh 3g7 ga:1il ge:146 3iw gh:3lh 3g7 ie:8
+zh-Hans-MY zh-Hans 2s:2ku 7p:3fl 3iw 7s:3lh 3g7
+zh-Hans-SG zh-Hans 1o:146 3iw 2ii 3lh 3g7 2e:1zs 3iw 2o:2l8 3g7 2s:2ku 6o:1hm 6s:14b 3iw 2ih 3lh 3g7 7l:1hl 7p:3fk 3iw 2ig 3lh 3g7 be:146 3iw bh:3lh 3g7 db:1ho df:146 3iw di:3lh dk:3g7 ga:1il ge:146 3iw gh:3lh 3g7 ie:8
+zh-Hant root t:3 17:57t 1k:vk 1o:149 3iw 1r:3lh b8 21:598 23:59c 25:59j 2a:8b 2e:32z 3iw 2id 2j:59v 59v 2m:59v 2o:27z b8 2s:2ku 33:u 3l:59d 59d 599 59d 59d 599 3w:vg 40:1zr 3iw 4a:3lh b8 5e:u 5t:58t 594 59o 58n 57w 596 58l 59l 59s 58y 58p 593 6o:8a 6s:ys 3iw 16f 3lh b8 71:585 74:59u 590 77:59r 7e:t 7g:57m 7k:3iy 8c 7o:58u 3fg 3iy 9m 3lh b8 84:581 8b:58s 8l:149 3iw 8o:3lh b8 9k:589 9r:580 ax:57r b3:59n 59n ba:vj be:149 3iw bh:3lh b8 cy:58j d0:58j db:vm df:149 3iw di:3lh dk:b8 f4:2d f8:59i ff:t fx:59g ga:zd ge:141 3iw gh:3lh b8 ie:8
+zh-Hant-HK zh-Hant 1k:1hn 21:599 23:59d 2a:vi 2e:1zv 3j0 2kx 2o:3lh 23f 61:58y 58z 6o:gc 6s:149 3iw 1ie 3lh 23f 71:584 77:57u 7l:vt 7p:3fi 3iy 1if 3lh 23f db:2kv ga:1hp
 zh-Hant-MO zh-Hant-HK
-zh-Hant-MY zh-Hant 7p:3ff 3ix 7s:3lg 3g6 id:x
+zh-Hant-MY zh-Hant 7p:3fg 3iy 7s:3lh 3g7 ie:x
 zh-Hant-TW zh-Hant
 zh-MO zh-Hant-MO
-zh-MY zh 2s:2ku
+zh-MY zh 2s:2ku h9:2yh
 zh-SG zh-Hans-SG
 zh-TW zh-Hant-TW
-zu root 1q:a5 5t:1zm 3i 186 177 17k 17p 17b 182 18c 1zn 1zk 187 6o:ub 6s:in 3iv 1gc 3lg 15k 71:3lc 74:1un 16z 77:63 7c:1bj 1ae 19t 1bq 7i:25j 7l:uc 7o:1vx jj 3iv 14t 3lg 15k f4:19 id:8
+zu root 1q:a5 5t:1zm 3i 186 177 17k 17p 17b 182 18c 1zn 1zk 187 6o:ub 6s:in 3iw 1gc 3lh 15k 71:3ld 74:1un 16z 77:63 7c:1bj 1ae 19t 1bq 7i:25j 7l:uc 7o:1vx jj 3iw 14t 3lh 15k f4:19 ie:8
 zu-ZA zu

@@ -39,6 +39,12 @@ impl SmeltDateStyle<'_> {
     fn range(&self, range: &SmeltDateRange<'_>, ends: [(f64, i64); 2], zone: [&dyn Fn(char, usize) -> String; 2]) -> Vec<SmeltRangePiece> {
         //~ A span has the plain numerals.
         let plain = Self { numerals: "", ..*self };
+        //~ The format does not show that they differ.
+        let single = || {
+            let mut pieces = Vec::new();
+            self.lettered_pieces(self.pattern, ends[0].0, ends[0].1, zone[0], &mut |kind, letter, text| pieces.push(SmeltRangePiece { kind, text: text.to_owned(), letter, of: "shared" }));
+            pieces
+        };
         let mut pieces = Vec::new();
         let mut put = |pattern: &str, end: usize| {
             let (time, offset) = ends[end];
@@ -51,11 +57,7 @@ impl SmeltDateStyle<'_> {
         });
         let unit = (0..9).find(|unit| fields[0][*unit] != fields[1][*unit]);
         let pattern = unit.and_then(|unit| range.patterns.get(unit).copied()).unwrap_or_default();
-        let Some(unit) = unit.filter(|unit| !pattern.is_empty() || smelt_pattern_shows(range.each, *unit)) else {
-            //~ The format does not show that they differ.
-            self.lettered_pieces(self.pattern, ends[0].0, ends[0].1, zone[0], &mut |kind, letter, text| pieces.push(SmeltRangePiece { kind, text: text.to_owned(), letter, of: "shared" }));
-            return pieces;
-        };
+        let Some(unit) = unit.filter(|unit| !pattern.is_empty() || smelt_pattern_shows(range.each, *unit)) else { return single() };
         if let Some(both) = (!pattern.is_empty() && !pattern.starts_with('^')).then_some(pattern) {
             //~ The second end starts with the first field that comes again.
             let mut seen = Vec::new();
@@ -88,6 +90,7 @@ impl SmeltDateStyle<'_> {
             let Some(second) = (first + 1..pieces.len()).find(|second| pieces[*second].kind != "literal" && pieces[*second].letter == pieces[first].letter) else { continue };
             for (span, at) in spans.iter_mut().zip([first, second]) { *span = Some(span.map_or((at, at), |(from, to)| (from.min(at), to.max(at)))); }
         }
+        if spans[0].is_none() { return single(); }
         for (span, name) in spans.into_iter().zip(["startRange", "endRange"]) { if let Some((from, to)) = span { for piece in &mut pieces[from..=to] { piece.of = name; } } }
         pieces
     }
@@ -157,8 +160,9 @@ fn smelt_date_range(table: &SmeltLocaleTable, tag: &str, calendar: &str, known: 
     let glue: Vec<_> = table.get(tag, "gr.glue").unwrap_or_default().split('|').collect();
     let mut runs: Vec<(char, usize)> = smelt_pattern_runs(pattern).into_iter().filter_map(|run| match run { SmeltPatternRun::Field(letter, count) => Some((letter, count)), SmeltPatternRun::Text(_) => None }).collect();
     runs.sort_by_key(|(letter, _)| smelt_pattern_field(*letter));
+    //~ ICU has no place for an offset in a span's time: only the patterns made of all the fields show it.
     let part = |time: bool, normal: bool| -> String {
-        runs.iter().filter(|(letter, _)| (smelt_pattern_field(*letter) >= SMELT_FIRST_OF_TIME) == time).map(|(letter, count)| {
+        runs.iter().filter(|(letter, _)| *letter != 'O' && (smelt_pattern_field(*letter) >= SMELT_FIRST_OF_TIME) == time).map(|(letter, count)| {
             let count = match letter { 'd' | 'h' | 'H' | 'k' | 'K' | 'm' | 'z' | 'v' if normal => 1, 'M' if normal && *count < 3 => 1, 'E' if normal && *count <= 3 => 1, 'a' if normal => 0, _ => *count };
             letter.to_string().repeat(count)
         }).collect()
@@ -166,7 +170,8 @@ fn smelt_date_range(table: &SmeltLocaleTable, tag: &str, calendar: &str, known: 
     let (date, time, normal_date, normal_time) = (part(false, false), part(true, false), part(false, true), part(true, true));
     //~ The width of an hour is left to the locale.
     let one_hour = |skeleton: &str| skeleton.replace("HH", "H").replace("hh", "h").replace("KK", "K").replace("kk", "k");
-    let (whole, time) = (date.clone() + &time, one_hour(&time));
+    let offset: String = runs.iter().filter(|(letter, _)| *letter == 'O').map(|(letter, count)| letter.to_string().repeat(*count)).collect();
+    let (whole, time) = (date.clone() + &time + &offset, one_hour(&time));
     let mut found: [String; 7] = ::std::array::from_fn(|_| String::new());
     let clock = runs.iter().find(|(letter, _)| smelt_pattern_field(*letter) == SMELT_HOUR).map_or('H', |(letter, _)| *letter);
     let choose = |skeleton: &str| smelt_pattern_with_clock(&known.choose(skeleton), clock);

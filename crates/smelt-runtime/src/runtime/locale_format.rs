@@ -23,6 +23,8 @@ struct SmeltFormatLocale {
     numbering: ::std::borrow::Cow<'static, str>,
     /// The letter of the hour the tag asks for.
     clock: Option<char>,
+    /// Whether the options of the format name a clock, which then stands before the tag's.
+    own_clock: bool,
     /// The name `resolvedOptions()` gives it.
     name: ::std::borrow::Cow<'static, str>,
 }
@@ -98,7 +100,7 @@ impl PartialEq for SmeltDateFormat { fn eq(&self, other: &Self) -> bool { self.i
 impl Default for SmeltDateFormat {
     /// What a variable holds before it has a format.
     fn default() -> Self {
-        let locale = SmeltFormatLocale { tag: "en-US", calendar: "gregory", numbering: "latn".into(), clock: None, name: "en-US".into() };
+        let locale = SmeltFormatLocale { tag: "en-US", calendar: "gregory", numbering: "latn".into(), clock: None, own_clock: false, name: "en-US".into() };
         Self::with(locale, String::new(), "", ["", ""], None/*@if date_format_range*/, None/*@end*/)
     }
 }
@@ -106,6 +108,9 @@ impl ::std::fmt::Debug for SmeltDateFormat { fn fmt(&self, formatter: &mut ::std
 
 /// Throw the error V8 has for a wrong locale, option or date.
 fn smelt_format_error(class: &str, message: String) -> ! { smelt_panic_raise(SmeltPanic { class: class.to_owned(), message }) }
+
+/// V8 writes a plain space for CLDR's narrow one in the text of a single date, but not in its parts nor in a span.
+fn smelt_plain_spaces(text: String) -> String { if text.contains('\u{202f}') { text.replace('\u{202f}', " ") } else { text } }
 
 /// The text the table has for the format it lists under a number, in a locale and calendar: the parts stand between `|`.
 //~ Most calendars share their patterns with the one CLDR calls generic, and a time of day is the same in all.
@@ -181,8 +186,7 @@ impl SmeltDateFormat {
     pub fn format(&self, time: f64) -> String {
         let mut text = String::new();
         self.pieces(time, &mut |_, piece| text.push_str(piece));
-        //~ V8 writes a plain space for the narrow one here, but not in the parts nor in a span.
-        if text.contains('\u{202f}') { text.replace('\u{202f}', " ") } else { text }
+        smelt_plain_spaces(text)
     }
 
     /// `toLocaleString()` and its like: a date that is none has a text of its own.
@@ -208,7 +212,12 @@ impl SmeltDateFormat {
     }
 
     /// `formatRange(first, last)`.
-    pub fn range(&self, first: f64, last: f64) -> String { self.range_pieces([first, last]).into_iter().map(|piece| piece.text).collect() }
+    pub fn range(&self, first: f64, last: f64) -> String {
+        let pieces = self.range_pieces([first, last]);
+        let single = pieces.iter().all(|piece| piece.of == "shared");
+        let text: String = pieces.into_iter().map(|piece| piece.text).collect();
+        if single { smelt_plain_spaces(text) } else { text }
+    }
 
 // @smelt:if date_format_parts
     /// `formatRangeToParts(first, last)`: the type, the text and the source of each part.
@@ -262,10 +271,10 @@ impl SmeltDateFormat {
 }
 
 impl SmeltFormatLocale {
-    /// A pattern of the table with the locale's own decimal sign, and with the clock its tag asks for.
+    /// A pattern of the table with the locale's own decimal sign, and with the clock its tag asks for where its options name none.
     fn written(&self, pattern: &str) -> String {
         let pattern = if pattern.contains('\u{2396}') { pattern.replace('\u{2396}', self.of_digits("decimal")) } else { pattern.to_owned() };
-        self.clock.map_or_else(|| pattern.clone(), |clock| smelt_pattern_with_clock(&pattern, clock))
+        self.clock.filter(|_| !self.own_clock).map_or_else(|| pattern.clone(), |clock| smelt_pattern_with_clock(&pattern, clock))
     }
 }
 // @smelt:item-end

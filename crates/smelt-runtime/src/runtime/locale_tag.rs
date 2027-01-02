@@ -102,7 +102,7 @@ fn smelt_extension_value(value: &str) -> bool { value.split('-').all(|part| (3..
 
 /// The locale of a format that asks for `tags`, with the calendar and the digits its options name.
 ///
-/// `own_clock` says that they name the clock too, which the tag's then does not matter to.
+/// `own_clock` says that they name the clock too.
 fn smelt_format_locale(tags: &[String], calendar: Option<&str>, numbering: Option<&str>, own_clock: bool) -> SmeltFormatLocale {
     let table = &*SMELT_LOCALES;
     let asked: Vec<_> = tags.iter().map(|tag| smelt_canonical_locale(table, tag).unwrap_or_else(|message| smelt_format_error("RangeError", message))).collect();
@@ -123,7 +123,8 @@ fn smelt_format_locale(tags: &[String], calendar: Option<&str>, numbering: Optio
         tag: locale.tag,
         calendar: smelt_calendar_code(&calendar).map_or("gregory", |(calendar, _)| calendar),
         numbering: numbering.or(locale.digits).unwrap_or_else(|| usual("digits")).into(),
-        clock: locale.clock.filter(|_| !own_clock).map(|clock| smelt_clock_letter(&clock)),
+        clock: locale.clock.map(|clock| smelt_clock_letter(&clock)),
+        own_clock,
         name: name.into(),
     }
 }

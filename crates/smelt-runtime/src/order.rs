@@ -523,6 +523,7 @@ pub const CONSOLE_INSPECT: &[Entry] = &[
     Entry::Item("impl_SmeltInspect_for_SmeltBody"),
     Entry::Item("impl_SmeltInspect_for_SmeltResponse"),
     Entry::Item("impl_SmeltInspect_for_SmeltRequest"),
+    Entry::Item("impl_SmeltInspect_for_SmeltDateFormat"),
     Entry::Item("impl_SmeltInspect_for_SmeltRecord"),
     Entry::Item("impl_SmeltInspect_for_functions"),
     Entry::Item("impl_SmeltInspect_for_erased_containers"),

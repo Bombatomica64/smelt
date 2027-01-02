@@ -154,7 +154,9 @@ impl DateFormatOption {
     /// The option a property names.
     #[must_use]
     pub fn from_property(name: &str) -> Option<Self> {
-        Self::ALL.into_iter().find(|option| option.property() == name)
+        Self::ALL
+            .into_iter()
+            .find(|option| option.property() == name)
     }
 
     /// The kind of its value.
@@ -242,7 +244,9 @@ impl fmt::Display for DateFormatOp {
             Self::Parts => "parts",
             Self::Range => "range",
             Self::RangeParts => "range_parts",
-            Self::Resolved(_) => self.resolved_property().map_or("resolved", |(name, _)| name),
+            Self::Resolved(_) => self
+                .resolved_property()
+                .map_or("resolved", |(name, _)| name),
         })
     }
 }

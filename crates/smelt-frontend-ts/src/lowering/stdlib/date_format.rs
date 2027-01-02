@@ -182,13 +182,14 @@ impl ModuleBuilder<'_> {
             span,
         });
         inner.params.push(date);
-        let [format_read, date_read] = [(captured, format_ty), (date, date_ty)].map(|(local, ty)| {
-            inner.push_expr(Expr {
-                kind: ExprKind::Local(local),
-                ty,
-                span,
-            })
-        });
+        let [format_read, date_read] =
+            [(captured, format_ty), (date, date_ty)].map(|(local, ty)| {
+                inner.push_expr(Expr {
+                    kind: ExprKind::Local(local),
+                    ty,
+                    span,
+                })
+            });
         let return_ty = self.ctx.krate.types.intern(Type::String);
         let text = inner.push_expr(Expr {
             kind: ExprKind::DateFormatOp {
@@ -303,7 +304,10 @@ impl ModuleBuilder<'_> {
         let block = body.push_block(span);
         let format = self.with_stmt_block(block, |this| {
             let locales = this.format_locales(arguments.first(), body)?;
-            let options = match arguments.get(1).filter(|given| !Self::is_undefined_argument(given)) {
+            let options = match arguments
+                .get(1)
+                .filter(|given| !Self::is_undefined_argument(given))
+            {
                 Some(given) => this.date_format_options(given, body)?,
                 None => Vec::new(),
             };
@@ -444,8 +448,10 @@ impl ModuleBuilder<'_> {
             Some(expression) => self.expression_with_hint(expression, body, Some(optional))?,
             None => self.argument(argument, body)?,
         };
-        let (present, holds_undefined, holds_null) =
-            smelt_hir::type_normalize::peel_optional(&self.ctx.krate.types, Self::expr_ty(body, value));
+        let (present, holds_undefined, holds_null) = smelt_hir::type_normalize::peel_optional(
+            &self.ctx.krate.types,
+            Self::expr_ty(body, value),
+        );
         let may_lack = holds_undefined
             || holds_null
             || self.ctx.krate.types.get(present) == Some(&Type::Unknown);
@@ -509,7 +515,8 @@ impl ModuleBuilder<'_> {
         span: Span,
         body: &mut Body,
     ) -> Result<ExprId, SmeltError> {
-        let Some(ty) = self.ambient_init_interface_type("Intl.ResolvedDateTimeFormatOptions") else {
+        let Some(ty) = self.ambient_init_interface_type("Intl.ResolvedDateTimeFormatOptions")
+        else {
             return Err(SmeltError::unsupported(
                 span,
                 "`resolvedOptions()` answers the lib's `Intl.ResolvedDateTimeFormatOptions`, which this module declares itself",
@@ -612,7 +619,11 @@ impl ModuleBuilder<'_> {
             args: Vec::new(),
         });
         let number = self.ctx.krate.types.intern(Type::Float);
-        let either = self.ctx.krate.types.intern(Type::Union(Vec::from([date, number])));
+        let either = self
+            .ctx
+            .krate
+            .types
+            .intern(Type::Union(Vec::from([date, number])));
         self.ctx
             .krate
             .types

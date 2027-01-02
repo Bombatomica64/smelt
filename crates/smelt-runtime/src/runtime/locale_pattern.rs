@@ -116,29 +116,32 @@ struct SmeltDatePattern { key: String, fields: SmeltSkeleton, pattern: &'static 
 
 /// The patterns of one locale and calendar. With `own_hours` they keep the locale's width of an hour.
 #[derive(Clone)]
-struct SmeltDatePatterns { patterns: Vec<SmeltDatePattern>, glue: Vec<&'static str>, append: [&'static str; 11], names: [&'static str; 16], decimal: &'static str, /*@if locale_range_choice*/own_hours: bool/*@end*/ }
+struct SmeltDatePatterns { patterns: Vec<SmeltDatePattern>, glue: Vec<&'static str>, append: [&'static str; 11], names: [&'static str; 16], decimal: &'static str, own_hours: bool }
 
 /// What the nearest pattern to a skeleton is, and the fields it lacks.
 struct SmeltNearestPattern<'a> { pattern: &'a SmeltDatePattern, lacks: u32, exact: bool }
 
 impl SmeltDatePatterns {
     /// The patterns of `tag`; `calendar` is the start of the calendar's keys, `decimal` the sign before a part of a second.
-    fn new(table: &SmeltLocaleTable, tag: &str, calendar: &str, decimal: &'static str) -> Self {
+    fn new(table: &SmeltLocaleTable, tag: &str, calendar: &str, decimal: &'static str) -> Self { Self::with_styles(table, tag, calendar, decimal, &["date", "time"]) }
+
+    /// The patterns but for those of `dateStyle` and `timeStyle`, with the locale's width of an hour.
+    fn without_styles(table: &SmeltLocaleTable, tag: &str, calendar: &str) -> Self { Self { own_hours: true, ..Self::with_styles(table, tag, calendar, "", &[]) } }
+
+    fn with_styles(table: &SmeltLocaleTable, tag: &str, calendar: &str, decimal: &'static str, styles: &[&str]) -> Self {
         let list = |key: &str| table.get(tag, &format!("{calendar}.{key}")).map_or_else(Vec::new, |list| list.split('|').collect::<Vec<_>>());
         let name = |field: &str| table.get(tag, &format!("field.{field}")).unwrap_or_default();
         let mut found = Self {
             patterns: Vec::new(), append: [""; 11],
             glue: [format!("{calendar}.at"), "gr.at".to_owned(), format!("{calendar}.glue")].iter().find_map(|key| table.get(tag, key)).unwrap_or_default().split('|').collect(),
             decimal,
-// @smelt:if locale_range_choice
             own_hours: false,
-// @smelt:end
             names: [name("era"), name("year"), name("quarter"), name("month"), name("week"), "", name("weekday"), "", "", name("day"), name("dayperiod"), name("hour"), name("minute"), name("second"), "F14", name("zone")],
         };
         //~ A locale may have some of these texts only.
         for list in table.each(tag, &format!("{calendar}.append")) { for (text, own) in found.append.iter_mut().zip(list.split('|')) { if text.is_empty() { *text = own; } } }
         for letter in ["G", "y", "Q", "M", "w", "W", "E", "d", "D", "F", "a", "H", "m", "s", "S", "v"] { found.add(letter, None); }
-        for pattern in list("date").into_iter().chain(list("time")) { found.add(pattern, None); }
+        for pattern in styles.iter().flat_map(|style| list(style)) { found.add(pattern, None); }
         let mut seen = Vec::new();
         for entry in table.each(tag, &format!("{calendar}.available")).into_iter().flat_map(|list| list.split('|')) {
             let Some((skeleton, pattern)) = entry.split_once(' ') else { continue };
@@ -191,7 +194,7 @@ impl SmeltDatePatterns {
                 //~ where one of the two is a name and the other a number.
                 let own = found.fields.0[field].map_or(0, |(_, count)| count);
                 let kinds_differ = (smelt_pattern_width(letter, count) > 0) != (smelt_pattern_width(asked, asked_count) > 0);
-                if matches!(letter, 'm' | 's') || /*@if locale_range_choice*/self.own_hours && field == SMELT_HOUR || /*@end*/ found.listed && !matches!(asked, 'c' | 'e') && (own == length || kinds_differ) { length = count; }
+                if matches!(letter, 'm' | 's') || self.own_hours && field == SMELT_HOUR ||  found.listed && !matches!(asked, 'c' | 'e') && (own == length || kinds_differ) { length = count; }
                 if !matches!(field, SMELT_HOUR | SMELT_MONTH | SMELT_WEEKDAY) && (field != 1 || asked == 'Y') { letter = asked; }
                 count = length;
             }

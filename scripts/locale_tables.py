@@ -348,6 +348,21 @@ def regional_entries(icu, locales):
     return out
 
 
+def has_own_times(name, table):
+    """Whether ICU takes the locale's listed times for `timeStyle`.
+
+    It puts them together from the locale's other patterns where the data it finds is that of
+    another language or region.
+    """
+    if "no file" in table:
+        return False
+    def people(name):
+        region = name.rpartition("_")[2]
+        return name.partition("_")[0], region if re.fullmatch(r"[A-Z]{2}|\d{3}", region) else ""
+    (language, region), found = people(name), people(table.get("%%ALIAS", name))
+    return language == found[0] and region in ("", found[1])
+
+
 def era_entries(icu):
     """The first day of each Japanese era."""
     eras = icu.read("misc/supplementalData")["calendarData"]["japanese"]["eras"]
@@ -546,12 +561,15 @@ def tables(icu):
         match = re.fullmatch(r"([a-z]+)_[A-Z][a-z]{3}_(\w+)", name)
         language, short = match and match[1], match and f"{match[1]}_{match[2]}"
         if match and short not in locales:
-            locales[short] = {"%%Parent": {"kk_CN": "kk_Arab", "ku_IQ": "root"}.get(short, language)}
+            locales[short] = {"%%Parent": {"kk_CN": "kk_Arab", "ku_IQ": "root"}.get(short, language), "no file": True}
     entries = {name: {} if "%%ALIAS" in table else date_entries(table) for name, table in locales.items()}
     regional = regional_entries(icu, locales)
     regions_used = {name: {"region": own.pop("region")} for name, own in regional.items() if "region" in own}
     for name, own in regional.items():
         entries[name].update(own)
+    for name, table in locales.items():
+        if not has_own_times(name, table):
+            entries[name]["time.own"] = "no"
     entries["root"].update(digit_entries(icu) | era_entries(icu) | type_entries(icu))
     leave_out_inherited(locales, entries, ("calendar", "clock", "week", "parts"))
     yield write_table("dates.txt", locales, entries)

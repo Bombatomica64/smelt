@@ -223,7 +223,10 @@ impl FunctionEmitter<'_> {
     }
 
     /// Render the explicit time zone of a date receiver where zoned dates exist.
-    pub(super) fn date_context_zone_expr(&self, date: &Operand) -> Result<Option<RustExpr>, EmitError> {
+    pub(super) fn date_context_zone_expr(
+        &self,
+        date: &Operand,
+    ) -> Result<Option<RustExpr>, EmitError> {
         if !self.context.demand().has(Need::DateTimezoneContext) {
             return Ok(None);
         }
@@ -427,8 +430,7 @@ impl FunctionEmitter<'_> {
                 .iter()
                 .enumerate()
                 .map(|(index, member)| {
-                    let time =
-                        self.date_timestamp_value(&RustExpr::path("smelt_time"), *member)?;
+                    let time = self.date_timestamp_value(&RustExpr::path("smelt_time"), *member)?;
                     Ok(format!(
                         "{enum_name}::M{index}(smelt_time) => ({time}) as f64",
                         time = time.delimited()

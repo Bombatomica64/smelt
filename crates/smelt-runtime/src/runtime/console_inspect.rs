@@ -966,6 +966,14 @@ impl SmeltInspect for SmeltRequest {
 }
 // @smelt:item-end
 
+// @smelt:item impl_SmeltInspect_for_SmeltDateFormat when date_format
+
+/// A format shows none of what it is: `Intl.DateTimeFormat {}`.
+impl SmeltInspect for SmeltDateFormat {
+    fn smelt_inspect(&self, ctx: &mut SmeltInspectContext, _depth: usize) -> String { smelt_inspect_listed(ctx, "Intl.DateTimeFormat", "", &[]) }
+}
+// @smelt:item-end
+
 // @smelt:item impl_SmeltInspect_for_SmeltRecord when record & js_string
 
 impl<V: SmeltInspect + Clone> SmeltInspect for SmeltRecord<JsString, V> {
@@ -1124,6 +1132,9 @@ impl SmeltInspect for SmeltUnknown {
 // @smelt:end
 // @smelt:if request
             Self::Object(object) if object.contains_key("__smelt_request") => SmeltRequest::smelt_from_unknown(self.clone()).smelt_inspect(ctx, depth),
+// @smelt:end
+// @smelt:if date_format
+            Self::Object(object) if object.contains_key("__smelt_intl_datetimeformat") => SmeltDateFormat::smelt_from_unknown(self.clone()).smelt_inspect(ctx, depth),
 // @smelt:end
             Self::Object(object) => {
                 if object.contains_key("__smelt_error")/*@if inspect_styles*/ && !ctx.style.converts()/*@end*/ { return smelt_inspect_error(object, ctx, depth); }

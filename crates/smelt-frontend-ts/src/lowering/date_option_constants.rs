@@ -227,9 +227,9 @@ fn constant_options(object: &ObjectExpression<'_>) -> Option<WrittenOptions> {
 /// The value of an option, if it stands in the text.
 fn written_option(value: &Expression<'_>) -> Option<WrittenOption> {
     match value.get_inner_expression() {
-        Expression::StringLiteral(text) => Some(WrittenOption::Text(
-            js_str_text(text.value).into_owned(),
-        )),
+        Expression::StringLiteral(text) => {
+            Some(WrittenOption::Text(js_str_text(text.value).into_owned()))
+        }
         Expression::NumericLiteral(number) => Some(WrittenOption::Number(number.value)),
         Expression::BooleanLiteral(answer) => Some(WrittenOption::Bool(answer.value)),
         Expression::Identifier(name) if name.name == "undefined" => Some(WrittenOption::Absent),
@@ -245,21 +245,27 @@ fn only_reads(semantic: &Semantic<'_>, id: NodeId) -> bool {
     match nodes.kind(parent) {
         // Its importers are asked on their own.
         AstKind::ExportSpecifier(_) | AstKind::ExportDefaultDeclaration(_) => true,
-        AstKind::SpreadElement(_) => matches!(nodes.parent_kind(parent), AstKind::ObjectExpression(_)),
+        AstKind::SpreadElement(_) => {
+            matches!(nodes.parent_kind(parent), AstKind::ObjectExpression(_))
+        }
         AstKind::StaticMemberExpression(member) if member.object.span() == span => {
             !matches!(
                 nodes.parent_kind(parent),
                 AstKind::AssignmentExpression(assignment) if assignment.left.span() == member.span
             ) && !matches!(
                 nodes.parent_kind(parent),
-                AstKind::UpdateExpression(_) | AstKind::UnaryExpression(_) | AstKind::CallExpression(_)
-                    | AstKind::ArrayAssignmentTarget(_) | AstKind::AssignmentTargetWithDefault(_)
-                    | AstKind::AssignmentTargetPropertyProperty(_) | AstKind::ForInStatement(_) | AstKind::ForOfStatement(_)
+                AstKind::UpdateExpression(_)
+                    | AstKind::UnaryExpression(_)
+                    | AstKind::CallExpression(_)
+                    | AstKind::ArrayAssignmentTarget(_)
+                    | AstKind::AssignmentTargetWithDefault(_)
+                    | AstKind::AssignmentTargetPropertyProperty(_)
+                    | AstKind::ForInStatement(_)
+                    | AstKind::ForOfStatement(_)
             )
         }
         AstKind::CallExpression(call) => {
-            reads_date_options(&call.callee, scoping)
-                && is_argument(&call.arguments, span)
+            reads_date_options(&call.callee, scoping) && is_argument(&call.arguments, span)
         }
         AstKind::NewExpression(new) => {
             reads_date_options(&new.callee, scoping) && is_argument(&new.arguments, span)

@@ -116,6 +116,9 @@ fn listed_host_object(class: smelt_stdlib::StdlibClass) -> Option<Need> {
     if class == smelt_stdlib::StdlibClass::ReadableStream {
         return Some(Need::Body);
     }
+    if class == smelt_stdlib::StdlibClass::DateTimeFormat {
+        return Some(Need::DateFormat);
+    }
     [
         (ClassRuntime::Headers, Need::Headers),
         (ClassRuntime::UrlSearchParams, Need::UrlSearchParams),

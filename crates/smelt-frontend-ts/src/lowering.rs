@@ -31,12 +31,12 @@ mod literal_texts;
     clippy::redundant_pub_crate,
     reason = "the crate's context holds it; `pub` here would be an unreachable_pub"
 )]
-pub(crate) use decls::types_iface::InterfaceAddition;
+pub(crate) use date_option_constants::DateOptionConstants;
 #[expect(
     clippy::redundant_pub_crate,
     reason = "the crate's context holds it; `pub` here would be an unreachable_pub"
 )]
-pub(crate) use date_option_constants::DateOptionConstants;
+pub(crate) use decls::types_iface::InterfaceAddition;
 pub(crate) use literal_record_uses::ExportedLiterals;
 mod missing_reads;
 mod module_vars;

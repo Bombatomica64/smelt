@@ -103,18 +103,29 @@ impl<'a> SmeltDateOptions<'a> {
         skeleton
     }
 
-    /// The pattern of these options in the locale `tag`; `calendar` is the start of the calendar's keys, `patterns` the locale's own.
+    /// The pattern of these options in the locale `tag`, which asks for the clock `extension`; `calendar` is the start of
+    /// the calendar's keys, `patterns` the locale's own, `clock` the letter of the hour.
     /// Answers the numerals the locale's own pattern asks for too.
-    fn pattern(&self, table: &SmeltLocaleTable, tag: &str, calendar: &str, patterns: &SmeltDatePatterns, clock: char) -> (String, &'static str) {
+    fn pattern(&self, table: &SmeltLocaleTable, tag: &str, calendar: &str, patterns: &SmeltDatePatterns, extension: Option<char>, clock: char) -> (String, &'static str) {
         //~ The hour is written with the clock asked for, whatever clock the locale's pattern has.
         let choose = |skeleton: &str| smelt_pattern_with_clock(&patterns.choose(skeleton), clock);
         if self.date_style.or(self.time_style).is_none() { return (choose(&self.skeleton(clock)), ""); }
         let style = |value: Option<&str>| value.and_then(|value| ["full", "long", "medium", "short"].iter().position(|style| *style == value));
         let listed = |kind: &str, style: usize| table.get(tag, &format!("{calendar}.{kind}")).and_then(|list| list.split('|').nth(style)).unwrap_or_default();
         let (date, time) = (style(self.date_style), style(self.time_style));
-        let text = match (date.map(|style| listed("date", style)), time.map(|style| listed("time", style))) {
-            (Some(date_text), Some(time_text)) => patterns.glue.get(date.unwrap_or_default()).map_or("{1} {0}", |glue| glue).replace("{1}", date_text).replace("{0}", time_text),
-            (text, other) => text.or(other).unwrap_or_default().to_owned(),
+        //~ For a tag with a clock, and for one whose data is another language's or region's, ICU does not take the
+        //~ locale's time of this length: it puts one together for the clock.
+        let joined = extension.or_else(|| table.get(tag, "time.own").and_then(|_| table.get(tag, "clock")?.chars().next()));
+        let time_text = |style: usize| match joined {
+            None => listed("time", style).to_owned(),
+            Some(own) => {
+                let fields = ["mmsszzzz", "mmssz", "mmss", "mm"].get(style).copied().unwrap_or_default();
+                smelt_pattern_with_clock(&SmeltDatePatterns::without_styles(table, tag, calendar).choose(&format!("{own}{fields}")), own)
+            }
+        };
+        let text = match (date.map(|style| listed("date", style)), time.map(time_text)) {
+            (Some(date_text), Some(time_text)) => patterns.glue.get(date.unwrap_or_default()).map_or("{1} {0}", |glue| glue).replace("{1}", date_text).replace("{0}", &time_text),
+            (text, other) => other.or(text.map(str::to_owned)).unwrap_or_default(),
         };
         let fields = SmeltSkeleton::of(&text);
         if fields.0[SMELT_HOUR].is_none_or(|(letter, _)| letter == clock) { return (text, date.map_or("", |style| listed("numerals", style))); }
@@ -132,7 +143,7 @@ impl SmeltDateFormat {
         if let Some((class, message)) = options.mistake(method, required) { smelt_format_error(class, message); }
         let table = &*SMELT_LOCALES;
         let options = options.with_defaults(required, defaults);
-        let (pattern, numerals) = options.pattern(table, locale.tag, locale.code(), &SmeltDatePatterns::new(table, locale.tag, locale.code(), locale.of_digits("decimal")), options.clock(table, locale.tag, locale.clock));
+        let (pattern, numerals) = options.pattern(table, locale.tag, locale.code(), &SmeltDatePatterns::new(table, locale.tag, locale.code(), locale.of_digits("decimal")), locale.clock, options.clock(table, locale.tag, locale.clock));
         let style = |style: Option<&str>| ["full", "long", "medium", "short"].into_iter().find(|name| Some(*name) == style).unwrap_or_default();
         Self::with(locale, pattern, numerals, [style(options.date_style), style(options.time_style)], zone/*@if date_format_range*/, None/*@end*/)
     }

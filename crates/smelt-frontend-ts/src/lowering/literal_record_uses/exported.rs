@@ -69,9 +69,7 @@ pub(crate) struct ExportedLiterals {
 
 impl ExportedLiterals {
     /// Gather them over the modules of a program.
-    pub(in crate::lowering) fn collect(
-        program: &ProgramUses<'_, '_>,
-    ) -> Self {
+    pub(in crate::lowering) fn collect(program: &ProgramUses<'_, '_>) -> Self {
         let modules = program.modules;
         let mut uses = HashMap::new();
         for (index, module) in modules.iter().enumerate() {
@@ -209,7 +207,10 @@ impl<'model, 'ast> ProgramUses<'model, 'ast> {
     /// The flows of the module at `place`, whose declared slots are named as
     /// its own.
     fn analysis(&self, place: usize) -> Option<Analysis<'_, 'ast>> {
-        Some(Analysis::new(self.semantic(place)?, SlotFile::Module(place)))
+        Some(Analysis::new(
+            self.semantic(place)?,
+            SlotFile::Module(place),
+        ))
     }
 
     /// The semantic model of the module at `place`.

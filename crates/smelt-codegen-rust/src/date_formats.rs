@@ -10,7 +10,10 @@
 use std::collections::BTreeMap;
 
 use smelt_hir::{DateFormatCall, DateFormatOp, DateFormatOption};
-use smelt_mir::{BasicBlock, Callee, Constant, LocalDecl, LocalId, LocalKind, Mir, Operand, Place, Rvalue, Statement, Terminator};
+use smelt_mir::{
+    BasicBlock, Callee, Constant, LocalDecl, LocalId, LocalKind, Mir, Operand, Place, Rvalue,
+    Statement, Terminator,
+};
 use smelt_runtime::locale::{
     DateHalf, KnownLocale, KnownOptions, KnownZone, Needs, OptionValue, Reach, compares_zones,
     known_locale, known_zone,
@@ -80,10 +83,13 @@ fn only_value(body: Body<'_>, local: LocalId) -> Option<&Rvalue> {
         return None;
     }
     let mut values = body.blocks.iter().flat_map(|block| {
-        block.statements.iter().filter_map(|statement| match statement {
-            Statement::Assign { dest, value } if *dest == local => Some(value),
-            _ => None,
-        })
+        block
+            .statements
+            .iter()
+            .filter_map(|statement| match statement {
+                Statement::Assign { dest, value } if *dest == local => Some(value),
+                _ => None,
+            })
     });
     values.next().filter(|_| values.next().is_none())
 }
@@ -179,9 +185,8 @@ pub(crate) fn settle(
     let known = values
         .ok()
         .and_then(|values| KnownOptions::new(values, required, defaults));
-    let names_clock = [DateFormatOption::Hour12, DateFormatOption::HourCycle].map(|option| {
-        known_option(body, options, option).map(|value| value.is_some())
-    });
+    let names_clock = [DateFormatOption::Hour12, DateFormatOption::HourCycle]
+        .map(|option| known_option(body, options, option).map(|value| value.is_some()));
     let own_clock = match names_clock {
         [Ok(true), _] | [_, Ok(true)] => Some(true),
         [Ok(false), Ok(false)] => Some(false),
@@ -216,7 +221,10 @@ fn possible_zone_letters(body: Body<'_>, options: &[GivenOption]) -> Vec<(char, 
         Ok(None) => {}
         _ => letters.extend([('z', 1), ('z', 4), ('O', 1), ('O', 4), ('v', 1), ('v', 4)]),
     }
-    match known_text(body, options, DateFormatOption::TimeStyle).as_ref().map(Option::as_deref) {
+    match known_text(body, options, DateFormatOption::TimeStyle)
+        .as_ref()
+        .map(Option::as_deref)
+    {
         Ok(None | Some("medium" | "short")) => {}
         _ => letters.extend([('z', 1), ('z', 4)]),
     }
@@ -249,7 +257,12 @@ impl DateFormats {
                     }) => Some(&**value),
                     _ => None,
                 };
-                for value in block.statements.iter().filter_map(Statement::value).chain(called) {
+                for value in block
+                    .statements
+                    .iter()
+                    .filter_map(Statement::value)
+                    .chain(called)
+                {
                     formats.read(body, value);
                 }
             }
@@ -306,12 +319,16 @@ impl DateFormats {
             self.tables.locales.add(locale.tag.to_owned());
             self.tables.calendars.add(locale.calendar.to_owned());
             self.tables.numberings.add(locale.numbering.clone());
+            if let Some(clock) = locale.clock {
+                self.tables.clocks.add(clock);
+            }
         } else {
             self.need(Need::LocaleTag);
             self.tables.reads_tags = true;
             self.tables.locales = Reach::All;
             self.tables.calendars = Reach::All;
             self.tables.numberings = Reach::All;
+            self.tables.clocks = Reach::All;
         }
         let letters: Vec<(char, usize)> = if let Some(known) = &settled.options {
             self.need(Need::DateFormatListed);
@@ -381,7 +398,10 @@ impl DateFormats {
 
     /// The place of the format with the options `known` in the program's table.
     pub(crate) fn place(&self, known: &KnownOptions) -> Option<usize> {
-        self.tables.formats.iter().position(|listed| listed == known)
+        self.tables
+            .formats
+            .iter()
+            .position(|listed| listed == known)
     }
 
     /// The program's part of the table of locales.

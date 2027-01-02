@@ -45,10 +45,16 @@ impl FunctionEmitter<'_> {
         }
         let mut key = vec![format!("{call:?}")];
         key.extend(
-            ["smelt_tags", "smelt_calendar", "smelt_digits", "smelt_options", "smelt_zone"]
-                .into_iter()
-                .filter(|name| before.contains(&format!("let {name} ")))
-                .map(|name| format!("{{{name}:?}}")),
+            [
+                "smelt_tags",
+                "smelt_calendar",
+                "smelt_digits",
+                "smelt_options",
+                "smelt_zone",
+            ]
+            .into_iter()
+            .filter(|name| before.contains(&format!("let {name} ")))
+            .map(|name| format!("{{{name}:?}}")),
         );
         Ok(RustExpr::atom(format!(
             "{{ {before} smelt_kept_format(format!({key:?}), || {made}) }}",
@@ -74,7 +80,10 @@ impl FunctionEmitter<'_> {
         let locale = if let Some(locale) = &settled.locale {
             known_locale_text(locale)
         } else {
-            before.push(format!("let smelt_tags = {};", self.locale_tags_text(locales)?));
+            before.push(format!(
+                "let smelt_tags = {};",
+                self.locale_tags_text(locales)?
+            ));
             let mut of_locale = |option, name: &str| -> Result<String, EmitError> {
                 let Some(operand) = given(option) else {
                     return Ok("None".to_owned());
@@ -89,7 +98,10 @@ impl FunctionEmitter<'_> {
                 .into_iter()
                 .filter_map(|option| Some((option, given(option)?)))
                 .map(|(option, operand)| {
-                    Ok(format!("({}).is_some()", self.date_option_text(option, operand)?))
+                    Ok(format!(
+                        "({}).is_some()",
+                        self.date_option_text(option, operand)?
+                    ))
                 })
                 .collect::<Result<_, EmitError>>()?;
             let own_clock = if clocks.is_empty() {
@@ -105,7 +117,9 @@ impl FunctionEmitter<'_> {
             Zone::Known(zone) => format!("Some({})", known_zone_text(zone)?),
             Zone::Asked => {
                 let Some(operand) = given(DateFormatOption::TimeZone) else {
-                    return Err(EmitError::new("a date format asks for a time zone it was not given"));
+                    return Err(EmitError::new(
+                        "a date format asks for a time zone it was not given",
+                    ));
                 };
                 let value = self.date_option_text(DateFormatOption::TimeZone, operand)?;
                 before.push(format!("let smelt_zone = {value};"));
@@ -118,7 +132,9 @@ impl FunctionEmitter<'_> {
                 .date_formats()
                 .place(known)
                 .ok_or_else(|| EmitError::new("a date format is not in the program's table"))?;
-            return Ok(format!("SmeltDateFormat::listed({place}, {locale}, {zone})"));
+            return Ok(format!(
+                "SmeltDateFormat::listed({place}, {locale}, {zone})"
+            ));
         }
         let mut fields = Vec::new();
         for (option, operand) in options {
@@ -239,7 +255,10 @@ impl FunctionEmitter<'_> {
                 Ok(format!("vec![{}]", self.host_utf8_text(text).as_str()))
             }
             Some(&Type::List(item))
-                if matches!(self.mir.types.get(item), Some(Type::String | Type::Variants(_))) =>
+                if matches!(
+                    self.mir.types.get(item),
+                    Some(Type::String | Type::Variants(_))
+                ) =>
             {
                 let text = self.rendered_at_type(
                     &RustExpr::path("smelt_tag"),
@@ -276,7 +295,11 @@ impl FunctionEmitter<'_> {
         let tags = self.locale_tags_text(locales)?;
         let item = match self.mir.types.get(dest_ty) {
             Some(Type::List(item)) => *item,
-            _ => return Err(EmitError::new("`supportedLocalesOf` answers a list of texts")),
+            _ => {
+                return Err(EmitError::new(
+                    "`supportedLocalesOf` answers a list of texts",
+                ));
+            }
         };
         let text = self.host_text_at_type(RustExpr::path("smelt_tag"), item);
         Ok(RustExpr::chain(format!(
@@ -360,7 +383,10 @@ impl FunctionEmitter<'_> {
         let Some(&Type::List(part_ty)) = self.mir.types.get(dest_ty) else {
             return Err(EmitError::new("the parts of a date's text are a list"));
         };
-        let names: Vec<String> = properties.iter().map(|name| format!("smelt_{name}")).collect();
+        let names: Vec<String> = properties
+            .iter()
+            .map(|name| format!("smelt_{name}"))
+            .collect();
         let values: Vec<(&str, RustExpr)> = properties
             .iter()
             .zip(&names)
@@ -399,8 +425,8 @@ impl FunctionEmitter<'_> {
 /// A locale that the program writes out, as the runtime holds it.
 fn known_locale_text(locale: &KnownLocale) -> String {
     format!(
-        "SmeltFormatLocale {{ tag: {:?}, calendar: {:?}, numbering: {:?}.into(), clock: {:?}, name: {:?}.into() }}",
-        locale.tag, locale.calendar, locale.numbering, locale.clock, locale.name
+        "SmeltFormatLocale {{ tag: {:?}, calendar: {:?}, numbering: {:?}.into(), clock: {:?}, own_clock: {:?}, name: {:?}.into() }}",
+        locale.tag, locale.calendar, locale.numbering, locale.clock, locale.own_clock, locale.name
     )
 }
 
@@ -413,7 +439,9 @@ fn known_zone_text(zone: &KnownZone) -> Result<String, EmitError> {
         KnownZone::Changing { name, zone, .. } => {
             Ok(format!("SmeltFormatZone::written({name:?}, {zone:?})"))
         }
-        _ => Err(EmitError::new("a time zone of a kind the emitter does not know")),
+        _ => Err(EmitError::new(
+            "a time zone of a kind the emitter does not know",
+        )),
     }
 }
 
