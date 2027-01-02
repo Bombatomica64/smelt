@@ -572,7 +572,7 @@ fn a_loop_that_writes_does_not_only_look() -> Result<(), String> {
             .flat_map(|block| &block.statements)
             .filter(|it| passed_on.iter().any(|list| it.reads_local(*list)))
             .filter_map(crate::Statement::defs)
-            .last()
+            .next_back()
             .ok_or("no last method")?;
         assert_eq!(chains.only_looks(owner, last), looks, "{body}");
     }
