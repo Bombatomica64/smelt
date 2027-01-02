@@ -393,8 +393,8 @@ fn a_method_reads_what_it_makes_items_of() -> Result<(), String> {
             0,
         ),
         (
-            "(xs: number[], out: number[]): unknown[]",
-            "return xs.map((x): unknown => x).filter((v) => { out[0] = 1; return true; });",
+            "(xs: number[]): unknown[]",
+            "const out = [0]; return xs.map((x): unknown => x).filter((v) => { out[0] = 1; return true; });",
             1,
         ),
     ])
