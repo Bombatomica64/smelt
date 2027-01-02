@@ -7,3 +7,17 @@ get get;post post 1
 3 3 low/high
 day true
 week true
+red
+blue
+pink
+3 blue pink red,blue,pink
+up
+down
+left
+3 up up,down,left
+north 1
+south 2
+north 1
+south 2
+east 3
+6 3 0 []

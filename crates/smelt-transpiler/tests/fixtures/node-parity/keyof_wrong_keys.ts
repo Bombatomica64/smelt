@@ -28,4 +28,33 @@ function put<T>(pair: Pair<T>, key: keyof Pair<T>, value: T): void { pair[key] =
 const pair: Pair<number> = { a: 1, b: 2 };
 for (const key of JSON.parse('["a","c"]') as (keyof Pair<number>)[]) put(pair, key, 7);
 console.log(JSON.stringify(pair), Object.keys(pair).join());
+// A compound write is one too: a field whose type has room for `undefined` gets the value, and
+// for any other field the write is kept or throws.
+interface Both { a: number; b: number }
+interface Some { a?: number; b?: number }
+function kept(write: () => void, names: () => string[], key: string): boolean {
+  try { write(); } catch (error) { return error instanceof TypeError; }
+  return names().includes(key);
+}
+function add(both: Both, key: keyof Both): void { both[key] += 1; }
+function addTo(pair: Pair<number>, key: keyof Pair<number>): void { pair[key] += 1; }
+function init(both: Both, key: keyof Both): void { both[key] ??= 1; }
+function initIn(pair: Pair<number>, key: keyof Pair<number>): void { pair[key] ??= 1; }
+function supply(some: Some, key: keyof Some): void { some[key] ??= 8; }
+function supplyIn(pair: Pair<number | undefined>, key: keyof Pair<number>): void { pair[key] ??= 8; }
+const both: Both = { a: 1, b: 2 };
+const other: Pair<number> = { a: 1, b: 2 };
+const some: Some = { a: 1 };
+const open: Pair<number | undefined> = { a: 1, b: undefined };
+for (const key of JSON.parse('["a","b","c"]') as (keyof Both)[]) {
+  console.log(
+    kept(() => add(both, key), () => Object.keys(both), key),
+    kept(() => init(both, key), () => Object.keys(both), key),
+    kept(() => addTo(other, key), () => Object.keys(other), key),
+    kept(() => initIn(other, key), () => Object.keys(other), key),
+  );
+  supply(some, key);
+  supplyIn(open, key);
+}
+console.log(both.a, both.b, other.a, other.b, JSON.stringify(some), JSON.stringify(open));
 export {};
