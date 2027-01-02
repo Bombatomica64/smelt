@@ -1,0 +1,100 @@
+//! That each operation which states `changes(nothing)` in the op table runs no code of
+//! the program.
+//!
+//! The parity cases `quiet_operations` give these operations objects whose every member
+//! changes `o`, and print `o` before and after each: a wrong entry is a wrong line there.
+//! This test asks that the two programs leave out no such operation without saying why.
+
+use std::collections::BTreeSet;
+
+use smelt_hir::{Body, ExprId, ExprKind, Type, TypeId, TypeInterner};
+
+/// Hands on the operations that state `changes(nothing)` and take an operand.
+macro_rules! quiet_operations {
+    ($(
+        $name:ident $({ $($field:ident : $kind:tt $(@ $role:tt)?),* $(,)? })?
+        $($fact:ident $fact_value:tt)*
+        => $display:tt;
+    )*) => {
+        [$(
+            (
+                stringify!($name),
+                quiet_operations!(@quiet $($fact $fact_value)*)
+                    && [$($(quiet_operations!(@operand $kind)),*)?].contains(&true),
+            ),
+        )*]
+    };
+    (@quiet) => { false };
+    (@quiet changes (nothing) $($rest:tt)*) => { true };
+    (@quiet $other:ident $value:tt $($rest:tt)*) => { quiet_operations!(@quiet $($rest)*) };
+    (@operand one) => { true };
+    (@operand opt) => { true };
+    (@operand many) => { true };
+    (@operand splice) => { true };
+    (@operand symbol_pairs) => { true };
+    (@operand {$key:ty}) => { true };
+    (@operand $data:tt) => { false };
+}
+
+/// Operations that the programs cannot give such an object, and why.
+const UNREACHED: &[(&str, &[&str])] = &[];
+
+/// Whether `ty` is or holds a value that may be an object of the program.
+fn holds_object(types: &TypeInterner, ty: TypeId, depth: usize) -> bool {
+    matches!(
+        types.get(ty),
+        Some(Type::Unknown | Type::Class { .. } | Type::TypeParam { .. })
+    ) || depth < 8
+        && types.get(ty).is_some_and(|held| {
+            (held.children().into_iter()).any(|part| holds_object(types, part, depth + 1))
+        })
+}
+
+/// The name of each operation of `program` that is given an object of the program.
+fn reached(program: &str) -> BTreeSet<String> {
+    let path = format!("{}/tests/fixtures/{program}", env!("CARGO_MANIFEST_DIR"));
+    let krate = crate::typedness_report::lower_source(&path)
+        .unwrap_or_else(|error| panic!("{program}: {error}"))
+        .krate;
+    let given = |body: &Body, id: &ExprId| {
+        let read = usize::try_from(id.0).ok().and_then(|at| body.exprs.get(at));
+        read.is_some_and(|expr| holds_object(&krate.types, expr.ty, 0))
+    };
+    let takes_object =
+        |body: &Body, kind: &ExprKind| kind.child_exprs().iter().any(|id| given(body, id));
+    (krate.bodies.iter())
+        .flat_map(|body| {
+            (body.exprs.iter())
+                .filter(|expr| takes_object(body, &expr.kind))
+                .map(|expr| {
+                    let text = format!("{:?}", expr.kind);
+                    let name = text.split(|found: char| !found.is_alphanumeric()).next();
+                    name.unwrap_or_default().to_owned()
+                })
+        })
+        .collect()
+}
+
+#[test]
+fn every_quiet_operation_is_tried_on_an_object_of_the_program() {
+    let quiet: BTreeSet<&str> = smelt_hir::for_each_op!(quiet_operations)
+        .into_iter()
+        .filter_map(|(name, is_quiet)| is_quiet.then_some(name))
+        .collect();
+    let mut tried = reached("node-parity/quiet_operations.ts");
+    tried.extend(reached("python-parity/quiet_operations.py"));
+    let explained: BTreeSet<&str> = (UNREACHED.iter())
+        .flat_map(|(_, names)| names.iter().copied())
+        .collect();
+    let left_out: Vec<&str> = (quiet.iter().copied())
+        .filter(|name| !tried.contains(*name) && !explained.contains(name))
+        .collect();
+    assert!(
+        left_out.is_empty(),
+        "neither tried nor explained: {left_out:?}"
+    );
+    let needless: Vec<&str> = (explained.iter().copied())
+        .filter(|name| tried.contains(*name) || !quiet.contains(name))
+        .collect();
+    assert!(needless.is_empty(), "explained for nothing: {needless:?}");
+}

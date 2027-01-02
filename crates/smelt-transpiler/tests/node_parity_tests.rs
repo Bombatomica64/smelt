@@ -1213,6 +1213,14 @@ fn reads_before_conversions() -> TestResult {
     verify_node_parity("reads_before_conversions")
 }
 
+/// The operations that state `changes(nothing)` in the op table, each given an object
+/// that changes `o` in whatever it is asked. `src/quiet_operations.rs` asks that none
+/// is left out.
+#[test]
+fn quiet_operations() -> TestResult {
+    verify_node_parity("quiet_operations")
+}
+
 #[test]
 fn reads_before_writes_in_place() -> TestResult {
     verify_node_parity("reads_before_writes_in_place")

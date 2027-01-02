@@ -1090,6 +1090,14 @@ fn reads_before_conversions() -> TestResult {
     verify_python_parity("reads_before_conversions")
 }
 
+/// The operations that state `changes(nothing)` in the op table, each given an object
+/// that changes `o` in whatever it is asked. `src/quiet_operations.rs` asks that none
+/// is left out.
+#[test]
+fn quiet_operations() -> TestResult {
+    verify_python_parity("quiet_operations")
+}
+
 /// Generator expressions are lazy generator objects (eager lists before:
 /// `islice` over a filtered `count` never ended): an infinite source cut by
 /// `islice`, a printing guard interleaved with the consuming loop and
