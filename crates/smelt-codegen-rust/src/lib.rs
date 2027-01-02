@@ -223,7 +223,9 @@ pub use options::{
 };
 
 pub use parted_containers::parted_classes;
-pub use prepared::{PlannedMir, PreparedProgram, SettledProgram, open_records, with_facts_of};
+pub use prepared::{
+    OpenRecords, PlannedMir, PreparedProgram, SettledProgram, open_records, with_facts_of,
+};
 pub use runtime_prelude::runtimes_by_need;
 
 /// Measure how much of optimized MIR reaches Rust typed.

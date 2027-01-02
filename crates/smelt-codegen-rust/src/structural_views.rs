@@ -863,8 +863,7 @@ fn for_each_record_pair(
             pair(*from, *to);
         }
         (Some(Type::Class { name, .. }), Some(Type::Class { args, .. })) => {
-            let is_param =
-                |arg: &TypeId| crate::generic_bindings::visit_type_params(mir, *arg, &mut |_| true);
+            let is_param = |arg: &TypeId| visit_type_params(mir, *arg, &mut |_| true);
             // A slot naming a type parameter is bound from the value where that is a
             // generic.
             if !args.iter().any(is_param) || at_params(held, wanted) {

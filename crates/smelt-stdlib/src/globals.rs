@@ -163,7 +163,7 @@ pub fn is_javascript_global_builtin(name: &str) -> bool {
         // Common Web / Node runtime classes.
         | "TextEncoder" | "TextDecoder" | "URL" | "URLSearchParams" | "Blob"
         | "File" | "FormData" | "Headers" | "Request" | "Response" | "Buffer"
-        | "AbortController" | "AbortSignal" | "Event" | "EventTarget"
+        | "AbortController" | "AbortSignal" | "DOMException" | "Event" | "EventTarget"
         | "crypto"
         )
 }

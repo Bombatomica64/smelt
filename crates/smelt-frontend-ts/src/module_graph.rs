@@ -1887,7 +1887,7 @@ impl ModuleRecord {
     }
 
     /// Whether the code of the module at `span` is strict.
-    pub(crate) fn is_strict_at(&self, span: oxc::span::Span) -> bool {
+    pub(crate) fn is_strict_at(&self, span: Span) -> bool {
         self.shapes.strict.holds(span)
     }
 

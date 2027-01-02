@@ -126,6 +126,35 @@ const MATH_CONSTANTS: &[(&str, f64)] = &[
     ("SQRT1_2", std::f64::consts::FRAC_1_SQRT_2),
 ];
 
+/// The legacy codes of `DOMException`, which are constants of the class.
+const DOM_EXCEPTION_CONSTANTS: &[(&str, f64)] = &[
+    ("INDEX_SIZE_ERR", 1.0),
+    ("DOMSTRING_SIZE_ERR", 2.0),
+    ("HIERARCHY_REQUEST_ERR", 3.0),
+    ("WRONG_DOCUMENT_ERR", 4.0),
+    ("INVALID_CHARACTER_ERR", 5.0),
+    ("NO_DATA_ALLOWED_ERR", 6.0),
+    ("NO_MODIFICATION_ALLOWED_ERR", 7.0),
+    ("NOT_FOUND_ERR", 8.0),
+    ("NOT_SUPPORTED_ERR", 9.0),
+    ("INUSE_ATTRIBUTE_ERR", 10.0),
+    ("INVALID_STATE_ERR", 11.0),
+    ("SYNTAX_ERR", 12.0),
+    ("INVALID_MODIFICATION_ERR", 13.0),
+    ("NAMESPACE_ERR", 14.0),
+    ("INVALID_ACCESS_ERR", 15.0),
+    ("VALIDATION_ERR", 16.0),
+    ("TYPE_MISMATCH_ERR", 17.0),
+    ("SECURITY_ERR", 18.0),
+    ("NETWORK_ERR", 19.0),
+    ("ABORT_ERR", 20.0),
+    ("URL_MISMATCH_ERR", 21.0),
+    ("QUOTA_EXCEEDED_ERR", 22.0),
+    ("TIMEOUT_ERR", 23.0),
+    ("INVALID_NODE_TYPE_ERR", 24.0),
+    ("DATA_CLONE_ERR", 25.0),
+];
+
 /// Find `name` in a constant table.
 fn constant(table: &[(&str, f64)], name: &str) -> Option<f64> {
     table
@@ -138,6 +167,21 @@ fn constant(table: &[(&str, f64)], name: &str) -> Option<f64> {
 #[must_use]
 pub fn number_constant(name: &str) -> Option<f64> {
     constant(NUMBER_CONSTANTS, name)
+}
+
+/// Return the value of `<class>.<name>`, a number that no program changes: a constant of
+/// the global class, or its `length`.
+#[must_use]
+pub fn class_constant(class: &str, name: &str) -> Option<f64> {
+    match (class, name) {
+        (_, "length") => {
+            let function = crate::builtin_functions::builtin_function(None, class)?;
+            u32::try_from(function.length).ok().map(f64::from)
+        }
+        ("Number", _) => number_constant(name),
+        ("DOMException", _) => constant(DOM_EXCEPTION_CONSTANTS, name),
+        _ => None,
+    }
 }
 
 /// Return the value of `Math.<name>`.

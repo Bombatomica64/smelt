@@ -63,6 +63,7 @@ use smelt_ts_model::{TsTypeFacts, TsTypeId, TsTypeKind, TupleRead};
 
 use super::body_arena::BodyArena;
 use super::js_text::js_str_text;
+use super::support::source_spelling;
 use super::{ModuleBuilder, SHARED_TUPLE, TypeOrigin};
 use crate::context::{ModuleKey, ObjectUse, QualifiedExport};
 use crate::declared_types::{is_lib_file, same_file};
@@ -1631,7 +1632,7 @@ impl ModuleBuilder<'_> {
                     };
                     fields.len() == literal.properties.len()
                         && fields.iter().all(|field| {
-                            let name = self.ctx.krate.symbols.get(field.name);
+                            let name = source_spelling(&self.ctx.krate, field.name);
                             literal
                                 .properties
                                 .iter()

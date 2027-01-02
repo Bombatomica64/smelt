@@ -390,10 +390,7 @@ impl ModuleBuilder<'_> {
     }
 
     /// Map a recognized rule and member spelling to its parameter operation.
-    fn url_search_params_method_op(
-        rule: RuleId,
-        member: &str,
-    ) -> Option<smelt_hir::UrlSearchParamsOp> {
+    fn url_search_params_method_op(rule: RuleId, member: &str) -> Option<UrlSearchParamsOp> {
         use smelt_hir::UrlSearchParamsOp as Op;
         match rule {
             RuleId::TsUrlSearchParamsRead => match member {
@@ -421,7 +418,7 @@ impl ModuleBuilder<'_> {
     }
 
     /// Return how many source arguments an operation consumes.
-    const fn url_search_params_op_arity(op: smelt_hir::UrlSearchParamsOp) -> usize {
+    const fn url_search_params_op_arity(op: UrlSearchParamsOp) -> usize {
         use smelt_hir::UrlSearchParamsOp as Op;
         match op {
             Op::Get | Op::GetAll | Op::Has | Op::Delete => 1,
@@ -431,10 +428,7 @@ impl ModuleBuilder<'_> {
     }
 
     /// Return the exact source result type of a parameter operation.
-    fn url_search_params_op_result_type(
-        &mut self,
-        op: smelt_hir::UrlSearchParamsOp,
-    ) -> smelt_hir::TypeId {
+    fn url_search_params_op_result_type(&mut self, op: UrlSearchParamsOp) -> smelt_hir::TypeId {
         use smelt_hir::UrlSearchParamsOp as Op;
         let string_ty = self.ctx.krate.types.intern(Type::String);
         match op {

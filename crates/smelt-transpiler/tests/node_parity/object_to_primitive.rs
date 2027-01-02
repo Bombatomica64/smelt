@@ -49,3 +49,11 @@ fn asserted_objects_as_text() -> TestResult {
         format!("the property lost its class:\n{program}"),
     )
 }
+
+/// Rule: a conversion whose method throws is caught by the `try` it is written in, in a
+/// template, a concatenation, a `join`, `String` and `Number`, of an object without a
+/// static type and of one that may be of several.
+#[test]
+fn a_conversion_that_throws_is_caught_where_it_is_written() -> TestResult {
+    verified_program("conversions_that_throw", &[]).map(drop)
+}

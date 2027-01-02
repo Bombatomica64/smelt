@@ -16,7 +16,7 @@ use std::{
 };
 
 use serde::Serialize;
-use smelt_codegen_rust::PlannedMir;
+use smelt_codegen_rust::{OpenRecords, PlannedMir};
 use smelt_frontend_ts::{DeclaredTypeName, ModuleKey, ScannedTypeNames};
 use smelt_hir::endless_params::EndlessParams;
 use smelt_hir::{FileId, ModuleId};
@@ -180,6 +180,9 @@ pub(crate) struct ManifestLowering<'run> {
     specialize: Specialize<'run>,
     /// Project sources the dependency closure did not reach.
     outside_crate: HashSet<String>,
+    /// Whether code that is not TypeScript of this run can import what it exports: a
+    /// Python module, or the users of a library.
+    is_imported_elsewhere: bool,
     /// Directory paths in erasure records are relative to.
     project_dir: PathBuf,
     /// The source a single-file command prints, by position in `sources`.
@@ -273,6 +276,8 @@ impl<'run> ManifestLowering<'run> {
         let file_ids = file_ids(sources.len())?;
         Ok(Self {
             run_order,
+            is_imported_elsewhere: config.output_kind() == crate::config::OutputKind::Library
+                || python_imports_typescript(&sources),
             sources,
             file_ids,
             module_names,
@@ -323,6 +328,7 @@ impl<'run> ManifestLowering<'run> {
         let run_order = module_run_order(&sources, std::slice::from_ref(&target));
         Ok(Self {
             run_order,
+            is_imported_elsewhere: python_imports_typescript(&sources),
             sources,
             file_ids,
             module_names,
@@ -444,6 +450,8 @@ impl<'run> ManifestLowering<'run> {
             sources,
             specialize: Specialize::Never,
             outside_crate: HashSet::new(),
+            // The other language imports these.
+            is_imported_elsewhere: true,
             project_dir: self.project_dir.clone(),
             focus: None,
         };
@@ -482,14 +490,45 @@ struct Learned {
     /// The records whose objects own what their type declares and no more, once a record
     /// that is read at a computed key is not one of them.
     closed_records: Option<BTreeSet<String>>,
+    /// The records `Object.keys`, `values` and `entries` have to ask what they own.
+    asked_records: BTreeSet<String>,
     /// The type parameters without an end of instances.
     endless_params: EndlessParams,
 }
 
 impl Learned {
+    /// The MIR of `krate`, where anything is asked of it, and whether an open record was found
+    /// that the sources have to be lowered again for. Where only names of one are listed, the
+    /// list asks the object from here on.
+    fn find_open(
+        &mut self,
+        krate: &mut smelt_hir::Crate,
+        asks_more: bool,
+    ) -> (Option<smelt_mir::Mir>, bool) {
+        while asks_more
+            || !krate.keyed_record_reads.is_empty()
+            || !krate.listed_records().is_empty()
+        {
+            let Ok(mir) = lower(krate) else { break };
+            let open = open_records_of(&mir);
+            let reads_more = !open.read.is_empty() && self.take_from_closed(krate, &open.read);
+            self.asked_records.extend(open.listed.iter().cloned());
+            if reads_more {
+                return (Some(mir), true);
+            }
+            if open.listed.is_empty() {
+                return (Some(mir), false);
+            }
+            if !krate.ask_listed_names(&open.listed) {
+                return (Some(mir), true);
+            }
+        }
+        (None, false)
+    }
+
     /// Take `open`, records of `krate`, from those that are closed. Answers whether one of
     /// them was.
-    fn open(&mut self, krate: &smelt_hir::Crate, open: &BTreeSet<String>) -> bool {
+    fn take_from_closed(&mut self, krate: &smelt_hir::Crate, open: &BTreeSet<String>) -> bool {
         let Some(closed) = &mut self.closed_records else {
             let mut closed = record_names(krate);
             closed.retain(|record| !open.contains(record));
@@ -500,6 +539,16 @@ impl Learned {
         closed.retain(|record| !open.contains(record));
         closed.len() < before
     }
+}
+
+/// Whether a Python module of `sources` imports a TypeScript one.
+fn python_imports_typescript(sources: &[ManifestSource]) -> bool {
+    let is_typescript = |file: &PathBuf| {
+        (sources.iter()).any(|source| source.lang.is_typescript() && source.canonical == *file)
+    };
+    (sources.iter())
+        .filter(|source| source.lang == SourceLang::Python)
+        .any(|source| source.dependencies.iter().any(is_typescript))
 }
 
 /// Runs what every lowering does first, in the order it must happen: the
@@ -514,8 +563,10 @@ fn prepare_run<'run>(
     let seed = ManifestSeed::scan(&ordered, &run.module_names, run.outside_crate.clone());
     let lowering = SeededLowering::new(seed)
         .in_project(&run.project_dir)
+        .imported_elsewhere(run.is_imported_elsewhere)
         .leaving_out(&learned.left_out)
         .with_closed_records(learned.closed_records.as_ref())
+        .with_asked_records(&learned.asked_records)
         .with_endless_params(&learned.endless_params)
         .predeclare(&ordered, &run.file_ids, ts_facts)?;
     Ok(Prepared { ordered, lowering })
@@ -552,7 +603,11 @@ fn lower_run(
 /// (`smelt_hir::endless_params`), and is erased. This is asked first, since a program with
 /// one cannot be made into MIR.
 ///
-/// Each time adds a class or a type parameter, or takes a record from those that are closed,
+/// A record listed by its declared properties is asked what it owns instead, where an object
+/// of it may own something else (`smelt_codegen_rust::OpenRecords::listed`). A list of names is
+/// changed where it is ([`smelt_hir::Crate::ask_listed_names`]).
+///
+/// Each time adds a class, a type parameter or a record that is asked, or takes a record from those that are closed,
 /// of which a program has so many.
 fn lower_agreeing(
     run: &ManifestLowering<'_>,
@@ -571,12 +626,10 @@ fn lower_agreeing(
         {
             continue;
         }
-        let mir = lowered
-            .as_ref()
-            .ok()
-            .filter(|whole| !whole.krate.keyed_record_reads.is_empty() || !kept.is_empty())
-            .and_then(|whole| lower(&whole.krate).ok());
-        let open_records = mir.as_ref().map_or_default(open_records_of);
+        let (mir, opened) = match &mut lowered {
+            Ok(whole) => learned.find_open(&mut whole.krate, !kept.is_empty()),
+            Err(_) => (None, false),
+        };
         let parted = match &mir {
             _ if kept.is_empty() => kept,
             Some(settled) => {
@@ -586,10 +639,6 @@ fn lower_agreeing(
                 parted
             }
             None => kept,
-        };
-        let opened = match &lowered {
-            Ok(whole) if !open_records.is_empty() => learned.open(&whole.krate, &open_records),
-            _ => false,
         };
         if parted.is_empty() && !opened {
             if let Ok(whole) = &mut lowered {
@@ -619,7 +668,7 @@ fn record_names(krate: &smelt_hir::Crate) -> BTreeSet<String> {
 }
 
 /// [`smelt_codegen_rust::open_records`], timed.
-fn open_records_of(mir: &smelt_mir::Mir) -> BTreeSet<String> {
+fn open_records_of(mir: &smelt_mir::Mir) -> OpenRecords {
     let start = std::time::Instant::now();
     let found = smelt_codegen_rust::open_records(mir);
     timing::report("mir.open_records", start.elapsed());

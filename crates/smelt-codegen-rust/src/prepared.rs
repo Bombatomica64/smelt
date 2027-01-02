@@ -36,7 +36,7 @@
 //! ```
 
 use std::borrow::Cow;
-use std::cell::OnceCell;
+use std::cell::{LazyCell, OnceCell};
 use std::collections::{BTreeSet, HashSet};
 use std::rc::Rc;
 
@@ -357,15 +357,28 @@ pub fn with_facts_of(krate: &smelt_hir::Crate, program: &PlannedMir) -> Option<s
     Some(told)
 }
 
-/// The open records of `mir`, by name: those whose objects may own properties that the type
-/// does not declare.
+/// Records of a program, by name, whose type does not say what an object of them owns.
+#[derive(Debug, Default)]
+#[non_exhaustive]
+pub struct OpenRecords {
+    /// Those whose objects may own properties that the type does not declare. None where no
+    /// such record is read at a computed key ([`Mir::keyed_record_reads`]).
+    pub read: BTreeSet<String>,
+    /// Those of [`Mir::listed_records`] whose objects may, and those whose objects own the
+    /// declared properties but not as declared: in the order of the record they were made
+    /// as, or with a value the type of the property does not have.
+    pub listed: BTreeSet<String>,
+}
+
+/// The open records of `mir`.
 ///
-/// None where no open record is read at a computed key ([`Mir::keyed_record_reads`]). An
-/// object has such a property
+/// An object has a property that its type does not declare
 ///
 /// * when it was built with it, from a value without a type or a literal;
 /// * when it is of a wider record, seen as this one;
-/// * when code without its type adds it (`crate::added_properties`).
+/// * when code without its type adds it, or, for a list of what it owns, a write at a key
+///   that may be any text (`crate::added_properties`). A key that can be an enum of names
+///   of the record is none ([`with_variants`]).
 ///
 /// What is read at such a key may be anything, although it goes on as what the declared
 /// properties hold, so the records those hold are named too.
@@ -373,31 +386,60 @@ pub fn with_facts_of(krate: &smelt_hir::Crate, program: &PlannedMir) -> Option<s
 /// A key of such an object is no proof of which property it names, so its source is
 /// lowered again with that (`smelt_frontend_ts::HirCtx::closed_records`).
 #[must_use]
-pub fn open_records(mir: &Mir) -> BTreeSet<String> {
-    let views = StructuralViews::plan(mir);
+pub fn open_records(mir: &Mir) -> OpenRecords {
     let mut open: HashSet<Symbol> = mir.json_extras_records.iter().copied().collect();
     open.extend(crate::untyped_builds::records(mir));
     open.extend(smelt_mir::json_extras::records_built_as(
         mir,
         &crate::json_extras::literal_targets(mir),
     ));
-    open.extend(crate::added_properties::records(mir));
-    let wide = |record: Symbol| {
-        views.implementors(record).iter().any(|seen| {
-            open.contains(seen)
-                || crate::structural_views::view_source_fields(mir, *seen)
-                    .into_iter()
-                    .flatten()
-                    .any(|own| crate::classify::record_field_type(mir, record, own.name).is_none())
-        })
+    let added = crate::added_properties::records(mir);
+    open.extend(added.untyped);
+    // A list of what an object owns has the properties kept for a text key too.
+    let at_text_keys = added.at_text_keys;
+    // These are made of the whole program, and only for a record that nothing above names.
+    let at_other_keys = LazyCell::new(|| {
+        if mir.literal_texts.is_empty() {
+            return at_text_keys.clone();
+        }
+        crate::added_properties::records(&with_variants(Cow::Borrowed(mir))).at_text_keys
+    });
+    let views = LazyCell::new(|| StructuralViews::plan(mir));
+    let strays = LazyCell::new(|| StrayPlan::of(mir, &views));
+    let may_own_more = |known: &HashSet<Symbol>, record: Symbol| {
+        known.contains(&record)
+            || views.implementors(record).iter().any(|seen| {
+                known.contains(seen)
+                    || crate::structural_views::view_source_fields(mir, *seen)
+                        .into_iter()
+                        .flatten()
+                        .any(|own| {
+                            crate::classify::record_field_type(mir, record, own.name).is_none()
+                        })
+            })
     };
-    let is_open = |record: Symbol| open.contains(&record) || wide(record);
-    let mut read = mir
+    let named = |record: Symbol| mir.symbols.get(record).map(str::to_owned);
+    let listed = mir
+        .listed_records
+        .iter()
+        .copied()
+        .filter(|own| {
+            may_own_more(&open, *own)
+                || may_own_more(&at_text_keys, *own) && may_own_more(&at_other_keys, *own)
+                || owns_otherwise(mir, &views, &strays, *own)
+        })
+        .filter_map(named)
+        .collect();
+    let is_open = |record: Symbol| may_own_more(&open, record);
+    let mut read_records = mir
         .keyed_record_reads
         .iter()
         .flat_map(|(record, _)| object_records(&mir.types, *record));
-    if !read.any(is_open) {
-        return BTreeSet::new();
+    if !read_records.any(is_open) {
+        return OpenRecords {
+            listed,
+            ..OpenRecords::default()
+        };
     }
     let interfaces = mir.interfaces.iter().map(|shape| shape.name);
     let opened: Vec<Symbol> = interfaces
@@ -408,11 +450,31 @@ pub fn open_records(mir: &Mir) -> BTreeSet<String> {
         let fields = crate::classify::record_fields(mir, *record);
         fields.into_iter().map(|field| field.ty)
     });
-    crate::untyped_records::records_within(mir, held)
+    let read = crate::untyped_records::records_within(mir, held)
         .into_iter()
         .chain(opened.iter().copied())
-        .filter_map(|record| mir.symbols.get(record).map(str::to_owned))
-        .collect()
+        .filter_map(named)
+        .collect();
+    OpenRecords { read, listed }
+}
+
+/// Whether some object of `record` holds the declared properties otherwise than declared
+/// ([`OpenRecords::listed`]).
+fn owns_otherwise(
+    mir: &Mir,
+    views: &StructuralViews,
+    strays: &LazyCell<StrayPlan, impl FnOnce() -> StrayPlan>,
+    record: Symbol,
+) -> bool {
+    let keys = |of: Symbol| {
+        let mut fields = crate::classify::record_fields(mir, of);
+        crate::classes::in_key_order(mir, &mut fields);
+        fields.into_iter().map(|own| own.name).collect::<Vec<_>>()
+    };
+    !views.static_sides_of(mir, record).is_empty()
+        || (views.implementors(record).iter()).any(|seen| keys(*seen) != keys(record))
+        || strays.stores_any(record)
+        || strays.leaves_any(record)
 }
 
 /// `krate` asking the properties and the entries of `program` what they hold, where that is anything new.

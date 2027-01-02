@@ -262,6 +262,122 @@ build = true
     Ok(())
 }
 
+/// Rule (#716): a library lists an object of an exported function by its declared
+/// properties where no module of it passes a wider one.
+///
+/// Nobody else can: a Rust caller would have to build the struct, which has the declared
+/// fields alone, and the crate keeps both the struct and the function to itself.
+#[test]
+fn a_library_lists_the_declared_properties_of_what_it_exports() -> TestResult {
+    let project = TempProject::new()?;
+    let project_path = project.path();
+    fs::create_dir_all(project_path.join("src"))?;
+    fs::write(
+        project_path.join("Smelt.toml"),
+        r#"[project]
+name = "listing-library"
+version = "0.1.0"
+
+[sources]
+entries = ["src/main.ts", "src/wider.ts"]
+
+[output]
+target = "./dist"
+crate-name = "listing_library"
+kind = "library"
+build = true
+"#,
+    )?;
+    fs::write(
+        project_path.join("src/main.ts"),
+        r"export type Totals = { food: number; rent: number };
+export type Pair = { x: number; y: number };
+export function total(t: Totals): number[] { return Object.values(t); }
+export function pair(p: Pair): unknown[] { return Object.values(p); }
+",
+    )?;
+    fs::write(
+        project_path.join("src/wider.ts"),
+        r#"import { pair } from "./main";
+const big = { x: 1, y: 2, z: "s" };
+export function wider(): unknown[] { return pair(big); }
+"#,
+    )?;
+
+    let manifest_arg = utf8_path(&project_path.join("Smelt.toml"))?;
+    smelt(&["--manifest-path", &manifest_arg, "build"])?;
+
+    let source = fs::read_to_string(project_path.join("dist/src/source_main.rs"))?;
+    ensure(
+        source.contains("pub(crate) fn total(t: Totals)")
+            && source.contains("vec![t.food, t.rent]"),
+        format!("the exported function does not read the fields:\n{source}"),
+    )?;
+    ensure(
+        !source.contains("vec![p.x, p.y]"),
+        format!("a pair another module passes wider lost its `z`:\n{source}"),
+    )
+}
+
+/// Rule (#716): an error class that a library exports takes the options of `Error`, which
+/// its users may give; one that it keeps to itself takes them only where it gives them.
+///
+/// Compiled against from outside it cannot be yet: a generated library exports nothing.
+#[test]
+fn an_error_class_a_library_exports_takes_options() -> TestResult {
+    let takes_options = |exported: &str| -> TestResult<bool> {
+        let project = TempProject::new()?;
+        let project_path = project.path();
+        fs::create_dir_all(project_path.join("src"))?;
+        fs::write(
+            project_path.join("Smelt.toml"),
+            r#"[project]
+name = "error-library"
+version = "0.1.0"
+
+[sources]
+entries = ["src/main.ts"]
+
+[output]
+target = "./dist"
+crate-name = "error_library"
+kind = "library"
+build = true
+"#,
+        )?;
+        fs::write(
+            project_path.join("src/main.ts"),
+            format!(
+                "class Missing extends Error {{}}\n\
+                 export function find(name: string): string {{\n\
+                   if (name === '') throw new Missing('no name');\n\
+                   return name;\n\
+                 }}\n{exported}"
+            ),
+        )?;
+        let manifest_arg = utf8_path(&project_path.join("Smelt.toml"))?;
+        smelt(&["--manifest-path", &manifest_arg, "build"])?;
+        let source = fs::read_to_string(project_path.join("dist/src/lib.rs"))?;
+        Ok(source.contains("fn new(message: Option<JsString>, options: "))
+    };
+    for exported in [
+        "export { Missing };",
+        "export { Missing as Gone };",
+        "export default Missing;",
+        "export const errors = { Missing };",
+        "export class Deep extends Missing {}",
+    ] {
+        ensure(
+            takes_options(exported)?,
+            format!("a user of the library cannot give options after `{exported}`"),
+        )?;
+    }
+    ensure(
+        !takes_options("export const first = (): string => find('a');")?,
+        "a class of the library's own takes options nobody gives it",
+    )
+}
+
 /// An exported table of a library that is a `match`: a Rust caller could name neither the
 /// cell it had nor the type it has now, so the change is not seen outside the crate.
 #[test]

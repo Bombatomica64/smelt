@@ -85,7 +85,7 @@ integers, for any number of variables. A fact is `x - y <= c`; variable 0 is the
 | `Added` | `Groups::settle_calls` in `added_properties.rs`: where is an object seen that code without its type adds a property to? | `written_sound`: with the marks of the functions taken up to their callers first and down into the functions after, every place such an object is seen at is marked, whatever the calls hand on and give back. That the statements of one function join what they move is tested, not proved |
 | `Variants` | `held_texts` and `holds_only` in `literal_variants.rs`, `Places` in `places.rs` and the `moves` lines of the op table: which variables, properties, list elements, map keys, parameters and results of a union of string literals may be a Rust enum | `variants_sound`: where the plan answers `variants`, whatever is stored there, under any other name it has, is one of the texts of its union, at every point of every run, for any run-time data and whatever order the statements run in and however often. `decide_sound`: the same for the texts the compiler finds. `grouped_sound`: the same for the groups of places it finds, where a place is a position in a type and a group is what holds the same storage. `line_covers`: what an operation such as `push` stores is among the definitions its line in the op table stands for. `taken_covers`: where a union is told apart, what is in an arm that enters the other type is among the definitions there. `viewed_follows`: an object that goes through a record that does not declare the property is still followed, however many records come before it. A text a program casts, reads from outside or writes through a wider type is not taken on trust: it makes the variable a string. `spelled_back`: an enum value gives its text back, and `same_variant`: two are the same exactly where the texts are, so `===`, `switch` and keys may use the enum |
 | `TestedKeys` | `test_keys` in `lower/passes/tested_keys.rs` and `names_read_as` in `ty/bound_access.rs`: which calls may reach a body that reads `item[key]` only from the properties of one type | `picked_sound`: a body that matches only some properties reads at the name of one of them what the whole object has there. `tested_keys_sound`: where both bodies answer alike for each of the names, the call that tests its key answers as the erased body does for any text. `read_sound`: the two together, for a read. `untested_differs`: without the test the typed body can miss a property |
-| `Presence` | `proves` in `narrowing.rs`: which test of an optional value shows that it is there, so that its payload may be taken | `rules_out_sound`: where the rule says so, the value is not that absent one. `rests_sound`: a value of an optional type, one of both absent values too, is there once each is ruled out, by one test (`proves_sound`) or several. A true `v instanceof C` or `Array.isArray(v)` shows it, a false one does not, and `typeof v === "object"` never does. `stored_sound`: nor is it after a store of a value whose type has no absent one. `Flow.invariant` is the way such a fact travels |
+| `Presence` | `proves` in `narrowing.rs`: which test of an optional value shows that it is there, so that its payload may be taken | `rules_out_sound`: where the rule says so, the value is not that absent one. `rests_sound`: a value of an optional type, one of both absent values too, is there once each is ruled out, by one test (`proves_sound`) or several. A true `v instanceof C` or `Array.isArray(v)` shows it, a false one does not, and `typeof v === "object"` never does. `stored_sound`: nor is it after a store of a value whose type has no absent one. `Flow.invariant` is the way such a fact travels. `found_sound`, for `asserts_class` in `asserted_classes.rs`: after a true `v instanceof C` and no write of `v`, it is an instance of `C` and of each class above |
 | `Moved` | `move_to_row` and `giving_back` in `py_wide.rs`: a dictionary with no static type that is read as a `TypedDict` leaves its entries in the struct and works on them there | `one_sound`: whatever is read and written, through either name, both find the entries CPython's one dictionary has, and a write that raises changes nothing. `row_sound`: the struct always holds a value of the declared type for each required key, so a typed read needs no check |
 | `Installed` | when a call of a member added to a built-in's prototype needs no check: `early_reads` and `uninstalled_reads` in `module_graph.rs` | `installed_sound`: if `early` has every function named before the assignment, and what those name, then code that can call any other function finds the member. `direct_sound`: `decide` says `direct` only for such a function, in every run and at each point of it |
 | `Receiver` | `Graph::clearing` in `this_channel/entered.rs`: which frames clear the channel that carries `this` to a call | `takes_its_own`: a function that reads `this` finds what the call that entered it supplied, a receiver (its own frame's, handed on, too) or none, whatever calls came before and however they ended. The sets the rule reads are not trusted: the theorem holds for any that `settled` accepts |
@@ -233,7 +233,9 @@ The proofs do not show that the Rust is correct. Trusted are:
   closure that captures the variable changes it; and that a caller which gives a missing value is judged by what the function asks
   (`HeldMissing::is_asked_by`, which does not use the rule), and by what a function that one made asks (`HeldMissing::is_received`). A mistake is a **wrong value**, as for `HeldValues`;
 - for `Presence`: that `null` and `undefined` pass no test for a class or for a runtime kind other than `typeof`'s `"object"`, which the
-  generated test must answer so too, and which types have no absent value (`has_no_absence`);
+  generated test must answer so too, and which types have no absent value (`has_no_absence`). For `found`: that `is_class` accepts
+  only classes whose instances are of the class asked about, and that every write is seen: `BranchFacts` drops what the body itself
+  writes, and a variable a closure can write is never known;
 - for `Called`, the facts: that `scan_body` and `scan_literals` see every statement that names the slot it stores into,
   that `untyped_records.rs` finds every record a value without a type can hold, and `for_each_value_flow_into_parts`
   every conversion of a record. The set of a member asks for no order and no class, so nothing is trusted about either.
@@ -651,6 +653,19 @@ covers both operands: the model takes it, and the Rust has to find it.
   `"unproved"` is a **panic in the program**.
 
 The Rust test is `the_rule_answers_the_shared_cases` in `narrowing/tests.rs`.
+
+### `found.json`
+
+```json
+{"name": "written_since", "steps": [["Error", true], "written"], "answer": "asserted"}
+```
+
+- `steps` is what a run does before it uses `v` as an `Error`: `[C, outcome]` is the test `v instanceof C` and how it came out,
+  `"written"` an assignment of `v`, and `"called"` a call of a closure that assigns it.
+- `answer`: `"found"` if `v` is an `Error` then, `"asserted"` if nothing shows it. `"found"` where the file says `"asserted"` loses
+  the `cause` or the `stack` of a value that is no error, a **wrong value**.
+
+The Rust test is `the_rule_answers_the_shared_cases` in `asserted_classes.rs`.
 
 ### `installed.json`
 

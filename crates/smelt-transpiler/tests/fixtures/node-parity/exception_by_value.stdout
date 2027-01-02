@@ -1,0 +1,8 @@
+AbortError 20 gone true
+NotFoundError 8 m
+Error 0 [] false
+TimeoutError 23 m 7
+undefined 1 7
+20 DOMException function 0
+true true true
+0 0 7 2 9007199254740991

@@ -1,0 +1,15 @@
+const kinds: any[] = [DOMException];
+const made = new kinds[0]("gone", "AbortError");
+console.log(made.name, made.code, made.message, made instanceof DOMException);
+const other: any = Reflect.construct(DOMException, ["m", "NotFoundError"]);
+console.log(other.name, other.code, other.message);
+const bare = new kinds[0]();
+console.log(bare.name, bare.code, `[${bare.message}]`, "cause" in bare);
+const caused = new kinds[0]("m", { name: "TimeoutError", cause: 7 });
+console.log(caused.name, caused.code, caused.message, caused.cause);
+const unnamed = new kinds[0](1, { cause: 7 });
+console.log(unnamed.name, unnamed.message, unnamed.cause);
+console.log(DOMException.ABORT_ERR, DOMException.name, typeof DOMException, DOMException.length);
+const named = new DOMException("m", "AbortError");
+console.log(named.code === DOMException.ABORT_ERR, named instanceof DOMException, named.constructor === DOMException);
+console.log(Map.length, Blob.length, Date.length, File.length, Number.MAX_SAFE_INTEGER);

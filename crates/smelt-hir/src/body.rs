@@ -4,7 +4,9 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 
-use crate::expr::{BinOp, Expr, ExprKind, Literal, PrimitiveCastOp, UnaryOp, UnknownKind};
+use crate::expr::{
+    BinOp, DictProjectionOp, Expr, ExprKind, Literal, PrimitiveCastOp, UnaryOp, UnknownKind,
+};
 use crate::ids::{
     BlockId, BodyId, ExprId, ItemId, LocalId, PatternId, Span, StmtId, Symbol, TypeId, id_index,
 };
@@ -59,6 +61,30 @@ pub struct Body {
     /// answer. See [`Body::note_typed_answer`].
     #[serde(default)]
     typed_answers: BTreeMap<ExprId, TypedAnswer>,
+    /// The lists of what an object owns that were written out from its type, by the
+    /// expression that is the list. See [`Body::note_listing`].
+    #[serde(default)]
+    listings: BTreeMap<ExprId, RecordListing>,
+}
+
+/// An `Object.keys`, `values` or `entries` written out from the declared properties.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RecordListing {
+    /// The record whose type declares the properties.
+    pub record: Symbol,
+    /// The object that is listed.
+    pub object: ExprId,
+    /// What of each property is listed.
+    pub op: DictProjectionOp,
+}
+
+impl RecordListing {
+    /// Whether the list has the names alone. Their type is that of a text, whatever object is
+    /// asked for them.
+    #[must_use]
+    pub const fn lists_names(self) -> bool {
+        matches!(self.op, DictProjectionOp::Keys | DictProjectionOp::OwnNames)
+    }
 }
 
 /// A read of a value that an object may hold at another type than it is declared at.
@@ -304,6 +330,7 @@ impl Body {
             flow_narrowings: BTreeSet::new(),
             required_elements: BTreeMap::new(),
             typed_answers: BTreeMap::new(),
+            listings: BTreeMap::new(),
         }
     }
 
@@ -395,6 +422,42 @@ impl Body {
                 .chain([*answer])
                 .all(|id| (id.0 as usize) < count)
         });
+        self.listings
+            .retain(|list, own| [*list, own.object].iter().all(|id| (id.0 as usize) < count));
+    }
+
+    /// Notes that `list` is right for an object that owns what its type declares, and no more.
+    pub fn note_listing(&mut self, list: ExprId, listing: RecordListing) {
+        self.listings.insert(list, listing);
+    }
+
+    /// The lists written out from a type ([`Self::note_listing`]).
+    pub fn listings(&self) -> impl Iterator<Item = (ExprId, RecordListing)> + '_ {
+        self.listings.iter().map(|(at, own)| (*at, *own))
+    }
+
+    /// Makes `list`, which [names](RecordListing::lists_names) the properties, ask the object
+    /// for them.
+    pub(crate) fn ask_names(&mut self, list: ExprId, types: &mut TypeInterner) {
+        let (Some(listing), Some(own)) = (self.listings.remove(&list), self.expression(list))
+        else {
+            return;
+        };
+        let (span, op) = (own.span, listing.op);
+        let mut target = types.intern(Type::Unknown);
+        if op == DictProjectionOp::Keys {
+            let text = types.intern(Type::String);
+            target = types.intern(Type::Dict(text, target));
+        }
+        let value = listing.object;
+        let dict = self.push_expr(Expr {
+            kind: ExprKind::UnknownCast { value, target },
+            ty: target,
+            span,
+        });
+        if let Some(own) = self.exprs.get_mut(list.0 as usize) {
+            own.kind = ExprKind::DictProjection { op, dict };
+        }
     }
 
     /// Notes that `answer` is what the type of a value says to a question about it.

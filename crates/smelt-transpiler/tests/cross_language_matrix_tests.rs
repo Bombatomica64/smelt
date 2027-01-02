@@ -285,6 +285,13 @@ fn py_imports_ts_errors() -> TestResult {
     verify_case("py_imports_ts_errors")
 }
 
+/// Python gives a TypeScript error class without a constructor the options of `Error`,
+/// which no TypeScript of the program does.
+#[test]
+fn py_gives_ts_error_options() -> TestResult {
+    verify_case("py_gives_ts_error_options")
+}
+
 /// A tuple TypeScript writes under two names beside a Python module that keys
 /// sets and dictionaries by tuples, which stay values.
 #[test]

@@ -152,6 +152,9 @@ pub struct Mir {
     /// [`smelt_hir::Crate::keyed_record_reads`].
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub keyed_record_reads: Vec<(TypeId, TypeId)>,
+    /// [`smelt_hir::Crate::listed_records`].
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub listed_records: Vec<Symbol>,
     /// [`smelt_hir::Crate::open_keyed_records`].
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub open_keyed_records: Vec<Symbol>,
@@ -298,6 +301,7 @@ impl Mir {
             accessor_names: crate::GetterNames::default(),
             setter_names: crate::GetterNames::default(),
             keyed_record_reads: Vec::new(),
+            listed_records: Vec::new(),
             open_keyed_records: Vec::new(),
             objects_convert_themselves: false,
             presence_fields: Vec::new(),

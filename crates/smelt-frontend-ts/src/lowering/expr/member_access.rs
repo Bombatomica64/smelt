@@ -773,7 +773,7 @@ impl ModuleBuilder<'_> {
         if let Some(expr) = self.math_member_expression(member, body) {
             return Ok(self.name_builtin_static_function_value(member, expr, body));
         }
-        if let Some(expr) = self.number_static_constant(member, body) {
+        if let Some(expr) = self.class_static_constant(member, body) {
             return Ok(expr);
         }
         if let Some(expr) = self.number_predicate_member_expression(member, None, body) {
@@ -1645,23 +1645,19 @@ impl ModuleBuilder<'_> {
         }))
     }
 
-    /// Lower supported TypeScript `Number.<constant>` reads.
+    /// Lower a read of a number that a global class has as a constant:
+    /// `Number.MAX_VALUE`, `DOMException.ABORT_ERR`, `Map.length`.
     ///
     /// Test tables commonly use these global numeric constants as literal
     /// values, so they can be represented directly in HIR without resolving
     /// `Number` as a user-defined namespace.
-    pub(in crate::lowering) fn number_static_constant(
+    pub(in crate::lowering) fn class_static_constant(
         &mut self,
         member: &oxc::ast::ast::StaticMemberExpression<'_>,
         body: &mut Body,
     ) -> Option<smelt_hir::ExprId> {
-        let Expression::Identifier(object) = &member.object else {
-            return None;
-        };
-        if !self.names_host(object.name.as_str(), "Number") {
-            return None;
-        }
-        let value = smelt_stdlib::number_constant(member.property.name.as_str())?;
+        let host = self.host_global(&member.object)?;
+        let value = smelt_stdlib::class_constant(host.name(), member.property.name.as_str())?;
         let ty = self.ctx.krate.types.intern(Type::Float);
         Some(body.push_expr(Expr {
             kind: ExprKind::Literal(Literal::Float(value)),

@@ -1,0 +1,4 @@
+InvalidCharacterError 5 Invalid character
+InvalidCharacterError 5 The string to be decoded is not correctly encoded.
+a
+DataCloneError 25 Symbol(s) could not be cloned. true DataCloneError: Symbol(s) could not be cloned.

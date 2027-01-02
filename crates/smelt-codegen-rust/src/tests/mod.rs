@@ -300,6 +300,7 @@ fn emitted_function_body<'a>(source: &'a str, signature: &str) -> &'a str {
 
 mod absent_type_argument_tests;
 mod accessor_field_tests;
+mod added_properties_tests;
 mod argument_list_tests;
 mod bigint_tests;
 mod blocker_site_tests;

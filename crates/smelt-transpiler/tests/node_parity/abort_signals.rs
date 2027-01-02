@@ -35,3 +35,17 @@ fn abort_edges() -> TestResult {
 fn signal_methods_replaced() -> TestResult {
     verified_program("signal_methods_replaced", &[]).map(drop)
 }
+
+/// Rule (#716): a `DOMException` the runtime makes says its name, code and message in a
+/// program that names no `DOMException` of its own.
+#[test]
+fn exception_made_by_runtime() -> TestResult {
+    verified_program("exception_made_by_runtime", &[]).map(drop)
+}
+
+/// Rule (#716): `DOMException` read as a value makes one where it is called, from a
+/// message and a name or the options in its place.
+#[test]
+fn exception_by_value() -> TestResult {
+    verified_program("exception_by_value", &[]).map(drop)
+}

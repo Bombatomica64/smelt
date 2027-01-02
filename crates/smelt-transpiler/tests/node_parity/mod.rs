@@ -106,6 +106,7 @@ mod left_over_receivers;
 mod list_arguments;
 mod list_copies;
 mod list_identity;
+mod listed_records;
 mod listed_type_parameters;
 mod literal_unions;
 mod live_record_arguments;

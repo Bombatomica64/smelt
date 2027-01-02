@@ -73,7 +73,9 @@ pub use host_object::{
     host_markers_extending, host_object_by_class, host_object_marker, host_object_markers,
     reflectively_constructible, typed_array_element, typed_array_host_objects,
 };
-pub use math::{MATH_FUNCTIONS, MathFunction, math_constant, math_function, number_constant};
+pub use math::{
+    MATH_FUNCTIONS, MathFunction, class_constant, math_constant, math_function, number_constant,
+};
 pub use node_modules::is_node_module;
 pub use py_library::{
     PY_LIBRARY_CLASSES, PyGivenFunctions, PyLibraryClass, PyLibraryClassRow, PyLibraryConstant,
