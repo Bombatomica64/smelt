@@ -92,7 +92,7 @@ pub(crate) fn spread_reads(mir: &Mir) -> Vec<SpreadRead> {
     if spreads.is_empty() {
         return Vec::new();
     }
-    let getters = &code.getters;
+    let getters = code.getters();
     let mut in_question = false;
     for spread in &mut spreads {
         let has_getter = !spread.is_own && getters.spread_may_run(&mir.types, spread.read.ty);

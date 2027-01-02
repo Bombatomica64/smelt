@@ -1203,6 +1203,21 @@ fn operand_before_running_code() -> TestResult {
     verify_node_parity("operand_before_running_code")
 }
 
+#[test]
+fn reads_before_operations_that_run_code() -> TestResult {
+    verify_node_parity("reads_before_operations_that_run_code")
+}
+
+#[test]
+fn reads_before_conversions() -> TestResult {
+    verify_node_parity("reads_before_conversions")
+}
+
+#[test]
+fn reads_before_writes_in_place() -> TestResult {
+    verify_node_parity("reads_before_writes_in_place")
+}
+
 /// A spread fills a rest parameter element by element through a function value.
 #[test]
 fn spread_into_rest() -> TestResult {

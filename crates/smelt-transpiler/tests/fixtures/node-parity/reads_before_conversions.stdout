@@ -1,0 +1,16 @@
+join 1|t,t 3|t-t
+json 5|"j" 6|["j"]
+jsonget 7|{"g":7,"k":1} 8|{"g":7,"k":1}
+template 9|t 10|t
+spread 11|7 12|1
+values 13|2 14|2
+keys 15|2
+optional 15|7 16|7
+index 17|7 18|7
+sort 19|2 21|2
+clone 23|1 23|7
+key 24|5 25|true
+number 26|NaN 27|true 28|t1
+concat 29|xt 30|3
+date 31|NaN 32|NaN 33|NaN
+search 34|true 35|ttt 36|t

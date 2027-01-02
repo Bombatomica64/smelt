@@ -84,6 +84,7 @@ mod recursive_union;
 /// A yes-or-no question about two types that are part of themselves.
 mod relation;
 mod required_records;
+mod runs;
 /// Calls whose callee settles statically at the call site.
 pub mod static_calls;
 
@@ -163,6 +164,7 @@ pub use krate::{
 pub use private_name::{declared_private_name, shared_private_name};
 pub use relation::Relation;
 pub use required_records::{collect_required_records, leads_back_to_itself};
+pub use runs::{Conversion, Runs};
 /// The stdlib element table, re-exported so MIR and codegen name the SAME
 /// type HIR does rather than each reaching for the registry crate.
 pub use smelt_stdlib::{PyLibraryFunction, TypedArrayElement};

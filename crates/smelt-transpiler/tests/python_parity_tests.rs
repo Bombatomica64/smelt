@@ -1080,6 +1080,16 @@ fn operand_before_running_code() -> TestResult {
     verify_python_parity("operand_before_running_code")
 }
 
+#[test]
+fn reads_before_operations_that_run_code() -> TestResult {
+    verify_python_parity("reads_before_operations_that_run_code")
+}
+
+#[test]
+fn reads_before_conversions() -> TestResult {
+    verify_python_parity("reads_before_conversions")
+}
+
 /// Generator expressions are lazy generator objects (eager lists before:
 /// `islice` over a filtered `count` never ended): an infinite source cut by
 /// `islice`, a printing guard interleaved with the consuming loop and
