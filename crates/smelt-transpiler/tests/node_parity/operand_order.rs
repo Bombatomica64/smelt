@@ -207,3 +207,18 @@ fn spread_reads_in_order() -> TestResult {
 fn spread_takes_its_turn() -> TestResult {
     verified_program("spread_takes_its_turn", &[]).map(drop)
 }
+
+/// Behaviour, against Node: `controller.abort()` and `signal.dispatchEvent(event)` run the
+/// listeners of the signal before they answer. An operand read before one keeps its value,
+/// and what was learnt of a list ends there.
+#[test]
+fn operand_before_listeners() -> TestResult {
+    verified_program("operand_before_listeners", &[]).map(drop)
+}
+
+/// Behaviour, against Node: a store under a computed key runs the setter of that name and
+/// can cut the list being read; one where there is only a getter throws and runs nothing.
+#[test]
+fn stores_that_run_a_setter() -> TestResult {
+    verified_program("stores_that_run_a_setter", &[]).map(drop)
+}

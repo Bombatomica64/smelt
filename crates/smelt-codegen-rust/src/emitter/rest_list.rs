@@ -11,8 +11,8 @@
 //! and runs no other code cannot tell it from a copy, and takes it as it is.
 
 use smelt_hir::Type;
-use smelt_mir::list_escape::rvalue_runs_source_code;
-use smelt_mir::{LocalId, MirFunction, Statement, Terminator};
+use smelt_mir::program_code::Scope;
+use smelt_mir::{LocalId, MirFunction, Terminator};
 
 use super::{EmitError, FunctionEmitter};
 
@@ -43,16 +43,20 @@ impl FunctionEmitter<'_> {
     /// code that could write it meanwhile.
     fn only_reads_rest_list(&self) -> bool {
         let count = self.function.params.len();
+        let code = self.context.program_code(self.mir);
+        let scope = Scope {
+            types: &self.mir.types,
+            locals: &self.function.locals,
+            language: self.function.language,
+        };
         let runs_no_code = self.function.blocks.iter().all(|block| {
-            block
-                .statements
-                .iter()
-                .filter_map(Statement::value)
-                .all(|value| !rvalue_runs_source_code(value))
-                && !matches!(
-                    block.terminator,
-                    Some(Terminator::Call { .. } | Terminator::Await { .. })
-                )
+            let terminator = block.terminator.as_ref();
+            !matches!(terminator, Some(Terminator::Call { .. }))
+                && !code.site_may_run(scope, None, terminator)
+                && block
+                    .statements
+                    .iter()
+                    .all(|statement| !code.site_may_run(scope, Some(statement), None))
         });
         runs_no_code
             && self.function.rest.is_some_and(|rest| {

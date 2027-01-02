@@ -14,17 +14,18 @@
 //! `proofs/src/Spread.antt` proves that where no store counts, reading late reads the
 //! same.
 
+use std::cell::LazyCell;
 use std::collections::{BTreeSet, HashMap, HashSet};
 
 use smelt_hir::type_normalize::peel_optional;
 use smelt_hir::{RecordMerge, Symbol, Type, TypeId, TypeInterner};
 
 use super::record_stores::{Objects, RecordStores, objects};
-use super::{Analysis, Frame, Runs, Site, for_each_site, site_value};
+use super::{Analysis, Frame, Site, for_each_site, site_value};
 use crate::flow_graph::FlowGraph;
-use crate::getters::Getters;
 use crate::json_extras::extras_records;
-use crate::{BasicBlock, BodyOwner, LocalId, Mir, MirBody, Read, Rvalue, Statement, Terminator};
+use crate::program_code::ProgramCode;
+use crate::{BodyOwner, LocalId, Mir, MirBody, Read, Rvalue, Statement, Terminator};
 
 /// How the literal around a spread takes the properties of its object.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -83,17 +84,18 @@ struct Spread {
     reason = "`unreachable_pub` asks for the visibility this lint calls redundant"
 )]
 pub(crate) fn spread_reads(mir: &Mir) -> Vec<SpreadRead> {
+    let code = LazyCell::new(|| ProgramCode::of(mir));
     let mut spreads: Vec<Spread> = mir
         .bodies()
-        .flat_map(|body| spreads_of(mir, body))
+        .flat_map(|body| spreads_of(mir, &code, body))
         .collect();
     if spreads.is_empty() {
         return Vec::new();
     }
-    let getters = Getters::of_mir(mir);
+    let getters = &code.getters;
     let mut in_question = false;
     for spread in &mut spreads {
-        let has_getter = !spread.is_own && getters.spread_may_run(mir, spread.read.ty);
+        let has_getter = !spread.is_own && getters.spread_may_run(&mir.types, spread.read.ty);
         if has_getter && spread.read.taking == Taking::Fields {
             spread.read.taking = Taking::Object;
         }
@@ -200,7 +202,11 @@ impl Stores<'_> {
 }
 
 /// The spreads in the literals of `body`.
-fn spreads_of(mir: &Mir, body: MirBody<'_>) -> Vec<Spread> {
+fn spreads_of(
+    mir: &Mir,
+    code: &LazyCell<ProgramCode, impl FnOnce() -> ProgramCode>,
+    body: MirBody<'_>,
+) -> Vec<Spread> {
     let mut found = Vec::new();
     let mut of_body = None;
     for_each_site(body.blocks, |built, statement, terminator| {
@@ -211,7 +217,7 @@ fn spreads_of(mir: &Mir, body: MirBody<'_>) -> Vec<Spread> {
             let Some(ty) = body.local_decl(source).map(|decl| decl.ty) else {
                 continue;
             };
-            let uses = of_body.get_or_insert_with(|| Uses::of(body.blocks));
+            let uses = of_body.get_or_insert_with(|| Uses::of(code, &mir.types, body));
             let Some(bound) = uses.bound.get(&source).copied() else {
                 continue;
             };
@@ -328,14 +334,22 @@ struct Uses {
 }
 
 impl Uses {
-    /// Those of the body with `blocks`.
-    fn of(blocks: &[BasicBlock]) -> Self {
+    /// Those of `body`.
+    fn of(code: &ProgramCode, types: &TypeInterner, body: MirBody<'_>) -> Self {
+        let blocks = body.blocks;
+        let scope = body.scope(types);
         let mut uses = Self {
             predecessors: FlowGraph::with_yields(blocks, 0).predecessors(),
             ..Self::default()
         };
         for_each_site(blocks, |site, statement, terminator| {
-            if may_store_or_run(statement, terminator) {
+            let stores = matches!(
+                statement,
+                Some(Statement::AssignPlace { .. } | Statement::DictEntryUpdate { .. })
+            ) || matches!(terminator, Some(Terminator::Call { .. }))
+                || site_value(statement, terminator)
+                    .is_some_and(|value| value.mutated_receiver().is_some());
+            if stores || code.site_may_run(scope, statement, terminator) {
                 uses.acting.push(site);
             }
             if let Some(local) = statement.and_then(Statement::defs) {
@@ -408,20 +422,6 @@ pub(crate) fn record_name(types: &TypeInterner, ty: TypeId) -> Option<Symbol> {
         Some(Type::Class { name, .. }) => Some(*name),
         _ => None,
     }
-}
-
-/// Whether a statement or a terminator may store into an object or run program code.
-/// Most only read or compute.
-fn may_store_or_run(statement: Option<&Statement>, terminator: Option<&Terminator>) -> bool {
-    matches!(
-        statement,
-        Some(Statement::AssignPlace { .. } | Statement::DictEntryUpdate { .. })
-    ) || matches!(
-        terminator,
-        Some(Terminator::Call { .. } | Terminator::Await { .. })
-    ) || site_value(statement, terminator).is_some_and(|value| {
-        value.mutated_receiver().is_some() || !matches!(Runs::by(value), Runs::Nothing)
-    })
 }
 
 /// The sites that may run after one and before another.

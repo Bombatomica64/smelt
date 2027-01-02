@@ -1,0 +1,8 @@
+set9  9 4
+q! 6
+11 11 set9 set11 
+12 4
+negative
+5
+stored stored 21 5
+TypeError: Cannot set property area of #<Sealed> which has only a getter stored 7 6

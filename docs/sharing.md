@@ -106,7 +106,7 @@ where a part ends is a promise of the translation:
 - a store counts unless the type of what it is made through rules a list out: `any`, `unknown`, a union, a tuple and
   an interface that an array fits may all name one (`Analysis::may_be_list`, a match over every type);
 - each operation says which program code it may run: a generator's step, the callback of `replace`, a getter that a
-  spread or `Object.values` reads, a listener (`Runs::by` in `list_borrow/operation_code.rs`, a match over every
+  spread or `Object.values` reads, a listener (`Runs::by` in `program_code/operations.rs`, a match over every
   operation, so one added later does not compile until it answers);
 - two variables may hold one list unless what made each says that they do not. Their types are not asked: a push into
   `row`, an element of `rows`, counts as a write of `rows` too, so `row` is a copy there (of the handle, not of the list).
