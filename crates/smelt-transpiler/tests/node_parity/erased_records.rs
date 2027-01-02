@@ -80,3 +80,17 @@ fn an_object_given_to_an_erased_function_is_the_callers() -> TestResult {
 fn containers_are_written_through_an_unknown_view() -> TestResult {
     verified_program("containers_written_through_an_unknown_view", &[]).map(drop)
 }
+
+/// An object that an erased function only reads is the caller's: a change that the
+/// program makes meanwhile is seen.
+#[test]
+fn a_class_only_read_at_an_erased_parameter_is_the_callers() -> TestResult {
+    verified_program("class_only_read_at_an_erased_parameter", &[]).map(drop)
+}
+
+/// A missing element that an erased function stores in an object is missing for the
+/// caller, whether it assigns the property or a method does.
+#[test]
+fn a_missing_element_is_stored_at_an_erased_parameter() -> TestResult {
+    verified_program("missing_element_stored_at_an_erased_parameter", &[]).map(drop)
+}

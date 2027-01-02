@@ -1,11 +1,26 @@
 {
-  "_comment": "Hono's generated test target builds with zero rustc errors (`test_compile_errors`, exact pin via scripts/check_library_gate.py compile-pin), so its tests run and are ratcheted like es-toolkit's (runtime-ratchet): `runtime_passed` is the floor, `runtime_known_failures` the only tests allowed to fail and `runtime_total` the exact number of tests run. The six E0308 in src/router_test_2.rs that used to keep the target from building went away when nested union arms started flattening (#354). The 21 `cors` failures that surfaced then were fixed in the same PR (a call through a union of callables of different arity passes every argument; `typeof f === 'function'` on an erased value is variadic). The pinned failures are the three `mount` tests that pass a value their declared types cannot hold (`undefined as unknown as Response`, and strings for `ExecutionContext` methods under `@ts-ignore`); see docs/corpus-known-failures.md. pretty-json's indent (a `||` over a nullable primitive union tested presence, not truthiness) and RegExpRouter param capture (a union of record arms recovered every object into its first arm) are fixed.",
+  "_comment": "Hono's generated test target builds with zero rustc errors (`test_compile_errors`, exact pin via scripts/check_library_gate.py compile-pin), so its tests run and are ratcheted like es-toolkit's (runtime-ratchet): `runtime_passed` is the floor, `runtime_known_failures` the only tests allowed to fail and `runtime_total` the exact number of tests run. The six E0308 in src/router_test_2.rs that used to keep the target from building went away when nested union arms started flattening (#354). The 21 `cors` failures that surfaced then were fixed in the same PR (a call through a union of callables of different arity passes every argument; `typeof f === 'function'` on an erased value is variadic). The pinned failures are ten `secure-headers` and five `prepared-router` tests and the three `mount` tests that pass a value their declared types cannot hold (`undefined as unknown as Response`, and strings for `ExecutionContext` methods under `@ts-ignore`); see docs/corpus-known-failures.md. pretty-json's indent (a `||` over a nullable primitive union tested presence, not truthiness) and RegExpRouter param capture (a union of record arms recovered every object into its first arm) are fixed.",
   "test_compile_errors": 0,
-  "runtime_passed": 451,
+  "runtime_passed": 527,
   "runtime_known_failures": [
-    "__smelt_module_index_test_2::test_mount_basic_should_return_responses_from_anotherapp",
-    "__smelt_module_index_test_2::test_mount_used_as_app_use_middleware_should_fall_through_to_the_hono_app_if_anotherapp_returns_nothing",
-    "__smelt_module_index_test_2::test_mount_with_fetch_should_handle_env_and_executecontext"
+    "__smelt_module_index_test_3::test_mount_basic_should_return_responses_from_anotherapp",
+    "__smelt_module_index_test_3::test_mount_used_as_app_use_middleware_should_fall_through_to_the_hono_app_if_anotherapp_returns_nothing",
+    "__smelt_module_index_test_3::test_mount_with_fetch_should_handle_env_and_executecontext",
+    "__smelt_module_index_test_7::test_secure_headers_middleware_csp_setting_cspsettingname_case_0_csp_nonce_by_app_own_function",
+    "__smelt_module_index_test_7::test_secure_headers_middleware_csp_setting_cspsettingname_case_0_csp_nonce_for_script_src",
+    "__smelt_module_index_test_7::test_secure_headers_middleware_csp_setting_cspsettingname_case_0_csp_nonce_for_script_src_and_style_src",
+    "__smelt_module_index_test_7::test_secure_headers_middleware_csp_setting_cspsettingname_case_1_csp_nonce_by_app_own_function",
+    "__smelt_module_index_test_7::test_secure_headers_middleware_csp_setting_cspsettingname_case_1_csp_nonce_for_script_src",
+    "__smelt_module_index_test_7::test_secure_headers_middleware_csp_setting_cspsettingname_case_1_csp_nonce_for_script_src_and_style_src",
+    "__smelt_module_index_test_7::test_secure_headers_middleware_csp_with_combined_modes_keeps_the_enforced_policy_when_report_only_uses_a_nonce",
+    "__smelt_module_index_test_7::test_secure_headers_middleware_csp_with_combined_modes_keeps_the_report_only_policy_when_the_enforced_policy_uses_a_nonce",
+    "__smelt_module_index_test_7::test_secure_headers_middleware_csp_with_combined_modes_supports_nonces_in_both_policies",
+    "__smelt_module_index_test_7::test_secure_headers_middleware_remove_x_powered_by",
+    "__smelt_module_prepared_router_test::test_buildinitparams_and_serializeinitparams_should_build_empty_init_params",
+    "__smelt_module_prepared_router_test::test_buildinitparams_and_serializeinitparams_should_build_init_params_with_complex_path",
+    "__smelt_module_prepared_router_test::test_buildinitparams_and_serializeinitparams_should_build_init_params_with_one_static_path",
+    "__smelt_module_prepared_router_test::test_buildinitparams_and_serializeinitparams_should_build_init_params_with_paths_with_params",
+    "__smelt_module_prepared_router_test::test_buildinitparams_and_serializeinitparams_should_build_init_params_with_wildcard"
   ],
-  "runtime_total": 454
+  "runtime_total": 545
 }

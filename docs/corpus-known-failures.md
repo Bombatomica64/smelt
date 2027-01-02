@@ -26,6 +26,8 @@ The pins and README table carry the counts; this file carries the reasons.
 | `zipWith` zips multiple arrays with the given combine function | outside the subset | `arr[i]` past the end passed to a combine callback whose parameter is `string`; expects the text `'undefined'`. Same family. |
 | `isBrowser` should return true in browser environment | outside the subset | the spec runs under `@vitest-environment happy-dom` (a DOM `window`/`document`); the target is not a browser. |
 | `isPlainObject` should return true for cross-realm plain objects | outside the subset | `runInNewContext('({})')` from `node:vm` evaluates source text in a new realm. |
+| `set/filter` (×2), `set/keyBy`, `set/map` (×2), `map/filter`, `map/keyBy`: seven tests whose result holds objects | Smelt gap | `toEqual` on a `Set` or a `Map` compares the objects inside by identity; deep equality (`SmeltDeepEq`) has no rule for either collection. |
+| `set/forEach` should work with various value types | Smelt gap | `new Set(['hello', 42, true, obj, arr])` takes its element type from the first element alone, so the other values are converted to text. |
 
 Fixed since: `memoize` should work with an immutable cache implementation. A class
 instance at a method-bearing interface slot converts to the interface's record with
@@ -45,6 +47,10 @@ both nullish values), `delay`/`timeout` clearing their timer through a
 | `mount` Basic: should return responses from AnotherApp | outside the subset | the `/undefined` route returns `undefined as unknown as Response`; the declared return type `Response \| Promise<Response>` cannot hold `undefined`. |
 | `mount` used as `app.use()` middleware: should fall through | outside the subset | same `undefined as unknown as Response`. |
 | `mount` with fetch: should handle Env and ExecutionContext | outside the subset | passes strings for `waitUntil`/`passThroughOnException` under `@ts-ignore` where the `ExecutionContext` type declares functions. |
+| `secure-headers` CSP nonce (×6) and combined modes (×3) | outside the subset | `headersToSet.push([.., value as string])` in `secure-headers.ts`, where `value` is a `string[]`: the asserted type `string` cannot hold it. |
+| `secure-headers` Remove X-Powered-By | Smelt gap | the text of the response is not the one the handler gave; the cause is not known yet. |
+| `prepared-router` empty init params, one static path | outside the subset | `(0, eval)(serializeInitParams(params))` evaluates source text. |
+| `prepared-router` paths with params, wildcard, complex path | Smelt gap | `toEqual` on records that hold tuples with a `RegExp`; the cause is not known yet. |
 
 Fixed in this round: pretty-json (×3, `||` over a nullable primitive union or an
 erased value tested presence instead of truthiness), RegExpRouter (×4, a union of

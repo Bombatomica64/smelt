@@ -31,3 +31,13 @@ fn host_values_are_drawn_in_containers() -> TestResult {
 fn promises_survive_an_untyped_view_of_their_object() -> TestResult {
     verified_program("objects_holding_promises_seen_untyped", &[]).map(drop)
 }
+
+/// A promise is awaited, and a generator stepped, after their object was seen in an
+/// `unknown[]`: the field is the object it was, not `null`.
+///
+/// Behaviour, against Node: the object itself, in a list, in a `Map`, in a field, and
+/// given to a generic function.
+#[test]
+fn promises_are_used_after_an_untyped_list() -> TestResult {
+    verified_program("promises_used_after_an_untyped_list", &[]).map(drop)
+}

@@ -1,0 +1,20 @@
+{ age: 40, active: false }
+undefined
+true
+40
+2
+[ 'z' ]
+bob
+true
+{ age: 36, active: true } { age: 40, active: false }
+{ text: 'hi' }
+Map(4) {
+  'ann' => { age: 37, active: true },
+  'bob' => { age: 41, active: false },
+  'ann!' => { age: 36, active: true },
+  'bob!' => { age: 40, active: false }
+}
+2
+2
+bob
+q

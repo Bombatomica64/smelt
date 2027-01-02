@@ -5,7 +5,7 @@ description = "es-toolkit Smelt probe"
 
 [sources]
 roots = ["src"]
-test-globs = ["array/**/*.spec.ts", "function/**/*.spec.ts", "math/**/*.spec.ts", "object/**/*.spec.ts", "predicate/**/*.spec.ts", "promise/**/*.spec.ts", "string/**/*.spec.ts", "util/**/*.spec.ts", "error/**/*.spec.ts"]
+test-globs = ["array/**/*.spec.ts", "function/**/*.spec.ts", "math/**/*.spec.ts", "object/**/*.spec.ts", "predicate/**/*.spec.ts", "promise/**/*.spec.ts", "string/**/*.spec.ts", "util/**/*.spec.ts", "error/**/*.spec.ts", "map/**/*.spec.ts", "set/**/*.spec.ts", "server/**/*.spec.ts"]
 entries = ["src/index.ts"]
 # Spec files excluded from the whole-crate build because they depend on host
 # globals Smelt's non-DOM profile deliberately does not model, or hit a known
@@ -18,6 +18,10 @@ exclude = [
   "src/compat/object/clone.spec.ts",    # document.createElement, document.body
   "src/compat/object/cloneWith.spec.ts", # document.createElement, document.body
   "src/compat/predicate/isElement.spec.ts", # document (isElement DOM checks)
+  # `exec` starts a child process through `node:child_process`, a host module Smelt
+  # does not model yet ("unresolved package `node:child_process`: not a source file
+  # and not a modeled host module", src/server/exec.ts:61).
+  "src/server/exec.spec.ts",
 ]
 # `Blob` / `File` are modeled as marker records with real `type`/`size`/
 # `content` (and `name`/`lastModified` for File), so the former Blob/File

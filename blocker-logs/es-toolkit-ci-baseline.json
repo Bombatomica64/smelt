@@ -3,14 +3,22 @@
   "probe_blockers": 0,
   "check_errors": 0,
   "test_build_errors": 0,
-  "runtime_passed": 1054,
+  "runtime_passed": 1369,
   "runtime_known_failures": [
     "__smelt_module_at_spec::test_at_should_return_undefined_for_non_integer_indices",
+    "__smelt_module_filter_spec::test_filter_should_filter_based_on_value_properties",
+    "__smelt_module_filter_spec::test_filter_should_work_with_complex_predicates_1821",
+    "__smelt_module_filter_spec_1::test_filter_should_work_with_complex_predicates_1073",
+    "__smelt_module_forEach_spec::test_foreach_should_work_with_various_value_types_1843",
     "__smelt_module_isBrowser_spec::test_isbrowser_should_return_true_in_browser_environment",
     "__smelt_module_isPlainObject_spec::test_isplainobject_should_return_true_for_cross_realm_plain_objects",
+    "__smelt_module_keyBy_spec::test_keyby_should_map_elements_by_the_result_of_the_key_function",
+    "__smelt_module_keyBy_spec_2::test_keyby_should_handle_a_map_with_one_entry",
+    "__smelt_module_map_spec::test_map_should_transform_numbers_to_objects",
+    "__smelt_module_map_spec::test_map_should_work_with_complex_object_transformations",
     "__smelt_module_zipObject_spec::test_zipobject_creates_an_object_from_two_arrays_of_keys_and_values",
     "__smelt_module_zipWith_spec::test_zipwith_zips_multiple_arrays_with_the_given_combine_function"
   ],
-  "runtime_total": 1059,
+  "runtime_total": 1382,
   "warning_count": 950
 }
