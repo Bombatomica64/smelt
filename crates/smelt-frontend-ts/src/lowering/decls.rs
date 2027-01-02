@@ -29,6 +29,7 @@ pub(in crate::lowering) mod overload_bodies;
     reason = "the context holds the binding cells; `pub` here would be an unreachable_pub"
 )]
 pub(crate) mod shared_bindings;
+mod read_params;
 pub(in crate::lowering) mod super_call;
 pub(in crate::lowering) mod types_iface;
 mod virtual_methods;

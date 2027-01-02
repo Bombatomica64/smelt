@@ -80,7 +80,8 @@ impl ModuleBuilder<'_> {
             // bound.
             if let Some(&argument) = arguments.get(index)
                 && !self.mentions_type_params(*declared, &overload.type_params)
-                && self.checker_type_is_open_bound(*resolved)
+                && (overload.by_argument.contains(&index)
+                    || self.checker_type_is_open_bound(*resolved))
                 && !self.checker_type_is_absence(argument)
             {
                 *resolved = argument;

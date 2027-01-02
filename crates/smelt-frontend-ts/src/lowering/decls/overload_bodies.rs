@@ -186,7 +186,11 @@ impl ModuleBuilder<'_> {
         name_text: &str,
         (item, implementation): (ItemId, &Function),
     ) {
-        if implementation.type_params.is_empty() || Self::function_reads_arguments(function) {
+        if Self::function_reads_arguments(function) {
+            return;
+        }
+        let by_argument = self.params_read_untyped(function, implementation);
+        if implementation.type_params.is_empty() && by_argument.is_empty() {
             return;
         }
         self.declare_instances_of(function, (item, implementation));
@@ -206,7 +210,7 @@ impl ModuleBuilder<'_> {
             (false, _) => CloserResults::None,
         };
         let mut read_by_key = Vec::new();
-        if types_its_calls && closer_results == CloserResults::None {
+        if types_its_calls && closer_results == CloserResults::None && by_argument.is_empty() {
             read_by_key = self.type_params_read_by_key(function);
             if read_by_key.is_empty() {
                 return;
@@ -221,6 +225,7 @@ impl ModuleBuilder<'_> {
         own.keeps_arity = !Self::takes_instances(function);
         own.closer_results = closer_results;
         own.read_by_key = read_by_key;
+        own.by_argument = by_argument;
         self.ctx.generic_signatures.insert(item, own.clone());
         let requested = self.requests_of_calls(item, name_text, &[own]);
         self.waiting_instances.extend(requested);

@@ -169,6 +169,9 @@ pub struct OverloadSignature {
     /// that is all a body at a call has over the declaration: one is made only where
     /// each is a record that declares its properties.
     pub read_by_key: Vec<smelt_hir::Symbol>,
+    /// The parameters without a type that take the type of the argument
+    /// (`lowering/decls/read_params.rs`).
+    pub by_argument: Vec<usize>,
     /// The parameters whose default such a body leaves out, as every call it is
     /// for gives them.
     pub given: Vec<usize>,

@@ -318,9 +318,10 @@ fn pattern_is_reached(pattern: P<Node>) -> bool {
 /// function with one, which the frontend may instantiate per call where its
 /// Rust definition cannot carry a type parameter (one no argument binds). A
 /// generic arrow or function expression is named by the `const` it
-/// initializes, as the frontend declares it.
+/// initializes, as the frontend declares it. A function with a parameter without a type
+/// (`any`, or a type that holds `unknown`) counts as a generic one.
 fn instantiable_name(declaration: P<Node>) -> Option<P<Node>> {
-    let generic = !declaration.type_parameters().is_empty();
+    let generic = !declaration.type_parameters().is_empty() || takes_untyped(declaration);
     let kind = declaration.kind();
     if kind == Kind::FunctionDeclaration {
         return (generic || declaration.body().is_none())
@@ -334,6 +335,19 @@ fn instantiable_name(declaration: P<Node>) -> Option<P<Node>> {
     (binding.kind() == Kind::VariableDeclaration)
         .then(|| binding.as_variable_declaration().name())
         .filter(|name| name.kind() == Kind::Identifier)
+}
+
+/// Whether the function `declaration` writes `any` or `unknown` in the type of a parameter.
+fn takes_untyped(declaration: P<Node>) -> bool {
+    let written = declaration.parameters().iter();
+    let mut open: Vec<P<Node>> = written.filter_map(|param| param.type_node()).collect();
+    while let Some(node) = open.pop() {
+        if matches!(node.kind(), Kind::AnyKeyword | Kind::UnknownKeyword) {
+            return true;
+        }
+        push_children_in_order(node, &mut open);
+    }
+    false
 }
 
 /// The calls in `file` of a function one of `inputs` (program path to input

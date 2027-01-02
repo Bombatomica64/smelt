@@ -190,6 +190,7 @@ impl ModuleBuilder<'_> {
                 keeps_arity: false,
                 closer_results: CloserResults::None,
                 read_by_key: Vec::new(),
+                by_argument: Vec::new(),
                 given: Vec::new(),
             })
         })();
