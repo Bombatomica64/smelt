@@ -256,7 +256,8 @@ impl<'mir> Region<'mir> {
         dests.filter(|dest| seen.insert(*dest)).collect()
     }
 
-    /// Whether a step that leaves the loop is another than the head.
+    /// Whether a step that leaves the loop is another than the head. What a call does when it
+    /// throws is no such step: whether it can is asked of the function.
     pub(super) fn leaves_early(&self) -> bool {
         self.natural.blocks.iter().any(|block| {
             let end = self
@@ -266,9 +267,12 @@ impl<'mir> Region<'mir> {
                 .and_then(|own| own.terminator.as_ref());
             *block != self.natural.head
                 && end.is_none_or(|end| {
-                    end.successors()
-                        .iter()
-                        .any(|next| !self.natural.blocks.contains(&next.index()))
+                    let next = match end {
+                        Terminator::Call { target, .. } => vec![*target],
+                        other => other.successors(),
+                    };
+                    next.iter()
+                        .any(|block| !self.natural.blocks.contains(&block.index()))
                 })
         })
     }

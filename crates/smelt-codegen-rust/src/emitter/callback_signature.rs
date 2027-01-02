@@ -514,6 +514,12 @@ impl FunctionEmitter<'_> {
     /// Convert a concrete function parameter declaration to Rust.
     pub(super) fn parameter_decl_type(&self, local: LocalId) -> Result<RustType, EmitError> {
         let ty = self.local_decl(local)?.ty;
+        if let Some(item) = self
+            .list_item(local)
+            .filter(|_| self.piece_has_slice(local))
+        {
+            return Ok(RustType::raw(format!("&[{}]", self.rendered_type(item)?)));
+        }
         match self.parameter_passing(local)? {
             ParameterPassing::MutableReference => {
                 Ok(RustType::raw(format!("&mut {}", self.rendered_type(ty)?)))

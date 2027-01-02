@@ -19,7 +19,11 @@ pub(crate) fn decide(mir: &Mir, context: &EmitContext) -> SplitLoops {
     if mir.parallel_marks.is_empty() {
         return SplitLoops::default();
     }
-    let mut found = SplitLoops::of(mir, &|record| is_direct(mir, context, record));
+    let mut found = SplitLoops::of(
+        mir,
+        &|record| is_direct(mir, context, record),
+        context.read_only_arguments(mir),
+    );
     found.refused.append(&mut found.unbuilt);
     found
         .refused

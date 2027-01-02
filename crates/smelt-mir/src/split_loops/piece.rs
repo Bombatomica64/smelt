@@ -5,8 +5,10 @@ use std::collections::{BTreeMap, BTreeSet};
 use smelt_hir::{BinOp, IntWidth, Type, UnaryOp};
 
 use super::folds::{Fold, is_seen_elsewhere};
-use super::shape::{Act, Counting, Region};
-use crate::{BlockId, BodyOwner, Constant, LocalId, Mir, Operand, Rvalue, Terminator};
+use super::shape::{Act, Counting, Region, Step};
+use crate::{
+    BlockId, BodyOwner, Callee, Constant, FuncId, LocalId, Mir, Operand, Place, Rvalue, Terminator,
+};
 
 /// The parts of a loop that counts up by one and is a function's own.
 #[derive(Debug, Clone, PartialEq)]
@@ -27,8 +29,10 @@ pub struct Piece {
     pub own: BTreeSet<LocalId>,
     /// The float sums with one term, under a condition, and whether the term is taken away.
     pub later: BTreeMap<LocalId, bool>,
+    /// The functions that the turns give lists to, which get them as slices.
+    pub on_slices: BTreeSet<FuncId>,
     /// How long a turn takes at most, in nanoseconds: each operation at the dearest that
-    /// was measured of its kind.
+    /// was measured of its kind, with the functions it calls. `u32::MAX` if one has a loop.
     pub nanoseconds: u32,
 }
 
@@ -100,13 +104,12 @@ pub(super) fn of(
         .filter(|local| *local != counter && !results.contains(local))
         .collect();
     let mut reads = BTreeSet::new();
-    let mut nanoseconds = 0_u32;
     for step in &region.steps {
         match step.act {
-            Act::Value(value) | Act::Store(_, value) => {
-                nanoseconds = nanoseconds.saturating_add(cost(value));
-            }
-            Act::End(_) => {}
+            Act::Value(_) | Act::Store(..) | Act::End(_) => {}
+            // What can throw has no piece yet, neither in the turn nor in what it calls.
+            Act::Call(Callee::Static(id, _), ..) if mir.function(*id)?.can_throw => return None,
+            Act::Call(Callee::Static(..), ..) => {}
             Act::Entry(_) | Act::Call(..) | Act::Wait => return None,
         }
         step.read_locals(|local| {
@@ -119,13 +122,25 @@ pub(super) fn of(
     let is_list = |local: LocalId| matches!(ty(local), Some(Type::List(item)) if mir.types.get(*item).is_some_and(is_number));
     let mut touched = reads.iter().chain(&own).chain(&results);
     let is_captured = touched.any(|local| is_seen_elsewhere(mir, region, *local));
+    // The head is not in a piece.
+    let in_turn = || {
+        region
+            .steps
+            .iter()
+            .filter(|step| step.block != head.id.index())
+    };
+    let is_read = |list: LocalId| {
+        let mut is_read = false;
+        in_turn().for_each(|step| step.read_locals(|local| is_read |= local == list));
+        is_read
+    };
     let fits = folds.iter().all(|fold| match fold {
-        Fold::Store(local) => is_list(*local),
+        Fold::Store(local) => is_list(*local) && !is_read(*local),
         _ => true,
-    }) && reads
-        .iter()
-        .all(|local| is_list(*local) || ty(*local).is_some_and(is_number))
-        && own.iter().all(|local| ty(*local).is_some_and(is_number));
+    }) && reads.iter().all(|local| {
+        ty(*local).is_some_and(is_number)
+            || (is_list(*local) && reads_as_slice(in_turn().copied(), *local))
+    }) && own.iter().all(|local| ty(*local).is_some_and(is_number));
     let later = results.iter().filter_map(|sum| {
         let step = region
             .only_write(*sum)
@@ -144,12 +159,13 @@ pub(super) fn of(
         reads,
         own,
         later: later.collect(),
-        nanoseconds,
+        on_slices: BTreeSet::new(),
+        nanoseconds: 0,
     })
 }
 
 /// How long working out `value` takes at most.
-const fn cost(value: &Rvalue) -> u32 {
+pub(super) const fn cost(value: &Rvalue) -> u32 {
     match value {
         Rvalue::Binary { op: BinOp::Rem, .. } => 120,
         Rvalue::Use(_)
@@ -162,4 +178,28 @@ const fn cost(value: &Rvalue) -> u32 {
         | Rvalue::Len { .. } => 5,
         _ => 120,
     }
+}
+
+/// Whether `steps` use `list` only where a slice can stand: to read an element or the length,
+/// or as the argument of a function.
+pub(super) fn reads_as_slice<'mir>(
+    steps: impl IntoIterator<Item = Step<'mir>>,
+    list: LocalId,
+) -> bool {
+    steps.into_iter().all(|step| {
+        let takes_list = matches!(
+            step.act,
+            Act::Call(Callee::Static(..), ..) | Act::Value(Rvalue::Len { .. })
+        );
+        let mut fits =
+            step.dest != Some(list) && !matches!(step.act, Act::Value(Rvalue::Closure { .. }));
+        step.reads(|operand| {
+            fits &= match operand.place() {
+                Some(Place::Local(local)) => takes_list || *local != list,
+                Some(Place::Field { base, .. }) => *base != list,
+                _ => true,
+            };
+        });
+        fits
+    })
 }

@@ -29,7 +29,7 @@ pub use folds::{Better, Fold};
 pub use piece::Piece;
 pub use shape::Counting;
 
-use crate::{BodyOwner, LocalId, Mir, MirBody};
+use crate::{BodyOwner, LocalId, Mir, MirBody, ReadOnlyArguments};
 use shape::{Region, naturals, steps};
 use turn::Reading;
 
@@ -283,9 +283,14 @@ struct Candidate<'mir> {
 
 impl SplitLoops {
     /// Decide for the marks of `mir`. `is_direct` says whether the records of a type are
-    /// stored where they are used, without a handle.
+    /// stored where they are used, without a handle, and `read_only` which arguments a function
+    /// only reads.
     #[must_use]
-    pub fn of(mir: &Mir, is_direct: &dyn Fn(Symbol) -> bool) -> Self {
+    pub fn of(
+        mir: &Mir,
+        is_direct: &dyn Fn(Symbol) -> bool,
+        read_only: &ReadOnlyArguments,
+    ) -> Self {
         let mut answer = Self::default();
         for mark in &mir.parallel_marks {
             if mark.loops.is_empty() {
@@ -295,7 +300,7 @@ impl SplitLoops {
                 });
             }
             for marked in &mark.loops {
-                match decide(mir, is_direct, marked) {
+                match decide(mir, is_direct, read_only, marked) {
                     Ok(found) => {
                         if found.iter().any(|one| one.piece.is_none()) {
                             answer.unbuilt.push(Refused {
@@ -330,6 +335,7 @@ impl SplitLoops {
 fn decide(
     mir: &Mir,
     is_direct: &dyn Fn(Symbol) -> bool,
+    read_only: &ReadOnlyArguments,
     marked: &MarkedLoop,
 ) -> Result<Vec<SplitLoop>, Stop> {
     if marked.is_sort {
@@ -350,7 +356,7 @@ fn decide(
     found
         .into_iter()
         .map(|candidate| {
-            let reading = Reading::new(mir, is_direct);
+            let reading = Reading::new(mir, is_direct, read_only);
             match candidate.found {
                 Ok(natural) => reading.blocks(&Region::of(candidate.body, natural)),
                 Err(result) => reading.method(candidate.body, result),

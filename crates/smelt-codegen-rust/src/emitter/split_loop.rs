@@ -38,11 +38,12 @@ use smelt_hir::BinOp;
 use smelt_mir::BodyOwner;
 use smelt_mir::split_loops::{Fold, Piece, SplitLoop};
 
-/// What the emitter knows while it writes a piece.
-#[derive(Debug)]
+/// What the emitter knows while it writes a piece, or the second body of a function that the
+/// turns give lists to, which gets them as slices.
+#[derive(Debug, Default)]
 pub(super) struct Written {
-    /// The number of the turn, which the piece counts itself.
-    counter: LocalId,
+    /// The number of the turn, which the piece counts itself. A function has none.
+    counter: Option<LocalId>,
     /// The lists that are slices here.
     slices: HashSet<LocalId>,
     /// The sums, and how each is added up.
@@ -72,6 +73,63 @@ impl FunctionEmitter<'_> {
             .is_some_and(|own| own.slices.contains(&local))
     }
 
+    /// Whether a piece is being written, or a function that takes slices.
+    pub(super) fn is_in_piece(&self) -> bool {
+        self.piece.borrow().is_some()
+    }
+
+    /// The second body of `function`, if the turns of some loop give it lists: a list is its
+    /// thread's own, and a slice is not.
+    pub(crate) fn emit_on_slices(
+        mir: &Mir,
+        context: &EmitContext,
+        function: &MirFunction,
+        visibility: FreeFunctionVisibility,
+        out: &mut String,
+    ) -> Result<(), EmitError> {
+        let mut pieces = context
+            .splits
+            .split
+            .iter()
+            .filter_map(|split| split.piece.as_ref());
+        if !pieces.any(|piece| piece.on_slices.contains(&function.id)) {
+            return Ok(());
+        }
+        let mut emitter = FunctionEmitter::new(mir, context, function)?;
+        let lists = function.params.iter().copied();
+        let slices = lists
+            .filter(|param| emitter.list_item(*param).is_some())
+            .collect();
+        emitter.piece.replace(Some(Written {
+            slices,
+            ..Written::default()
+        }));
+        out.push('\n');
+        emitter.emit(out, visibility)
+    }
+
+    /// The name of the second body of the function `name`.
+    pub(super) fn name_on_slices(name: &str) -> String {
+        format!("smelt_slice_{name}")
+    }
+
+    /// Writes the lists among `args` as slices in `rendered`, the arguments of a call in a
+    /// piece. The answer is whether there are any: then the call is one of the second body.
+    pub(super) fn give_slices(
+        &self,
+        args: &[Operand],
+        rendered: &mut [RustExpr],
+    ) -> Result<bool, EmitError> {
+        let mut has_slice = false;
+        for (arg, text) in args.iter().zip(rendered) {
+            if let Some(list) = arg.local().filter(|local| self.piece_has_slice(*local)) {
+                *text = RustExpr::path(self.local_name(list)?.into_owned());
+                has_slice = true;
+            }
+        }
+        Ok(has_slice)
+    }
+
     /// The loops of this body that run in pieces.
     pub(super) fn split_pieces(&self) -> impl Iterator<Item = (&SplitLoop, &Piece)> {
         let is_function = matches!(self.list_body, Some(smelt_mir::BodyKey::Function(_)));
@@ -90,7 +148,7 @@ impl FunctionEmitter<'_> {
         let found = self
             .split_pieces()
             .find(|(_, piece)| piece.head == block.id);
-        let Some((split, piece)) = found.filter(|_| self.piece.borrow().is_none()) else {
+        let Some((split, piece)) = found.filter(|_| !self.is_in_piece()) else {
             return Ok(());
         };
         self.context.note_emitted_need(Need::SplitLoops);
@@ -108,7 +166,8 @@ impl FunctionEmitter<'_> {
         for statement in &block.statements {
             self.emit_statement(statement, out)?;
         }
-        let few = 200_000_u32 / piece.nanoseconds.max(1);
+        // A first turn has to say how long one takes, where a loop in it can take any time.
+        let few = (200_000_u32 / piece.nanoseconds.max(1)).max(2);
         let counter = self.local_name(piece.counter)?.into_owned();
         let end = self.operand_expr(&piece.end)?;
         out.push_str(&format!(
@@ -323,7 +382,7 @@ impl FunctionEmitter<'_> {
             ));
         }
         self.piece.replace(Some(Written {
-            counter: piece.counter,
+            counter: Some(piece.counter),
             slices,
             sums: adds,
             stores: stores.iter().copied().collect(),
@@ -362,7 +421,7 @@ impl FunctionEmitter<'_> {
             | Statement::AssignPlace {
                 place: Place::Local(dest),
                 ..
-            } if *dest == piece.counter => Ok(true),
+            } if Some(*dest) == piece.counter => Ok(true),
             Statement::Assign {
                 dest,
                 value: Rvalue::Binary { op, lhs, rhs },
@@ -418,7 +477,7 @@ impl FunctionEmitter<'_> {
     }
 
     /// The type of the elements of `local`, if it is a list.
-    fn list_item(&self, local: LocalId) -> Option<TypeId> {
+    pub(super) fn list_item(&self, local: LocalId) -> Option<TypeId> {
         match self.mir.types.get(self.local_decl(local).ok()?.ty) {
             Some(Type::List(item)) => Some(*item),
             _ => None,

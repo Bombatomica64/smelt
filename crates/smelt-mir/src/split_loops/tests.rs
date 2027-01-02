@@ -8,7 +8,7 @@ use smelt_ts_types::{SourceInput, analyze};
 
 use super::{Better, Fold, SplitLoop, SplitLoops};
 use crate::testing::fail;
-use crate::{Mir, lower_hir, opt};
+use crate::{Mir, ReadOnlyArguments, lower_hir, opt};
 
 /// What the programs below use.
 const SHARED: &str = "
@@ -23,6 +23,11 @@ function slow(x: number): number { let y = x; for (let k = 0; k < 20; k++) y = y
 function walk(x: number): number { return x < 1 ? 0 : walk(x - 1) + 1; }
 function count(x: number): number { calls++; return x; }
 function sumOf(xs: number[], i: number): number { return xs[i] + 1; }
+function near(xs: number[], i: number): number { return i < 1 ? xs[i] : sumOf(xs, i - 1); }
+function total(xs: number[], to: number): number { let s = 0; for (let k = 0; k < to; k++) s += xs[k]; return s; }
+function place(xs: number[], x: number): number { return xs.indexOf(x); }
+function pair(xs: number[], ys: number[], i: number): number { return xs[i] + ys[i]; }
+function put(xs: number[], i: number): number { xs[i] = 1; return i; }
 function checked(x: number): number { if (x < 0) throw new Error('below'); return x; }
 scale = 3;
 config.limit = 4;
@@ -53,7 +58,7 @@ fn answer(body: &str, handles: &[&str]) -> SplitLoops {
         let name = mir.symbols.get(record).unwrap_or_default();
         !handles.contains(&name) && name != "Cart"
     };
-    SplitLoops::of(&mir, &is_direct)
+    SplitLoops::of(&mir, &is_direct, &ReadOnlyArguments::compute(&mir))
 }
 
 /// The one loop of `body`, which is split.
@@ -362,8 +367,8 @@ fn a_loop_that_stays_on_one_core_says_why() {
         (
             "xs: number[]",
             n,
-            "for (let i = 0; i < xs.length; i++) if (sumOf(xs, i) > 2) n++;",
-            "a turn gives the list `xs` to `sumOf`, which cannot be split yet",
+            "for (let i = 0; i < xs.length; i++) if (place(xs, i) > 2) n++;",
+            "a turn gives the list `xs` to `place`, which cannot be split yet",
         ),
     ] {
         let found = reason(&function(params, before, turns, ""));
@@ -424,7 +429,8 @@ fn a_program_without_a_mark_is_not_read() {
 #[test]
 fn only_plain_types_are_read_on_several_threads() {
     let mir = program("");
-    let reading = super::Reading::new(&mir, &|_| true);
+    let read_only = ReadOnlyArguments::compute(&mir);
+    let reading = super::Reading::new(&mir, &|_| true, &read_only);
     let plain: BTreeSet<&str> = [
         ("number", Type::Float),
         ("boolean", Type::Bool),
@@ -466,4 +472,82 @@ fn a_counted_loop_with_a_sum_or_a_filled_list_has_a_piece() {
         "return own;",
     );
     assert!(split(&captured).piece.is_none());
+}
+
+/// The piece of a loop over `xs` whose turn is `turn`, and the names of the functions that
+/// get slices.
+fn piece_of(turn: &str) -> Option<(u32, usize)> {
+    let body = function(
+        "xs: number[], ys: number[], out: number[]",
+        "let n = 0;",
+        &format!("for (let i = 0; i < xs.length; i++) {{ {turn} }}"),
+        "return n;",
+    );
+    let piece = split(&body).piece?;
+    Some((piece.nanoseconds, piece.on_slices.len()))
+}
+
+#[test]
+fn a_turn_may_call_functions() {
+    let plain = piece_of("if (xs[i] > 1) n++;").map(|found| found.0);
+    let called = piece_of("if (score(xs[i], 1) > 1) n++;").map(|found| found.0);
+    assert!(plain.is_some() && called > plain && called < Some(u32::MAX));
+    // Nobody knows how long a loop takes, so the time of the first turn has to tell.
+    assert_eq!(piece_of("if (slow(xs[i]) > 1) n++;"), Some((u32::MAX, 0)));
+    assert_eq!(piece_of("if (checked(xs[i]) > 1) n++;"), None);
+}
+
+/// What a `try` around the loop catches can only come from a call that throws.
+#[test]
+fn a_loop_in_a_try_has_a_piece_if_no_call_throws() {
+    for (called, has_piece) in [("score(xs[i], 1)", true), ("checked(xs[i])", false)] {
+        let body = format!(
+            "export function f(xs: number[]) {{ let n = 0; try {{\n// @parallel
+            for (let i = 0; i < xs.length; i++) if ({called} > 1) n++;
+            checked(n); }} catch (e) {{ return -1; }} return n; }}"
+        );
+        assert_eq!(split(&body).piece.is_some(), has_piece, "{called}");
+    }
+}
+
+#[test]
+fn a_function_gets_a_list_as_a_slice() {
+    let slices = |turn: &str| piece_of(turn).map(|found| found.1);
+    assert_eq!(slices("if (sumOf(xs, i) > 1) n++;"), Some(1));
+    assert_eq!(slices("out[i] = near(xs, i) + near(ys, i);"), Some(2));
+    assert_eq!(slices("out[i] = total(xs, i);"), Some(1));
+    assert_eq!(slices("out[i] = pair(xs, ys, i);"), Some(1));
+}
+
+#[test]
+fn a_list_that_a_function_writes_or_needs_whole_is_not_handed_over() {
+    for (turn, why) in [
+        (
+            "if (put(ys, i) > 2) n++;",
+            "a turn gives the list `ys` to `put`, which cannot be split yet",
+        ),
+        (
+            "if (pair(xs, [1, 2], i) > 2) n++;",
+            "a turn gives the list `xs` to `pair`, which cannot be split yet",
+        ),
+        (
+            "out[i] = sumOf(out, i);",
+            "a turn reads `out`, which another turn may write",
+        ),
+    ] {
+        let params = "xs: number[], ys: number[], out: number[]";
+        let turns = format!("for (let i = 0; i < xs.length; i++) {{ {turn} }}");
+        assert_eq!(
+            reason(&function(params, "let n = 0;", &turns, "return n;")),
+            why,
+            "{turn}"
+        );
+    }
+}
+
+/// A piece has a slice for each list, which answers an element and the length only.
+#[test]
+fn a_list_that_a_turn_searches_has_no_piece() {
+    assert_eq!(piece_of("if (ys.indexOf(i) > 1) n++;"), None);
+    assert_eq!(piece_of("out[i] = xs[i] + out.length;"), None);
 }

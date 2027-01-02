@@ -1,9 +1,9 @@
 # Large loops on several cores
 
-Status: designed on 1 January 2027, not built. Decided by the project owner after the numbers below: only where the
-source has the mark `@parallel`, never by itself. A mark that does not hold is a warning and the ordinary loop.
-Also decided, with the numbers of [what a loop pays that is not split](#what-a-loop-pays-that-is-not-split): it is built, and that loss
-is accepted for marked loops. Refusal 5c stays for now. Building starts when train 22 is in main.
+Status: decided by the project owner after the numbers below: only where the source has the mark `@parallel`, never by
+itself. A mark that does not hold is a warning and the ordinary loop. Built so far: counted loops with sums and with `out[i] = x`,
+over lists of numbers and booleans, whose turns may call functions ([Order of building](#order-of-building)). The
+other loops that fulfil the rule get the warning `such a loop cannot be split yet`.
 
 A marked loop whose turns do not depend on each other runs on several cores, with the crate `rayon`, and nothing that
 can be seen changes.
@@ -130,12 +130,12 @@ A marked loop is split when all of this holds. Each line is one reason in the wa
 
 | Fold | Where a piece starts | Condition |
 | --- | --- | --- |
-| `n++`, `n += whole` | -0 | the prover of whole numbers gives the term a range, and at run time the start is whole and start + turns x largest term <= 2^53 |
+| `n++`, `n += whole` | -0 | the terms are whole numbers by how they are made; at run time the start is whole, and it and the sizes of all terms together stay below 2^53 |
 | `Math.max`, `Math.min` | -Infinity, Infinity | |
 | `if (x > best) best = x`, and `<`, `>=`, `<=` | -Infinity, Infinity | only the value, not its place beside it |
 | `found = constant` | not set | one constant |
 | `out.push(x)`, `map`, `filter` | an empty list | `x` is plain or a new plain object, and `out` is made in this body and has one name |
-| `out[i] = x`, `i` the turn | an empty list | `x` is plain, and `out` is none of the lists that a turn reads (below). A list has room for every turn, asked at run time; past the end of a typed array a write does nothing, as in JavaScript |
+| `out[i] = x`, `i` the turn | its part of the list | `x` is plain, and `out` is none of the lists that a turn reads (below). A list has room for every turn, asked at run time; past the end of a typed array a write does nothing, as in JavaScript |
 
    A sum of floats is refused, and so is sorting (see the numbers above). A condition at run time that does not hold gives
    the ordinary loop, without a word: it depends on the data.
@@ -159,8 +159,8 @@ are different storage. For each such pair, of lists or typed arrays alike, there
 - *Not known*: the program compares the two before the loop, by the address of what they store in. For a typed array that is its
   buffer, so two views of one buffer are the same whatever part they show. Different gives the split, the same gives the ordinary loop.
 
-Two lists that are written are compared with each other in the same way. A piece gives its elements, and the main thread
-stores them, so a loop that stops early leaves what the ordinary one leaves.
+Two lists that are written are compared with each other in the same way. Each piece writes into its own
+part of the list, as `split_at_mut` gives it.
 
 The two large loops of the count, in `ConnectedComponents.ts` of OpenFront, are test shapes, and both are split:
 
@@ -168,6 +168,21 @@ The two large loops of the count, in `ConnectedComponents.ts` of OpenFront, are 
 | --- | --- |
 | `:318`, `newIds[i] = ids[i] === LAND_MARKER ? LAND_MARKER_WIDE : ids[i]` | `newIds` is made in the body, `ids` is only read, `this.numTiles` is read before the loop |
 | `:298`, `ids32[i] = b0 \| (b1 << 8) ..` from `terrain32[i]` | the buffers of `ids32` and `terrain32` are compared at run time |
+
+### Functions that a turn calls
+
+They fulfil the same rule as the turn. Most need no change: they get numbers and give one. A list is different, since a
+function takes it by its handle, and a handle stays on its thread. For `score(rows, i)` the function is therefore written a
+second time, as `smelt_slice_score`, which takes `&[T]`. The ordinary one stays as it is for all other calls.
+
+There is a second one only for a function that a marked loop calls with a list from outside the turn, and only if
+
+- the function only reads the list and keeps no name of it: `ReadOnlyArguments`, which the borrows of lists ask too;
+- it uses the list for nothing but an element, its length, and calls of functions for which the same holds;
+- each of its lists comes from outside the turn, with the same type.
+
+Otherwise the loop stays on one core: ``a turn gives the list `xs` to `place`, which cannot be split yet``. `slice_sound` proves that the two
+answer the same, and `written_differs` that they would not if the function wrote the list.
 
 ### What is allowed
 
@@ -232,6 +247,8 @@ with ``it calls `score`, and there `` and the place is the one in that function.
 | 2d | A type parameter kept as a generic | `` `x` is of type `T`, which may be an object `` |
 | 2e | A list also seen with a wider element type, erased or not (`WiderLists`) | `` `xs` is also used as a list of another type `` |
 | 2f | A getter | `` `total` is a getter, which runs code `` |
+| 2g | A list of Python's whole numbers, until they can cross threads | `` `xs` holds whole numbers of any size, which cannot be used on several threads yet `` |
+| 2h | A list is given to a function that cannot take a slice | ``a turn gives the list `xs` to `place`, which cannot be split yet`` |
 | 3a | A write to an object, a list or a `Map` from outside the turn | ``a turn writes `cart`, which others can see`` |
 | 3b | A write to a module variable | ``a turn writes `calls`, a variable of the module`` |
 | 3c | A variable that is no fold, a place kept beside the best value | `` `last` goes from one turn to the next `` |
@@ -249,6 +266,7 @@ with ``it calls `score`, and there `` and the place is the one in that function.
 | 6b | A call whose function is not known | `it calls a function that is not known here` |
 | 6c | `await`, `yield` | `it waits for something` |
 | 6d | A module variable that holds no number or boolean | `` `config` is a variable of the module that holds more than a number or a boolean `` |
+| N | Nothing prevents it, but such loops are not built yet | `such a loop cannot be split yet` |
 
 `smelt check` gives the same warnings. It runs no back end today, and the rule asks the representation which values hold a
 handle. So for a program with a mark, and only for one, `check` also lowers to MIR and decides the plan, without
@@ -256,33 +274,51 @@ writing code. In `--message-format json` they are entries as those of an erasure
 the mark, and the text as `message`. `@columns` can use the same way.
 
 The texts say `turn` for one pass of the loop, and use the names of the source. Not a refusal, and without a word, since the data
-decides: a sum that could leave 2^53, a list too short for `out[i]`, a written list that is also one that is read, less than 2 ms of work, one processor, and no threads to be had.
+decides: a sum that could leave 2^53, a list too short for `out[i]`, a written list that is also one that is read, less than 200 us of work, one processor, and no threads to be had.
 
 ## How a loop is split
 
-**A piece is the ordinary loop over a part of the list.** Its code is the code of today with its own fold variables, so a
-cheap body keeps its speed. Pieces give what they add, and the main thread puts that together in order.
+**The loop of today stays, and a step stands before it.** The step runs turns in pieces and leaves the variables as the loop
+would have them, and the loop goes on from there, most often with no turn left. A piece is the turn of the source with variables
+of its own by the same names. With `smelt_split` in the runtime:
 
-**A piece that does not reach its end is run again on the main thread**, as the ordinary loop on the real variables,
-after the pieces before it were put together. That one sentence covers `throw`, a panic, `break`, `return`, `find`,
-`some` and `every`: what the ordinary loop does at that turn happens on the main thread, with the folds as they are
-there, which a `catch` may look at. **A worker prints nothing**: the panic hook stays silent on the threads of the pool, and
-the main thread prints the error once, when it runs the piece again. A test compares stderr too. Turns have no effect of their own, so running some twice is not seen. Later pieces
-are dropped, and those not yet started do not start. (The trial above ran only the failing turn again, which
-would have lost the folds.)
+1. **Few turns: nothing happens** but one comparison of the length. Few are as many as cannot take 200 us: that time divided by the
+   cost of the operations in a turn, each taken at the dearest that was measured of its kind: 5 ns for a plain one (a read far
+   from the last, 4.5), 120 for `%` and the functions of `Math` (`Math.tan` of a large number, 115). A call costs what its function does.
+   These are derived, not tuned. With a loop in the turn, or in what it calls, nobody knows, and few are 2.
+2. **The first turns run here**, in parts that grow, and the clock is read after each. The first part is 1/64 of the few.
+3. **Once the rest takes 200 us or more, it goes to the other threads**, as far as the last part tells: eight pieces for each thread,
+   none under 50 us. The clock decides only where a turn runs, and the proof holds for every cut.
 
-**The clock stays.** The author knows that a loop can be large, not that it is so this time; waking the workers costs 200 to
-300 us. So the rest is split only if the time so far says it will take 2 ms or more, in pieces of 50 us or more. The clock
-decides only where a turn runs, and the proof holds for every cut. Three kinds of length:
+**A piece on the main thread goes on from the real sum**, so it is the ordinary loop, also where the sum rounds. **One on another
+thread starts from nothing** and also adds up how large its terms are. The main thread puts those sums together only if the start and all
+sizes stay below 2^53; otherwise the loop runs the turns again from where the main thread stopped, in order. Writes of `out[i]` are then done twice
+with the same values.
 
-1. **Too few turns to take 2 ms: the loop of today, word for word**, after one comparison of the length. The limit is 2 ms divided by the
-   cost of the operations in a turn, each taken at the dearest we measured of its kind: 5 ns for a plain one (a read far from the last, 4.5),
-   9 for a new record (8.3), 120 for `%` and the functions of `Math` (`Math.tan` of a large number, 115). That is 100,000 turns for four plain operations.
-   These are derived, not tuned. A slower machine only reads the clock later.
-2. **Above that**: a first part of 1/64 of the limit, then parts 64 times as long, until the clock says to split or not.
-3. **A turn with a loop or a call, which nothing bounds**: with 1 or 2 turns, as 1. Else the clock is read after the first turn.
+A float sum with one term under a condition (`if (x > 3) n += x`) is added one turn later, without the condition, with -0 where
+there is none: a choice between two sums would make each turn wait for the one before.
 
-### What a loop pays that is not split
+**Loops that can stop early** are not built yet: a turn that leaves the loop, or anything in it or in what it calls that may throw. The plan: a piece that
+does not reach its end is run again on the main thread, as the ordinary loop on the real variables, after the pieces before it
+were put together. That covers `throw`, a panic, `break`, `return`, `find`, `some` and `every`, with the sums as they are there, which
+a `catch` may look at. A worker prints nothing. Later pieces are dropped.
+
+### Why 200 us, and what it costs
+
+From 200 us on the split gains time in most of the loops that were measured, and the project owner chose that limit. It costs
+processor time:
+
+- A cheap sum of 100,000 numbers takes up to 80 % more processor time with 4 threads, and about twice as much with 8. For a turn with `Math.sin` it is
+  within 35 % from 30,000 turns on.
+- A cheap sum under a condition, with 100,000 turns, can lose about 10 % of its time too (62 to 69 us), since it never comes to a split
+  and its first parts are short.
+
+Times against the loop without a mark, on generated code, 4 threads: a sum of 100,000 numbers 0.94 to 1.16 times as fast, of 10 million 2.7 to 3.0;
+`Math.sin` 1.9 to 2.9 and 3.5 to 3.7. Filling a list gains more (5 to 10 times), because the step borrows each list once and the loop does at every turn.
+
+### The numbers that led here
+
+They were measured on code changed by hand, with a limit of 2 ms in place of 200 us.
 
 Generated code changed by hand, processor time, the least of 34 to 53,000 runs in turns. Nanoseconds for the whole loop, today
 and with the above, and in brackets the percent, in a second run too from 1,000 turns on. The limit is 80,000 turns for the
@@ -366,7 +402,7 @@ So a quota is followed, rounded down, and a container below 2 processors never s
 
 Decided:
 
-- A pool of our own, made when the first loop is split: a program that never has 2 ms of work starts no thread. `rayon`'s
+- A pool of our own, made when the first loop is split: a program that never has 200 us of work in a marked loop starts no thread. `rayon`'s
   shared pool panics if threads cannot be started; ours answers an error, and the loop then runs as an ordinary one.
 - The number is `available_parallelism`, but **at most 8**, since a container without a limit sees the whole
   machine. With 1, there is no pool. `RAYON_NUM_THREADS`, which `rayon` reads itself, replaces both.
@@ -396,6 +432,8 @@ stops (`throw`, `break`, `return`). Nothing is said of the values: lists, length
 - `allowed_sound`: where a body and all it may call are made of allowed operations, a run of it writes only its own locals and
   reads the same on a worker that got the module variables it reads. On top of `Calls`. `missed_differs`: one variable that
   was not copied is enough for the two to differ.
+- `slice_sound`: a function that gets a list as a slice answers what the one with the handle does, if it writes the list by no
+  name. `written_differs`: if it does, they differ.
 - `ends_sound`: a turn of counted loops and calls without a cycle has finitely many steps.
 - `quits_sound`: after a piece has stopped, each later piece ends within a fixed number of steps, which the source gives
   and no counter does: 1,024 rounds for each depth of loop, multiplied, where a walk of a list in the runtime counts as one step. `unasked_differs`: without the look inside
@@ -441,6 +479,8 @@ on, and a body that cannot reach 2 ms at its length reads no clock. The second h
 2. `Split.antt` with its shared cases.
 3. Counted loops and walks of lists, with counts, extremes, flags, `map`, `filter`, `push` and `out[i]`, on lists and typed arrays.
 4. New plain objects: 4f, 4g and `objects_sound`. Until then a turn that gives one is refused: `a turn gives a new object, which cannot be split yet`.
+
+Built: 1; of 3, counted loops with sums and `out[i]`, over lists, with calls. Next, in this order, once decided: `map`, `filter`, `push`.
 
 The swing of the inner loop is measured once more, on the generated code and not on code changed by hand, and the result goes into
 the pull request as it is.

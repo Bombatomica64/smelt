@@ -573,13 +573,13 @@ impl FunctionEmitter<'_> {
                 // continuation comes from `exit`: inside a loop body an edge to
                 // `stop` is the back edge (`continue`), inside a forward `if`
                 // arm it is the end of the arm.
-                if let Some(handler) = unwind {
+                if let Some(handler) = unwind.filter(|_| !self.is_in_piece()) {
                     return self.emit_throwing_call_terminator(
                         callee,
                         args,
                         *dest,
                         *target,
-                        *handler,
+                        handler,
                         &exit.continuation(stop, visited),
                         out,
                     );
@@ -909,13 +909,13 @@ impl FunctionEmitter<'_> {
             }) => {
                 // Same fork as in `emit_block_until_goto_inner`: the handler edge
                 // must be rendered, and both edges continue inside this loop.
-                if let Some(handler) = unwind {
+                if let Some(handler) = unwind.filter(|_| !self.is_in_piece()) {
                     return self.emit_throwing_call_terminator(
                         callee,
                         args,
                         *dest,
                         *target,
-                        *handler,
+                        handler,
                         &Continuation::InLoop {
                             continue_target,
                             break_target,

@@ -605,3 +605,60 @@ rounds_apart r one two same =
     let split : adding r (some exact_limit) (adding r (some 𝟘) (some 𝟙 ∷ some 𝟙 ∷ []) ∷ []) ≡ some (exact_limit + 𝟙 + 𝟙) =
         ap (plus r (some exact_limit)) piece ∙ ap some (ap r.to (omega linear) ∙ two) in
     absurd (omega (linear, some_same (sym split ∙ same ∙ real)))
+
+-- ── A function that gets a list as a slice
+-- A function that a turn gives a list to is written twice: once with a handle on the list, as every thread
+-- has its own, and once with the elements themselves. What the second answers must be what the first does.
+-- The body asks the given list only for elements and its length, so how it goes on follows from what is in
+-- the list. It may read and write lists of its own, by their handles. A function that it calls is
+-- part of it.
+pub data Code (H V R : Type 0) : Type 0 where
+  gives : R → Code H V R
+  asks : (List V → Code H V R) → Code H V R
+  reads : H → (List V → Code H V R) → Code H V R
+  writes : H → List V → Code H V R → Code H V R
+
+-- what each handle leads to, and that after a write
+abbrev pub Lists : Type 0 → Type 0 → Type 0
+Lists H V = H → List V
+
+-- the first body: the list is where the handle `h` leads
+unfoldable pub on_handle : {H V R : Type 0} → (Lists H V → H → List V → Lists H V) → Code H V R → Lists H V → H → R
+on_handle set (gives r) m h = r
+on_handle set (asks k) m h = on_handle set (k (m h)) m h
+on_handle set (reads w k) m h = on_handle set (k (m w)) m h
+on_handle set (writes w xs c) m h = on_handle set c (set m w xs) h
+
+-- the second: the list is `xs`, whatever the handles lead to
+unfoldable pub on_slice : {H V R : Type 0} → (Lists H V → H → List V → Lists H V) → Code H V R → Lists H V → List V → R
+on_slice set (gives r) m xs = r
+on_slice set (asks k) m xs = on_slice set (k xs) m xs
+on_slice set (reads w k) m xs = on_slice set (k (m w)) m xs
+on_slice set (writes w ys c) m xs = on_slice set c (set m w ys) xs
+
+-- `read_only_arguments`: no write goes to the list that is given, by whatever name
+pub data ReadOnly {H V R : Type 0} (h : H) : Code H V R → Type 1 where
+  only_gives : {r : R} → ReadOnly h (gives r)
+  only_asks : {k : List V → Code H V R} → ((ys : List V) → ReadOnly h (k ys)) → ReadOnly h (asks k)
+  only_reads : {w : H} {k : List V → Code H V R} → ((ys : List V) → ReadOnly h (k ys)) → ReadOnly h (reads w k)
+  writes_other : {w : H} {ys : List V} {c : Code H V R} → w ≢ h → ReadOnly h c → ReadOnly h (writes w ys c)
+
+-- A write leaves what another handle leads to. Then the two bodies answer the same, for any list.
+pub slice_sound : {H V R : Type 0} (set : Lists H V → H → List V → Lists H V)
+    → ((m : Lists H V) (w h : H) (ys : List V) → w ≢ h → set m w ys h ≡ m h)
+    → (h : H) (c : Code H V R) → ReadOnly h c → (m : Lists H V) (xs : List V) → m h ≡ xs
+    → on_slice set c m xs ≡ on_handle set c m h
+unfolding on_slice on_handle
+slice_sound set apart h (gives r) s m xs e = refl
+slice_sound set apart h (asks k) (only_asks s) m xs e =
+    slice_sound set apart h (k xs) (s xs) m xs e ∙ ap (λ ys. on_handle set (k ys) m h) (sym e)
+slice_sound set apart h (reads w k) (only_reads s) m xs e = slice_sound set apart h (k (m w)) (s (m w)) m xs e
+slice_sound set apart h (writes w ys c) (writes_other ne s) m xs e =
+    slice_sound set apart h c s (set m w ys) xs (apart m w h ys ne ∙ e)
+
+-- Where the body writes the list by another name, they differ: the slice still has the old elements.
+pub written_differs : {H V : Type 0} (set : Lists H V → H → List V → Lists H V) (h : H) (m : Lists H V) (ys : List V)
+    → set m h ys h ≡ ys → m h ≢ ys
+    → let c : Code H V (List V) = writes h ys (asks (λ zs. gives zs)) in on_slice set c m (m h) ≢ on_handle set c m h
+unfolding on_slice on_handle
+written_differs set h m ys there new same = new (same ∙ there)

@@ -322,6 +322,13 @@ impl<'a> CrateBuilder<'a, PreludeWritten> {
                         &mut emitted_function_source,
                         emitter::FreeFunctionVisibility::Crate,
                     )?;
+                    FunctionEmitter::emit_on_slices(
+                        mir,
+                        context,
+                        function,
+                        emitter::FreeFunctionVisibility::Crate,
+                        &mut emitted_function_source,
+                    )?;
                     homes.insert(function.id, Some(module.clone()));
                     self.module_functions
                         .push((module, emitted_function_source));
@@ -330,6 +337,13 @@ impl<'a> CrateBuilder<'a, PreludeWritten> {
                     emitter.emit(
                         &mut emitted_function_source,
                         emitter::FreeFunctionVisibility::Private,
+                    )?;
+                    FunctionEmitter::emit_on_slices(
+                        mir,
+                        context,
+                        function,
+                        emitter::FreeFunctionVisibility::Private,
+                        &mut emitted_function_source,
                     )?;
                     homes.insert(function.id, None);
                     if has_emitted_root_function || !mir.classes.is_empty() {

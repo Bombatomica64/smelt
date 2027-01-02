@@ -1362,7 +1362,7 @@ impl FunctionEmitter<'_> {
     /// A call whose callee takes its arguments by position: rest and default parameters filled in.
     fn static_call_positional(&self, call: StaticCall<'_>) -> Result<RenderedCall, EmitError> {
         let StaticCall { function, args, .. } = call;
-        let rust_function_name = self.function_rust_name(function)?;
+        let mut rust_function_name = self.function_rust_name(function)?;
         let emitted_params =
             self.emitted_function_param_types(&self.emitted_signature_key(function)?)?;
         // One decision per call, shared with the return side in
@@ -1378,6 +1378,9 @@ impl FunctionEmitter<'_> {
             args,
             monomorphization.as_ref().map(|pinned| &pinned.bindings),
         )?;
+        if self.give_slices(args, &mut rendered_args)? {
+            rust_function_name = Self::name_on_slices(&rust_function_name);
+        }
         let packed = match arguments.layout {
             ArgumentLayout::Positional => None,
             ArgumentLayout::WholeRest => Some(format!("vec![{}]", rendered_args.join(", "))),

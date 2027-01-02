@@ -174,6 +174,8 @@ impl FunctionEmitter<'_> {
         let planned_name = self.function_rust_name(self.function)?;
         let rust_name = if self.function.is_test {
             crate::test_plan::test_body_name(&planned_name)
+        } else if self.is_in_piece() {
+            Self::name_on_slices(&planned_name)
         } else {
             planned_name
         };

@@ -41,6 +41,7 @@ impl FunctionEmitter<'_> {
     fn find_enumeration(&self) -> Option<Enumeration> {
         if !matches!(self.list_body, Some(smelt_mir::BodyKey::Function(_)))
             || self.split_pieces().next().is_some()
+            || self.is_in_piece()
         {
             return None;
         }

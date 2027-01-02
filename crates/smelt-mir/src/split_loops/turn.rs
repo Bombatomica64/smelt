@@ -2,7 +2,7 @@
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 
-use smelt_hir::{ListCallbackOp, Span, Symbol, Type, TypeId};
+use smelt_hir::{HirOrigin, ListCallbackOp, Span, Symbol, Type, TypeId};
 use smelt_stdlib::{StdlibClass, typescript_stdlib_class};
 
 use super::shape::{Act, Endless, Region, Step, naturals, steps};
@@ -12,8 +12,8 @@ use crate::columns::fields_of;
 use crate::format::op_name;
 use crate::int_bools::{declared_field, place_ty};
 use crate::{
-    BasicBlock, BodyOwner, BuiltinFn, Callee, Constant, LocalId, LocalKind, Mir, MirBody,
-    MirClosure, Operand, Place, Rvalue, Terminator,
+    BasicBlock, BodyOwner, BuiltinFn, Callee, Constant, FuncId, LocalId, LocalKind, Mir, MirBody,
+    MirClosure, MirFunction, Operand, Place, ReadOnlyArguments, Rvalue, Terminator,
 };
 
 /// What a type is for a turn.
@@ -34,10 +34,28 @@ pub(super) enum Plain {
 /// What a function does, with all that it calls.
 #[derive(Debug, Clone, Copy, Default)]
 struct Does {
-    /// Whether it has a loop.
+    /// Whether it has a loop, or the time of its turn has no known limit.
     has_loop: bool,
+    /// How long it takes at most without its loops, in nanoseconds.
+    nanoseconds: u32,
     /// Whether it can throw, or leave the marked loop.
     can_stop: bool,
+}
+
+impl Does {
+    /// Adds `nanoseconds` to the time it takes.
+    const fn takes(&mut self, nanoseconds: u32) {
+        self.nanoseconds = self.nanoseconds.saturating_add(nanoseconds);
+    }
+
+    /// How long it takes at most, which for a loop nobody knows.
+    const fn time(self) -> u32 {
+        if self.has_loop {
+            u32::MAX
+        } else {
+            self.nanoseconds
+        }
+    }
 }
 
 /// One reading of a loop and of all that it calls.
@@ -48,8 +66,10 @@ pub(super) struct Reading<'mir, 'ask> {
     is_direct: &'ask dyn Fn(Symbol) -> bool,
     /// The variables of the module that were read.
     globals: BTreeSet<u32>,
-    /// The functions that were read.
-    known: HashMap<BodyOwner, Does>,
+    /// Which arguments a function only reads.
+    read_only: &'ask ReadOnlyArguments,
+    /// The functions that were read, and whether they were given lists of the loop.
+    known: HashMap<(FuncId, bool), Does>,
     /// Those being read.
     open: Vec<BodyOwner>,
     /// What the body being read does.
@@ -183,10 +203,15 @@ const fn makes_thrown(value: &Rvalue) -> bool {
 
 impl<'mir, 'ask> Reading<'mir, 'ask> {
     /// A reading of a loop of `mir`.
-    pub(super) fn new(mir: &'mir Mir, is_direct: &'ask dyn Fn(Symbol) -> bool) -> Self {
+    pub(super) fn new(
+        mir: &'mir Mir,
+        is_direct: &'ask dyn Fn(Symbol) -> bool,
+        read_only: &'ask ReadOnlyArguments,
+    ) -> Self {
         Self {
             mir,
             is_direct,
+            read_only,
             globals: BTreeSet::new(),
             known: HashMap::new(),
             open: Vec::new(),
@@ -231,7 +256,12 @@ impl<'mir, 'ask> Reading<'mir, 'ask> {
             blocks: region.natural.blocks.clone(),
             counting,
         };
-        let piece = piece::of(self.mir, region, counting, &folds);
+        let mut piece = piece::of(self.mir, region, counting, &folds);
+        if let Some(own) = &mut piece {
+            own.nanoseconds = self.does.time();
+            let given = self.known.keys().filter(|(_, is_given)| *is_given);
+            own.on_slices = given.map(|(id, _)| *id).collect();
+        }
         self.finish(body.owner, shape, folds, piece)
     }
 
@@ -376,9 +406,12 @@ impl<'mir, 'ask> Reading<'mir, 'ask> {
     /// the turn if `captures_outside`.
     fn scope_of(&self, body: MirBody<'mir>, captures_outside: bool) -> Scope<'mir> {
         let captures = body.captures.iter().filter(|_| captures_outside);
-        let outside = captures
-            .filter_map(|capture| capture.target_local)
-            .collect();
+        let outside = captures.filter_map(|capture| capture.target_local);
+        self.whole(body, outside.collect())
+    }
+
+    /// The whole of `body`, where the locals `outside` come from before the turn.
+    fn whole(&self, body: MirBody<'mir>, outside: HashSet<LocalId>) -> Scope<'mir> {
         let all = (0..body.blocks.len()).flat_map(|block| steps(body, block));
         let mut scope = self.scope(body, all.collect(), outside);
         scope.throwing = only_throwing(body.blocks);
@@ -417,6 +450,7 @@ impl<'mir, 'ask> Reading<'mir, 'ask> {
     /// Reads each step of `scope`.
     fn steps(&mut self, scope: &Scope<'mir>) -> Result<(), Stop> {
         for step in &scope.steps {
+            self.does.takes(step.value().map_or(0, piece::cost));
             let answer = if scope.throwing.contains(&step.block) && self.is_thrown(scope, step) {
                 self.does.can_stop = true;
                 Ok(())
@@ -491,9 +525,7 @@ impl<'mir, 'ask> Reading<'mir, 'ask> {
                 }
                 match callee {
                     Callee::Op(value, _) => self.value(scope, value)?,
-                    Callee::Static(id, _) => {
-                        self.call(scope, BodyOwner::Function(*id), args, step)?;
-                    }
+                    Callee::Static(id, _) => self.call(scope, *id, args, step)?,
                     Callee::Builtin(BuiltinFn::ConsoleLog { .. }) => {
                         return Err(Why::Operation("console.log".to_owned()).into());
                     }
@@ -597,47 +629,93 @@ impl<'mir, 'ask> Reading<'mir, 'ask> {
         }
     }
 
-    /// Whether the function `owner` may be called with `args`.
+    /// Whether `function` can have a second body that gets its lists as slices, for the call
+    /// with `args` in `scope`: it only reads them, and uses each for nothing but an element,
+    /// the length, or such a call of its own.
+    fn takes_slices(
+        &self,
+        scope: &Scope<'mir>,
+        function: &'mir MirFunction,
+        args: &[Operand],
+    ) -> bool {
+        let body = function.as_mir_body();
+        let all = || (0..body.blocks.len()).flat_map(|block| steps(body, block));
+        let is_list = |local: LocalId| {
+            let ty = body
+                .local_decl(local)
+                .and_then(|decl| self.mir.types.get(decl.ty));
+            matches!(ty, Some(Type::List(_)))
+        };
+        matches!(function.origin, HirOrigin::Body(_))
+            && function.rest.is_none()
+            && function.params.len() == args.len()
+            && function
+                .params
+                .iter()
+                .zip(args)
+                .enumerate()
+                .all(|(index, (param, arg))| {
+                    let given = arg.local().filter(|local| scope.is_outside(*local));
+                    let ty = given
+                        .and_then(|local| scope.body.local_decl(local))
+                        .map(|decl| decl.ty);
+                    !is_list(*param)
+                        || (ty == body.local_decl(*param).map(|decl| decl.ty)
+                            && self
+                                .read_only
+                                .argument_is_read_only(function.id, index, args.len())
+                            && piece::reads_as_slice(all(), *param))
+                })
+    }
+
+    /// Whether the function `id` may be called with `args`.
     fn call(
         &mut self,
         scope: &Scope<'mir>,
-        owner: BodyOwner,
+        id: FuncId,
         args: &[Operand],
         step: &Step<'mir>,
     ) -> Result<(), Found> {
-        let BodyOwner::Function(id) = owner else {
-            return Err(Why::UnknownCall.into());
-        };
+        let owner = BodyOwner::Function(id);
         let function = self.mir.function(id).ok_or(Why::UnknownCall)?;
         let name = self.name(function.name);
-        for arg in args {
-            let list = arg.local().filter(|local| scope.is_outside(*local));
-            let ty = list.and_then(|local| scope.body.local_decl(local));
-            if let (Some(list), Some(Plain::List | Plain::Bytes)) =
-                (list, ty.map(|decl| self.plain(decl.ty)))
-            {
-                return Err(Why::HandsList(self.subject(scope.body, list), name).into());
-            }
+        let given = args.iter().find_map(|arg| {
+            let list = arg.local().filter(|local| scope.is_outside(*local))?;
+            let kind = self.plain(scope.body.local_decl(list)?.ty);
+            matches!(kind, Plain::List | Plain::Bytes).then_some((list, kind))
+        });
+        if let Some((list, kind)) = &given
+            && (*kind == Plain::Bytes || !self.takes_slices(scope, function, args))
+        {
+            return Err(Why::HandsList(self.subject(scope.body, *list), name).into());
         }
+        let is_given = given.is_some();
         if self.open.contains(&owner) {
             return Err(Why::CallsItself(name).into());
         }
         if function.is_async || function.is_generator {
             return Err(Why::Waits.into());
         }
-        let does = if let Some(known) = self.known.get(&owner) {
+        let does = if let Some(known) = self.known.get(&(id, is_given)) {
             *known
         } else {
-            let mut own = self.scope_of(function.as_mir_body(), false);
+            let body = function.as_mir_body();
+            let is_list = |param: &LocalId| {
+                let ty = body.local_decl(*param).map(|decl| self.plain(decl.ty));
+                is_given && ty == Some(Plain::List)
+            };
+            let lists = function.params.iter().copied().filter(is_list).collect();
+            let mut own = self.whole(body, lists);
             own.callee = Some(name.clone());
             self.open.push(owner);
             let around = std::mem::take(&mut self.does);
             self.body(&own).map_err(Found::There)?;
             self.open.pop();
             let does = std::mem::replace(&mut self.does, around);
-            self.known.insert(owner, does);
+            self.known.insert((id, is_given), does);
             does
         };
+        self.does.takes(does.time());
         if scope.callee.is_some() {
             self.does.has_loop |= does.has_loop;
         } else if does.has_loop {

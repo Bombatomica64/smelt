@@ -706,13 +706,13 @@ impl FunctionEmitter<'_> {
                 target,
                 unwind,
             } => {
-                if let Some(handler) = unwind {
+                if let Some(handler) = unwind.filter(|_| !self.is_in_piece()) {
                     return self.emit_throwing_call_terminator(
                         callee,
                         args,
                         *dest,
                         *target,
-                        *handler,
+                        handler,
                         &Continuation::Block,
                         out,
                     );

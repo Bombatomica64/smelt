@@ -165,6 +165,7 @@ mod selected_callbacks;
 mod selected_operands;
 mod shared_literals;
 mod shared_tuples;
+mod split_loops;
 mod spread_errors;
 mod stated_type_arguments;
 mod string_or_list_methods;

@@ -337,6 +337,10 @@ impl FunctionEmitter<'_> {
         continuation: &Continuation<'_>,
         out: &mut String,
     ) -> Result<bool, EmitError> {
+        // Nothing in a piece throws.
+        if self.is_in_piece() {
+            return Ok(false);
+        }
         let mut rooted = self.entries_rooted_at(block.id);
         rooted.retain(|entry| !self.flow.catch_is_open(entry.handler));
         if rooted.is_empty() {
