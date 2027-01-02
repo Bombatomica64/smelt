@@ -206,8 +206,12 @@ pub enum TsTupleElementKind {
 pub struct TsObjectType {
     /// The symbol behind the type (`typeof Foo`, a function, an object literal), if any.
     pub symbol: Option<TsSymbolRef>,
-    /// Properties in declaration order.
+    /// Properties in declaration order; those of an object literal in the order its
+    /// value has them.
     pub properties: Vec<TsProperty>,
+    /// Whether a value may have them in another order (`{ ...a, k: 1 }` where `a` may
+    /// have `k`, or a key that is a number).
+    pub keys_vary: bool,
     /// Call signatures.
     pub call_signatures: Vec<TsSignature>,
     /// Construct signatures.

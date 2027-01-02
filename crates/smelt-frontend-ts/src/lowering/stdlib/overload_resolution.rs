@@ -401,7 +401,11 @@ impl ModuleBuilder<'_> {
     }
 
     /// The checker's type for the parameter the argument at `index` reaches.
-    fn checker_parameter_at(&self, call: &OverloadCall, index: usize) -> Option<TsTypeId> {
+    pub(in crate::lowering) fn checker_parameter_at(
+        &self,
+        call: &OverloadCall,
+        index: usize,
+    ) -> Option<TsTypeId> {
         argument_type(self.ts_facts?, &call.signature, index)
     }
 

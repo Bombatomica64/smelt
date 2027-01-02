@@ -402,10 +402,23 @@ impl<'run, 'mir> Reader<'run, 'mir> {
             && let Some(Rvalue::Dict(entries)) = self.temps.get(&local)
             && self.holds_record(to)
         {
-            return self.fill(entries, to);
+            let object = self.arm_of(local, to).unwrap_or_else(|| to.clone());
+            return self.fill(entries, &object);
         }
         let value = self.operand(operand);
         self.found.give(value, to);
+    }
+
+    /// The arm of the union `to` that a literal built in `local` goes into: the one of
+    /// its very type, as for any other value ([`Places::meet`]). Another arm may lack a
+    /// property the literal has.
+    fn arm_of(&mut self, local: LocalId, to: &Seen) -> Option<Seen> {
+        let own = self.body.local_decl(local)?.ty;
+        let Some(Type::Union(arms)) = self.found.places.kind_of(to) else {
+            return None;
+        };
+        let position = arms.iter().position(|arm| *arm == own)?;
+        self.found.places.part_of(to, position)
     }
 
     /// Hands `operand` to something that may do anything with it.

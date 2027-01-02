@@ -1,0 +1,6 @@
+{"side":2,"name":"shape"} {"id":1} {"a":1,"b":"x"}
+{"a":1,"b":2} {"at":1}
+{"side":2,"name":"wide","extra":true} {"id":2,"more":[1]} {"a":2,"b":"y"}
+{"b":4,"a":3} {"at":2,"by":"w"}
+{"side":0,"name":"widest","extra":false,"last":1} {"id":2,"more":[1]} {"a":2,"b":"y"}
+{"b":4,"a":3} {"at":2,"by":"w"}

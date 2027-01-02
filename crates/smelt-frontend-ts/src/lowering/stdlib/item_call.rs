@@ -9,7 +9,9 @@ use crate::lowering::{ModuleBuilder, RestParam};
 use crate::{OverloadSignature, SmeltError};
 use oxc::ast::ast::{Argument, Expression, ObjectPropertyKind};
 use oxc::span::GetSpan;
-use smelt_hir::{Body, ErasureReason, Expr, ExprKind, FunctionType, Item, Type, TypeParamDef};
+use smelt_hir::{
+    Body, ErasureReason, Expr, ExprKind, FunctionType, Item, ParameterList, Type, TypeParamDef,
+};
 use std::collections::HashMap;
 
 /// What a resolved function item declares about its own call surface.
@@ -755,11 +757,22 @@ impl ModuleBuilder<'_> {
         }
         let mut args = lowered.into_iter().flatten().collect::<Vec<_>>();
         if let Some(rest) = rest {
+            let parameters = ParameterList {
+                types: params,
+                rest: Some(rest.index),
+            };
             let rest_args = call
                 .arguments
                 .iter()
+                .enumerate()
                 .skip(rest.index)
-                .map(|arg| self.argument(arg, body))
+                .map(|(index, arg)| {
+                    let source = CallArg::Source(arg);
+                    match self.argument_slot(&source, parameters, index) {
+                        Some(slot) => self.lower_call_arg(source, Some(slot), body),
+                        None => self.argument(arg, body),
+                    }
+                })
                 .collect::<Result<Vec<_>, _>>()?;
             let rest_ty = self.ctx.krate.types.intern(Type::List(rest.item_ty));
             let span = self.span(call.span.start, call.span.end);

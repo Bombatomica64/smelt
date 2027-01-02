@@ -503,7 +503,8 @@ impl ModuleBuilder<'_> {
                 .map(|annotation| {
                     this.function_return_annotation_type(function, &annotation.type_annotation)
                 })
-                .transpose()?;
+                .transpose()?
+                .or_else(|| this.declared_record_result(function));
             // not a new erasure: provisional return, replaced by the inferred
             // one once the body is lowered.
             let provisional_return_ty = declared_return_ty

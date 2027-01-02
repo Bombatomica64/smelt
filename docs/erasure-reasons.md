@@ -33,7 +33,7 @@ Records live in `smelt_hir::Crate::erasures` (frontends) and are returned by
 | `type-level` | avoidable | TS annotations | conditional/indexed/mapped types, intersections with a member that is not a record, mixed-arity function unions Smelt does not evaluate |
 | `unmodeled-type` | avoidable | TS | `symbol`, callable-object surfaces |
 | `open-layout` | legitimate | TS annotations | `object`, `{}`, index signatures with open values (Bun's open-layout) |
-| `missing-annotation` | avoidable | TS/Python | no annotation and failed inference (`[]`, `new Map()`, unannotated params/returns, `*args`); an unannotated callback with no contextual signature first takes the checker's inferred return when its body's own inference leaves it erased |
+| `missing-annotation` | avoidable | TS/Python | no annotation and failed inference (`[]`, `new Map()`, unannotated params/returns, `*args`); an unannotated callback with no contextual signature first takes the checker's inferred return when its body's own inference leaves it erased; a function of any kind that returns an object literal takes the record the checker infers (`lowering/inferred_results.rs`) |
 | `untyped-builtin` | avoidable | TS stdlib | a builtin whose TS result type is precise but Smelt does not model yet |
 | `external-type` | legitimate | TS stdlib | `JSON.parse`, `Response.json()`: data from outside the type system (Bun's external-type) |
 | `untyped-package` | legitimate | TS imports | a value from a module Smelt has no types for (Bun's untyped-package) |

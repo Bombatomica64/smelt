@@ -38,9 +38,10 @@
 //! - a structural object type other than a single call signature (Smelt names
 //!   anonymous object shapes after their source site, which a re-spelling
 //!   cannot reproduce), except a plain-data record for an unannotated literal
-//!   binding, spelled as its type literal (structural records are named by
-//!   structure, so it lowers to the struct the same literal written in source
-//!   lowers to).
+//!   binding or for what a function without a written result type answers
+//!   (`inferred_results`), spelled as its type literal (structural records are
+//!   named by structure, so it lowers to the struct the same literal written in
+//!   source lowers to).
 
 use std::borrow::Cow;
 use std::cell::{Cell, RefCell};
@@ -1087,25 +1088,24 @@ impl ModuleBuilder<'_> {
     /// signature whose return re-spells here is taken (a generic closure's
     /// return names its own parameters); the checker's `unknown`/`any` return,
     /// a return mentioning `never`, and one joining `null` with `undefined`
-    /// (see [`checker_type_joins_null_and_undefined`]) are no answer.
+    /// (see [`checker_type_joins_null_and_undefined`]) are no answer. A plain record
+    /// in it is one by the rule of `inferred_results`.
     pub(in crate::lowering) fn checker_function_return_type(
         &mut self,
         start: u32,
         end: u32,
     ) -> Option<TypeId> {
-        self.checker_return_spelled(start, end, false, |_, _| true)
+        self.inferred_record_result(start, end)
+            .or_else(|| self.checker_return_spelled(start, end, false, |_, _| true))
     }
 
-    /// The one return the checker gives the function at `start..end`, if it is
-    /// `wanted`, its plain records spelled as type literals when `records` is
-    /// set.
-    fn checker_return_spelled(
-        &mut self,
+    /// The one result the checker infers for the function at `start..end`, which is not
+    /// generic.
+    pub(in crate::lowering) fn checker_single_return(
+        &self,
         start: u32,
         end: u32,
-        records: bool,
-        wanted: impl FnOnce(&TsTypeFacts, TsTypeId) -> bool,
-    ) -> Option<TypeId> {
+    ) -> Option<TsTypeId> {
         let facts = self.ts_facts?;
         let id = facts.type_id_at(&self.path, start, end)?;
         let Some(TsTypeKind::Object(object)) = facts.types.get(id).map(|ty| &ty.kind) else {
@@ -1114,13 +1114,39 @@ impl ModuleBuilder<'_> {
         let [signature] = object.call_signatures.as_slice() else {
             return None;
         };
-        if !signature.type_parameters.is_empty() {
-            return None;
-        }
-        let return_type = signature.return_type;
-        if !wanted(facts, return_type)
-            || checker_type_joins_null_and_undefined(facts, return_type, 0)
-        {
+        signature
+            .type_parameters
+            .is_empty()
+            .then_some(signature.return_type)
+    }
+
+    /// [`Self::checker_single_return`] lowered, if it is `wanted`, its plain records
+    /// spelled as type literals when `records` is set.
+    pub(in crate::lowering) fn checker_return_spelled(
+        &mut self,
+        start: u32,
+        end: u32,
+        records: bool,
+        wanted: impl FnOnce(&TsTypeFacts, TsTypeId) -> bool,
+    ) -> Option<TypeId> {
+        let facts = self.ts_facts?;
+        let return_type = self.checker_single_return(start, end)?;
+        wanted(facts, return_type)
+            .then(|| self.checker_answer_spelled(return_type, start, end, records))
+            .flatten()
+    }
+
+    /// The checker type `return_type`, what the function at `start..end` answers, lowered;
+    /// its plain records are spelled as type literals when `records` is set.
+    pub(in crate::lowering) fn checker_answer_spelled(
+        &mut self,
+        return_type: TsTypeId,
+        start: u32,
+        end: u32,
+        records: bool,
+    ) -> Option<TypeId> {
+        let facts = self.ts_facts?;
+        if checker_type_joins_null_and_undefined(facts, return_type, 0) {
             return None;
         }
         // `() => h()` answers what `h` does.
@@ -1262,8 +1288,11 @@ impl ModuleBuilder<'_> {
                 } else {
                     Some(key)
                 };
-                let lowered = typed
-                    .and_then(|span| self.checker_binding_type(span.start, span.end))
+                let lowered = self
+                    .inferred_record_result(key.start, key.end)
+                    .or_else(|| {
+                        typed.and_then(|span| self.checker_binding_type(span.start, span.end))
+                    })
                     .filter(|ty| !self.type_mentions_never(*ty));
                 if lowered.is_none() {
                     self.ctx.krate.erasures.truncate(records_before);
@@ -1937,6 +1966,18 @@ impl ModuleBuilder<'_> {
                         Some(LinkedSlot::View) => {}
                         None => return Err(declined(Disqualifier::Other)),
                     }
+                }
+                SlotUse::Inferred {
+                    file,
+                    start: slot_start,
+                    end: slot_end,
+                } => {
+                    let target = (file == SlotFile::Own)
+                        .then(|| self.inferred_record_result(slot_start, slot_end))
+                        .flatten()
+                        .and_then(|result| self.answered_record(result))
+                        .ok_or_else(|| declined(Disqualifier::Escape))?;
+                    targets.push((target, Disqualifier::Escape));
                 }
                 SlotUse::Returned {
                     file,

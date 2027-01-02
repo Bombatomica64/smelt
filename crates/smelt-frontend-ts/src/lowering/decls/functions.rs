@@ -320,7 +320,9 @@ impl ModuleBuilder<'_> {
                 Some(this.ctx.krate.types.intern(Type::UNDEFINED))
             } else {
                 match this.function_return_type_annotation_or_overload(function, name_text) {
-                    Ok(value) => value.or_else(|| this.body_return_type(function, name_text)),
+                    Ok(value) => value
+                        .or_else(|| this.body_return_type(function, name_text))
+                        .or_else(|| this.declared_record_result(function)),
                     Err(error) => {
                         return Err(error);
                     }

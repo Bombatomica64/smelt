@@ -6832,11 +6832,11 @@ pub(crate) fn flag(value: bool) -> bool {
 }
 
 pub(crate) fn describe(mode: &JsString) -> JsString {
-    match mode.to_string_lossy().as_str() {
-        "a" => {
+    match mode.units() {
+        [97] /* "a" */ => {
     return smelt_text!("first").clone();
         }
-        "b" => {
+        [98] /* "b" */ => {
     return smelt_text!("second").clone();
         }
         _ => {

@@ -1925,3 +1925,209 @@ fn a_void_answer_counts_where_it_is_read() -> Result<(), String> {
     }
     Ok(())
 }
+
+/// The keys of the object literal `literal`, joined, with a `?` where their order varies.
+fn keys_of(declared: &str, literal: &str) -> Result<String, String> {
+    let source = format!("{declared}\nconst made = {literal};\n");
+    let facts = facts(&source)?;
+    let TsTypeKind::Object(object) = &type_of(&facts, &source, literal, 0)?.kind else {
+        return Err(format!("`{literal}` is not an object"));
+    };
+    let names = object.properties.iter().map(|key| key.name.as_str());
+    let vary = if object.keys_vary { "?" } else { "" };
+    Ok(format!("{}{vary}", names.collect::<Vec<_>>().join(",")))
+}
+
+/// Which keys a spread writes, by the type of its source. `?` stands for an order that
+/// varies.
+#[test]
+fn a_spread_literal_lists_its_keys_as_written() -> Result<(), String> {
+    let declared =
+        "interface A { a: number } interface B { b: string } interface Late { o?: string }
+interface Sub extends B { s: number }
+class Base { x = 1; run(): number { return 1; } get twice(): number { return 2; } }
+class Derived extends Base { y = 2; private hidden = 3; }
+declare const ab: A & B; declare const ao: A & Late & B; declare const sub: Sub;
+declare const derived: Derived; declare const name: string; declare const maybe: B | undefined;
+declare const loose: object; declare const whatever: any;
+declare const counts: Record<string, number>; declare const list: number[];
+declare const both: A & Record<string, number>;";
+    for (literal, keys) in [
+        ("{ ...ab, t: 1 }", "a,b,t"),
+        ("{ ...ao, o: 'set' }", "a,o,b?"),
+        ("{ ...sub, t: 1 }", "b,s,t"),
+        ("{ ...derived, t: 1 }", "x,y,t"),
+        ("{ ...derived, run: 1, twice: 2 }", "x,y,run,twice"),
+        ("{ ...(name && { name }), t: 1 }", "name,t"),
+        ("{ ...(name && { name }), t: 1, name }", "name,t?"),
+        ("{ ...maybe, t: 1 }", "b,t"),
+        ("{ ...loose, t: 1 }", "t?"),
+        ("{ ...counts, t: 1 }", "t?"),
+        ("{ ...both, t: 1 }", "a,t?"),
+        ("{ b: 1, 2: 'two' }", "b,2?"),
+    ] {
+        assert_eq!(keys_of(declared, literal)?, keys, "{literal}");
+    }
+    // The checker lists the methods of an array too.
+    assert!(keys_of(declared, "{ ...list, t: 1 }")?.ends_with("t?"));
+    Ok(())
+}
+
+/// The shared cases of `proofs/cases/key_orders.json`, which `AnTT` runs on its model:
+/// each as a literal whose spreads have a source with those keys.
+#[test]
+fn the_keys_of_a_literal_are_in_the_order_of_the_proof() -> CaseResult {
+    let cases: serde_json::Value = serde_json::from_str(include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../proofs/cases/key_orders.json"
+    )))?;
+    let list = cases
+        .get("cases")
+        .and_then(serde_json::Value::as_array)
+        .ok_or("no cases")?;
+    assert!(!list.is_empty(), "no cases");
+    for case in list {
+        let mut declared = String::new();
+        let mut parts = Vec::new();
+        for part in case["parts"].as_array().ok_or("no parts")? {
+            let source = format!("source{}", parts.len());
+            if let Some(keys) = part.as_array() {
+                write!(declared, "declare const {source}: {{ ")?;
+                for key in keys.iter().filter_map(serde_json::Value::as_str) {
+                    let name = key.trim_end_matches('?');
+                    let absent = if name == key { "" } else { "?" };
+                    write!(declared, "'{name}'{absent}: number; ")?;
+                }
+                writeln!(declared, "}};")?;
+                parts.push(format!("...{source}"));
+            } else if part == "..." {
+                writeln!(declared, "declare const {source}: object;")?;
+                parts.push(format!("...{source}"));
+            } else {
+                parts.push(format!("'{}': 1", part.as_str().ok_or("no key")?));
+            }
+        }
+        let literal = format!("{{ {} }}", parts.join(", "));
+        let source = format!("{declared}const made = {literal};\n");
+        let facts = facts(&source)?;
+        let TsTypeKind::Object(object) = &type_of(&facts, &source, &literal, 0)?.kind else {
+            return Err(format!("`{literal}` is not an object").into());
+        };
+        let order = (!object.keys_vary).then(|| {
+            let keys = object.properties.iter();
+            keys.map(|key| format!("{}{}", key.name, if key.optional { "?" } else { "" }))
+                .collect::<Vec<_>>()
+        });
+        assert_eq!(serde_json::json!(order), case["order"], "{}", case["name"]);
+    }
+    Ok(())
+}
+
+/// A function without a written result type answers what the places it goes to by name
+/// expect, where that is its own answer under a name.
+#[test]
+fn a_function_handed_on_by_name_answers_what_its_place_expects() -> Result<(), String> {
+    for (used, expected) in [
+        ("const page: { x: () => Box } = { x: f };", Some("Box")),
+        (
+            "function make(): { x: () => Box } { return { x: f }; }",
+            Some("Box"),
+        ),
+        ("const g: (() => Box) | undefined = f;", Some("Box")),
+        ("const g: () => Wide = f;", Some("Wide")),
+        ("const g: () => Box = f; const h: () => Wide = f;", None),
+        (
+            "const g: () => Box = f; const h: () => unknown = f;",
+            Some("Box"),
+        ),
+        ("const g: () => unknown = f;", None),
+        // It answers more than the place expects.
+        ("const g: () => Part = f;", None),
+        ("const g: () => Turned = f;", None),
+        ("const b: Box = f();", None),
+        ("const g = f; const h: () => Box = g;", Some("Box")),
+    ] {
+        let source = format!(
+            "interface Box {{ value: string; n: number }}
+interface Wide {{ value: string; n: number; more?: number }}
+interface Part {{ value: string }}
+interface Turned {{ n: number; value: string }}
+const f = () => ({{ value: 'a', n: 1 }});
+{used}
+export {{}};\n"
+        );
+        let facts = facts(&source)?;
+        let (start, end) = span_of(&source, "() => ({ value: 'a', n: 1 })", 0)?;
+        let placed = facts
+            .placed_result(FILE, start, end)
+            .and_then(|id| facts.types.get(id))
+            .and_then(|ty| ty.display.as_deref());
+        assert_eq!(placed, expected, "{used}");
+    }
+    Ok(())
+}
+
+/// A callback of a generic call answers what the place of the call's own answer expects
+/// of it, also through a method that answers the same list and through a constant.
+#[test]
+fn a_callback_answers_what_the_place_of_the_call_expects() -> Result<(), String> {
+    for (used, expected) in [
+        (
+            "function rows(): Box[] { return xs.map(CALLBACK); }",
+            Some("Box"),
+        ),
+        (
+            "const rows: readonly Box[] = xs.map(CALLBACK);",
+            Some("Box"),
+        ),
+        ("const rows: Iterable<Box> = xs.map(CALLBACK);", Some("Box")),
+        (
+            "function rows(): Box[] { return xs.map(CALLBACK).sort().slice(1); }",
+            Some("Box"),
+        ),
+        (
+            "function rows(): Box[] { const all = xs.map(CALLBACK); all.sort(); return all; }",
+            Some("Box"),
+        ),
+        (
+            "const held: { rows: Box[] } = { rows: xs.map(CALLBACK) };",
+            Some("Box"),
+        ),
+        (
+            "const rows: Box[] = Array.from({ length: 2 }, CALLBACK);",
+            Some("Box"),
+        ),
+        (
+            "const row: Promise<Box> = Promise.resolve(1).then(CALLBACK);",
+            Some("Box"),
+        ),
+        ("const made: Box = make(CALLBACK);", Some("Box")),
+        (
+            "const made: Map<string, Box> = keyed(CALLBACK);",
+            Some("Box"),
+        ),
+        ("const rows = xs.map(CALLBACK);", None),
+        ("const rows: unknown = xs.map(CALLBACK);", None),
+        ("const rows: Part[] = xs.map(CALLBACK);", None),
+        ("const first: Part = xs.map(CALLBACK)[0]!;", None),
+    ] {
+        let callback = "() => ({ value: 'a', n: 1 })";
+        let source = format!(
+            "interface Box {{ value: string; n: number }}
+interface Part {{ value: string }}
+declare const xs: number[];
+declare function make<T>(f: () => T): T; declare function keyed<V>(f: () => V): Map<string, V>;
+{}
+export {{}};\n",
+            used.replace("CALLBACK", callback)
+        );
+        let facts = facts(&source)?;
+        let (start, end) = span_of(&source, callback, 0)?;
+        let placed = facts
+            .placed_result(FILE, start, end)
+            .and_then(|id| facts.types.get(id))
+            .and_then(|ty| ty.display.as_deref());
+        assert_eq!(placed, expected, "{used}");
+    }
+    Ok(())
+}

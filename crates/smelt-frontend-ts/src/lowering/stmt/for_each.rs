@@ -854,19 +854,25 @@ impl ModuleBuilder<'_> {
     /// body as an expression rather than a block holding one
     /// `ExpressionStatement`, so iterating block statements alone silently
     /// dropped the whole body.
+    ///
+    /// What the body proves ends with it, as in any loop: the next round starts
+    /// without it, and the walk may not run the body at all.
     pub(in crate::lowering) fn for_each_callback_body(
         &mut self,
         arrow: &oxc::ast::ast::ArrowFunctionExpression<'_>,
         body: &mut Body,
         block: smelt_hir::BlockId,
     ) -> Result<(), SmeltError> {
-        if let Some(body_expression) = arrow.get_expression() {
-            return self.for_each_callback_expression(body_expression, body, block);
-        }
-        for statement in arrow_block_statements(arrow) {
-            self.for_each_callback_statement(statement, body, block)?;
-        }
-        Ok(())
+        self.admit_reassigned_by(arrow, body);
+        self.with_narrowing(Some(std::collections::HashMap::new()), |this| {
+            if let Some(body_expression) = arrow.get_expression() {
+                return this.for_each_callback_expression(body_expression, body, block);
+            }
+            for statement in arrow_block_statements(arrow) {
+                this.for_each_callback_statement(statement, body, block)?;
+            }
+            Ok(())
+        })
     }
 
     /// Lower one expression appearing in `forEach` callback statement position.
@@ -955,44 +961,11 @@ impl ModuleBuilder<'_> {
                 Ok(())
             }
             Statement::IfStatement(if_stmt) => {
-                // As a statement `if` does: the test is a truthiness condition,
-                // each branch sees the test's guard facts, and a branch's own
-                // facts (an assignment in it) stay in that branch. Without the
-                // scopes, `if (isNaN(d)) { result = NaN; return; }` narrowed
-                // `result` for the statements after it, and the following
-                // `result == null` folded to `false` (date-fns' `closestIndexTo`).
-                let cond = self.condition_expression(&if_stmt.test, body)?;
-                let then_narrowing = self.guard_narrowing(&if_stmt.test, body);
-                let mut branches = vec![&if_stmt.consequent];
-                branches.extend(&if_stmt.alternate);
-                let mut join = self.open_join(&branches);
-                let then_block = body.push_block(self.statement_span(&if_stmt.consequent));
-                self.with_narrowing(Some(then_narrowing.unwrap_or_default()), |this| {
-                    this.for_each_callback_statement(&if_stmt.consequent, body, then_block)?;
-                    this.end_branch(&mut join, Some(&if_stmt.consequent), body);
-                    Ok::<_, SmeltError>(())
-                })?;
-                let else_narrowing = self.inverse_guard_narrowing(&if_stmt.test, body);
-                let alternate = if_stmt.alternate.as_ref();
-                let else_block =
-                    alternate.map(|branch| body.push_block(self.statement_span(branch)));
-                self.with_narrowing(Some(else_narrowing.unwrap_or_default()), |this| {
-                    if let (Some(branch), Some(else_block)) = (alternate, else_block) {
-                        this.for_each_callback_statement(branch, body, else_block)?;
-                    }
-                    this.end_branch(&mut join, alternate, body);
-                    Ok::<_, SmeltError>(())
-                })?;
-                self.close_join(join, body);
-                body.push_stmt_to_block(
-                    block,
-                    Stmt::If {
-                        cond,
-                        then_block,
-                        else_block,
-                    },
-                );
-                Ok(())
+                self.if_statement(if_stmt, body, block, |this, branch, body| {
+                    let lowered = body.push_block(this.statement_span(branch));
+                    this.for_each_callback_statement(branch, body, lowered)?;
+                    Ok(lowered)
+                })
             }
             _ => self.statement_in_block(statement, body, block),
         }

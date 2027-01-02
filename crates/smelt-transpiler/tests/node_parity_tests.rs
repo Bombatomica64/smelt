@@ -7019,3 +7019,154 @@ fn types_of_a_block() -> TestResult {
     ];
     verified_program("types_of_a_block", &modules).map(drop)
 }
+
+/// An object or list literal passed to a method, a static, private or `super` one, a
+/// function in a field or a local one, also as an item of a rest list, inside another
+/// literal and as the branch of a choice.
+#[test]
+fn literal_arguments() -> TestResult {
+    verified_program("literal_arguments", &[]).map(drop)
+}
+
+/// A literal passed to a method of a generic class, to an overloaded one, and through an
+/// interface, a base class or a union of classes.
+#[test]
+fn literal_callees() -> TestResult {
+    verified_program("literal_callees", &[]).map(drop)
+}
+
+/// A literal passed to a method with methods, getters and shared objects in it, kept and
+/// written later, and one that spreads an object with more keys than the parameter declares.
+#[test]
+fn literal_objects() -> TestResult {
+    verified_program("literal_objects", &[]).map(drop)
+}
+
+/// What tells the objects of a union apart is an enum where every text in it is known,
+/// also in a union that holds itself, and a `switch` on a text compares the text.
+#[test]
+fn union_tags() -> TestResult {
+    let program = verified_program("union_tags", &[])?;
+    ensure(
+        !program.contains("to_string_lossy().as_str()"),
+        "a switch makes a Rust string of its text",
+    )?;
+    ensure(
+        program.contains("CallOrNameOrNumberOrMore::Call => {"),
+        format!("the tag of a union that holds itself is a text:\n{program}"),
+    )
+}
+
+/// Functions without a written result type that return object literals: callbacks,
+/// declarations, constants, methods, `async` functions and generators. Each answers a
+/// struct, so no literal is built as a dictionary but the rows of `people`: a list
+/// without a type is no function's answer.
+#[test]
+fn inferred_results() -> TestResult {
+    let program = verified_program(
+        "inferred_results",
+        &[
+            "blocks.ts",
+            "lists.ts",
+            "functions.ts",
+            "promises.ts",
+            "same.ts",
+        ],
+    )?;
+    let untyped = program
+        .lines()
+        .filter(|line| line.contains("SmeltRecord<JsString, SmeltUnknown> = SmeltRecord::from([("))
+        .filter(|line| !line.contains(r#"smelt_text!("age")"#))
+        .count();
+    ensure(
+        untyped == 0,
+        format!("{untyped} object literals are untyped"),
+    )
+}
+
+/// The keys of an object a function without a written result type returns: their order,
+/// whatever is spread into it, those written or deleted later, those that may be
+/// `undefined`, and those its type does not know.
+#[test]
+fn inferred_result_keys() -> TestResult {
+    verify_node_parity_with(
+        "inferred_result_keys",
+        &[
+            "order.ts",
+            "branches.ts",
+            "reads.ts",
+            "writes.ts",
+            "absent.ts",
+            "spreads.ts",
+            "wider.ts",
+            "intersections.ts",
+            "parameters.ts",
+            "numbers.ts",
+            "inherited.ts",
+            "signatures.ts",
+        ],
+    )
+}
+
+/// What a getter answers, and a function declared in a function.
+#[test]
+fn inferred_result_accessors() -> TestResult {
+    let program = verified_program("inferred_result_accessors", &[])?;
+    let row = generated_fn(&program, "outer")?;
+    ensure(
+        !row.contains("SmeltRecord<JsString, SmeltUnknown>"),
+        format!("the functions in `outer` answer structs:\n{row}"),
+    )
+}
+
+/// What an override answers through its base, with other keys or another order.
+#[test]
+fn inferred_result_overrides() -> TestResult {
+    verify_node_parity("inferred_result_overrides")
+}
+
+/// A `forEach` callback that returns or throws early, and what it assigns.
+#[test]
+fn exits_in_for_each() -> TestResult {
+    verify_node_parity("exits_in_for_each")
+}
+
+/// The keys of an object that the type of the place it is in does not declare.
+#[test]
+fn undeclared_keys() -> TestResult {
+    verify_node_parity("undeclared_keys")
+}
+
+/// Such an object stays one object in a list, a `Set`, a `Map`, under a second name and
+/// where a declared type takes it or the function that returns it.
+#[test]
+fn inferred_result_identity() -> TestResult {
+    verify_node_parity_with(
+        "inferred_result_identity",
+        &[
+            "lists_of_one.ts",
+            "bound.ts",
+            "placed.ts",
+            "called.ts",
+            "flows.ts",
+            "declared.ts",
+            "handed.ts",
+        ],
+    )
+}
+
+/// Such an object with a property of any type, with a method, a getter or a closure, and
+/// one a generic function returns.
+#[test]
+fn inferred_result_members() -> TestResult {
+    verify_node_parity_with(
+        "inferred_result_members",
+        &[
+            "unknown.ts",
+            "this.ts",
+            "generic.ts",
+            "copied.ts",
+            "parameters_of.ts",
+        ],
+    )
+}

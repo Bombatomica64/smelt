@@ -1729,7 +1729,7 @@ export function fill(store: Store<[string, number]>): number {
 
     let body = rust_fn(&source, "fill");
     assert!(
-        body.contains("(store.add)(smelt_text!(\"first\").clone(), &{"),
+        body.contains("(store.add)(smelt_text!(\"first\").clone(), &_smelt_tmp_1)"),
         "the declared `&T` slot is called by reference:\n{body}"
     );
     assert!(

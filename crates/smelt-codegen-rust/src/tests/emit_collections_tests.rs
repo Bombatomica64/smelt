@@ -238,8 +238,8 @@ export function run(formatLong: FormatLong): string {
     assert_eq!(
         rust_items(&source, &["fn run"]),
         r#"fn run(format_long: FormatLong) -> Result<JsString, Box<dyn std::error::Error>> {
-let _smelt_tmp_1: SmeltRecord<JsString, JsString> = SmeltRecord::from([(smelt_text!("width").clone(), smelt_text!("short").clone())]);
-let _smelt_tmp_2: JsString = (format_long.date)({ let smelt_record_map = _smelt_tmp_1; Options { width: smelt_record_map.get_text("width").cloned().map(|smelt_value| smelt_value) } });
+let _smelt_tmp_1: Options = Options { width: Some(smelt_text!("short").clone()) };
+let _smelt_tmp_2: JsString = (format_long.date)(_smelt_tmp_1);
 return Ok(_smelt_tmp_2);
 }"#
     );
@@ -1270,7 +1270,7 @@ return Some(_smelt_tmp_4);
 #[test]
 fn a_record_target_is_not_built_from_a_source_with_no_members() {
     let source = source_for(
-        r#"
+        r"
 interface Options {
   width?: string;
 }
@@ -1279,16 +1279,15 @@ interface FormatLong {
   date: (options: Options) => string;
 }
 
-export function run(formatLong: FormatLong): string {
-  return formatLong.date({ width: "short" });
+export function run(formatLong: FormatLong, given: Record<string, string>): string {
+  return formatLong.date(given);
 }
-"#,
+",
     );
     assert_eq!(
         rust_items(&source, &["fn run"]),
-        r#"fn run(format_long: FormatLong) -> Result<JsString, Box<dyn std::error::Error>> {
-let _smelt_tmp_1: SmeltRecord<JsString, JsString> = SmeltRecord::from([(smelt_text!("width").clone(), smelt_text!("short").clone())]);
-let _smelt_tmp_2: JsString = (format_long.date)({ let smelt_record_map = _smelt_tmp_1; Options { width: smelt_record_map.get_text("width").cloned().map(|smelt_value| smelt_value) } });
+        r#"fn run(format_long: FormatLong, given: SmeltRecord<JsString, JsString>) -> Result<JsString, Box<dyn std::error::Error>> {
+let _smelt_tmp_2: JsString = (format_long.date)({ let smelt_record_map = given; Options { width: smelt_record_map.get_text("width").cloned().map(|smelt_value| smelt_value) } });
 return Ok(_smelt_tmp_2);
 }"#
     );

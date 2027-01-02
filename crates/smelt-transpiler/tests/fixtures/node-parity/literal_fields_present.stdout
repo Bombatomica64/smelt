@@ -1,0 +1,12 @@
+pop q
+  before,after 1
+local p
+  before,after 2
+get x
+  before,after 3
+json {"a":1}
+  before,after 3
+json function {"a":1}
+  before,after 3
+emptied c
+  cleared,after 3

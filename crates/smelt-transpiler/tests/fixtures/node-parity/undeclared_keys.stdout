@@ -1,0 +1,10 @@
+{"n":20} object n,s
+0 number -
+{"s":"str"} object n,s
+"other" string -
+a,s{"s":"str"} n,s{"s":"str"}
+a,s true a,s{"s":"str"}
+true false
+n,s,k x {"n":1,"k":"x"}
+k,n,s {"k":"y","n":2,"s":"z"}
+k {"k":"only"}

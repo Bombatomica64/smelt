@@ -45,7 +45,7 @@ BUILD_PROFILE = {
 CASE_FILES = ("zones", "intervals", "calls", "captures", "int32", "integers", "cycles", "defaults",
               "views", "handles", "tuples", "keys", "seen", "plain", "generics", "type_tests", "requests", "called",
               "installed", "open", "turns", "presence", "loans", "names", "sharing", "variants", "endless", "receiver",
-              "objects", "crossed", "counted", "constants", "relations")
+              "objects", "crossed", "counted", "constants", "relations", "key_orders")
 ANSWERS = ("proved", "unproved", "unreachable")
 COMPARISONS = {"<": "lt", "<=": "le", ">": "gt", ">=": "ge", "==": "eq", "!=": "ne"}
 COLLECTIONS = ("plain", "traced", "malformed")
@@ -623,6 +623,33 @@ def render_objects(case):
     return f"Objects.decide {table} ≡ Objects.{case['answer']}"
 
 
+def render_key_order(case):
+    """The AnTT type of one case of key_orders.json."""
+    only_keys(case, ("name", "parts", "order"))
+    names = {}
+
+    def place(text):
+        """The number of a key, and whether it may be absent."""
+        name = text.removesuffix("?")
+        return names.setdefault(name, len(names)), str(text.endswith("?")).lower()
+
+    writes = []
+    for part in case["parts"]:
+        if part == "...":
+            writes.append("KeyOrder.unknown")
+            continue
+        for text in part if isinstance(part, list) else [part]:
+            number, absent = place(text)
+            writes.append(f"KeyOrder.key {number} {absent}")
+    order = "none"
+    if case["order"] is not None:
+        places = ", ".join(f"({number}, {absent})" for number, absent in map(place, case["order"]))
+        order = f"some [ {places} ]"
+    numeric = [number for name, number in names.items() if name.isdigit()]
+    is_number = f"(λ k. Captures.member k {numbers_list(numeric)})"
+    return f"KeyOrder.walk {is_number} [ {', '.join(writes)} ] [] ≡ {order}"
+
+
 def render_crossed(case):
     """The AnTT type of one case of crossed.json; a type that is only named has no parts."""
     only_keys(case, ("name", "types", "casts", "ask", "answer"))
@@ -1192,6 +1219,7 @@ use smelt.Int32
 use smelt.Integers
 from smelt.Interval use add, interval, join, mul, sub, widen
 use smelt.Interval
+use smelt.KeyOrder
 from smelt.Keys use lacked
 use smelt.Keys
 use smelt.Loan
@@ -1226,13 +1254,13 @@ from std.Option use none, some
 from std.Path use refl, ◌≡◌
 
 mod _ where
-  unfolding computes Answer.runs Called.runs Calls.runs Captures.runs Constant.runs Counted.runs Crossed.runs Cycle.runs Default.runs Differ.runs Endless.runs Fewest.runs Generics.runs Handles.runs HeldValues.runs Installed.runs Int32.runs Integers.runs Interval.runs Keys.runs Loan.runs Names.runs Objects.runs Open.runs Plain.runs Presence.runs Receiver.runs Relate.runs Requests.runs Seen.runs Settled.runs Tuples.runs Turns.runs TypeTests.runs Variants.runs View.runs
+  unfolding computes Answer.runs Called.runs Calls.runs Captures.runs Constant.runs Counted.runs Crossed.runs Cycle.runs Default.runs Differ.runs Endless.runs Fewest.runs Generics.runs Handles.runs HeldValues.runs Installed.runs Int32.runs Integers.runs Interval.runs KeyOrder.runs Keys.runs Loan.runs Names.runs Objects.runs Open.runs Plain.runs Presence.runs Receiver.runs Relate.runs Requests.runs Seen.runs Settled.runs Tuples.runs Turns.runs TypeTests.runs Variants.runs View.runs
 """
 
 
 def render(zones, intervals, calls, captures, int32s, integers, cycles, defaults, views, handles, tuples, keys, seen_as, texts, generics,
            type_tests, requests, called, installed, opened, turns, presence, loans, names, sharing, variants, endless, receivers,
-           objects, crossed, counted, constants, relations):
+           objects, crossed, counted, constants, relations, key_orders):
     """The text of the AnTT module `Cases`."""
     text = [HEADER]
     seen = set()
@@ -1251,7 +1279,7 @@ def render(zones, intervals, calls, captures, int32s, integers, cycles, defaults
              ("objects", objects, render_objects), ("crossed", crossed, render_crossed),
              ("counted", counted, render_counted),
              ("constant", constants, render_constant),
-             ("relation", relations, render_relation))
+             ("relation", relations, render_relation), ("key_order", key_orders, render_key_order))
     for prefix, cases, one in kinds:
         if not cases:
             raise CaseError(f"no {prefix} cases")
@@ -1333,6 +1361,9 @@ def render(zones, intervals, calls, captures, int32s, integers, cycles, defaults
     missing = {False, True} - {param in case["endless"] for case in endless for param in case["params"]}
     if missing:
         raise CaseError(f"no endless case expects {missing}")
+    missing = {False, True} - {case["order"] is None for case in key_orders}
+    if missing:
+        raise CaseError("key order cases need both an order and none")
     missing = set(RELATION_ANSWERS) - {answer for case in relations for _, answer in case["asks"]}
     if missing:
         raise CaseError(f"no relation case expects {sorted(missing)}")

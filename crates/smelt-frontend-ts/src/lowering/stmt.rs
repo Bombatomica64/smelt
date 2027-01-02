@@ -8,6 +8,7 @@ pub(in crate::lowering) mod destructured_pattern;
 mod destructuring;
 mod for_each;
 mod generators;
+mod if_statement;
 mod iterable_values;
 mod iterator_protocol;
 mod local_declarations;

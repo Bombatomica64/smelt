@@ -61,10 +61,10 @@ fn an_element_that_may_not_have_been_read_is_not_given_back() -> TestResult {
         !owned.contains("drop("),
         format!("`by_while` has nothing to give back after its loop:\n{owned}"),
     )?;
-    let viewed = generated_fn(&program, "by_part")?;
+    let viewed = generated_fn(&program, "by_part_of_part")?;
     ensure(
         viewed.contains("drop(one);"),
-        format!("`by_part` must give each element back in its turn:\n{viewed}"),
+        format!("`by_part_of_part` must give each element back in its turn:\n{viewed}"),
     )
 }
 

@@ -114,6 +114,8 @@ pub struct TsTypeFacts {
     tuple_reads: TupleReads,
     /// See [`Self::reads_void_results`].
     reads_void_results: bool,
+    /// By input path, see [`Self::placed_result`].
+    placed_results: HashMap<String, FileTypes>,
 }
 
 /// By input path and end offset, a read of an element of a shared tuple.
@@ -276,6 +278,7 @@ impl TsTypeFacts {
             shared_tuples: HashSet::new(),
             tuple_reads: HashMap::new(),
             reads_void_results: false,
+            placed_results: HashMap::new(),
         }
     }
 
@@ -291,6 +294,22 @@ impl TsTypeFacts {
     #[must_use]
     pub fn instantiation(&self, path: &str, start: u32, end: u32) -> Option<&Instantiation> {
         self.instantiations.get(path)?.get(&(start, end))
+    }
+
+    /// Adds the result types of functions handed on by name (see
+    /// [`Self::placed_result`]).
+    #[must_use]
+    pub fn with_placed_results(mut self, results: HashMap<String, FileTypes>) -> Self {
+        self.placed_results = results;
+        self
+    }
+
+    /// What the places the function at `start..end` in `path` is handed to by name
+    /// expect it to answer, when it writes no result type and that is the inferred one
+    /// under a name (`Box` for `const f = () => b; page.x = f`).
+    #[must_use]
+    pub fn placed_result(&self, path: &str, start: u32, end: u32) -> Option<TsTypeId> {
+        self.placed_results.get(path)?.get(&(start, end)).copied()
     }
 
     /// Adds the slots of generic function values (see

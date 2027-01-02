@@ -64,7 +64,7 @@ module examples/typescript/end-to-end/152_callable_interface_fields/input.ts (Mo
     #50: String = "2"
     #51: String = "append"
     #52: Bool = true
-    #53: Dict<String, Bool> = {#51: #52}
+    #53: SetHeaderOptions = {#51: #52}
     #54: None = #48.header(#49, #50, #53)
     #55: Context = %0
     #56: fn(String, Optional<String>, Optional<SetHeaderOptions>) -> None = #55.header
@@ -158,4 +158,3 @@ interned types
   t20 = Optional<Bool>
   t21 = fn(String, Optional<String>, Optional<SetHeaderOptions>) -> None
   t22 = Context
-  t23 = Dict<String, Bool>

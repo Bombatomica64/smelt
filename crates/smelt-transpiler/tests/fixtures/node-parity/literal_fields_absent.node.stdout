@@ -1,0 +1,12 @@
+pop true Cannot read properties of undefined (reading 'name')
+  before,after 1
+local true Cannot read properties of undefined (reading 'name')
+  before,after 2
+get true Cannot read properties of undefined (reading 'name')
+  before,after 3
+json undefined
+  before,after 3
+json function undefined
+  before,after 3
+emptied undefined
+  cleared,after 3

@@ -74,8 +74,9 @@
 //!    - a value landing in a slot of a declared type ([`SlotUse`], decided by
 //!      3): an argument of a call or a `new`, the initializer of an annotated
 //!      alias or an element of an annotated binding's array literal, the
-//!      operand of `as T`, the operand of a `return` from a function with a
-//!      declared return type (`satisfies` hands the value on unchanged);
+//!      operand of `as T`, what a function answers, at its written result type or
+//!      the one inferred for it (`inferred_results`; `satisfies` hands the value
+//!      on unchanged);
 //!    - an equality comparison (`===`, `!==`, `==`, `!=`), `typeof`, or a
 //!      statement of its own.
 //! 3. **Every declared slot it lands in shares it**
@@ -289,6 +290,17 @@ pub(in crate::lowering) enum SlotUse {
         /// Start of the function's name.
         start: u32,
         /// End of the function's name.
+        end: u32,
+    },
+    /// What a function without a written result type answers: the type inferred for
+    /// the function the checker types at `start..end`
+    /// (`ModuleBuilder::inferred_record_result`).
+    Inferred {
+        /// The module whose source spells the function.
+        file: SlotFile,
+        /// Start of the function, or of its name.
+        start: u32,
+        /// End of the function, or of its name.
         end: u32,
     },
 }
@@ -1068,9 +1080,12 @@ impl<'model, 'ast> Analysis<'model, 'ast> {
             }
             AstKind::ExpressionStatement(_) => Ok(()),
             // `() => x` returns the value.
-            AstKind::ArrowFunctionExpression(_) | AstKind::FunctionBody(_) => {
-                Err(Disqualifier::Escape)
+            AstKind::ArrowFunctionExpression(_) => {
+                let slot = self.result_slot(parent).ok_or(Disqualifier::Escape)?;
+                self.slot(slot, span);
+                Ok(())
             }
+            AstKind::FunctionBody(_) => Err(Disqualifier::Escape),
             // `[...x]` is a new array holding the same elements: it is a flow
             // of the same shape, judged where it lands. Any other spread
             // (`{...x}`, `f(...x)`) takes the value apart.
@@ -1085,17 +1100,10 @@ impl<'model, 'ast> Analysis<'model, 'ast> {
                 }
             }
             AstKind::ReturnStatement(_) => {
-                let (start, end) = self
+                let slot = self
                     .returning_function(parent)
                     .ok_or(Disqualifier::Escape)?;
-                self.slot(
-                    SlotUse::Returned {
-                        file: self.file,
-                        start,
-                        end,
-                    },
-                    span,
-                );
+                self.slot(slot, span);
                 Ok(())
             }
             AstKind::ArrayExpression(_) => {
@@ -1253,11 +1261,9 @@ impl<'model, 'ast> Analysis<'model, 'ast> {
         self.values.borrow_mut().push((value.start, value.end));
     }
 
-    /// The name of the function a `return` at `statement` returns from, when
-    /// that function declares its return type and is named by a binding
-    /// identifier: a function declaration or expression's own name, or the
-    /// unannotated `const`/`let` an arrow or function expression initializes.
-    fn returning_function(&self, statement: NodeId) -> Option<(u32, u32)> {
+    /// The slot a `return` at `statement` fills: the result of the function it
+    /// returns from.
+    fn returning_function(&self, statement: NodeId) -> Option<SlotUse> {
         let mut node = statement;
         loop {
             let parent = self.nodes.parent_id(node);
@@ -1266,21 +1272,50 @@ impl<'model, 'ast> Analysis<'model, 'ast> {
             }
             node = parent;
             match self.nodes.kind(node) {
-                AstKind::Function(function) => {
-                    function.return_type.as_ref()?;
-                    if let Some(id) = &function.id {
-                        return Some((id.span.start, id.span.end));
-                    }
-                    return self.initialized_binding(node);
-                }
-                AstKind::ArrowFunctionExpression(arrow) => {
-                    arrow.return_type.as_ref()?;
-                    return self.initialized_binding(node);
+                AstKind::Function(_) | AstKind::ArrowFunctionExpression(_) => {
+                    return self.result_slot(node);
                 }
                 AstKind::Class(_) | AstKind::StaticBlock(_) => return None,
                 _ => {}
             }
         }
+    }
+
+    /// The result of the function at `node`. One whose type is written is known by the
+    /// binding identifier that names the function: a function declaration or
+    /// expression's own name, or the unannotated `const`/`let` an arrow or function
+    /// expression initializes. An inferred one is known by the function itself. A
+    /// generator's `return` is not what calling it answers.
+    fn result_slot(&self, node: NodeId) -> Option<SlotUse> {
+        let (written, name, own) = match self.nodes.kind(node) {
+            AstKind::Function(function) if function.generator => return None,
+            AstKind::Function(function) => (
+                function.return_type.is_some(),
+                function.id.as_ref().map(|id| id.span),
+                function.span,
+            ),
+            AstKind::ArrowFunctionExpression(arrow) => {
+                (arrow.return_type.is_some(), None, arrow.span)
+            }
+            _ => return None,
+        };
+        let file = self.file;
+        if written {
+            let (start, end) = name
+                .map(|name| (name.start, name.end))
+                .or_else(|| self.initialized_binding(node))?;
+            return Some(SlotUse::Returned { file, start, end });
+        }
+        // The checker types a declaration at its name and a method at its key.
+        let typed = match self.nodes.parent_kind(node) {
+            AstKind::MethodDefinition(method) => method.key.span(),
+            _ => name.unwrap_or(own),
+        };
+        Some(SlotUse::Inferred {
+            file,
+            start: typed.start,
+            end: typed.end,
+        })
     }
 
     /// The unannotated binding identifier the expression at `node` (through
@@ -1384,7 +1419,8 @@ mod tests {
                     SlotUse::Argument(argument) => Some(argument),
                     SlotUse::Annotated { .. }
                     | SlotUse::Asserted { .. }
-                    | SlotUse::Returned { .. } => None,
+                    | SlotUse::Returned { .. }
+                    | SlotUse::Inferred { .. } => None,
                 })
                 .collect(),
             _ => Vec::new(),
@@ -1403,6 +1439,31 @@ mod tests {
             decide(source),
             Some(LiteralDecision::Map(disqualifier)),
             "{source}"
+        );
+    }
+
+    /// Assert the one slot of `x` is the result of a function that writes no type for it.
+    fn assert_inferred(source: &str) {
+        let decision = decide(source);
+        assert!(
+            matches!(
+                &decision,
+                Some(LiteralDecision::Struct(slots))
+                    if matches!(slots.as_slice(), [SlotUse::Inferred { .. }])
+            ),
+            "{source}: {decision:?}"
+        );
+    }
+
+    /// What a function answers without a written type is a slot of its inferred result.
+    #[test]
+    fn an_inferred_result_is_a_slot() {
+        assert_inferred("function f() { const x = { a: 1, s: 'v' }; return x; }");
+        assert_inferred("const x = { a: 1, s: 'v' }; const f = () => x;");
+        assert_inferred("class C { m() { const x = { a: 1, s: 'v' }; return x; } }");
+        assert_map(
+            "function* f() { const x = { a: 1, s: 'v' }; return x; }",
+            Disqualifier::Escape,
         );
     }
 
@@ -1586,10 +1647,7 @@ mod tests {
         assert_struct("const x = { in: { n: 0, inc() { this.n++; } } }; x.in.inc();");
         assert_struct("const xs = [{ n: 0, inc() { return this.n; } }]; xs[0].inc();");
         assert_struct("const x = { a: 1, m() { return function () { return this; }; } };");
-        assert_map(
-            "const x = { a: 1, m() { return this; } };",
-            Disqualifier::Escape,
-        );
+        assert_inferred("const x = { a: 1, m() { return this; } };");
         assert_map(
             "const x = { a: 1, m() { return this[k]; } };",
             Disqualifier::Keys,
@@ -1631,14 +1689,6 @@ mod tests {
 
     #[test]
     fn escapes_disqualify() {
-        assert_map(
-            "function f() { const x = { a: 1, s: 'v' }; return x; }",
-            Disqualifier::Escape,
-        );
-        assert_map(
-            "const x = { a: 1, s: 'v' }; const f = () => x;",
-            Disqualifier::Escape,
-        );
         assert_map(
             "const x = { a: 1, s: 'v' }; const y = [x];",
             Disqualifier::Escape,
@@ -1712,9 +1762,16 @@ mod tests {
                 end: arrow_end
             }]
         );
-        assert_map(
-            "const f = () => { const x = { a: 1, s: 'v' }; return x; };",
-            Disqualifier::Escape,
+        let inferred = "const f = () => { const x = { a: 1, s: 'v' }; return x; };";
+        let (own_start, own_end) =
+            span_of(inferred, "() => { const x = { a: 1, s: 'v' }; return x; }");
+        assert_eq!(
+            slots(inferred),
+            [SlotUse::Inferred {
+                file: SlotFile::Own,
+                start: own_start,
+                end: own_end
+            }]
         );
         assert_map(
             "const x = { a: 1, s: 'v' }; const all = [[x]];",

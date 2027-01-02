@@ -77,8 +77,8 @@ module examples/typescript/end-to-end/153_this_param_function_as_method/input.ts
     #56: TableRouter = %0
     #57: String = "ab"
     #58: String = "c"
-    #59: List<String> = [#57, #58]
-    #60: List<List<String>> = [#59]
+    #59: (String, String) = (#57, #58)
+    #60: List<(String, String)> = [#59]
     #61: Float = #56.count(#60)
     #62: None = @20(console_log)
     #63: None = call #62(#61)
@@ -241,6 +241,5 @@ interned types
   t28 = Error
   t29 = Never
   t30 = List<Never>
-  t31 = List<List<String>>
-  t32 = SmeltRecord24754b52e541c7b2
-  t33 = Dict<String, String>
+  t31 = SmeltRecord24754b52e541c7b2
+  t32 = Dict<String, String>

@@ -8677,8 +8677,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let _smelt_tmp_21: ::std::rc::Rc<dyn Fn(JsString, JsString) -> SmeltList<JsString>>;
     let _smelt_tmp_22: SmeltList<JsString>;
     let _smelt_tmp_23: f64;
-    let _smelt_tmp_25: SmeltList<JsString>;
-    let _smelt_tmp_26: SmeltList<SmeltList<JsString>>;
+    let _smelt_tmp_25: (JsString, JsString);
+    let _smelt_tmp_26: SmeltList<(JsString, JsString)>;
     let _smelt_tmp_30: SmeltList<Router>;
     let _smelt_tmp_33: ::std::rc::Rc<dyn Fn(JsString, JsString) -> SmeltList<JsString>>;
     let _smelt_tmp_34: SmeltList<JsString>;
@@ -8722,9 +8722,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     _smelt_tmp_22 = Into::<SmeltList<_>>::into((_smelt_tmp_21)(smelt_text!("GET").clone(), smelt_text!("/zz").clone()));
     _smelt_tmp_23 = _smelt_tmp_22.len() as f64;
     let _ = { smelt_console_log(format_args!("{}", smelt_console_number(_smelt_tmp_23))); };
-    _smelt_tmp_25 = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![smelt_text!("ab").clone(), smelt_text!("c").clone()]; smelt_list_items });
-    _smelt_tmp_26 = SmeltList::from({ let smelt_list_items: Vec<SmeltList<JsString>> = vec![_smelt_tmp_25]; smelt_list_items });
-    let _smelt_tmp_27: f64 = r.count({ let smelt_l: SmeltList<_> = _smelt_tmp_26.into(); SmeltList::with_id(smelt_l.id(), smelt_l.into_iter().map(|smelt_value| { let smelt_tuple_values = smelt_value.to_vec(); (smelt_tuple_values.get(0).cloned().unwrap_or(JsString::new()), smelt_tuple_values.get(1).cloned().unwrap_or(JsString::new())) }).collect::<Vec<_>>()) });
+    _smelt_tmp_25 = (smelt_text!("ab").clone(), smelt_text!("c").clone());
+    _smelt_tmp_26 = SmeltList::from({ let smelt_list_items: Vec<(JsString, JsString)> = vec![_smelt_tmp_25]; smelt_list_items });
+    let _smelt_tmp_27: f64 = r.count(_smelt_tmp_26);
     let _ = { smelt_console_log(format_args!("{}", smelt_console_number(_smelt_tmp_27))); };
     let _smelt_tmp_29: TableRouter = TableRouter::new();
     _smelt_tmp_30 = SmeltList::from({ let smelt_list_items: Vec<Router> = vec![Router(RouterSmeltView::TableRouter(_smelt_tmp_29.0))]; smelt_list_items });

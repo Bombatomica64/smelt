@@ -31,10 +31,12 @@
 
 mod convert;
 mod diagnostics;
+mod key_order;
 mod layered_fs;
 mod missing_members;
 mod module_edges;
 mod node_types;
+mod placed_results;
 mod project;
 mod prototype_owners;
 mod shared_tuples;
@@ -60,6 +62,7 @@ use smelt_ts_model::{FileInstantiations, FileKeys, PrototypeOwners, TupleRead};
 
 use crate::convert::Converter;
 use crate::missing_members::{Member, MissingMembers};
+use crate::placed_results::ProgramFile;
 use crate::prototype_owners::{PrototypeNames, collect_owners, collect_signatures};
 use crate::shared_tuples::SharedTuples;
 use crate::unchecked_unions::UncheckedUnions;
@@ -356,6 +359,26 @@ fn instantiation_facts(
 /// What [`prototype_owners`] finds.
 type PrototypeFacts = (PrototypeOwners, BuiltInSignatures);
 
+/// The files of `inputs` in `program`.
+fn program_files<'run>(
+    program: &tsrs_compiler::Program,
+    inputs: &'run [SourceInput],
+) -> Result<Vec<ProgramFile<'run>>, TsTypesError> {
+    inputs
+        .iter()
+        .map(|input| {
+            let program_path = input.program_path();
+            let source = program
+                .get_source_file(&program_path)
+                .ok_or(TsTypesError::MissingFile(program_path))?;
+            Ok(ProgramFile {
+                path: &input.path,
+                source,
+            })
+        })
+        .collect()
+}
+
 /// Whose prototype the members the program gives to one are read off
 /// ([`TsTypeFacts::prototype_owner`]), and what the library declares of them
 /// ([`TsTypeFacts::built_in_signature`]).
@@ -364,22 +387,20 @@ fn prototype_owners(
     program: &tsrs_compiler::Program,
     inputs: &[SourceInput],
 ) -> Result<PrototypeFacts, TsTypesError> {
-    let mut files = Vec::new();
+    let files = program_files(program, inputs)?;
     let mut names = PrototypeNames::default();
-    for input in inputs {
-        let program_path = input.program_path();
-        let file = program
-            .get_source_file(&program_path)
-            .ok_or(TsTypesError::MissingFile(program_path))?;
-        names.collect(file);
-        files.push((input.path.clone(), file));
+    for file in &files {
+        names.collect(file.source);
     }
     if names.is_empty() {
         return Ok((PrototypeOwners::new(), BuiltInSignatures::new()));
     }
     let owners = files
         .into_iter()
-        .map(|(path, file)| (path, collect_owners(converter, file, &names)))
+        .map(|file| {
+            let owners = collect_owners(converter, file.source, &names);
+            (file.path.to_owned(), owners)
+        })
         .collect();
     Ok((owners, collect_signatures(converter, &names)))
 }
@@ -437,6 +458,8 @@ fn analyze_on_checker_thread(
     let (prototype_owners, built_in_signatures) =
         prototype_owners(&mut converter, program, inputs)?;
     let reads_void_results = reads_void_results(&mut converter, program, inputs)?;
+    let files = program_files(program, inputs)?;
+    let placed_results = placed_results::placed_results(&mut converter, &files);
     let types = converter.finish();
     drop(checker);
     Ok(TsTypeFacts::new(types, diagnostics, by_span, type_nodes)
@@ -452,7 +475,8 @@ fn analyze_on_checker_thread(
         .with_prototype_owners(prototype_owners)
         .with_built_in_signatures(built_in_signatures)
         .with_shared_tuples(shared_tuples, tuple_reads)
-        .with_void_results(reads_void_results))
+        .with_void_results(reads_void_results)
+        .with_placed_results(placed_results))
 }
 
 /// Best-effort text of a thread panic payload.

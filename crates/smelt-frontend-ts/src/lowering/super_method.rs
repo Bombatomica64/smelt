@@ -19,7 +19,8 @@
 use oxc::ast::ast::{CallExpression, Expression};
 use smelt_hir::{
     Body, CaptureMode, ClosureCapture, ClosureExpr, ClosureThis, Expr, ExprId, ExprKind,
-    FunctionType, Item, ItemId, Literal, LocalDecl, Param, Span, Stmt, Symbol, Type, TypeId,
+    FunctionType, Item, ItemId, Literal, LocalDecl, Param, ParameterList, Span, Stmt, Symbol, Type,
+    TypeId,
 };
 use std::collections::HashMap;
 
@@ -105,8 +106,14 @@ impl ModuleBuilder<'_> {
             .iter()
             .enumerate()
             .map(|(at, argument)| {
-                Self::asserted_slot(&CallArg::Source(argument), &params.types, at)
-                    .filter(|_| params.rest.is_none())
+                let fixed = ParameterList {
+                    types: params
+                        .types
+                        .get(..params.rest.unwrap_or(params.types.len()))
+                        .unwrap_or_default(),
+                    rest: None,
+                };
+                self.argument_slot(&CallArg::Source(argument), fixed, at)
             })
             .collect::<Vec<_>>();
         let mut args =

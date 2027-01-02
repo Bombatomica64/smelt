@@ -130,6 +130,10 @@ def shared(**changes):
 SHARED = [shared(name=f"case_{answer}", answer=answer) for answer in check_proofs.sharing_cases.ANSWERS]
 
 
+KEY_ORDER = {"name": "a", "parts": [["b?", "1"], "c", "..."], "order": None}
+KEY_ORDERS = [KEY_ORDER, {"name": "b", "parts": ["b", ["c?"]], "order": ["b", "c?"]}]
+
+
 def rendered(**changes):
     """The module `Cases` from valid cases of every file, but for the files in `changes`."""
     valid = {"zones": zones(), "intervals": [INTERVAL], "calls": [CALLS], "captures": [CAPTURES], "int32": [INT32],
@@ -139,7 +143,7 @@ def rendered(**changes):
              "installed": INSTALLED, "open": OPENED, "turns": CALLBACKS, "presence": PRESENCE,
              "loans": LOANS, "names": NAMES, "sharing": SHARED, "variants": MODES, "endless": [NEST], "receiver": [RECEIVER],
              "objects": OBJECTS, "crossed": CASTS, "counted": [COUNTED],
-             "constants": TABLES, "relations": RELATIONS}
+             "constants": TABLES, "relations": RELATIONS, "key_orders": KEY_ORDERS}
     cases = {**valid, **changes}
     return check_proofs.render(*(cases.pop(name) for name in check_proofs.CASE_FILES), *cases)
 
@@ -156,6 +160,19 @@ class Render(unittest.TestCase):
             check_proofs.render_zone(case),
             "answer 4 [ ([ assume (fact 1 2 (neg_of_nat 1)) ] ++ [ assign 1 1 (of_nat 1) ] ++ [ havoc 3 ] "
             "++ given (guard ge (1, of_nat 2) (0, of_nat 5) false)) ] 1 2 (neg_of_nat 1) ≡ proved")
+
+    def test_a_key_order_says_which_keys_may_be_absent_and_which_are_numbers(self):
+        self.assertEqual(
+            [check_proofs.render_key_order(case) for case in KEY_ORDERS],
+            ["KeyOrder.walk (λ k. Captures.member k [ 1 ]) [ KeyOrder.key 0 true, KeyOrder.key 1 false, "
+             "KeyOrder.key 2 false, KeyOrder.unknown ] [] ≡ none",
+             "KeyOrder.walk (λ k. Captures.member k []) [ KeyOrder.key 0 false, KeyOrder.key 1 true ] [] "
+             "≡ some [ (0, false), (1, true) ]"])
+
+    def test_key_orders_need_an_order_and_none(self):
+        for case in KEY_ORDERS:
+            with self.assertRaises(check_proofs.CaseError):
+                rendered(key_orders=[case])
 
     def test_zero_is_variable_0(self):
         self.assertIn("fact 0 1 (of_nat 0)", check_proofs.render_zone(zone(facts=[["zero", "i", 0]])))

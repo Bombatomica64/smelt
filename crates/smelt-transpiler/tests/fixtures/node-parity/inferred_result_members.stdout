@@ -1,0 +1,19 @@
+1 true 2 {"x":{"q":1},"u":"s","n":1}
+{ x: [ 1 ], u: 's', n: 1 }
+[{"v":1,"n":1},{"v":"2","n":1}]
+[ { v: 1, n: 1 }, { v: 'x', n: 1 }, { v: null, n: 1 } ] x [{"v":1,"n":1},{"v":"x","n":1},{"v":null,"n":1}]
+2 3 3 c
+10 3 false true
+{ n: 3, inc: [Function: inc], label: 'c' } {"n":3,"label":"c"}
+10 {"twice":10,"k":5} twice,k
+4 1
+2 1 { a: 1, b: 'x' } {"a":[1],"b":{"z":1}}
+[ { x: 'aa', k: 2 }, { x: 'b', k: 1 } ] 3
+1 { v: 's', n: 1 }
+[{"x":1,"twice":5,"t":1}]
+{"x":1,"twice":2,"t":3} {"x":1,"twice":2,"t":3} { x: 1, twice: 5, t: 1 }
+{"item":"y","n":5} true
+{"item":"x","n":6} true
+{"n":9,"item":"x"} true
+7 {"n":7,"a":"o"}
+1 {"a":"l","n":3}

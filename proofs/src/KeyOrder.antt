@@ -1,0 +1,220 @@
+-- In which order does an object made by a literal with spreads list its keys? `Keys` in
+-- crates/smelt-ts-types/src/key_order.rs.
+--
+-- JavaScript lists the keys that are numbers first and the others in the order they were first written. Which
+-- keys a spread writes is known from its type, but not whether those are there that may be absent. The walk
+-- follows the writes and answers one order, or that the order varies. An order it answers is that of every object
+-- the literal can make, whichever of the keys that may be absent are there.
+--
+-- Keys are numbers here, and `ix` says which of them are numbers in the program.
+from Prim.Native.Nat use ℕ
+from native.Bool use eqb
+from std.Bool use Bool, cond, false, true, ◌||◌
+from std.List use List, [], ◌∷◌
+from std.Option use Option, none, some, some_inj
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+pub data Write : Type 0 where
+  key : ℕ → Bool → Write -- writes the key, or may not if the flag says so
+  unknown : Write        -- writes keys that the types do not say
+
+-- a key, and whether an object may lack it
+abbrev pub Place : Type 0
+Place = ℕ × Bool
+
+unfoldable pub last : {A : Type 0} → List A → A → List A
+last [] y = y ∷ []
+last (x ∷ xs) y = x ∷ last xs y
+
+-- may an object lack the key? Nothing for a key not written yet.
+unfoldable pub find : ℕ → List Place → Option Bool
+find k [] = none
+find k (p ∷ ps) = cond (eqb k p.0) (some p.1) (find k ps)
+
+-- what to go on with: a key that may be absent, written again, is at its first place or at the end
+unfoldable pub pick : Option Bool → Option (List Place) → Option (List Place) → Option (List Place)
+pick none new old = new
+pick (some true) new old = none
+pick (some false) new old = old
+
+unfoldable pub walk : (ℕ → Bool) → List Write → List Place → Option (List Place)
+walk ix [] ps = some ps
+walk ix (unknown ∷ ws) ps = none
+walk ix (key k a ∷ ws) ps =
+    cond (ix k) none (pick (find k ps) (walk ix ws (last ps (k, a))) (walk ix ws ps))
+
+-- what JavaScript does: a key that is there keeps its place
+unfoldable pub mem : ℕ → List ℕ → Bool
+mem k [] = false
+mem k (x ∷ xs) = eqb k x || mem k xs
+
+unfoldable pub put : ℕ → List ℕ → List ℕ
+put k o = cond (mem k o) o (last o k)
+
+unfoldable pub puts : List ℕ → List ℕ → List ℕ
+puts [] o = o
+puts (k ∷ ks) o = puts ks (put k o)
+
+-- the writes make the second object out of the first
+pub data Made : List Write → List ℕ → List ℕ → Type 0 where
+  done : {o : List ℕ} → Made [] o o
+  writes : {k : ℕ} {a : Bool} {ws : List Write} {o e : List ℕ} → Made ws (put k o) e → Made (key k a ∷ ws) o e
+  lacks : {k : ℕ} {ws : List Write} {o e : List ℕ} → Made ws o e → Made (key k true ∷ ws) o e
+  others : {ws : List Write} {o e : List ℕ} (ks : List ℕ) → Made ws (puts ks o) e → Made (unknown ∷ ws) o e
+
+-- how the object lists them: numbers first. They are in an order of their own, which is left out here
+unfoldable pub some_of : (ℕ → Bool) → Bool → List ℕ → List ℕ → List ℕ
+some_of ix numbers [] rest = rest
+some_of ix true (k ∷ o) rest = cond (ix k) (k ∷ some_of ix true o rest) (some_of ix true o rest)
+some_of ix false (k ∷ o) rest = cond (ix k) (some_of ix false o rest) (k ∷ some_of ix false o rest)
+
+unfoldable pub listed : (ℕ → Bool) → List ℕ → List ℕ
+listed ix o = some_of ix true o (some_of ix false o [])
+
+-- the keys are those of the order, without some that may be absent
+pub data Fits : List Place → List ℕ → Type 0 where
+  end : Fits [] []
+  there : {k : ℕ} {a : Bool} {ps : List Place} {o : List ℕ} → Fits ps o → Fits ((k, a) ∷ ps) (k ∷ o)
+  absent : {k : ℕ} {ps : List Place} {o : List ℕ} → Fits ps o → Fits ((k, true) ∷ ps) o
+
+unfoldable pub plain : (ℕ → Bool) → List ℕ → Bool
+plain ix [] = true
+plain ix (k ∷ o) = cond (ix k) false (plain ix o)
+
+added : {ps : List Place} {o : List ℕ} (k : ℕ) (a : Bool) → Fits ps o → Fits (last ps (k, a)) (last o k)
+unfolding last
+added k a end = there end
+added k a (there f) = there (added k a f)
+added k a (absent f) = absent (added k a f)
+
+left_out : {ps : List Place} {o : List ℕ} (k : ℕ) → Fits ps o → Fits (last ps (k, true)) o
+unfolding last
+left_out k end = absent end
+left_out k (there f) = there (left_out k f)
+left_out k (absent f) = absent (left_out k f)
+
+-- a key that was not written is not there, and one that cannot be absent is
+not_there : {ps : List Place} {o : List ℕ} (k : ℕ) → Fits ps o → find k ps ≡ none → mem k o ≡ false
+unfolding find mem
+not_there k end h = refl
+not_there k (there {k = x} {a = a} {ps = ps} {o = o} f) h = go (eqb k x) (not_there k f) h
+  where
+    go : (b : Bool) → (find k ps ≡ none → mem k o ≡ false) → cond b (some a) (find k ps) ≡ none
+        → (b || mem k o) ≡ false
+    go true r h = absurd (grind h)
+    go false r h = r h
+not_there k (absent {k = x} {ps = ps} {o = o} f) h = go (eqb k x) (not_there k f) h
+  where
+    go : (b : Bool) → (find k ps ≡ none → mem k o ≡ false) → cond b (some true) (find k ps) ≡ none
+        → mem k o ≡ false
+    go true r h = absurd (grind h)
+    go false r h = r h
+
+is_there : {ps : List Place} {o : List ℕ} (k : ℕ) → Fits ps o → find k ps ≡ some false → mem k o ≡ true
+unfolding find mem
+is_there k end h = absurd (grind h)
+is_there k (there {k = x} {a = a} {ps = ps} {o = o} f) h = go (eqb k x) (is_there k f) h
+  where
+    go : (b : Bool) → (find k ps ≡ some false → mem k o ≡ true) → cond b (some a) (find k ps) ≡ some false
+        → (b || mem k o) ≡ true
+    go true r h = refl
+    go false r h = r h
+is_there k (absent {k = x} {ps = ps} {o = o} f) h = go (eqb k x) (is_there k f) h
+  where
+    go : (b : Bool) → (find k ps ≡ some false → mem k o ≡ true) → cond b (some true) (find k ps) ≡ some false
+        → mem k o ≡ true
+    go true r h = absurd (grind h)
+    go false r h = r h
+
+still_plain : (ix : ℕ → Bool) (k : ℕ) (o : List ℕ) → ix k ≡ false → plain ix o ≡ true → plain ix (last o k) ≡ true
+unfolding last plain
+still_plain ix k [] n h = grind_qf n
+still_plain ix k (x ∷ o) n h = go (ix x) (still_plain ix k o n) h
+  where
+    go : (b : Bool) → (plain ix o ≡ true → plain ix (last o k) ≡ true) → cond b false (plain ix o) ≡ true
+        → cond b false (plain ix (last o k)) ≡ true
+    go true r h = absurd (grind h)
+    go false r h = r h
+
+abbrev Follows : (ℕ → Bool) → List Write → List Place → List ℕ → Type 0
+Follows ix ws r e = (ps : List Place) (o : List ℕ) → walk ix ws ps ≡ some r → Fits ps o → plain ix o ≡ true
+    → Made ws o e → Fits r e × (plain ix e ≡ true)
+
+-- From an object that fits the places so far, the writes make one that fits the answer.
+follows : (ix : ℕ → Bool) (ws : List Write) {r : List Place} {e : List ℕ} → Follows ix ws r e
+unfolding walk put pick
+follows ix [] ps o h f p done = (subst (λ ps. Fits ps _) (some_inj.0 h) f, p)
+follows ix (unknown ∷ ws) ps o h f p (others ks m) = absurd (grind h)
+follows ix (key k a ∷ ws) {r = r} {e = e} ps o h f p (writes m) =
+    go (follows ix ws) (ix k) refl (find k ps) refl (mem k o) refl h m
+  where
+    go : Follows ix ws r e → (b : Bool) → ix k ≡ b → (g : Option Bool) → find k ps ≡ g → (u : Bool) → mem k o ≡ u
+        → cond b none (pick g (walk ix ws (last ps (k, a))) (walk ix ws ps)) ≡ some r
+        → Made ws (cond u o (last o k)) e → Fits r e × (plain ix e ≡ true)
+    go rest true n g i u j h m = absurd (grind h)
+    go rest false n none i false j h m = rest (last ps (k, a)) (last o k) h (added k a f) (still_plain ix k o n p) m
+    go rest false n none i true j h m = absurd (grind (j, not_there k f i))
+    go rest false n (some true) i u j h m = absurd (grind h)
+    go rest false n (some false) i true j h m = rest ps o h f p m
+    go rest false n (some false) i false j h m = absurd (grind (j, is_there k f i))
+follows ix (key k true ∷ ws) {r = r} {e = e} ps o h f p (lacks m) =
+    go (follows ix ws) (ix k) (find k ps) h
+  where
+    go : Follows ix ws r e → (b : Bool) → (g : Option Bool)
+        → cond b none (pick g (walk ix ws (last ps (k, true))) (walk ix ws ps)) ≡ some r
+        → Fits r e × (plain ix e ≡ true)
+    go rest true g h = absurd (grind h)
+    go rest false none h = rest (last ps (k, true)) o h (left_out k f) p m
+    go rest false (some true) h = absurd (grind h)
+    go rest false (some false) h = rest ps o h f p m
+
+no_numbers : (ix : ℕ → Bool) (o rest : List ℕ) → plain ix o ≡ true → some_of ix true o rest ≡ rest
+unfolding plain some_of
+no_numbers ix [] rest p = refl
+no_numbers ix (k ∷ o) rest p = go (ix k) (no_numbers ix o rest) p
+  where
+    go : (b : Bool) → (plain ix o ≡ true → some_of ix true o rest ≡ rest) → cond b false (plain ix o) ≡ true
+        → cond b (k ∷ some_of ix true o rest) (some_of ix true o rest) ≡ rest
+    go true r h = absurd (grind h)
+    go false r h = r h
+
+all_others : (ix : ℕ → Bool) (o : List ℕ) → plain ix o ≡ true → some_of ix false o [] ≡ o
+unfolding plain some_of
+all_others ix [] p = refl
+all_others ix (k ∷ o) p = go (ix k) (all_others ix o) p
+  where
+    go : (b : Bool) → (plain ix o ≡ true → some_of ix false o [] ≡ o) → cond b false (plain ix o) ≡ true
+        → cond b (some_of ix false o []) (k ∷ some_of ix false o []) ≡ (k ∷ o)
+    go true r h = absurd (grind h)
+    go false r h = ap (λ x. k ∷ x) (r h)
+
+-- Where the walk answers an order, every object that the literal makes lists its keys in it, and lacks only such
+-- as may be absent.
+pub order_sound : (ix : ℕ → Bool) (ws : List Write) {r : List Place} {o : List ℕ} → walk ix ws [] ≡ some r
+    → Made ws [] o → Fits r (listed ix o)
+unfolding plain listed
+order_sound ix ws {r = r} {o = o} h m =
+    let (fits, p) = follows ix ws [] [] h end refl m in
+    subst (λ x. Fits r x) (sym (no_numbers ix o (some_of ix false o []) p ∙ all_others ix o p)) fits
+
+-- `{ ...{ a? }, b, a }`: without the rule for a key that may be absent the walk would answer one order, and there
+-- are objects with two. So it is with the keys of an unknown source, and with a number, which is listed first.
+abbrev pub again : List Write
+again = key 0 true ∷ key 1 false ∷ key 0 false ∷ []
+
+pub two_orders : Made again [] (0 ∷ 1 ∷ []) × Made again [] (1 ∷ 0 ∷ [])
+unfolding put mem last
+two_orders = (writes (writes (writes done)), lacks (writes (writes done)))
+
+pub two_sources : Made (unknown ∷ key 1 false ∷ []) [] (0 ∷ 1 ∷ []) × Made (unknown ∷ key 1 false ∷ []) [] (1 ∷ 0 ∷ [])
+unfolding puts put mem last
+two_sources = (others (0 ∷ []) (writes done), others (1 ∷ 0 ∷ []) (writes done))
+
+pub number_first : listed (λ k. eqb k 1) (0 ∷ 1 ∷ []) ≡ (1 ∷ 0 ∷ [])
+unfolding listed some_of
+number_first = refl
+
+-- to unfold this is to unfold the functions that a case runs
+unfoldable pub runs : Unit {0}
+unfolding last find pick walk
+runs = tt

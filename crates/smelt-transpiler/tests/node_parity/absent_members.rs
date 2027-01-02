@@ -172,6 +172,15 @@ fn absent_hand_over() -> TestResult {
     verify_decided_difference("absent_hand_over")
 }
 
+/// A field of an object literal takes a value as an argument does: one that is there
+/// goes in, in the order it is written, and an absent one throws before the next field.
+/// Node stores `undefined` there and goes on.
+#[test]
+fn literal_fields_take_present_values() -> TestResult {
+    verified_program("literal_fields_present", &[])?;
+    verify_decided_difference("literal_fields_absent")
+}
+
 /// `typeof` of an optional class instance, shape, function, enum or date is
 /// answered from its presence, without an erased copy.
 #[test]

@@ -22,6 +22,7 @@ mod function_names;
 mod function_statics;
 mod global_destructuring;
 mod hoisting;
+mod inferred_results;
 mod int32;
 mod js_text;
 mod literal_record_uses;
@@ -31,6 +32,11 @@ mod literal_texts;
     reason = "the crate's context holds it; `pub` here would be an unreachable_pub"
 )]
 pub(crate) use decls::types_iface::InterfaceAddition;
+#[expect(
+    clippy::redundant_pub_crate,
+    reason = "the crate's context holds it; `pub` here would be an unreachable_pub"
+)]
+pub(crate) use inferred_results::InferredAnswers;
 #[expect(
     clippy::redundant_pub_crate,
     reason = "the crate's context holds it; `pub` here would be an unreachable_pub"
@@ -791,6 +797,9 @@ fn predeclare_due_types(
     // after them for a default that names an alias.
     builder.collect_class_type_parameter_defaults(&program);
     builder.predeclare_type_items(&program, is_due);
+    // The aliases and interfaces above read the members of a class, and those
+    // name aliases: `push(all: Parts)` takes the list `Parts` stands for.
+    builder.predeclare_class_method_fields(&program);
     // After the aliases: a call signature routinely names one of its own
     // module's aliases (`headers?: HeaderRecord`), and it must lower to the
     // same type the interface's full lowering will give it.
@@ -1581,6 +1590,7 @@ pub fn analyze_program(
             cyclic: module.cyclic,
         })
         .collect();
+    ctx.inferred_answers = InferredAnswers::collect(&modules);
     ctx.exported_literals = ExportedLiterals::collect(&ctx.module_graph, &modules, &public);
     ctx.assignment_proofs =
         absent_reads::program_proofs(&ctx.module_graph, &modules, &runs, &loaded);

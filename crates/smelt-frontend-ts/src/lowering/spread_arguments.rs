@@ -7,10 +7,15 @@
 use crate::SmeltError;
 use crate::lowering::body_arena::BodyArena;
 use crate::lowering::expr::array_literals::SpreadPiece;
+use crate::lowering::peel::{Wrappers, peel};
 use crate::lowering::{ModuleBuilder, RestParam};
-use oxc::ast::ast::{Argument, Expression};
+use oxc::ast::StaticPropertyName;
+use oxc::ast::ast::{Argument, Expression, ObjectPropertyKind};
 use oxc::span::GetSpan;
-use smelt_hir::{BinOp, Body, Expr, ExprKind, FunctionType, Literal, Span, Stmt, Type};
+use smelt_hir::{
+    BinOp, Body, Expr, ExprKind, FunctionType, Literal, ParameterList, Span, Stmt, Type,
+};
+use smelt_ts_model::OverloadCall;
 
 /// One argument of a call, after spreads have been interpreted.
 ///
@@ -507,24 +512,118 @@ impl ModuleBuilder<'_> {
         }
     }
 
-    /// The type of the parameter `argument` fills, the one at `index` of
-    /// `params`, when the argument is an assertion.
+    /// The type the argument at `index` of a call is passed at, its parameter's
+    /// in `params` or that of an item of the rest list, when the argument is
+    /// lowered at it.
     ///
     /// An assertion changes no value, so it takes the parameter's type where
     /// that has room for an absent value (`type_assertion_expression`):
     /// `box.read(json as Part)` hands a `null` over whatever kind of callee
-    /// `box.read` is. No other argument needs the type here.
-    pub(in crate::lowering) fn asserted_slot(
+    /// `box.read` is. An object or list literal has no type of its own: it is
+    /// built as what the parameter declares, `heap.push({ at, worker })` as the
+    /// `Due` of `push(event: Due)`. A parameter that names a type parameter of the
+    /// callee says nothing at the call, and the literal's own shape binds it. A
+    /// literal that spreads an object with a key the parameter does not declare
+    /// stays an untyped object, which holds that key. Any other argument has its
+    /// type, and the call converts it.
+    pub(in crate::lowering) fn argument_slot(
+        &mut self,
         argument: &CallArg<'_>,
-        params: &[smelt_hir::TypeId],
+        params: ParameterList<'_>,
         index: usize,
     ) -> Option<smelt_hir::TypeId> {
-        matches!(
-            argument,
-            CallArg::Source(Argument::TSAsExpression(_) | Argument::TSTypeAssertion(_))
-        )
-        .then(|| params.get(index).copied())
-        .flatten()
+        let slot = params.argument(index, &self.ctx.krate.types)?;
+        self.takes_its_slot(argument, slot).then_some(slot)
+    }
+
+    /// [`Self::argument_slot`] of a call the checker resolved to one overload of a
+    /// method: its parameter there, and nothing where this module cannot name it.
+    pub(in crate::lowering) fn picked_argument_slot(
+        &mut self,
+        argument: &CallArg<'_>,
+        call: &OverloadCall,
+        index: usize,
+    ) -> Option<smelt_hir::TypeId> {
+        let parameter = self.checker_parameter_at(call, index)?;
+        let slot = self.checker_type_spelled(parameter)?;
+        self.takes_its_slot(argument, slot).then_some(slot)
+    }
+
+    /// Whether `argument` is lowered at the type `slot` of its parameter.
+    fn takes_its_slot(&mut self, argument: &CallArg<'_>, slot: smelt_hir::TypeId) -> bool {
+        let CallArg::Source(source) = argument else {
+            return false;
+        };
+        match source {
+            Argument::TSAsExpression(_) | Argument::TSTypeAssertion(_) => true,
+            _ => source.as_expression().is_some_and(|literal| {
+                is_built_in_place(literal)
+                    && !self.type_mentions_out_of_scope_type_param(slot)
+                    && !self.spreads_an_undeclared_key(literal, slot)
+            }),
+        }
+    }
+
+    /// Whether `literal`, built as `slot`, would lose a key: a record built from a
+    /// spread ([`Self::typed_record_spread`]) takes the fields it declares, and the
+    /// object spread there declares another.
+    fn spreads_an_undeclared_key(
+        &mut self,
+        literal: &Expression<'_>,
+        slot: smelt_hir::TypeId,
+    ) -> bool {
+        match peel(literal, Wrappers::Parens) {
+            Expression::ObjectExpression(object) => {
+                let Ok(Some(declared)) = self.plain_record_fields(slot) else {
+                    return false;
+                };
+                object.properties.iter().any(|property| match property {
+                    ObjectPropertyKind::SpreadProperty(spread) => {
+                        let span = spread.argument.span();
+                        self.ts_facts
+                            .and_then(|facts| facts.type_id_at(&self.path, span.start, span.end))
+                            .and_then(|source| self.checker_type_spelled(source))
+                            .and_then(|source| self.plain_record_fields(source).ok().flatten())
+                            .is_some_and(|given| {
+                                given
+                                    .iter()
+                                    .any(|key| declared.iter().all(|field| field.name != key.name))
+                            })
+                    }
+                    ObjectPropertyKind::ObjectProperty(property) => {
+                        let name = property
+                            .key
+                            .static_name()
+                            .and_then(StaticPropertyName::into_cow_str)
+                            .map(|name| self.intern_source_name(&name));
+                        declared
+                            .iter()
+                            .find(|field| Some(field.name) == name)
+                            .is_some_and(|field| {
+                                self.spreads_an_undeclared_key(&property.value, field.ty)
+                            })
+                    }
+                })
+            }
+            Expression::ArrayExpression(list) => {
+                let Some(&Type::List(item)) = self.ctx.krate.types.get(slot) else {
+                    return false;
+                };
+                list.elements.iter().any(|element| {
+                    element
+                        .as_expression()
+                        .is_some_and(|element| self.spreads_an_undeclared_key(element, item))
+                })
+            }
+            Expression::ConditionalExpression(conditional) => {
+                self.spreads_an_undeclared_key(&conditional.consequent, slot)
+                    || self.spreads_an_undeclared_key(&conditional.alternate, slot)
+            }
+            Expression::LogicalExpression(logical) => {
+                self.spreads_an_undeclared_key(&logical.right, slot)
+            }
+            _ => false,
+        }
     }
 
     /// Expand one spread argument into the arguments it contributes.
@@ -1058,5 +1157,18 @@ impl ModuleBuilder<'_> {
         call.arguments
             .iter()
             .any(|argument| matches!(argument, Argument::SpreadElement(_)))
+    }
+}
+
+/// Whether evaluating `expression` can make a new object or list written there, which
+/// takes its type from where it goes.
+pub(in crate::lowering) fn is_built_in_place(expression: &Expression<'_>) -> bool {
+    match peel(expression, Wrappers::Parens) {
+        Expression::ObjectExpression(_) | Expression::ArrayExpression(_) => true,
+        Expression::ConditionalExpression(conditional) => {
+            is_built_in_place(&conditional.consequent) || is_built_in_place(&conditional.alternate)
+        }
+        Expression::LogicalExpression(logical) => is_built_in_place(&logical.right),
+        _ => false,
     }
 }

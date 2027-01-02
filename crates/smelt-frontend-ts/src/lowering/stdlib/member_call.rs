@@ -12,7 +12,8 @@ use crate::lowering::{ModuleBuilder, RestParam};
 use oxc::ast::ast::{Argument, Expression};
 use oxc::span::GetSpan;
 use smelt_hir::{
-    Body, ErasureReason, Expr, ExprKind, FunctionType, Item, Literal, Span, Stmt, Type,
+    Body, ErasureReason, Expr, ExprKind, FunctionType, Item, Literal, ParameterList, Span, Stmt,
+    Type,
 };
 
 impl ModuleBuilder<'_> {
@@ -85,6 +86,19 @@ impl ModuleBuilder<'_> {
             .iter()
             .map(|arg| matches!(arg, CallArg::UnexpandedSpread(_)))
             .collect::<Vec<_>>();
+        let parameters = match &rest_signature {
+            Some((rest, types)) => ParameterList {
+                types,
+                rest: Some(*rest),
+            },
+            None => ParameterList {
+                types: &slots,
+                rest: None,
+            },
+        };
+        let picked = self
+            .ts_facts
+            .and_then(|facts| facts.overload_call(&self.path, call.span.start, call.span.end));
         let mut args = Vec::with_capacity(expanded.len());
         for (index, arg) in expanded.into_iter().enumerate() {
             if let CallArg::Source(source) = arg
@@ -107,17 +121,16 @@ impl ModuleBuilder<'_> {
                     span: self.span(source.span().start, source.span().end),
                 }));
             } else {
-                let slot = Self::asserted_slot(&arg, &slots, index);
+                let slot = match picked {
+                    Some(picked) => self.picked_argument_slot(&arg, picked, index),
+                    None => self.argument_slot(&arg, parameters, index),
+                };
                 let hint = callback_param_hints.get(index).copied().flatten();
                 args.push(self.lower_call_arg(arg, hint.or(slot), body)?);
             }
         }
         if !spread_positions.contains(&true) {
-            let (rest, params) = match &rest_signature {
-                Some((index, params)) => (Some(*index), params),
-                None => (None, &slots),
-            };
-            self.iterable_arguments_at_slots(&mut args, params, rest, body)?;
+            self.iterable_arguments_at_slots(&mut args, parameters.types, parameters.rest, body)?;
         }
         let span = self.span(call.span.start, call.span.end);
         let declared = match rest_signature {
@@ -1050,11 +1063,12 @@ impl ModuleBuilder<'_> {
             .map(|arg| matches!(arg, CallArg::UnexpandedSpread(_)))
             .collect::<Vec<_>>();
         let mut args = Vec::with_capacity(expanded.len());
-        let fixed = params
-            .get(..rest.unwrap_or(params.len()))
-            .unwrap_or_default();
+        let declared = ParameterList {
+            types: &params,
+            rest,
+        };
         for (index, argument) in expanded.into_iter().enumerate() {
-            let slot = Self::asserted_slot(&argument, fixed, index);
+            let slot = self.argument_slot(&argument, declared, index);
             args.push(self.lower_call_arg(argument, slot, body)?);
         }
         if !spread_positions.contains(&true) {
@@ -1583,13 +1597,15 @@ impl ModuleBuilder<'_> {
         let selected = self
             .function_member_type_for_args(callee_ty, Some(arg_count), &probed_arg_tys)
             .and_then(|selected| self.ctx.krate.types.get(selected).cloned());
-        let slots = match selected {
-            Some(Type::Function(function)) if function.rest.is_none() => function.params,
-            _ => Vec::new(),
+        let selected = match selected {
+            Some(Type::Function(function)) => Some(function),
+            _ => None,
         };
         let mut args = Vec::with_capacity(expanded.len());
         for (index, argument) in expanded.into_iter().enumerate() {
-            let slot = Self::asserted_slot(&argument, &slots, index);
+            let slot = selected
+                .as_ref()
+                .and_then(|function| self.argument_slot(&argument, function.parameters(), index));
             args.push(self.lower_call_arg(argument, slot, body)?);
         }
         // A member read off an ERASED value (`anyValue.at(-1)`, `anyValue.run()`)
@@ -1922,7 +1938,7 @@ impl ModuleBuilder<'_> {
                 .into_iter()
                 .enumerate()
                 .map(|(index, argument)| {
-                    let slot = Self::asserted_slot(&argument, &function.params, index);
+                    let slot = self.argument_slot(&argument, function.parameters(), index);
                     self.lower_call_arg(argument, slot, body)
                 })
                 .collect();

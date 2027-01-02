@@ -250,11 +250,8 @@ console.log(result);
         source.contains("_smelt_tmp_2 = ::std::rc::Rc::new(|closure_arg_0: JsString| {"),
         "{source}"
     );
-    assert!(
-        source.contains("match closure_arg_0.to_string_lossy().as_str() {"),
-        "{source}"
-    );
-    assert!(source.contains("\"pending\" => {"));
+    assert!(source.contains("match closure_arg_0.units() {"), "{source}");
+    assert!(source.contains("[112, 101, 110, 100, 105, 110, 103] /* \"pending\" */ => {"));
     assert!(source.contains("smelt_text!(\"Waiting\").clone()"));
     assert!(source.contains("_ => {"));
 }

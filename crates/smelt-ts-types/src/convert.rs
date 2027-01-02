@@ -32,6 +32,7 @@ use tsrs_checker::{
 use tsrs_core::P;
 
 use crate::Spellings;
+use crate::key_order::written_order;
 use crate::missing_members::{Member, declared_members};
 use crate::unchecked_unions::{Arms, present_arms};
 use crate::unchecked_values::absences_of;
@@ -530,9 +531,11 @@ impl<'checker> Converter<'checker> {
     /// An anonymous, mapped or object-literal type, expanded to its members.
     fn structural_kind(&mut self, ty: P<Type>) -> TsTypeKind {
         self.nested(|converter| {
+            let (properties, keys_vary) = converter.properties(ty);
             TsTypeKind::Object(TsObjectType {
                 symbol: ty.symbol().map(|symbol| converter.symbol_ref(symbol)),
-                properties: converter.properties(ty),
+                properties,
+                keys_vary,
                 call_signatures: converter.signatures(ty, SignatureKind::Call),
                 construct_signatures: converter.signatures(ty, SignatureKind::Construct),
                 index_signatures: converter.index_signatures(ty),
@@ -541,13 +544,16 @@ impl<'checker> Converter<'checker> {
         .unwrap_or(TsTypeKind::Truncated)
     }
 
-    /// Resolved properties of a structural type.
-    fn properties(&mut self, ty: P<Type>) -> Vec<TsProperty> {
+    /// Resolved properties of a structural type, and [`TsObjectType::keys_vary`].
+    fn properties(&mut self, ty: P<Type>) -> (Vec<TsProperty>, bool) {
         let symbols = self.checker.get_properties_of_type_exported(ty);
-        symbols
-            .iter()
-            .map(|&symbol| self.property(symbol))
-            .collect()
+        let written = written_order(self.checker, ty, symbols);
+        let properties = written
+            .properties
+            .into_iter()
+            .map(|symbol| self.property(symbol))
+            .collect();
+        (properties, written.vary)
     }
 
     /// One property: its type and modifiers.
