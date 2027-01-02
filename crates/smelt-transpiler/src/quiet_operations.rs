@@ -42,13 +42,14 @@ smelt_hir::for_each_op!(quiet_operations);
 /// Operations that the programs cannot give such an object, and why.
 const UNREACHED: &[(&str, &[&str])] = &[
     (
-        "a pass of MIR lowering writes it, around a statement that has its own entry",
+        "MIR lowering writes it, beside a statement that has its own entry",
         &[
             "BindingCheck",
             "ListCheck",
             "MethodCheck",
             "PropertyKept",
             "PropertyReadCheck",
+            "PyListStoreAt",
         ],
     ),
     (
@@ -103,7 +104,7 @@ const UNREACHED: &[(&str, &[&str])] = &[
 fn holds_object(types: &TypeInterner, ty: TypeId, depth: usize) -> bool {
     matches!(
         types.get(ty),
-        Some(Type::Unknown | Type::Class { .. } | Type::TypeParam { .. })
+        Some(Type::Unknown | Type::PyValue | Type::Class { .. } | Type::TypeParam { .. })
     ) || depth < 8
         && types.get(ty).is_some_and(|held| {
             (held.children().into_iter()).any(|part| holds_object(types, part, depth + 1))

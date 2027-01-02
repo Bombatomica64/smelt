@@ -128,6 +128,8 @@ except Own as error:
     pair(o.n, error.held)
     pair(o.n, issubclass(type(error), ValueError))
     pair(o.n, type(error))
+    kind = type(error)
+    pair(o.n, kind.__name__)
 except Exception as other:
     pair(o.n, other)
 try:
