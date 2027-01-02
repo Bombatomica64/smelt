@@ -90,6 +90,14 @@ smelt_py_repr_tuple!(A smelt_a, B smelt_b, C smelt_c);
 smelt_py_repr_tuple!(A smelt_a, B smelt_b, C smelt_c, D smelt_d);
 smelt_py_repr_tuple!(A smelt_a, B smelt_b, C smelt_c, D smelt_d, E smelt_e);
 smelt_py_repr_tuple!(A smelt_a, B smelt_b, C smelt_c, D smelt_d, E smelt_e, F smelt_f);
+// @smelt:if long_tuple
+smelt_py_repr_tuple!(A smelt_a, B smelt_b, C smelt_c, D smelt_d, E smelt_e, F smelt_f, G smelt_g);
+smelt_py_repr_tuple!(A smelt_a, B smelt_b, C smelt_c, D smelt_d, E smelt_e, F smelt_f, G smelt_g, H smelt_h);
+smelt_py_repr_tuple!(A smelt_a, B smelt_b, C smelt_c, D smelt_d, E smelt_e, F smelt_f, G smelt_g, H smelt_h, I smelt_i);
+smelt_py_repr_tuple!(A smelt_a, B smelt_b, C smelt_c, D smelt_d, E smelt_e, F smelt_f, G smelt_g, H smelt_h, I smelt_i, J smelt_j);
+smelt_py_repr_tuple!(A smelt_a, B smelt_b, C smelt_c, D smelt_d, E smelt_e, F smelt_f, G smelt_g, H smelt_h, I smelt_i, J smelt_j, K smelt_k);
+smelt_py_repr_tuple!(A smelt_a, B smelt_b, C smelt_c, D smelt_d, E smelt_e, F smelt_f, G smelt_g, H smelt_h, I smelt_i, J smelt_j, K smelt_k, L smelt_l);
+// @smelt:end
 
 // @smelt:if smelt_list
 impl<T: SmeltPyRepr> SmeltPyRepr for SmeltList<T> { fn py_repr(&self) -> String { /*@if py_wide*/if let Some(wide) = smelt_py_ahead(&self.values) { return SmeltPyRepr::py_repr(&wide); } /*@end*/format!("[{}]", smelt_py_repr_items(self.borrow().iter())) } }
@@ -347,6 +355,14 @@ smelt_py_json_tuple!(A smelt_a, B smelt_b, C smelt_c);
 smelt_py_json_tuple!(A smelt_a, B smelt_b, C smelt_c, D smelt_d);
 smelt_py_json_tuple!(A smelt_a, B smelt_b, C smelt_c, D smelt_d, E smelt_e);
 smelt_py_json_tuple!(A smelt_a, B smelt_b, C smelt_c, D smelt_d, E smelt_e, F smelt_f);
+// @smelt:if long_tuple
+smelt_py_json_tuple!(A smelt_a, B smelt_b, C smelt_c, D smelt_d, E smelt_e, F smelt_f, G smelt_g);
+smelt_py_json_tuple!(A smelt_a, B smelt_b, C smelt_c, D smelt_d, E smelt_e, F smelt_f, G smelt_g, H smelt_h);
+smelt_py_json_tuple!(A smelt_a, B smelt_b, C smelt_c, D smelt_d, E smelt_e, F smelt_f, G smelt_g, H smelt_h, I smelt_i);
+smelt_py_json_tuple!(A smelt_a, B smelt_b, C smelt_c, D smelt_d, E smelt_e, F smelt_f, G smelt_g, H smelt_h, I smelt_i, J smelt_j);
+smelt_py_json_tuple!(A smelt_a, B smelt_b, C smelt_c, D smelt_d, E smelt_e, F smelt_f, G smelt_g, H smelt_h, I smelt_i, J smelt_j, K smelt_k);
+smelt_py_json_tuple!(A smelt_a, B smelt_b, C smelt_c, D smelt_d, E smelt_e, F smelt_f, G smelt_g, H smelt_h, I smelt_i, J smelt_j, K smelt_k, L smelt_l);
+// @smelt:end
 
 // @smelt:if smelt_list
 impl<T: SmeltPyJson> SmeltPyJson for SmeltList<T> { fn py_json(&self, out: &mut SmeltPyJsonText) { smelt_py_json_items(self.borrow().iter(), out); } }

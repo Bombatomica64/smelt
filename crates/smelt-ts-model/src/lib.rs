@@ -22,6 +22,9 @@ pub use model::{TsType, TsTypeId, TsTypeKind, TsTypeTable};
 /// Byte span `(start, end)` of a node's tokens.
 pub type SpanKey = (u32, u32);
 
+/// Places of several sources, each by the path of its source and its span.
+pub type SourcePlaces = HashSet<(String, SpanKey)>;
+
 /// Per input path, each call of an overloaded function, by the call's span.
 pub type OverloadCalls = HashMap<String, HashMap<SpanKey, OverloadCall>>;
 
@@ -76,7 +79,7 @@ pub struct TsTypeFacts {
     type_nodes: HashMap<String, FileTypes>,
     /// Per input path, the final type of each evolving-array variable
     /// (`const xs = []` grown by pushes), keyed by its declaration name.
-    evolved_arrays: HashMap<String, FileTypes>,
+    evolved_types: HashMap<String, FileTypes>,
     /// Per input path, each call of an overloaded function, by the call's span.
     overload_calls: OverloadCalls,
     /// Per input path, the instantiation a generic function value takes
@@ -100,6 +103,8 @@ pub struct TsTypeFacts {
     /// The members a value can lack although its type requires them (see
     /// [`Self::member_may_be_missing`]).
     missing_members: HashSet<(String, u32)>,
+    /// See [`Self::unproved_results`].
+    unproved_results: SourcePlaces,
     /// Whose prototype members read by name are on, by file and by where the
     /// name starts (see [`Self::prototype_owner`]).
     prototype_owners: PrototypeOwners,
@@ -262,7 +267,7 @@ impl TsTypeFacts {
             diagnostics,
             by_span,
             type_nodes,
-            evolved_arrays: HashMap::new(),
+            evolved_types: HashMap::new(),
             overload_calls: HashMap::new(),
             consumed_instances: HashMap::new(),
             instantiations: HashMap::new(),
@@ -271,6 +276,7 @@ impl TsTypeFacts {
             receiver_functions: HashMap::new(),
             unchecked_parameters: HashMap::new(),
             missing_members: HashSet::new(),
+            unproved_results: HashSet::new(),
             prototype_owners: PrototypeOwners::new(),
             built_in_signatures: BuiltInSignatures::new(),
             shared_tuples: HashSet::new(),
@@ -330,6 +336,20 @@ impl TsTypeFacts {
             .get(&(path.to_owned(), start))
             .copied()
             .unwrap_or_default()
+    }
+
+    /// Adds the results that package code does not show to be what it declares.
+    #[must_use]
+    pub fn with_unproved_results(mut self, places: SourcePlaces) -> Self {
+        self.unproved_results = places;
+        self
+    }
+
+    /// Where a published function may give something else than it declares, by path and
+    /// span: the annotation of a primitive result, or a value returned as a list.
+    #[must_use]
+    pub const fn unproved_results(&self) -> &SourcePlaces {
+        &self.unproved_results
     }
 
     /// Adds whether the program reads `void` results (see
@@ -506,10 +526,10 @@ impl TsTypeFacts {
     }
 
     /// Adds the evolved types of evolving-array variables (see
-    /// [`Self::evolved_array_type_id_at`]).
+    /// [`Self::evolved_type_id_at`]).
     #[must_use]
-    pub fn with_evolved_arrays(mut self, evolved_arrays: HashMap<String, FileTypes>) -> Self {
-        self.evolved_arrays = evolved_arrays;
+    pub fn with_evolved_types(mut self, evolved_types: HashMap<String, FileTypes>) -> Self {
+        self.evolved_types = evolved_types;
         self
     }
 
@@ -552,15 +572,15 @@ impl TsTypeFacts {
 
     /// The type TypeScript evolved for the variable whose declaration name
     /// spans `start..end` in `path`, when it is declared `= []` without an
-    /// annotation and grown afterwards (`xs.push(v)`).
+    /// annotation and grown afterwards (`xs.push(v)`), or `= null` and assigned.
     ///
     /// TypeScript reports `any[]` at the declaration itself and only shows the
     /// evolved type (`T[]`) at later reads; this is that type at the last read
     /// in source order. `None` when nothing was pushed (`never[]`), the element
     /// stays `any`, or the variable is never read.
     #[must_use]
-    pub fn evolved_array_type_id_at(&self, path: &str, start: u32, end: u32) -> Option<TsTypeId> {
-        self.evolved_arrays.get(path)?.get(&(start, end)).copied()
+    pub fn evolved_type_id_at(&self, path: &str, start: u32, end: u32) -> Option<TsTypeId> {
+        self.evolved_types.get(path)?.get(&(start, end)).copied()
     }
 
     /// The type TypeScript evaluates the type annotation spanning

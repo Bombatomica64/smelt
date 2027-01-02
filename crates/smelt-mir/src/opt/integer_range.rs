@@ -649,7 +649,8 @@ fn integral_constant(constant: &Constant) -> Option<i128> {
         | Constant::Variant(..)
         | Constant::Symbol(_)
         | Constant::Undefined
-        | Constant::None => None,
+        | Constant::None
+        | Constant::Declined => None,
     }
 }
 
@@ -2841,7 +2842,8 @@ fn negative_constant_magnitude(operand: &Operand) -> Option<i64> {
         | Constant::Variant(..)
         | Constant::Symbol(_)
         | Constant::Undefined
-        | Constant::None) => integral_constant(other)?,
+        | Constant::None
+        | Constant::Declined) => integral_constant(other)?,
     };
     (value < 0).then(|| i64::try_from(-value).ok()).flatten()
 }

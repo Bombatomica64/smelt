@@ -65,6 +65,7 @@ fn literal_key(value: &Literal) -> Option<(u8, u64, std::borrow::Cow<'_, str>)> 
         Literal::StringUnits(units) => Some((8, 0, smelt_hir::string_units_text(units).into())),
         Literal::Undefined => Some((5, 0, "".into())),
         Literal::None => Some((6, 0, "".into())),
+        Literal::Declined => Some((9, 0, "".into())),
     }
 }
 

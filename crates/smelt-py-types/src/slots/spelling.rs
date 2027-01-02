@@ -64,7 +64,7 @@ impl Collection {
 }
 
 /// The parts of `spelling` between the `separator`s that no brackets enclose.
-pub(super) fn top_level_parts(spelling: &str, separator: char) -> Vec<&str> {
+pub(crate) fn top_level_parts(spelling: &str, separator: char) -> Vec<&str> {
     let mut parts = Vec::new();
     let (mut depth, mut start) = (0_usize, 0_usize);
     let mut quote = None;

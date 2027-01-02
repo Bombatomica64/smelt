@@ -119,8 +119,7 @@ impl ModuleBuilder<'_> {
         self.module_rebound = Self::rebound_names(&stores, &module.body);
         let puts = puts_of(&module.body);
         // A name the module body gives another value is another variable from there on.
-        let is_kept = |put: &Put| !matches!(put, Put::Whole(_));
-        self.scope.puts = puts.iter().map(|(name, all)| (name.clone(), all.iter().filter(|put| is_kept(put)).cloned().collect())).collect();
+        self.scope.puts = puts.iter().map(|(name, all)| (name.clone(), all.iter().filter(|put| !put.is_for_name()).cloned().collect())).collect();
         // Candidates in source order: the first plain binding of each name.
         let mut candidates: Vec<(&str, TypeId, &Expr, Option<Literal>, TextRange)> = Vec::new();
         for stmt in &module.body {
@@ -287,6 +286,13 @@ impl ModuleBuilder<'_> {
             && matches!(assign.value.as_ref(), Expr::List(_) | Expr::Set(_) | Expr::Dict(_))
         {
             return None;
+        }
+        // `key = itemgetter(column())` is a function (`made_operator`).
+        if let Stmt::Assign(assign) = stmt
+            && let Expr::Call(call) = assign.value.as_ref()
+            && let Some(lambda) = self.made_operator(call)
+        {
+            return (!Self::has_plain_parameters(&lambda)).then(|| self.any_lambda_type(&lambda, false));
         }
         let spelling = self.resolved_types.module_binding_type_at(stmt.start())?.to_owned();
         self.resolved_spelling_to_hir(&with_callables_written(&spelling).unwrap_or(spelling))

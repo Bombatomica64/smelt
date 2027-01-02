@@ -884,7 +884,7 @@ impl ModuleBuilder<'_> {
             ty: float,
             span,
         });
-        Ok(body.push_expr(Expr {
+        let answer = body.push_expr(Expr {
             kind: ExprKind::BinOp {
                 op: BinOp::BitXor,
                 lhs: operand,
@@ -892,7 +892,9 @@ impl ModuleBuilder<'_> {
             },
             ty: float,
             span,
-        }))
+        });
+        self.note_computation(answer, BinOp::BitXor, (argument, all_ones), body);
+        Ok(answer)
     }
 
     /// TS100034 for a class member whose int32-ness differs from the member

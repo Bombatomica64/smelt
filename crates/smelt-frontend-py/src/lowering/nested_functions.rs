@@ -297,12 +297,18 @@ is_async: result.is_async,
         }
     }
 
+    /// A second expression like `read`, a literal or a local.
+    fn expression_again(read: smelt_hir::ExprId, body: &mut Body) -> smelt_hir::ExprId {
+        let same = usize::try_from(read.0).ok().and_then(|index| body.exprs.get(index)).cloned();
+        same.map_or(read, |expr| body.push_expr(expr))
+    }
+
     /// The value of a parameter's default as each call reads it: the literal
     /// itself, or the local it is stored in once, where the `def` runs. With
     /// it, the source that reads it.
     fn default_held(&mut self, default: &Expr, ty: TypeId, body: &mut Body, block: smelt_hir::BlockId) -> Result<(smelt_hir::ExprId, Expr), SmeltError> {
         let value = self.expression_with_hint(default, body, Some(ty))?;
-        if default.is_literal_expr() {
+        if Self::is_literal(value, body) {
             return Ok((value, default.clone()));
         }
         let (held_ty, span) = (Self::expr_ty(body, value), Self::expr_span(body, value));

@@ -17,6 +17,14 @@ fn a_container_is_one_at_both_types() -> TestResult {
     )
 }
 
+/// Behaviour, against Node: a dictionary of functions that nothing sees untyped, beside a
+/// `Map` and a list of functions that are. It did not compile: its erased form asked for a
+/// live view this program has of the other two only.
+#[test]
+fn a_dictionary_of_functions_needs_no_view_of_its_own() -> TestResult {
+    verified_program("dictionary_of_functions_never_seen_wider", &[]).map(drop)
+}
+
 /// Behaviour, against Node: a `Cell<number>` seen as `Cell<unknown>` is the same object
 /// when a list or a `Map` of the parameter is among its properties. It was a copy.
 #[test]
@@ -71,4 +79,57 @@ fn a_value_is_found_by_either_name() -> TestResult {
         body.contains(".get_ref("),
         format!("`byNarrow` copies the value:\n{body}"),
     )
+}
+
+/// Behaviour, against Node: one entry its declared type does not hold, of a `Map` and of a
+/// dictionary, is read as it is where the use takes any value or has an arm for it:
+/// printing, `typeof`, `===`, a test of its truth, `??`, a text, a `switch`, a wider slot.
+/// Each such read threw.
+///
+/// On the same source: a `Map` without one compares the number it holds.
+#[test]
+fn a_foreign_entry_only_looked_at_is_read_as_it_is() -> TestResult {
+    let program = verified_program("foreign_entry_only_looked_at", &[])?;
+    let body = generated_fn(&program, "is_one")?;
+    ensure(
+        body.contains(".holds_elsewhere()") && body.contains("== Some(1.0)"),
+        format!("`isOne` has no comparison of two numbers:\n{body}"),
+    )
+}
+
+/// Behaviour, against Node: an operator on a number that the object holds as a text
+/// converts the text, and `+` joins it, for a property, an entry of a dictionary and one
+/// of a `Map`. Each such read threw, or gave `NaN`.
+///
+/// On the same source: a sum that goes back into the container adds two numbers.
+#[test]
+fn arithmetic_converts_a_value_of_another_type() -> TestResult {
+    let program = verified_program("arithmetic_on_a_value_of_another_type", &[])?;
+    let body = generated_fn(&program, "count")?;
+    ensure(
+        body.matches(" + 1.0").count() == 2,
+        format!("`count` adds something else than numbers:\n{body}"),
+    )
+}
+
+/// A cast that can throw has an edge of its own inside a `try`, and sees the object all
+/// the same.
+#[test]
+fn an_object_is_a_dictionary_in_a_try() -> TestResult {
+    verified_program("object_as_a_dictionary_in_a_try", &[]).map(drop)
+}
+
+/// A table that nothing writes to has no entry of another type, and no method that looks
+/// for one.
+#[test]
+fn a_constant_table_beside_a_foreign_entry() -> TestResult {
+    let program = verified_program("constant_table_beside_a_foreign_entry", &[])?;
+    for table in ["name_of", "size_of"] {
+        let body = generated_fn(&program, table)?;
+        ensure(
+            !body.contains("SmeltUnknown") && !body.contains("elsewhere"),
+            format!("`{table}` looks for another type in a constant table:\n{body}"),
+        )?;
+    }
+    Ok(())
 }

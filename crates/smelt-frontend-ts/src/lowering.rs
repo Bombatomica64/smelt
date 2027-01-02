@@ -217,7 +217,11 @@ impl ConstLiteral {
             Literal::Symbol(value) => Self::symbol_literal_member_name(value),
             // A key holding a lone surrogate has no Rust field spelling; it stays
             // on the runtime-keyed path.
-            Literal::Bool(_) | Literal::Undefined | Literal::None | Literal::StringUnits(_) => None,
+            Literal::Bool(_)
+            | Literal::Undefined
+            | Literal::None
+            | Literal::Declined
+            | Literal::StringUnits(_) => None,
         }
     }
 
@@ -996,6 +1000,10 @@ fn parse_module<'a>(
 ) -> Result<(Program<'a>, ModuleShapes), Vec<SmeltError>> {
     let mut parsed = parse_as_written(allocator, source, path);
     if parsed.diagnostics.is_empty() {
+        let strict = crate::strict_code::StrictCode::of(&parsed, path);
+        if let Some(places) = rewrites.untyped {
+            crate::untyped_places::read_untyped(&mut parsed.program, places, allocator);
+        }
         crate::untyped_declarations::write_any(&mut parsed.program, allocator);
         crate::commonjs_modules::mark_required_calls(&mut parsed.program, allocator);
         if let Some(uses) = rewrites.members {
@@ -1014,6 +1022,7 @@ fn parse_module<'a>(
         crate::generator_params::bind_at_call(&mut parsed.program, allocator);
         let mut shapes = module_shapes::normalize(&mut parsed.program, allocator);
         shapes.is_value = is_value;
+        shapes.strict = strict;
         crate::merged_interfaces::merge(&mut parsed.program, allocator);
         if let Some((replaced, initializers)) = rewrites.replaced {
             crate::replaced_classes::rewrite(
@@ -1211,7 +1220,7 @@ fn link_module<'a>(
             let span = init.span();
             let functions = module_graph::function_spans(init);
             reads.is_some_and(|reads| {
-                reads.keys().any(|read| {
+                reads.keys().any(|(read, _)| {
                     (span.start..span.end).contains(read)
                         && !functions
                             .iter()
@@ -1972,7 +1981,7 @@ struct ModuleBuilder<'ctx> {
     module_key: ModuleKey,
     /// Where each early read starts that the expression or statement being lowered
     /// has checked; see `early_reads`.
-    checked_early_reads: HashSet<u32>,
+    checked_early_reads: HashSet<module_graph::ReadPlace>,
     /// Which reads of this module's `var`s and uninitialized `let`s find them
     /// assigned (`absent_reads`).
     assignment_proofs: AssignmentProofs,
@@ -2004,6 +2013,9 @@ struct ModuleBuilder<'ctx> {
     enum_folding_scope: Option<(String, HashMap<String, ConstLiteral>)>,
     /// What the builder is lowering: see [`Stage`].
     stage: Stage,
+    /// The items added while something is only declared, each with the name it is
+    /// declared by (`module_init::class_shells`).
+    only_declared: Vec<(String, smelt_hir::ItemId)>,
     /// The bindings of this module an early read checks whose marker the
     /// module body has not set yet (`lowering::early_reads`).
     unmarked_bindings: std::collections::BTreeSet<String>,

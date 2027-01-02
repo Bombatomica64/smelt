@@ -1,34 +1,36 @@
+ok text
 TypeError an entry of this dictionary holds a string, which its declared type does not allow
-TypeError an entry of this dictionary holds a string, which its declared type does not allow
-TypeError an entry of this dictionary holds null, which its declared type does not allow
+ok null
 TypeError an entry of this dictionary holds a string, which its declared type does not allow
 ok undefined
 ok [ 'a', 'n' ]
 ok true
-field,key,values,entries,null
+text
+NaN
+key,values,entries,null
 3 1
 undefined
-TypeError
-caught given 2 caught all 1 caught none caught some none
+[ 1, 'x' ]
+given x given 2 caught all 1 caught none some some none
+null at string null
 null at string TypeError
 null at string TypeError
-null at string TypeError
+null at number null
 null at number TypeError
 null at number TypeError
-null at number TypeError
+text at number 5
 text at number TypeError
 text at number TypeError
-text at number TypeError
+boolean at number true
 boolean at number TypeError
 boolean at number TypeError
-boolean at number TypeError
+object at string { x: 1 }
 object at string TypeError
 object at string TypeError
-object at string TypeError
-null at boolean false
+null at boolean null
 null at boolean [ false ]
 null at boolean [ [ 'k', false ] ]
-number at boolean TypeError
+number at boolean 1
 number at boolean TypeError
 number at boolean TypeError
 number in a list TypeError
@@ -38,5 +40,5 @@ number in a list TypeError
 number at string 5
 number at string [ '5' ]
 number at string [ [ 'k', '5' ] ]
-string true
-yes
+number false
+no

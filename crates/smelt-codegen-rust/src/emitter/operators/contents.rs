@@ -84,8 +84,17 @@ impl FunctionEmitter<'_> {
         right: &RustExpr,
     ) -> Result<Option<String>, EmitError> {
         if self.asks_argument_equality(ty) {
+            let method = if self
+                .context
+                .demand()
+                .has(crate::runtime_demand::Need::PyEqualParams)
+            {
+                "eq"
+            } else {
+                "smelt_is_or_eq"
+            };
             return Ok(Some(format!(
-                "{}.smelt_is_or_eq({})",
+                "{}.{method}({})",
                 left.tight(),
                 right.delimited()
             )));

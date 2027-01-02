@@ -14,6 +14,8 @@ use smelt_hir::{ClassKind, PyEnumData, Symbol, Type, TypeId};
 use smelt_mir::{HirOrigin, Mir, MirClass, MirClassProtocol, MirField};
 use smelt_stdlib::StdlibClass;
 
+use crate::class_polymorphism::polymorphic_ancestors;
+use crate::classes::class_self_type;
 use crate::runtime_demand::type_holds;
 use crate::stdlib::stdlib_class_of_class_symbol;
 
@@ -122,6 +124,31 @@ enum OwnEquality {
 }
 
 impl OwnEquality {
+    /// That of the objects of `class`, one of Python's library; `None` where no rule here
+    /// says it.
+    fn of_library(class: StdlibClass) -> Option<Self> {
+        use smelt_stdlib::PyLibraryClass as Library;
+        let is_silent = matches!(
+            class,
+            StdlibClass::PyException
+                | StdlibClass::PyLibrary(
+                    Library::TextFile
+                        | Library::BinaryFile
+                        | Library::Match
+                        | Library::ArgumentParser
+                        | Library::Commands
+                        | Library::Completed
+                        | Library::TemporaryDirectory
+                )
+        );
+        let kind = || ValueKind::of_library(class).map(Self::Value);
+        if is_silent {
+            Some(Self::Silent)
+        } else {
+            kind()
+        }
+    }
+
     /// That of the instances of `class`.
     fn of(mir: &Mir, class: &MirClass) -> Self {
         let mut order = mir.class_mro(class.name).into_iter();
@@ -174,6 +201,15 @@ impl OwnEquality {
     }
 }
 
+/// Whether the `==` of an instance of `class` runs an `__eq__` the program wrote, which
+/// need not take the instance for equal to itself.
+pub(crate) fn runs_written_equality(mir: &Mir, class: &MirClass) -> bool {
+    matches!(
+        OwnEquality::of(mir, class),
+        OwnEquality::Written | OwnEquality::Relatives
+    )
+}
+
 /// What a slot of one type may hold.
 pub(super) struct Held {
     /// The class of each such value, `None` for none of the program, with its `__eq__`.
@@ -183,32 +219,42 @@ pub(super) struct Held {
     /// Whether it is a value of Python's library that the runtime writes. No rule
     /// compares one with a value of its kind and another type.
     is_of_library: bool,
+    /// Whether it is an exception. One of Python's classes is of the runtime's one type
+    /// for them, which also holds an instance of any exception class of the program.
+    is_exception: bool,
 }
 
 impl Held {
     /// What a slot of type `kind` holds; `None` for one that is no class of the
-    /// program, no function and no value of a builtin kind.
+    /// program, no function, no value of a builtin kind, and no object of the library
+    /// whose `==` is known here.
     fn at(mir: &Mir, is_handle: impl Fn(Symbol) -> bool, kind: &Type) -> Option<Self> {
         let of_no_class = |own| Self {
             kinds: vec![(None, own)],
             is_handle: false,
             is_of_library: false,
+            is_exception: false,
         };
+        let of_class = |class: &MirClass| (Some(class.name), OwnEquality::of(mir, class));
         if let Type::Class { name, .. } = kind {
-            if mir.class_named(*name).is_none() {
-                let own = OwnEquality::Value(library_kind(mir, *name)?);
-                return Some(Self {
+            let Some(class) = mir.class_named(*name) else {
+                let library = stdlib_class_of_class_symbol(mir, *name)?;
+                let mut held = Self {
                     is_of_library: true,
-                    ..of_no_class(own)
-                });
-            }
+                    is_exception: library == StdlibClass::PyException,
+                    ..of_no_class(OwnEquality::of_library(library)?)
+                };
+                if held.is_exception {
+                    let program = mir.classes.iter().filter(|class| is_exception(mir, class));
+                    held.kinds.extend(program.map(of_class));
+                }
+                return Some(held);
+            };
             return Some(Self {
-                kinds: mir
-                    .classes_deriving_from(*name)
-                    .map(|class| (Some(class.name), OwnEquality::of(mir, class)))
-                    .collect(),
+                kinds: mir.classes_deriving_from(*name).map(of_class).collect(),
                 is_handle: is_handle(*name),
                 is_of_library: false,
+                is_exception: is_exception(mir, class),
             });
         }
         if matches!(kind, Type::Function(_)) {
@@ -227,6 +273,7 @@ impl Held {
     /// have nothing, because a written `__eq__` says so.
     fn commons(&self) -> Option<Vec<Common>> {
         let mut commons = Vec::new();
+        commons.extend(self.is_exception.then_some(Common::Exception));
         for (class, own) in &self.kinds {
             commons.extend(class.map(Common::Class));
             match own {
@@ -255,6 +302,17 @@ impl Held {
 
     /// How a value of one slot compares with one of another.
     fn compared_with(&self, other: &Self) -> ObjectEquality {
+        if self.is_exception && other.is_exception && (self.is_of_library || other.is_of_library) {
+            let mut kinds = self.kinds.iter().chain(&other.kinds);
+            return if self.is_of_library
+                && other.is_of_library
+                && kinds.all(|(_, own)| *own == OwnEquality::Silent)
+            {
+                ObjectEquality::SameObject
+            } else {
+                ObjectEquality::Asks
+            };
+        }
         let pairs = self
             .kinds
             .iter()
@@ -269,9 +327,15 @@ impl Held {
     }
 }
 
-/// The kind of the values of the library class `name` ([`ValueKind::of_library`]).
-fn library_kind(mir: &Mir, name: Symbol) -> Option<ValueKind> {
-    ValueKind::of_library(stdlib_class_of_class_symbol(mir, name)?)
+/// Whether the instances of `class`, one of the program, are exceptions.
+fn is_exception(mir: &Mir, class: &MirClass) -> bool {
+    let mut above = mir.class_mro(class.name).into_iter();
+    above.any(|name| {
+        mir.class_named(name).is_some_and(|found| {
+            let mut protocols = found.protocols.iter();
+            protocols.any(|protocol| matches!(protocol, MirClassProtocol::PyException { .. }))
+        })
+    })
 }
 
 /// What a value of the library class `kind` holds that its `==` compares; `None` where
@@ -315,7 +379,7 @@ fn of_pair(
     }
 }
 
-/// What two objects have in common when [`of_pair`] does not say they are never equal,
+/// What two objects have in common when [`Held::compared_with`] does not say they are never equal,
 /// unless one of them has a written `__eq__`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[expect(
@@ -329,6 +393,8 @@ enum Common {
     Kind(ValueKind),
     /// An `__eq__` that takes instances of related classes for equal.
     Relatives,
+    /// That both are exceptions: one of the library may be of a class of the program.
+    Exception,
 }
 
 /// Several slots, by what an object has in common with those they hold: each is compared
@@ -391,6 +457,32 @@ pub(crate) fn object_equality(
     }
 }
 
+/// The nearest class that the classes `one` and `other` both are or derive from, when
+/// its slots hold an instance of either by handle (it is one of `polymorphic`): the
+/// `==` of two such slots asks the two objects.
+pub(super) fn class_of_both(
+    mir: &Mir,
+    polymorphic: &HashSet<Symbol>,
+    one: &Type,
+    other: &Type,
+) -> Option<TypeId> {
+    let (Type::Class { name, .. }, Type::Class { name: beside, .. }) = (one, other) else {
+        return None;
+    };
+    let slots_of = |class: Symbol| {
+        let own = polymorphic.contains(&class).then_some(class);
+        own.into_iter()
+            .chain(polymorphic_ancestors(mir, polymorphic, class))
+    };
+    let shared = slots_of(*name).find(|slot| slots_of(*beside).any(|found| found == *slot))?;
+    // A slot of a generic class is one for each list of type arguments.
+    let class = mir.class_named(shared)?;
+    class
+        .type_params
+        .is_empty()
+        .then(|| class_self_type(mir, shared))?
+}
+
 /// Whether an object of type `kind`, held by handle, may be unequal to itself.
 /// Python finds such a one in a container all the same.
 pub(crate) fn may_differ_from_itself(
@@ -427,11 +519,15 @@ pub(crate) enum MembersEquality {
     Erased,
 }
 
-/// See [`MembersEquality`]; `handles` are the classes with shared instances.
+/// See [`MembersEquality`]; `handles` are the classes with shared instances,
+/// `polymorphic` those of them that have a class below, and `are_items` says whether
+/// the members are compared as the items of a container.
 pub(crate) fn members_equality(
     mir: &Mir,
     handles: &HashSet<Symbol>,
+    polymorphic: &HashSet<Symbol>,
     members: &[TypeId],
+    are_items: bool,
 ) -> MembersEquality {
     let mut parts = Vec::from(members);
     let mut seen = HashSet::new();
@@ -467,32 +563,34 @@ pub(crate) fn members_equality(
         };
         if is_builtin_value(kind) {
             parts.extend(kind.children());
-            values.push(held);
+            values.push((kind, held));
         } else if held.is_of_library {
             match library_parts(mir, kind) {
                 Some(held_parts) => parts.extend(held_parts),
                 None => asks = true,
             }
-            objects.push(held);
+            objects.push((kind, held));
         } else {
             let fields = named_tuple_fields(mir, kind).into_iter().flatten();
             parts.extend(fields.map(|field| field.ty));
-            objects.push(held);
+            objects.push((kind, held));
         }
     }
     if is_dynamic && has_function {
         return MembersEquality::Erased;
     }
-    let rivals = Rivals::of(objects.iter().chain(&values).map(Some));
-    let is_typed = objects.iter().enumerate().all(|(at, one)| {
+    let rivals = Rivals::of(objects.iter().chain(&values).map(|(_, held)| Some(held)));
+    let is_typed = objects.iter().enumerate().all(|(at, (kind, one))| {
         let later = rivals.like(Some(one)).into_iter().filter(|slot| *slot > at);
         let mut others = later.filter_map(|slot| {
             let value = || values.get(slot.checked_sub(objects.len())?);
             objects.get(slot).or_else(value)
         });
-        others.all(|other| {
+        others.all(|(beside, other)| {
             one.compared_with(other) != ObjectEquality::Asks
                 || one.is_plain_value() && other.is_plain_value()
+                || (are_items || !one.may_differ_from_itself())
+                    && class_of_both(mir, polymorphic, kind, beside).is_some()
         })
     });
     if asks || !is_typed {
@@ -543,6 +641,7 @@ mod tests {
             kinds: vec![kind],
             is_handle: true,
             is_of_library: false,
+            is_exception: false,
         }
     }
 
@@ -572,6 +671,21 @@ mod tests {
             }
         }
         assert!(left_out > kept, "{left_out} left out, {kept} kept");
+    }
+
+    /// An exception of the library is compared with every exception of the program.
+    #[test]
+    fn exceptions_are_never_left_out() {
+        let exception = |class, is_of_library| Held {
+            is_of_library,
+            is_exception: true,
+            ..holding((class, OwnEquality::Silent))
+        };
+        let (library, own) = (exception(None, true), exception(Some(Symbol(1)), false));
+        let rivals = Rivals::of([Some(&library), Some(&own)]);
+        assert_eq!(library.compared_with(&own), ObjectEquality::Asks);
+        assert_eq!(rivals.like(Some(&library)), [0, 1]);
+        assert_eq!(rivals.like(Some(&own)), [0, 1]);
     }
 
     /// A slot of which nothing is known is compared with every other.

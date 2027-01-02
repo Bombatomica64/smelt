@@ -642,6 +642,11 @@ impl ModuleBuilder<'_> {
                     if shaped != substituted_alias_ty {
                         return Ok(shaped);
                     }
+                    if let Some(record) =
+                        self.mapped_record(substituted_alias_ty, &lowered_args, reference.span)
+                    {
+                        return Ok(record);
+                    }
                     let alias_has_fields = self
                         .types
                         .alias_fields(symbol)

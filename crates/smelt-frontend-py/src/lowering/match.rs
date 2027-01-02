@@ -733,7 +733,10 @@ impl ModuleBuilder<'_> {
         let targets = [PyInstanceTarget::Class(class_sym)];
         let tests = self.pattern_class_tests(read, &targets, subject, body)?;
         let mut narrowed = subject.clone();
-        if subject.ty() != class_ty {
+        // Nothing says the type arguments of a generic class found in an `Any`, so its
+        // attributes are values of no static type too.
+        let is_open = self.is_python_value(subject.ty()) && !self.class_params_of(class_ty).is_empty();
+        if subject.ty() != class_ty && !is_open {
             let dynamic = self.is_python_value(subject.ty()) || self.is_protocol_value(subject.ty());
             narrowed.steps.push(if dynamic { SubjectStep::DynamicRead(class_ty) } else { SubjectStep::Cast(class_ty) });
         }
@@ -759,9 +762,14 @@ impl ModuleBuilder<'_> {
                 SmeltError::unsupported(span, format!("class pattern: `{class_name}` has no attribute `{attribute}`"))
             })?;
             let mut attribute_subject = narrowed.clone();
-            let present = self.push_attribute_step(&mut attribute_subject, (class_ty, field), field_ty)?;
-            for way in &mut ways {
-                way.tests.extend(present.clone());
+            if is_open {
+                self.require_asked_attribute(&attribute, span)?;
+                attribute_subject.steps.push(SubjectStep::Asked(field, subject.ty()));
+            } else {
+                let present = self.push_attribute_step(&mut attribute_subject, (class_ty, field), field_ty)?;
+                for way in &mut ways {
+                    way.tests.extend(present.clone());
+                }
             }
             let inner = self.compile_pattern(sub_pattern, &attribute_subject, body)?;
             ways = CompiledPattern::all_then(&ways, &inner);
@@ -959,6 +967,10 @@ impl ModuleBuilder<'_> {
                 SubjectStep::Field(field, ty) => {
                     body.push_expr(HirExpr { kind: ExprKind::Field { receiver: read, field }, ty, span })
                 }
+                SubjectStep::Asked(field, _) => {
+                    let name = self.ctx.krate.symbols.get(field).unwrap_or_default().to_owned();
+                    self.untyped_read(read, &name, span, body)
+                }
             };
         }
         read
@@ -1101,6 +1113,9 @@ enum SubjectStep {
     DynamicRead(TypeId),
     /// The value's attribute, at the type its field has.
     Field(Symbol, TypeId),
+    /// The attribute of a value of no static type, which has none either: the
+    /// given `Any`.
+    Asked(Symbol, TypeId),
     /// The item, of the given type, at a place of the tuple the value is.
     TupleItem(usize, TypeId),
     /// The item, of the given type, at a place of the list the value is, which
@@ -1136,6 +1151,7 @@ impl PatternSubject {
                 SubjectStep::Cast(ty)
                 | SubjectStep::DynamicRead(ty)
                 | SubjectStep::Field(_, ty)
+                | SubjectStep::Asked(_, ty)
                 | SubjectStep::TupleItem(_, ty)
                 | SubjectStep::ListItem(_, ty)
                 | SubjectStep::TuplePart(_, _, ty)

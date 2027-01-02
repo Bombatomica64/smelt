@@ -130,6 +130,19 @@ export function mapClosure(n: number): number {
   return total;
 }
 
+// The set is here for its erased form, which a program with a set of functions has to
+// have. The collector does not trace a set (docs/design/memory.md), so the probe has no row
+// for it.
+export function setClosure(n: number): number {
+  let total = 0;
+  for (let i = 0; i < n; i++) {
+    const s = new Set<() => number>();
+    s.add(() => s.size + i);
+    for (const held of s) total += held();
+  }
+  return total;
+}
+
 function countdown(k: number): (x: number) => number {
   const f = (x: number): number => (x <= 0 ? k : f(x - 1));
   return f;
@@ -192,6 +205,10 @@ test("handlers pushed by a method read their instance", () => {
 
 test("a closure stored in a map reads the map", () => {
   expect(mapClosure(10)).toBe(55);
+});
+
+test("a closure stored in a set reads the set", () => {
+  expect(setClosure(10)).toBe(55);
 });
 
 test("a returned self-recursive closure recurses", () => {

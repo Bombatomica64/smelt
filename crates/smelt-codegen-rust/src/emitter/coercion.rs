@@ -331,7 +331,10 @@ impl FunctionEmitter<'_> {
         // `T | null | undefined`, `Some(JsNull)` in a `null | undefined`, the
         // erased tag. A `null` in a `T | null` slot is its `None` whatever `T`
         // is: a generic body compiled once for every `T` tests `is_none()`.
-        if let Operand::Const(constant @ (Constant::None | Constant::Undefined)) = operand {
+        if let Operand::Const(
+            constant @ (Constant::None | Constant::Undefined | Constant::Declined),
+        ) = operand
+        {
             let absence = constant
                 .absence(self.function.language)
                 .unwrap_or(smelt_hir::Absence::Undefined);
@@ -352,7 +355,9 @@ impl FunctionEmitter<'_> {
         operand: &Operand,
         target: TypeId,
     ) -> Option<(&'static str, bool)> {
-        let Operand::Const(constant @ (Constant::None | Constant::Undefined)) = operand else {
+        let Operand::Const(constant @ (Constant::None | Constant::Undefined | Constant::Declined)) =
+            operand
+        else {
             return None;
         };
         let (_, undefined, null) =

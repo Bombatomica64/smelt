@@ -78,11 +78,13 @@ impl ModuleBuilder<'_> {
                 }
                 if Self::is_destructuring_target(target_expr) {
                     let written = self.expression(&s.value, body)?;
-                    let value = self.named_tuple_as_tuple(written, body)?.unwrap_or(written);
-                    let value_ty = Self::expr_ty(body, value);
-                    if self.destructuring_stores(target_expr) || !self.unpacks_by_pattern(target_expr, value_ty) {
-                        return self.destructuring_assign(target_expr, value, body, block);
+                    let given = self.named_tuple_as_tuple(written, body)?.unwrap_or(written);
+                    let given_ty = Self::expr_ty(body, given);
+                    if self.destructuring_stores(target_expr) || !self.unpacks_by_pattern(target_expr, given_ty) {
+                        return self.destructuring_assign(target_expr, given, body, block);
                     }
+                    let value_ty = self.rebound_items(target_expr, (Some(&s.value), given_ty));
+                    let value = if value_ty == given_ty { given } else { self.tuple_at_type(given, value_ty, body)? };
                     let pat =
                         self.binding_pattern_from_target(target_expr, body, Some(value_ty))?;
                     body.push_stmt_to_block(
@@ -110,7 +112,7 @@ impl ModuleBuilder<'_> {
                     let given = self.expression_with_hint(&s.value, body, filled)?;
                     let value = self.whole_tuple(given, body);
                     let kept = self.kept_binding(target_name.range, Self::expr_ty(body, value))?;
-                    let value_ty = self.rebound_type((&s.value, kept), puts.as_ref());
+                    let value_ty = self.rebound_type((Some(&s.value), kept), puts.as_ref(), self.span(s.value.range()));
                     let pat =
                         self.binding_pattern_from_target(target_expr, body, Some(value_ty))?;
                     body.push_stmt_to_block(
@@ -259,6 +261,7 @@ impl ModuleBuilder<'_> {
                 if let Expr::Yield(yield_expr) = s.value.as_ref() {
                     return self.yield_statement(yield_expr, body, block);
                 }
+                self.scope.unused_call = s.value.is_call_expr().then(|| s.value.range());
                 let expr_id = self.expression(&s.value, body)?;
                 body.push_stmt_to_block(block, HirStmt::Expr(expr_id));
                 Ok(())
@@ -374,12 +377,7 @@ impl ModuleBuilder<'_> {
                 "slice assignment (`seq[a:b] = ..`) needs a list (a str or tuple raises TypeError)",
             ));
         }
-        let mut bound = |bound_ast: Option<&Expr>, this: &mut Self| {
-            bound_ast.map(|bound_expr| this.slice_bound(bound_expr, body)).transpose()
-        };
-        let start = bound(slice.lower.as_deref(), self)?;
-        let end = bound(slice.upper.as_deref(), self)?;
-        let step = bound(slice.step.as_deref(), self)?;
+        let SliceBounds { bounds: [start, end, step], held } = self.slice_bounds(slice, body)?;
         let given = body.push_expr(HirExpr { kind: ExprKind::Local(items_local), ty: items_ty, span });
         let items = self
             .read_at_type(given, list_ty, body)?
@@ -390,7 +388,8 @@ impl ModuleBuilder<'_> {
             ty: none_ty,
             span,
         });
-        body.push_stmt_to_block(block, HirStmt::Expr(assign));
+        let whole = Self::block_result(held, assign, body)?;
+        body.push_stmt_to_block(block, HirStmt::Expr(whole));
         Ok(())
     }
 
@@ -428,19 +427,15 @@ impl ModuleBuilder<'_> {
                         "slice deletion (`del seq[a:b]`) needs a list (a str or tuple raises TypeError)",
                     ));
                 }
-                let mut bound = |bound_ast: Option<&Expr>, this: &mut Self| {
-                    bound_ast.map(|bound_expr| this.slice_bound(bound_expr, body)).transpose()
-                };
-                let start = bound(slice.lower.as_deref(), self)?;
-                let end = bound(slice.upper.as_deref(), self)?;
-                let step = bound(slice.step.as_deref(), self)?;
+                let SliceBounds { bounds: [start, end, step], held } = self.slice_bounds(slice, body)?;
                 let none_ty = self.intern_type(Type::UNDEFINED);
                 let delete = body.push_expr(HirExpr {
                     kind: ExprKind::PythonSliceDelete { list, start, end, step },
                     ty: none_ty,
                     span: self.span(sub.range),
                 });
-                body.push_stmt_to_block(block, HirStmt::Expr(delete));
+                let whole = Self::block_result(held, delete, body)?;
+                body.push_stmt_to_block(block, HirStmt::Expr(whole));
                 continue;
             }
             let dict = self.expression(&sub.value, body)?;

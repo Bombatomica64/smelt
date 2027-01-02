@@ -215,7 +215,11 @@ impl ModuleBuilder<'_> {
                 name: constructor.name,
                 length: constructor.length.map(FunctionLength::Declared),
                 function_item: constructor.item,
-                this_binding: smelt_hir::ClosureThis::Constructor,
+                this_binding: if held.is_some() {
+                    smelt_hir::ClosureThis::MadeClass
+                } else {
+                    smelt_hir::ClosureThis::Constructor
+                },
                 span,
             }),
             ty,

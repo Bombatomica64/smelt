@@ -332,7 +332,7 @@ fn smelt_json_write_opened(value: &SmeltUnknown, replacer: &SmeltJsonReplacer, o
         SmeltUnknown::Python(value) => smelt_json_write(&SmeltPyValue::clone(value).into_js(), replacer, open, out)?,
 // @smelt:end
         SmeltUnknown::String(text) => smelt_json_quote(text, out),
-        SmeltUnknown::Promise(_) => out.push_str("\"[object Promise]\""),
+        SmeltUnknown::Promise(_) => out.push_str("{}"),
         //~ Each element is a property of the array (its index the key); one
         //~ with no JSON text (`undefined`, a function, a symbol) is `null`.
         SmeltUnknown::Array(values) => {

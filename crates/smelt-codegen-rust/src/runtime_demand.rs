@@ -31,6 +31,7 @@ use smelt_mir::{
 use smelt_stdlib::{BackendDependency, ClassRuntime, StdlibClass};
 
 use crate::emitter::object_equality::{MembersEquality, members_equality};
+use crate::param_bounds::ParamAsks;
 use crate::reachable_types::ReachableTypes;
 use crate::stdlib::{
     has_python, module_hash_set_key_safe, regexp_literal, stdlib_class_of_class_symbol,
@@ -131,6 +132,9 @@ declare_needs! {
     /// `IntoSmeltUnknown`/`SmeltFromUnknown` for tuples of three or more
     /// elements, which only a program with such a tuple type needs.
     WideTuple,
+    /// What Python asks of every value (`repr`, `json`, a place in an `Any`) for tuples
+    /// of seven to twelve elements.
+    LongTuple,
     /// JavaScript `symbol` values and property-key records (`SmeltSymbol`,
     /// `SmeltPropKey`).
     Symbol,
@@ -161,6 +165,9 @@ declare_needs! {
     /// A list of functions seen through a live erased array
     /// (`SmeltList::into_live_smelt_unknown_through`).
     CallbackListViews,
+    /// The entry of a container read as it is, where the entries are held at another
+    /// type than the container's own (`held_elsewhere`).
+    HeldEntries,
     /// One read as a typed dictionary (`smelt_untyped_dictionary`).
     UntypedDictionary,
     /// One read as a dictionary of erased values (`smelt_untyped_entries`).
@@ -274,6 +281,8 @@ declare_needs! {
     Body,
     /// A read of a member of a body-holding host value.
     BodyHostMethod,
+    /// A read, off an untyped value, of a member that a body-holding host value has.
+    ErasedBodyMember,
     /// `FormData`.
     FormData,
     /// `Blob` and `File`.
@@ -382,6 +391,8 @@ declare_needs! {
     PyException,
     /// The `__context__` of Python exceptions.
     PyExceptionContext,
+    /// The arguments of Python exceptions as values, beside their texts.
+    PyExceptionValues,
     /// The class and the traceback of a Python exception as values.
     PyExceptionClass,
     /// Python's coroutines, tasks and event loop.
@@ -503,6 +514,12 @@ declare_needs! {
     /// ([`asks_type_argument`]), so every type parameter carries the
     /// `SmeltPyTyped` bound.
     PyTypedParams,
+    /// Some generic body asks the text of a value of a type parameter and none asks more
+    /// than a trait answers ([`ParamAsks`]), so every type parameter carries the
+    /// `SmeltPyRepr` bound.
+    PyTextParams,
+    /// The same of `==`, and the `PartialEq` bound.
+    PyEqualParams,
     /// The bounded store of Python's `@functools.lru_cache(maxsize=n)`
     /// (`SmeltPyLruCache`), over the `lru` crate.
     PyLruCache,
@@ -512,6 +529,8 @@ declare_needs! {
     PyJsonLoads,
     /// `json.dumps(indent=..)`'s layout (`py_json.rs`).
     PyJsonIndent,
+    /// `SmeltNested`, the pointer behind which a union stores an arm that holds it in place.
+    NestedArms,
     /// `SmeltBinding`, the storage of a source binding that can be read
     /// before its first assignment.
     Binding,
@@ -848,6 +867,7 @@ const REQUIRES: &[(Need, &[Need])] = &[
     (Need::PyException, &[Need::PyRepr]),
     (Need::PyExceptionClass, &[Need::PyException]),
     (Need::PyExceptionContext, &[Need::PyException]),
+    (Need::PyExceptionValues, &[Need::PyException, Need::PyValue]),
     (Need::PyTask, &[Need::PyException, Need::Timers]),
     (Need::Record, &[Need::ObjectIds, Need::Slots]),
     (Need::PythonDivision, &[Need::PyException]),
@@ -915,6 +935,7 @@ const REQUIRES: &[(Need, &[Need])] = &[
         ],
     ),
     (Need::PyTypedParams, &[Need::PyValue]),
+    (Need::PyTextParams, &[Need::PyRepr]),
     (Need::PyTypedDict, &[Need::PyValueMethods, Need::Record]),
     // A container raises Python's lookup errors (`smelt_py_key_error` is the
     // checked dict read's), counts in `int`s, prints through `repr`, and hands
@@ -974,7 +995,6 @@ const REQUIRES: &[(Need, &[Need])] = &[
             Need::PySystem,
             Need::PyPath,
             Need::PyOsError,
-            Need::PyValue,
             Need::PyRepr,
             Need::PrimSet,
         ],
@@ -1190,7 +1210,7 @@ const REQUIRES: &[(Need, &[Need])] = &[
     // The host families.
     (
         Need::Response,
-        &[Need::Headers, Need::Body, Need::ObjectIds],
+        &[Need::Headers, Need::Body, Need::ObjectIds, Need::PanicRaise],
     ),
     (
         Need::Request,
@@ -1198,7 +1218,12 @@ const REQUIRES: &[(Need, &[Need])] = &[
     ),
     (
         Need::Headers,
-        &[Need::ObjectIds, Need::HostOrigins, Need::ListedHost],
+        &[
+            Need::ObjectIds,
+            Need::HostOrigins,
+            Need::ListedHost,
+            Need::PanicRaise,
+        ],
     ),
     (Need::Body, &[Need::ObjectIds, Need::ListedHost]),
     (Need::BodyHostMethod, &[Need::JsonParse]),
@@ -1224,7 +1249,10 @@ const REQUIRES: &[(Need, &[Need])] = &[
         Need::EventEmitter,
         &[Need::Unknown, Need::ObjectIds, Need::HostOrigins],
     ),
-    (Need::Url, &[Need::UrlSearchParams, Need::HostOrigins]),
+    (
+        Need::Url,
+        &[Need::UrlSearchParams, Need::HostOrigins, Need::ListedHost],
+    ),
     (Need::Abort, &[Need::Unknown, Need::ObjectIds]),
     (Need::Error, &[Need::Unknown, Need::ObjectIds, Need::Typeof]),
     (
@@ -1356,27 +1384,7 @@ fn asks_type_argument(
             })
     };
     holds(|ty| matches!(ty, Type::TypeParam { .. }))
-        && (holds(|ty| matches!(ty, Type::PyValue))
-            || asks_python_class(blocks)
-            || writes_type_param_text(mir, locals, blocks)
-            || raises_type_param_key(mir, locals, blocks))
-}
-
-/// Whether a missing dict key a body looks up is, or holds, one of a type
-/// parameter: the `KeyError` it raises carries the key's text.
-fn raises_type_param_key(mir: &Mir, locals: &[LocalDecl], blocks: &[BasicBlock]) -> bool {
-    assigned_values(blocks).any(|value| {
-        matches!(
-            value,
-            Rvalue::PythonDictRead { key, .. } | Rvalue::DictPop { key, default: None, .. }
-                if reads_type_param(mir, locals, key)
-        ) || matches!(
-            value,
-            Rvalue::PyCollectionOp { method, args, .. }
-                if method.names_missing_key()
-                    && args.first().is_some_and(|key| reads_type_param(mir, locals, key))
-        )
-    })
+        && (holds(|ty| matches!(ty, Type::PyValue)) || asks_python_class(blocks))
 }
 
 /// The two types of every `==` of a Python body whose sides differ, neither of
@@ -1410,33 +1418,6 @@ fn types_compared(mir: &Mir) -> impl Iterator<Item = Vec<smelt_hir::TypeId>> {
         .map(|(left, right)| vec![left, right])
 }
 
-/// Whether a Python body compares values that are, or hold, one of a type
-/// parameter: `==`, `is`, or the search `in` and `list.index` make.
-fn compares_type_param(mir: &Mir, locals: &[LocalDecl], blocks: &[BasicBlock]) -> bool {
-    let holds_param = |operand: &Operand| reads_type_param(mir, locals, operand);
-    assigned_values(blocks).any(|value| {
-        if let Rvalue::Binary { op, lhs, rhs } = value {
-            let read = |operand| crate::generic_inspection::inspected_type(mir, locals, operand);
-            let two_instantiations = read(lhs).zip(read(rhs)).is_some_and(|(left, right)| {
-                crate::emitter::python_value::instantiates_one_class_twice(mir, left, right)
-            });
-            return crate::generic_inspection::is_equality(*op)
-                && (holds_param(lhs) || holds_param(rhs) || two_instantiations);
-        }
-        if let Rvalue::ListContains { item, .. }
-        | Rvalue::ListCount { item, .. }
-        | Rvalue::ListIndex { item, .. }
-        | Rvalue::ListRemove { item, .. }
-        | Rvalue::ListSearch { item, .. }
-        | Rvalue::TupleContains { item, .. } = value
-        {
-            return holds_param(item);
-        }
-        matches!(value, Rvalue::PyCollectionOp { method, receiver, .. }
-                if method.compares_values() && holds_param(receiver))
-    })
-}
-
 /// Whether a body changes or copies a container of a type parameter's values. In a
 /// program whose containers may hold a value of another type (`Need::PyWide`), it
 /// does so by those values as Python has them.
@@ -1452,7 +1433,7 @@ fn copies_type_param(mir: &Mir, locals: &[LocalDecl], blocks: &[BasicBlock]) -> 
 
 /// Whether `operand` reads a value that is or holds one of a type parameter,
 /// or a part of such a value.
-fn reads_type_param(mir: &Mir, locals: &[LocalDecl], operand: &Operand) -> bool {
+pub(crate) fn reads_type_param(mir: &Mir, locals: &[LocalDecl], operand: &Operand) -> bool {
     let local = match operand.place() {
         Some(
             Place::Local(local)
@@ -1487,22 +1468,6 @@ fn asks_python_class(blocks: &[BasicBlock]) -> bool {
     })
 }
 
-/// Whether a body asks the Python text of a value that is, or holds, one of a
-/// type parameter.
-fn writes_type_param_text(mir: &Mir, locals: &[LocalDecl], blocks: &[BasicBlock]) -> bool {
-    let holds_param = |operand: &Operand| reads_type_param(mir, locals, operand);
-    assigned_values(blocks).any(|value| {
-        if let Rvalue::PyStr { value: text_of } | Rvalue::PyRepr { value: text_of } = value {
-            return holds_param(text_of);
-        }
-        if let Rvalue::PyExceptionNew { args, .. } | Rvalue::PyExceptionArgsNew { args, .. } = value
-        {
-            return args.iter().any(holds_param);
-        }
-        false
-    })
-}
-
 /// Whether a body makes an `OSError` of the number and the text of a failed
 /// system call: of two arguments at least, where one is a message.
 fn tells_of_a_system_call(mir: &Mir, blocks: &[BasicBlock]) -> bool {
@@ -1517,7 +1482,7 @@ fn tells_of_a_system_call(mir: &Mir, blocks: &[BasicBlock]) -> bool {
 }
 
 /// Every value a statement of a body assigns.
-fn assigned_values(blocks: &[BasicBlock]) -> impl Iterator<Item = &Rvalue> {
+pub(crate) fn assigned_values(blocks: &[BasicBlock]) -> impl Iterator<Item = &Rvalue> {
     blocks.iter().flat_map(|block| {
         let checked = match &block.terminator {
             Some(Terminator::Call {
@@ -1589,6 +1554,7 @@ pub(crate) const EMITTED_NEEDS: &[Need] = &[
     Need::UntypedList,
     Need::UntypedItems,
     Need::CallbackListViews,
+    Need::HeldEntries,
     Need::UntypedDictionary,
     Need::UntypedEntries,
     Need::TypedCallable,
@@ -1673,10 +1639,11 @@ impl RuntimeDemand {
     pub(crate) fn of_with(
         mir: &Mir,
         reference_classes: &std::collections::HashSet<smelt_hir::Symbol>,
-        crate::stray_storage::PlannedViews { views, strays }: &crate::stray_storage::PlannedViews,
+        planned: &crate::stray_storage::PlannedViews,
         known: Self,
     ) -> Self {
         let mut demand = known;
+        let crate::stray_storage::PlannedViews { views, strays } = planned;
         if mir.objects_convert_themselves {
             demand.add(Need::ObjectToPrimitive);
         }
@@ -1786,24 +1753,28 @@ impl RuntimeDemand {
                 Some(Type::Union(arms)) => Some(arms.clone()),
                 _ => None,
             });
+            let members = arms.map(|items| (items, true));
+            let sides = types_compared(mir).map(|sides| (sides, false));
+            let handles = reference_classes;
+            let polymorphic = crate::class_polymorphism::polymorphic_classes(mir, handles);
             // What a union holds is compared already, beside one of its own arms too.
             let holds = |union, arm: &_| {
                 let held = smelt_hir::type_normalize::peel_optional(&mir.types, union).0;
                 matches!(mir.types.get(held), Some(Type::Union(members)) if members.contains(arm))
             };
             let mut asked = std::collections::HashSet::new();
-            for mut compared in arms.chain(types_compared(mir)) {
-                if let [left, right] = *compared {
-                    if holds(left, &right) {
-                        compared = vec![left];
-                    } else if holds(right, &left) {
-                        compared = vec![right];
+            for (mut compared, are_items) in members.chain(sides) {
+                if let ([left, right], false) = (compared.as_slice(), are_items) {
+                    if holds(*left, right) {
+                        compared = vec![*left];
+                    } else if holds(*right, left) {
+                        compared = vec![*right];
                     }
                 }
-                if !asked.insert(compared.clone()) {
+                if !asked.insert((compared.clone(), are_items)) {
                     continue;
                 }
-                match members_equality(mir, reference_classes, &compared) {
+                match members_equality(mir, handles, &polymorphic, &compared, are_items) {
                     MembersEquality::Typed => {}
                     MembersEquality::Objects => demand.add(Need::PyValue),
                     // Its other pairs may be compared as objects.
@@ -1969,11 +1940,11 @@ impl RuntimeDemand {
             demand.add(Need::Unknown);
         }
         // So is a list read through a view of a generic class's instance.
-        if crate::class_widening::program_views_lists(mir, reference_classes, strays) {
+        if crate::class_widening::program_views_lists(mir, reference_classes, planned) {
             demand.add(Need::ViewedLists);
         }
         // A list of one at a slot of the other is the same array there.
-        if flows.links_lists {
+        if flows.links_lists || crate::list_links::program_retargets_lists(mir, views) {
             demand.add(Need::RecordListLinks);
         }
         // A deep `==` over reference records reads them through their views
@@ -1997,6 +1968,7 @@ impl RuntimeDemand {
             demand.add(Need::Unknown);
         }
         demand.close();
+        demand.choose_param_bounds(mir, &reachable);
         // A method taken as a value runs on the receiver its call names, where
         // some call, a closure's included, names one.
         if demand.has(Need::ThisChannel) && smelt_mir::this_channel::takes_a_method_as_a_value(mir)
@@ -2034,6 +2006,12 @@ impl RuntimeDemand {
         }
         if demand.has(Need::InspectStyles) && demand.has(Need::Unknown) {
             demand.add(Need::ConsoleFormatObject);
+        }
+        // Only a request or a response has a body to read.
+        if demand.has(Need::ErasedBodyMember)
+            && (demand.has(Need::Request) || demand.has(Need::Response))
+        {
+            demand.add(Need::BodyHostMethod);
         }
         // `%j` of a bigint throws.
         if demand.has(Need::ConsoleFormat) && demand.has(Need::BigInt) {
@@ -2196,11 +2174,18 @@ impl RuntimeDemand {
         blocks: &[BasicBlock],
         return_ty: smelt_hir::TypeId,
     ) {
+        let asks = ParamAsks::of_body(mir, locals, blocks, language);
         if asks_type_argument(mir, locals, blocks, return_ty)
-            || (language == smelt_hir::Language::Python && compares_type_param(mir, locals, blocks))
+            || asks.more
             || (self.has(Need::PyWide) && copies_type_param(mir, locals, blocks))
         {
             self.add(Need::PyTypedParams);
+        }
+        if asks.text {
+            self.add(Need::PyTextParams);
+        }
+        if asks.equality.is_some() {
+            self.add(Need::PyEqualParams);
         }
         // Every loop over a collection is checked, also one that never takes a second step.
         if language == smelt_hir::Language::Python
@@ -2291,6 +2276,10 @@ impl RuntimeDemand {
                 if operand_reads_erased_field(mir, locals, operand, "name") {
                     self.add(Need::FunctionNames);
                 }
+                let of_a_body = |name| operand_reads_erased_field(mir, locals, operand, name);
+                if ["text", "json", "bodyUsed"].into_iter().any(of_a_body) {
+                    self.add(Need::ErasedBodyMember);
+                }
                 match place {
                     Place::Index { base, index, .. } => {
                         if indexes_a_bigint_view(mir, locals, *base) {
@@ -2337,8 +2326,25 @@ impl RuntimeDemand {
             | Constant::Int(_)
             | Constant::Float(_)
             | Constant::Undefined
-            | Constant::None => {}
+            | Constant::None
+            | Constant::Declined => {}
         }
+    }
+
+    /// Keeps the bounds that the generic bodies ask of every type parameter
+    /// ([`Need::PyTextParams`], [`Need::PyEqualParams`]) in a program without untyped
+    /// values where every value meets them; any other program asks `SmeltPyTyped`.
+    fn choose_param_bounds(&mut self, mir: &Mir, reachable: &ReachableTypes) {
+        if !self.has(Need::PyTextParams) && !self.has(Need::PyEqualParams) {
+            return;
+        }
+        let has_untyped = self.has(Need::PyValue) || self.has(Need::Unknown);
+        if has_untyped || !ParamAsks::of(mir).are_met(mir, reachable) {
+            self.remove(Need::PyTextParams);
+            self.remove(Need::PyEqualParams);
+            self.add(Need::PyTypedParams);
+        }
+        self.close();
     }
 
     /// Follows [`REQUIRES`] to a fixed point.
@@ -2486,6 +2492,9 @@ impl RuntimeDemand {
         if one_set_storage {
             self.add(Need::OneSetStorage);
         }
+        if crate::shared_arms::some_arm_is_shared(mir) {
+            self.add(Need::NestedArms);
+        }
         let record_keys = crate::record_keys::RecordKeys::of(mir);
         for ty in reachable.ids().filter_map(|id| mir.types.get(id)) {
             if let Type::Dict(key, _) | Type::JsMap(key, _) = ty
@@ -2563,7 +2572,12 @@ impl RuntimeDemand {
                 Type::PyValue => self.add(Need::PyValue),
                 // A JavaScript string is a `JsString` wherever it is spelled.
                 Type::String => self.add(Need::JsString),
-                Type::Tuple(items) if items.len() >= 3 => self.add(Need::WideTuple),
+                Type::Tuple(items) if items.len() >= 3 => {
+                    self.add(Need::WideTuple);
+                    if items.len() > 6 {
+                        self.add(Need::LongTuple);
+                    }
+                }
                 Type::Symbol | Type::PropKey => self.add(Need::Symbol),
                 Type::Variants(_) => self.add(Need::Variants),
                 Type::Dict(key, _) if record_keys.use_smelt_record(&mir.types, *key) => {

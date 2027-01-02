@@ -19,7 +19,7 @@ use std::collections::BTreeSet;
 
 use oxc::ast::ast::{
     ArrowFunctionExpression, BindingPattern, Declaration, Expression, Function as FunctionNode,
-    FunctionBody, Program, Statement, VariableDeclarationKind, VariableDeclarator,
+    Program, Statement, VariableDeclarationKind, VariableDeclarator,
 };
 use oxc::ast_visit::Visit;
 use smelt_hir::{
@@ -50,9 +50,12 @@ impl ModuleBuilder<'_> {
         early: &BTreeSet<String>,
     ) -> Result<(), Vec<SmeltError>> {
         self.read_usage_facts(program);
+        // A binding may be typed by lowering what it holds, and a class of that is the
+        // module's own to fill, as every other one is.
         let ModuleFacts {
             implemented_functions,
-        } = self.declare_early_scope(program);
+        } = (self.only_declaring(|this| Ok(this.declare_early_scope(program))))
+            .map_err(|error| Vec::from([error]))?;
         self.collect_overload_signatures(program, &implemented_functions);
         self.collect_forward_function_types(program, &implemented_functions);
 
@@ -115,6 +118,7 @@ impl ModuleBuilder<'_> {
         self.type_reserved_functions_by_body(&functions);
         self.declare_module_class_fields(program);
         let mut errors = Vec::new();
+        self.declare_made_classes(program, early);
         self.declare_class_shells(program, early, &mut errors);
         self.declare_constructor_function_shells(program, early, &mut errors);
         self.reserve_function_statics(program);
@@ -145,7 +149,11 @@ impl ModuleBuilder<'_> {
             return self.ctx.krate.push_item(item);
         };
         let Some(reserved) = self.ctx.reserved_items.remove(&(span, name.to_owned())) else {
-            return self.ctx.krate.push_item(item);
+            let added = self.ctx.krate.push_item(item);
+            if self.declaring_class() {
+                self.only_declared.push((name.to_owned(), added));
+            }
+            return added;
         };
         self.replace_item(reserved, item);
         reserved
@@ -303,7 +311,7 @@ impl ModuleBuilder<'_> {
                     && function
                         .body
                         .as_ref()
-                        .is_some_and(|body| !declares_class(body))
+                        .is_some_and(|body| !declares_class(|walk| walk.visit_function_body(body)))
             })
             .copied()
             .collect::<Vec<_>>();
@@ -619,16 +627,19 @@ pub(super) const fn reservable_span(item: &Item) -> Option<smelt_hir::Span> {
     }
 }
 
-/// Whether `body` declares a class, as a declaration or an expression.
-fn declares_class(body: &FunctionBody<'_>) -> bool {
-    /// The visitor behind [`declares_class`].
-    struct DeclaresClass(bool);
-    impl<'a> Visit<'a> for DeclaresClass {
-        fn visit_class(&mut self, _: &oxc::ast::ast::Class<'a>) {
-            self.0 = true;
-        }
-    }
+/// Whether the code `walk` visits declares a class, as a declaration or an
+/// expression.
+pub(super) fn declares_class(walk: impl FnOnce(&mut DeclaresClass)) -> bool {
     let mut found = DeclaresClass(false);
-    found.visit_function_body(body);
+    walk(&mut found);
     found.0
+}
+
+/// The visitor behind [`declares_class`].
+pub(super) struct DeclaresClass(bool);
+
+impl<'a> Visit<'a> for DeclaresClass {
+    fn visit_class(&mut self, _: &oxc::ast::ast::Class<'a>) {
+        self.0 = true;
+    }
 }

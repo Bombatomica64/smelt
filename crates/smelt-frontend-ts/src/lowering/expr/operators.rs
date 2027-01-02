@@ -69,6 +69,7 @@ impl ModuleBuilder<'_> {
         if let Some(sum) = self.sum_of_cast_texts(op, (lhs, rhs), binary.span, body) {
             return Ok(sum);
         }
+        let sides = (lhs, rhs);
         (lhs, rhs) = self.converted_operands(op, lhs, rhs, binary, body);
 
         let lhs_ty = Self::expr_ty(body, lhs);
@@ -95,7 +96,44 @@ impl ModuleBuilder<'_> {
             span,
         });
         Self::note_equality(answer, binary.operator, (lhs, rhs), body);
+        self.note_computation(answer, op, sides, body);
         Ok(answer)
+    }
+
+    /// Notes that `answer`, what the operator `op` makes of the numbers `lhs` and `rhs`,
+    /// takes them for numbers by their types.
+    pub(in crate::lowering) fn note_computation(
+        &self,
+        answer: smelt_hir::ExprId,
+        op: BinOp,
+        (lhs, rhs): (smelt_hir::ExprId, smelt_hir::ExprId),
+        body: &mut Body,
+    ) {
+        if !op.is_equality() && self.is_number_read(lhs, body) && self.is_number_read(rhs, body) {
+            let question = smelt_hir::ValueQuestion::Computes(op, rhs);
+            body.note_typed_answer(answer, smelt_hir::TypedAnswer::new(lhs, question));
+        }
+    }
+
+    /// Whether `value` is a number by its type, or absent.
+    fn is_number_read(&self, value: smelt_hir::ExprId, body: &Body) -> bool {
+        let types = &self.ctx.krate.types;
+        let present = smelt_hir::type_normalize::peel_optional(types, Self::expr_ty(body, value)).0;
+        types.get(present) == Some(&Type::Float)
+    }
+
+    /// Notes that `answer` takes the number `value` for one by its type, to ask
+    /// `question` of it.
+    pub(in crate::lowering) fn note_number(
+        &self,
+        answer: smelt_hir::ExprId,
+        value: smelt_hir::ExprId,
+        question: smelt_hir::ValueQuestion,
+        body: &mut Body,
+    ) {
+        if self.is_number_read(value, body) {
+            body.note_typed_answer(answer, smelt_hir::TypedAnswer::new(value, question));
+        }
     }
 
     /// `(a as string) + (b as string)` of two erased values: what they hold decides
@@ -441,8 +479,20 @@ impl ModuleBuilder<'_> {
         binary: &oxc::ast::ast::BinaryExpression<'_>,
         body: &mut Body,
     ) -> Result<(smelt_hir::ExprId, smelt_hir::ExprId), SmeltError> {
+        let is_equality = matches!(
+            op,
+            BinOp::JsStrictEq | BinOp::JsStrictNotEq | BinOp::Eq | BinOp::NotEq
+        );
         let lhs = self.equality_operand(op, &binary.left, body)?;
         let rhs = self.equality_operand(op, &binary.right, body)?;
+        let (lhs, rhs) = if is_equality {
+            (
+                self.compared_with_function(lhs, rhs, body),
+                self.compared_with_function(rhs, lhs, body),
+            )
+        } else {
+            (lhs, rhs)
+        };
         Ok(match op {
             BinOp::JsStrictEq | BinOp::JsStrictNotEq => (
                 self.peel_narrowing_cast_for_identity(body, lhs),
@@ -958,7 +1008,13 @@ impl ModuleBuilder<'_> {
         let span = self.span(unary.span.start, unary.span.end);
         let operand = self.numeric_primitive_operand(operand, span, body);
         let operand_ty = Self::expr_ty(body, operand);
-        if self.is_numeric_like_type(operand_ty) && self.claimed_answer(operand, body).is_none() {
+        // `+m.get(k)!` is not what the assertion is about, which may be absent.
+        let is_asserted = matches!(
+            body.expression(operand).map(|own| &own.kind),
+            Some(ExprKind::TypeAssert { .. })
+        );
+        if self.is_numeric_like_type(operand_ty) && !is_asserted {
+            self.note_number(operand, operand, smelt_hir::ValueQuestion::Number, body);
             return Ok(operand);
         }
         if !self.primitive_cast_accepts_operand(PrimitiveCastOp::ToJsNumber, operand_ty) {
@@ -968,14 +1024,16 @@ impl ModuleBuilder<'_> {
             ));
         }
         let ty = self.ctx.krate.types.intern(Type::Float);
-        Ok(body.push_expr(Expr {
+        let answer = body.push_expr(Expr {
             kind: ExprKind::PrimitiveCast {
                 op: PrimitiveCastOp::ToJsNumber,
                 operand,
             },
             ty,
             span,
-        }))
+        });
+        self.note_number(answer, operand, smelt_hir::ValueQuestion::Number, body);
+        Ok(answer)
     }
 
     /// Lower a unary expression.
@@ -1030,6 +1088,7 @@ impl ModuleBuilder<'_> {
         {
             return Ok(absent);
         }
+        let negated = operand;
         let mut tested = None;
         let operand = if matches!(op, UnaryOp::Not) {
             let operand = body.unnarrowed(operand);
@@ -1053,6 +1112,8 @@ impl ModuleBuilder<'_> {
         });
         if let Some(value) = tested {
             Self::note_falsehood(answer, value, body);
+        } else {
+            self.note_number(answer, negated, smelt_hir::ValueQuestion::Negates, body);
         }
         Ok(answer)
     }
@@ -1184,28 +1245,39 @@ impl ModuleBuilder<'_> {
                 })
             }
         };
-        Ok(self.delete_key_of(dict, key, span, body))
+        let throws = self.delete_throws(source_span);
+        Ok(self.delete_key_of((dict, key), throws, span, body))
     }
 
-    /// Remove `key` from `dict`, both evaluated.
+    /// Whether the `delete` at `span` throws for a property that stays, as strict
+    /// code does.
+    pub(in crate::lowering) fn delete_throws(&self, span: oxc::span::Span) -> bool {
+        self.ctx
+            .module_graph
+            .module(&self.module_key)
+            .is_none_or(|module| module.is_strict_at(span))
+    }
+
+    /// Remove `key` from `dict`, both evaluated. With `throws`, a property that stays
+    /// is the `TypeError` it is under `delete`.
     pub(in crate::lowering) fn delete_key_of(
         &mut self,
-        dict: smelt_hir::ExprId,
-        key: smelt_hir::ExprId,
+        (dict, key): (smelt_hir::ExprId, smelt_hir::ExprId),
+        throws: bool,
         span: Span,
         body: &mut Body,
     ) -> smelt_hir::ExprId {
         let ty = self.ctx.krate.types.intern(Type::Bool);
-        let kind = if matches!(
-            self.ctx.krate.types.get(Self::expr_ty(body, dict)),
-            Some(Type::List(_))
-        ) {
+        let held = self.ctx.krate.types.get(Self::expr_ty(body, dict));
+        // Every property of a dictionary or of a record of a known type can go.
+        let throws = throws && !matches!(held, Some(Type::Dict(..) | Type::Class { .. }));
+        let kind = if matches!(held, Some(Type::List(_))) {
             ExprKind::ListVacate {
                 list: dict,
                 index: self.list_slot_number(key, span, body),
             }
         } else {
-            ExprKind::DictRemoveKey { dict, key }
+            ExprKind::DictRemoveKey { dict, key, throws }
         };
         body.push_expr(Expr { kind, ty, span })
     }

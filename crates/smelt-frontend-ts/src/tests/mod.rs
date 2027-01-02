@@ -508,6 +508,8 @@ mod module_key_tests;
 mod namespace_value_tests;
 mod overload_bodies_tests;
 mod promise_resolution_tests;
+mod published_types_tests;
+mod reached_code_tests;
 mod receiver_reuse_tests;
 mod record_intersection_tests;
 mod recursive_alias_tests;

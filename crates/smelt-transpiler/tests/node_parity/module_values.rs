@@ -3,7 +3,7 @@
 //! runs).
 
 use crate::common::{TestResult, ensure, generated_fn};
-use crate::verified_program;
+use crate::{verified_program, verify_node_parity_with};
 
 /// Behaviour, against Node: `const s = new Stack<number>()` at module level is
 /// read and called by functions with no annotation on `s`.
@@ -139,4 +139,11 @@ fn constants_that_change() -> TestResult {
 #[test]
 fn module_maps() -> TestResult {
     verified_program("module_maps", &["maps.ts"]).map(drop)
+}
+
+/// `export { count as default }` exports the variable, which changes, and
+/// `export default total` the value it has then.
+#[test]
+fn listed_default_export() -> TestResult {
+    verify_node_parity_with("listed_default_export", &["counter.ts", "copied.ts"])
 }

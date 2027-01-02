@@ -62,6 +62,18 @@ const RESPONSE_MEMBERS: &[HostMember] = &[
         name: "bodyUsed",
         read: HostMemberRead::Response(ResponseOp::BodyUsed),
     },
+    HostMember {
+        name: "url",
+        read: HostMemberRead::Response(ResponseOp::Url),
+    },
+    HostMember {
+        name: "type",
+        read: HostMemberRead::Response(ResponseOp::Type),
+    },
+    HostMember {
+        name: "redirected",
+        read: HostMemberRead::Response(ResponseOp::Redirected),
+    },
 ];
 
 impl FunctionEmitter<'_> {
@@ -100,14 +112,19 @@ impl FunctionEmitter<'_> {
         let HostMemberRead::Response(op) = read;
         let host_read = self.response_op_on_expr(op, base)?;
         // The host answers text as UTF-8; the member is a JavaScript string.
-        Ok(if op == ResponseOp::StatusText {
-            RustExpr::chain(format!(
-                "JsString::from({host_read})",
-                host_read = host_read.delimited()
-            ))
-        } else {
-            host_read
-        })
+        Ok(
+            if matches!(
+                op,
+                ResponseOp::StatusText | ResponseOp::Url | ResponseOp::Type
+            ) {
+                RustExpr::chain(format!(
+                    "JsString::from({host_read})",
+                    host_read = host_read.delimited()
+                ))
+            } else {
+                host_read
+            },
+        )
     }
 
     /// Whether this type is a modeled host class with a member table.
@@ -145,8 +162,12 @@ impl FunctionEmitter<'_> {
     fn response_op_result_ty(&self, op: ResponseOp) -> Option<TypeId> {
         match op {
             ResponseOp::Status => self.find_type_id(&Type::Float),
-            ResponseOp::StatusText => self.find_type_id(&Type::String),
-            ResponseOp::Ok | ResponseOp::BodyUsed => self.find_type_id(&Type::Bool),
+            ResponseOp::StatusText | ResponseOp::Url | ResponseOp::Type => {
+                self.find_type_id(&Type::String)
+            }
+            ResponseOp::Ok | ResponseOp::BodyUsed | ResponseOp::Redirected => {
+                self.find_type_id(&Type::Bool)
+            }
             ResponseOp::Headers => self.stdlib_class_ty(smelt_stdlib::StdlibClass::Headers),
             // Not in `RESPONSE_MEMBERS`: this path never reads them off a
             // value (the body is a stream, the rest are method calls).

@@ -27,7 +27,9 @@ pub fn inline_absent_constant_temps(function: &mut MirFunction, candidates: &[Lo
                 if let Statement::Assign {
                     dest,
                     value:
-                        Rvalue::Use(Operand::Const(value @ (Constant::Undefined | Constant::None))),
+                        Rvalue::Use(Operand::Const(
+                            value @ (Constant::Undefined | Constant::None | Constant::Declined),
+                        )),
                 } = statement
                     && *dest == local
                 {

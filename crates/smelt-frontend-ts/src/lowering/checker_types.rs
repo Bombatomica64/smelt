@@ -940,6 +940,13 @@ impl ModuleBuilder<'_> {
         })
     }
 
+    /// Whether TypeScript evolves the type of the variable whose declaration name spans
+    /// `start..end`.
+    pub(in crate::lowering) fn evolves(&self, start: u32, end: u32) -> bool {
+        self.ts_facts
+            .is_some_and(|facts| facts.evolved_type_id_at(&self.path, start, end).is_some())
+    }
+
     /// Whether the value spelled at `span` can be a generator or an instance of
     /// a class the program declares. `false` without facts.
     pub(in crate::lowering) fn checker_gives_generator_or_instance(
@@ -958,22 +965,22 @@ impl ModuleBuilder<'_> {
         })
     }
 
-    /// The type TypeScript evolved for an unannotated `= []` variable whose
+    /// The type TypeScript evolved for an unannotated `= []` or `= null` variable whose
     /// declaration name spans `start..end`, lowered as if the source had
     /// written it as the annotation.
     ///
     /// `const removed = []; .. removed.push(v); return removed;` is `T[]` in
     /// TypeScript. A hand port declares `let mut removed: Vec<T>`. Without
     /// the checker the empty literal has no element evidence and erases. See
-    /// `TsTypeFacts::evolved_array_type_id_at` for which type is taken. The
+    /// `TsTypeFacts::evolved_type_id_at` for which type is taken. The
     /// re-spelling declines like an annotation does, keeping the erasure.
-    pub(in crate::lowering) fn checker_evolved_array_type(
+    pub(in crate::lowering) fn checker_evolved_type(
         &mut self,
         start: u32,
         end: u32,
     ) -> Option<TypeId> {
         let facts = self.ts_facts?;
-        let id = facts.evolved_array_type_id_at(&self.path, start, end)?;
+        let id = facts.evolved_type_id_at(&self.path, start, end)?;
         self.respell_and_lower(facts, id, start, end)
     }
 
@@ -1375,9 +1382,11 @@ impl ModuleBuilder<'_> {
                 Ok(targets) => {
                     let merged = self.checker_widening_members(&slots);
                     let own = if merged.is_empty() {
-                        self.checker_record_type(start, end)
+                        let own = self.checker_record_type(start, end);
+                        own.and_then(|own| self.as_written_list(own, (start, end)))
                     } else {
-                        self.merged_record_type(&merged, start, end)
+                        let own = self.ts_facts?.type_id_at(&self.path, start, end)?;
+                        self.merged_record_type((own, &merged), start, end)
                     };
                     let Some(own) = own else {
                         #[expect(
@@ -2462,7 +2471,7 @@ impl ModuleBuilder<'_> {
         merged
     }
 
-    /// The record type of the literal binding at `start..end` that callees
+    /// The record type `own` of the literal binding at `start..end` that callees
     /// merging it write declared keys of other types into
     /// ([`MergedKeys::Widen`] at one of `slots`): the literal's own
     /// properties, each typed as what it is declared with and what every
@@ -2475,9 +2484,13 @@ impl ModuleBuilder<'_> {
     /// whatever its field types share. `None` when that record cannot be
     /// spelled or lowered typed (a field that would be erased, or a union of object
     /// types no value tells apart), where the literal keeps its dictionary.
-    fn merged_record_type(&mut self, merged: &[TsTypeId], start: u32, end: u32) -> Option<TypeId> {
+    fn merged_record_type(
+        &mut self,
+        (own, merged): (TsTypeId, &[TsTypeId]),
+        start: u32,
+        end: u32,
+    ) -> Option<TypeId> {
         let facts = self.ts_facts?;
-        let own = facts.type_id_at(&self.path, start, end)?;
         let Some(TsTypeKind::Object(own_object)) = facts.types.get(own).map(|ty| &ty.kind) else {
             return None;
         };
@@ -2826,6 +2839,50 @@ impl ModuleBuilder<'_> {
     ) -> Option<TypeId> {
         self.checker_record_type(start, end)
             .filter(|ty| matches!(self.ctx.krate.types.get(*ty), Some(Type::Class { .. })))
+    }
+
+    /// `literal`, the checker's type of the literal bound at `start..end`: an array under
+    /// `as const` is a tuple to it, and here a list where its positions have one type, or are
+    /// records of the same properties. `None` where they have several.
+    fn as_written_list(&mut self, literal: TypeId, (start, end): (u32, u32)) -> Option<TypeId> {
+        let Some(Type::Tuple(items)) = self.ctx.krate.types.get(literal) else {
+            return Some(literal);
+        };
+        let (first, rest) = items.split_first()?;
+        let item = if rest.iter().all(|other| other == first) {
+            *first
+        } else {
+            self.one_record_of_positions(start, end)?
+        };
+        Some(self.ctx.krate.types.intern(Type::List(item)))
+    }
+
+    /// The record that holds each position of the tuple at `start..end`: `{ kind: "a" }` and
+    /// `{ kind: "b" }` are two types to the checker. `None` unless all have the same properties.
+    fn one_record_of_positions(&mut self, start: u32, end: u32) -> Option<TypeId> {
+        let facts = self.ts_facts?;
+        let kind_of = |id| facts.types.get(id).map(|ty| &ty.kind);
+        let tuple = facts.type_id_at(&self.path, start, end)?;
+        let Some(TsTypeKind::Tuple { elements, .. }) = kind_of(tuple) else {
+            return None;
+        };
+        let keys_of = |id| match kind_of(id) {
+            Some(TsTypeKind::Object(object)) => {
+                let names = object.properties.iter().map(|property| &property.name);
+                Some(names.collect::<BTreeSet<_>>())
+            }
+            _ => None,
+        };
+        let positions: Vec<TsTypeId> = elements.iter().map(|element| element.ty).collect();
+        let (first, rest) = positions.split_first()?;
+        let keys = keys_of(*first)?;
+        if rest
+            .iter()
+            .any(|other| keys_of(*other).as_ref() != Some(&keys))
+        {
+            return None;
+        }
+        self.merged_record_type((*first, rest), start, end)
     }
 
     /// The checker's type for the binding at `start..end`, lowered with

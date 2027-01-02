@@ -66,7 +66,23 @@ impl ProgramClasses {
 
     /// Whether a value of no static type is asked for the attribute `name`.
     fn is_asked_of_values(&self, name: &str) -> bool {
-        self.types.iter().any(|(_, _, types)| types.asks_untyped_for(name))
+        self.types.iter().any(|(_, _, types)| types.asks_untyped_for(name) || (types.compares_untyped_by(name) && self.keeps_an_equality()))
+            || self.sketches.iter().filter(|(_, sketch)| sketch.may_be_generic).any(|(class, _)| {
+                let is_asked = self.types.iter().any(|(_, _, types)| types.asks_generic(bare_class_name(class), name));
+                is_asked && self.sketches_above(class).any(|sketch| sketch.has_attribute(name) || sketch.has_function(name) || sketch.fields.contains_key(name))
+            })
+    }
+
+    /// Whether the program compares instances of some generic class that writes an
+    /// `__eq__` at type arguments that differ.
+    fn keeps_an_equality(&self) -> bool {
+        self.sketches.iter().any(|(class, sketch)| self.is_compared_apart(class) && matches!(sketch.own_equality(), Some(OwnEquality::Written(_))))
+    }
+
+    /// Whether the program compares instances of the generic class `class` at type
+    /// arguments that differ.
+    fn is_compared_apart(&self, class: &str) -> bool {
+        self.sketches.get(class).is_some_and(|sketch| sketch.may_be_generic) && self.types.iter().any(|(_, _, types)| types.compares_apart(bare_class_name(class)))
     }
 }
 

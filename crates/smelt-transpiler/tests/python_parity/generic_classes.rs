@@ -159,3 +159,56 @@ fn classes_that_fix_a_type_parameter() -> TestResult {
 fn class_methods_at_type_arguments() -> TestResult {
     verified_modules("class_methods_at_type_arguments")
 }
+
+/// Behaviour, against `CPython`: `==` of two values of a type parameter, alone and in
+/// containers, and the searches of a list for one.
+///
+/// Type preservation: where the bodies ask no more of them, the program has no untyped
+/// value.
+#[test]
+fn type_parameters_compared() -> TestResult {
+    let program = verified_program("type_parameters_compared")?;
+    for runtime in ["enum SmeltPyValue", "enum SmeltUnknown"] {
+        ensure(
+            !program.contains(runtime),
+            format!("comparing two values of a type parameter takes `{runtime}`"),
+        )?;
+    }
+    ensure(
+        program.contains("<T: Clone + Default + PartialEq + "),
+        "a type parameter does not say that its values have a `==`",
+    )
+}
+
+/// Behaviour, against `CPython`: a container finds the same object without asking an
+/// `__eq__` that denies it, and `==` asks the left value.
+#[test]
+fn type_parameters_compared_by_identity_first() -> TestResult {
+    verified_program("type_parameters_compared_by_identity_first").map(drop)
+}
+
+/// Behaviour, against `CPython`: a container finds the same `nan`.
+#[test]
+fn type_parameters_that_are_nan() -> TestResult {
+    verified_program("type_parameters_that_are_nan").map(drop)
+}
+
+/// Behaviour, against `CPython`: a list and a tuple with the same `nan` are equal, where
+/// the generic body compares only values.
+#[test]
+fn type_parameters_that_hold_nan() -> TestResult {
+    verified_program("type_parameters_that_hold_nan").map(drop)
+}
+
+/// Behaviour, against `CPython`: tuples of seven to twelve items that hold a type
+/// parameter, written and compared.
+///
+/// Type preservation: they are as typed as the short ones.
+#[test]
+fn long_tuples_of_type_parameters() -> TestResult {
+    let program = verified_program("long_tuples_of_type_parameters")?;
+    ensure(
+        !program.contains("enum SmeltPyValue") && !program.contains("enum SmeltUnknown"),
+        "a long tuple of a type parameter takes the untyped runtime",
+    )
+}

@@ -303,7 +303,7 @@ impl ModuleBuilder<'_> {
     /// `NotImplemented`.
     fn not_implemented(&mut self, span: Span, body: &mut Body) -> smelt_hir::ExprId {
         let ty = self.intern_type(Type::DECLINED);
-        body.push_expr(HirExpr { kind: ExprKind::Literal(Literal::None), ty, span })
+        body.push_expr(HirExpr { kind: ExprKind::Literal(Literal::Declined), ty, span })
     }
 
     /// The type of an answer of type `ty` that may be `NotImplemented` instead.
@@ -320,11 +320,12 @@ impl ModuleBuilder<'_> {
         }
     }
 
-    /// The type of an answer that is of type `one` or `other`.
-    fn either_answer(&mut self, one: TypeId, other: TypeId, span: Span) -> Result<TypeId, SmeltError> {
-        let ((first, may_decline), (second, may_also)) = (self.declined_payload(one), self.declined_payload(other));
-        let ty = self.either_type((first, second), span)?;
-        Ok(if may_decline || may_also { self.declining_type(ty) } else { ty })
+    /// The types of `members` beside `NotImplemented`. `None` where no other is there, or
+    /// none of them may be it.
+    fn without_declined(&self, members: &[TypeId]) -> Option<Vec<TypeId>> {
+        let is_declined = |ty: TypeId| matches!(self.ctx.krate.types.get(ty), Some(&Type::DECLINED));
+        let answers = members.iter().filter(|ty| !is_declined(**ty)).map(|ty| self.declined_payload(*ty).0).collect::<Vec<_>>();
+        (!answers.is_empty() && answers != members).then_some(answers)
     }
 
     /// `told`, or `next` when that is `NotImplemented`.
@@ -333,7 +334,7 @@ impl ModuleBuilder<'_> {
         let (Some(then_expr), true) = (next, may_decline) else {
             return Ok(told);
         };
-        let ty = self.either_answer(payload, Self::expr_ty(body, then_expr), span)?;
+        let ty = self.either_type((payload, Self::expr_ty(body, then_expr)), span)?;
         let block = body.push_block(span);
         let answer = self.bind_temporary(told, span, body, block);
         let cond = self.is_declined(answer, span, body);

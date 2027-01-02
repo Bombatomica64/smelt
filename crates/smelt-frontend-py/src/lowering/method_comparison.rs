@@ -162,6 +162,9 @@ impl ModuleBuilder<'_> {
     /// method.
     fn instances_equal(&mut self, (lhs, rhs): AskedPair, span: Span, body: &mut Body) -> Result<smelt_hir::ExprId, SmeltError> {
         let (left_ty, right_ty) = (Self::expr_ty(body, lhs), Self::expr_ty(body, rhs));
+        if self.differ_by_arguments(left_ty, right_ty) {
+            return self.compare_as_objects(CmpOp::Eq, [lhs, rhs], span, body);
+        }
         if let (Some((left, family)), Some((right, _))) = (self.compared_family(left_ty), self.compared_family(right_ty))
             && family.classes.contains(&right)
             && let Some((method, slot)) = self.family_equality(&family, (&left, left_ty), (&right, right_ty))
@@ -197,6 +200,17 @@ impl ModuleBuilder<'_> {
             answer = Self::block_result(Some(inner), chosen, body)?;
         }
         Self::block_result(Some(block), answer, body)
+    }
+
+    /// Whether `left` and `right` are one generic class, or one and a class above it, at
+    /// type arguments that differ: no method of either takes the other as it is.
+    fn differ_by_arguments(&mut self, left: TypeId, right: TypeId) -> bool {
+        [(left, right), (right, left)].into_iter().any(|(below, above)| {
+            let Some(Type::Class { name, args }) = self.ctx.krate.types.get(above).cloned() else {
+                return false;
+            };
+            self.arguments_at(below, name).is_some_and(|given| given != args)
+        })
     }
 
     /// The method two instances of a family compare with and the type it takes

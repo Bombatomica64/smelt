@@ -58,6 +58,9 @@ mod containers;
 #[cfg(test)]
 mod tests;
 
+pub(crate) use containers::ForeignMaps;
+use containers::SeenContainers;
+
 /// By record, some of its properties.
 type Properties = HashMap<Symbol, HashSet<Symbol>>;
 
@@ -74,6 +77,8 @@ pub(crate) struct OtherNames {
     /// Whether a `Map` or a `Set` may be seen at another type than its own
     /// ([`containers`]).
     pub(crate) sees_containers_wider: bool,
+    /// The types of `Map` that may hold an entry of another type.
+    pub(crate) foreign_maps: ForeignMaps,
 }
 
 impl OtherNames {
@@ -86,18 +91,23 @@ impl OtherNames {
         let is_python = crate::stdlib::is_python(mir);
         let has_containers = containers::has_any(mir);
         let mut sees_containers_wider = has_containers && is_python;
+        let mut foreign_maps = ForeignMaps::default();
         if !written.is_empty() || (has_containers && !is_python) {
             let mut names = of(mir);
             if !written.is_empty() {
                 let elsewhere = names.records(false);
                 written.retain(|record, _| elsewhere.contains(record));
             }
-            sees_containers_wider |= has_containers && names.sees_containers_wider();
+            if has_containers && names.sees_containers_wider() {
+                sees_containers_wider = true;
+                foreign_maps = names.seen.foreign(mir);
+            }
         }
         Self {
             store_wider,
             written,
             sees_containers_wider,
+            foreign_maps,
         }
     }
 }
@@ -239,8 +249,8 @@ struct Names<'mir> {
     untyped: HashSet<Name>,
     /// The names of what is stored without its type.
     erased: HashSet<Name>,
-    /// Whether a container met another type than its own.
-    container_differs: bool,
+    /// The containers that met another type than their own.
+    seen: SeenContainers,
     /// The pairs of types still to be compared.
     pending: Vec<(At, At, Meeting)>,
     /// All pairs of types ever put there.
@@ -258,7 +268,7 @@ impl<'mir> Names<'mir> {
             held: HashMap::new(),
             untyped: HashSet::new(),
             erased: HashSet::new(),
-            container_differs: false,
+            seen: SeenContainers::default(),
             pending: Vec::new(),
             met: HashSet::new(),
             named: HashMap::new(),
@@ -290,7 +300,7 @@ impl<'mir> Names<'mir> {
     fn lose_type(&mut self, at: At) {
         let named = self.named(at);
         self.untyped.extend(&named.names);
-        self.container_differs |= named.container;
+        self.note_containers(at);
     }
 
     /// A value of the type `at` goes where its type is not kept, by an operation that
@@ -298,14 +308,26 @@ impl<'mir> Names<'mir> {
     fn erase(&mut self, at: At) {
         let named = self.named(at);
         self.erased.extend(&named.names);
-        self.container_differs |= named.container;
+        self.note_containers(at);
     }
 
     /// Notes whether a container has another type in `one` than in `other`, which name
     /// one value.
     fn see(&mut self, one: At, other: At) {
-        if !self.container_differs {
-            self.container_differs = containers::differs(self, one, other);
+        if containers::differs(self, one, other) {
+            // A name that can stand for a map: a dictionary type gives its keys only.
+            let hides_map = |name: &Name| !matches!(name, Name::Dictionary(_));
+            let open = [self.named(one), self.named(other)]
+                .iter()
+                .any(|side| side.untyped || side.erased || side.names.iter().any(hides_map));
+            self.seen.note(self.mir, &[one.ty, other.ty], open);
+        }
+    }
+
+    /// Notes the containers in the type `at` as seen without one.
+    fn note_containers(&mut self, at: At) {
+        if self.named(at).container {
+            self.seen.note(self.mir, &[at.ty], true);
         }
     }
 
@@ -554,13 +576,12 @@ impl<'mir> Names<'mir> {
     /// Whether a container may be seen at another type than its own: it met one, or what
     /// holds it did.
     fn sees_containers_wider(&mut self) -> bool {
-        if self.container_differs {
-            return true;
+        for record in self.records(true) {
+            for (_, slot) in self.members(record) {
+                self.note_containers(slot);
+            }
         }
-        self.records(true).into_iter().any(|record| {
-            let mut members = self.members(record).into_iter();
-            members.any(|(_, slot)| self.named(slot).container)
-        })
+        self.seen.any()
     }
 
     /// The records of the groups with an untyped name, and of what those lead to. With
@@ -842,7 +863,13 @@ impl<'mir> Walk<'mir, '_> {
                 }
             }
             Rvalue::Dict(entries) => {
+                let parts = self.entry_slots(slots);
                 for (key, item) in entries {
+                    if let Some((keys, values)) = &parts {
+                        self.hand(key, keys);
+                        self.hand(item, values);
+                        continue;
+                    }
                     let named = self.literal_slot(key, slots);
                     if named.is_empty() {
                         self.store(item, None, slots);
@@ -871,6 +898,25 @@ impl<'mir> Walk<'mir, '_> {
             }
             _ => self.operation(value, slots),
         }
+    }
+
+    /// The types of the keys and of the values where each of `slots` is a `Map` or a
+    /// dictionary, which an entry goes to a part of.
+    fn entry_slots(&self, slots: &[At]) -> Option<(Vec<At>, Vec<At>)> {
+        let parts =
+            slots.iter().map(
+                |slot| match self.mir.types.get(strip_optionals(self.mir, slot.ty)) {
+                    Some(Type::JsMap(key, value) | Type::Dict(key, value)) => Some((
+                        At { ty: *key, ..*slot },
+                        At {
+                            ty: *value,
+                            ..*slot
+                        },
+                    )),
+                    _ => None,
+                },
+            );
+        parts.collect()
     }
 
     /// The types the property `key` of an object literal has in the records it may be

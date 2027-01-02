@@ -373,7 +373,8 @@ impl<Y: 'static, R: Clone + Default + 'static, N: 'static> SmeltGenerator<Y, R, 
         //~ `__smelt_method:` prefix: `JSON.stringify(map.keys())` is `{}` and
         //~ `Object.keys` of it is empty. `[Symbol.iterator]()` answers the
         //~ iterator itself, through a weak handle so the object is no cycle.
-        let object = SmeltObject::new(Vec::from([("__smelt_method:__smelt_generator".to_owned(), SmeltUnknown::Bool(true))]));
+        //~ The marker holds whether this is the object of a generator's body.
+        let object = SmeltObject::new(Vec::from([("__smelt_method:__smelt_generator".to_owned(), SmeltUnknown::Bool(generator.latches))]));
         //~ The value last handed to `return(v)`: the step that completes with
         //~ it holds that very value, not its typed copy. A `finally` that
         //~ yields completes on a later `next()`, so it is kept until then.

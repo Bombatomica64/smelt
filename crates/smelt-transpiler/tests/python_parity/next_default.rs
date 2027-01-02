@@ -28,3 +28,9 @@ choose(0)
     )?;
     Ok(())
 }
+
+/// Behaviour, against `CPython`: `next()` of a value that is one of two iterators.
+#[test]
+fn next_of_a_union() -> crate::common::TestResult {
+    crate::verify_python_parity("next_of_a_union")
+}

@@ -9,8 +9,8 @@ use std::collections::{HashMap, HashSet};
 
 use smelt_hir::{Symbol, Type, TypeId};
 use smelt_mir::{
-    Callee, FuncId, LocalId, Mir, MirClass, MirField, MirFunction, MirInterface, Operand, Place,
-    Statement, Terminator,
+    Callee, FuncId, LocalDecl, LocalId, Mir, MirClass, MirField, MirFunction, MirInterface,
+    Operand, Place, Statement, Terminator,
 };
 
 use crate::emitter::record_absence::{bounded_param, listed_param, listed_placeholder};
@@ -50,6 +50,16 @@ const PY_TYPED_PARAM_BOUNDS: &str =
 /// [`PY_TYPED_PARAM_BOUNDS`] in a program without the erased carrier.
 const CARRIER_FREE_PY_TYPED_PARAM_BOUNDS: &str = "Clone + Default + SmeltPyTyped + 'static";
 
+/// [`CARRIER_FREE_TYPE_PARAM_BOUNDS`] in a program where a generic body writes a value
+/// of its type parameter (`runtime_demand::Need::PyTextParams`).
+const PY_TEXT_PARAM_BOUNDS: &str = "Clone + Default + SmeltPyRepr + 'static";
+
+/// The same where one compares two of them (`runtime_demand::Need::PyEqualParams`).
+const PY_EQUAL_PARAM_BOUNDS: &str = "Clone + Default + PartialEq + 'static";
+
+/// The same where the generic bodies do both.
+const PY_TEXT_AND_EQUAL_PARAM_BOUNDS: &str = "Clone + Default + PartialEq + SmeltPyRepr + 'static";
+
 /// The bounds every generated type parameter of the program `demand` describes
 /// carries: [`GENERATED_TYPE_PARAM_BOUNDS`] with the carrier, else
 /// [`CARRIER_FREE_TYPE_PARAM_BOUNDS`].
@@ -57,6 +67,15 @@ pub(crate) const fn generated_type_param_bounds(
     demand: &crate::runtime_demand::RuntimeDemand,
 ) -> &'static str {
     use crate::runtime_demand::Need;
+    match (
+        demand.has(Need::PyTextParams),
+        demand.has(Need::PyEqualParams),
+    ) {
+        (true, true) => return PY_TEXT_AND_EQUAL_PARAM_BOUNDS,
+        (true, false) => return PY_TEXT_PARAM_BOUNDS,
+        (false, true) => return PY_EQUAL_PARAM_BOUNDS,
+        (false, false) => {}
+    }
     match (demand.has(Need::Unknown), demand.has(Need::PyTypedParams)) {
         (true, false) => GENERATED_TYPE_PARAM_BOUNDS,
         (false, false) => CARRIER_FREE_TYPE_PARAM_BOUNDS,
@@ -1283,7 +1302,8 @@ pub(crate) fn materialized_static_value(
         Some(
             smelt_hir::Literal::Symbol(_)
             | smelt_hir::Literal::Undefined
-            | smelt_hir::Literal::None,
+            | smelt_hir::Literal::None
+            | smelt_hir::Literal::Declined,
         )
         | None => RustExpr::atom("Default::default()"),
     }
@@ -1398,31 +1418,42 @@ pub(crate) fn super_calls(mir: &Mir, layouts: &ClassLayouts) -> Vec<(Symbol, Fun
         );
     for (locals, blocks) in bodies {
         for block in blocks {
-            let Some(Terminator::Call {
-                callee: Callee::Static(function, _),
-                args,
-                ..
-            }) = &block.terminator
-            else {
-                continue;
-            };
-            let Some(receiver) = args.first().and_then(Operand::local) else {
-                continue;
-            };
-            let Some(Type::Class { name, .. }) = usize::try_from(receiver.0)
-                .ok()
-                .and_then(|index| locals.get(index))
-                .and_then(|local| mir.types.get(local.ty))
-            else {
-                continue;
-            };
-            if is_super_call(mir, layouts, *name, *function) && !found.contains(&(*name, *function))
+            if let Some((Some(receiver), function)) = called_on(mir, locals, block)
+                && is_super_call(mir, layouts, receiver, function)
+                && !found.contains(&(receiver, function))
             {
-                found.push((*name, *function));
+                found.push((receiver, function));
             }
         }
     }
     found
+}
+
+/// The function `block` calls by its name, with the class its first argument is held
+/// at, `None` for a value of no class.
+fn called_on(
+    mir: &Mir,
+    locals: &[LocalDecl],
+    block: &smelt_mir::BasicBlock,
+) -> Option<(Option<Symbol>, FuncId)> {
+    let Some(Terminator::Call {
+        callee: Callee::Static(function, _),
+        args,
+        ..
+    }) = &block.terminator
+    else {
+        return None;
+    };
+    let held_at = args
+        .first()
+        .and_then(Operand::local)
+        .and_then(|receiver| locals.get(usize::try_from(receiver.0).ok()?))
+        .and_then(|local| mir.types.get(local.ty));
+    let class = match held_at {
+        Some(Type::Class { name, .. }) => Some(*name),
+        _ => None,
+    };
+    Some((class, *function))
 }
 
 /// Whether `method` is a Python `__init__`.
@@ -1432,17 +1463,13 @@ pub(crate) fn is_python_initializer(mir: &Mir, method: &MirFunction) -> bool {
         && method.language == smelt_hir::Language::Python
 }
 
-/// Whether the program calls an `__init__` on an instance it did not just make
+/// The `__init__`s the program calls on an instance it did not just make
 /// (`self.__init__()` in a `reset`), so that an override may have to answer.
-/// A constructor's own call and a `super().__init__()` each name one body.
-pub(crate) fn initializes_again(mir: &Mir) -> bool {
-    let calls = |blocks: &[smelt_mir::BasicBlock]| {
-        blocks.iter().any(|block| {
-            matches!(&block.terminator, Some(Terminator::Call { callee: Callee::Static(callee, _), .. })
-                if mir.function(*callee).is_some_and(|function| is_python_initializer(mir, function)))
-        })
-    };
-    mir.functions
+/// A constructor's own call, a `super().__init__()` and a `Base.__init__(self)` each
+/// name one body.
+pub(crate) fn initializers_called_again(mir: &Mir, layouts: &ClassLayouts) -> HashSet<FuncId> {
+    let functions = mir
+        .functions
         .iter()
         .filter(|function| {
             !matches!(
@@ -1450,8 +1477,23 @@ pub(crate) fn initializes_again(mir: &Mir) -> bool {
                 smelt_mir::HirOrigin::ClassConstructor { .. }
             )
         })
-        .any(|function| calls(&function.blocks))
-        || mir.closures.iter().any(|closure| calls(&closure.blocks))
+        .map(|function| (&function.locals, &function.blocks));
+    let closures = mir
+        .closures
+        .iter()
+        .map(|closure| (&closure.locals, &closure.blocks));
+    let calls = functions
+        .chain(closures)
+        .flat_map(|(locals, blocks)| blocks.iter().map(move |block| (locals, block)))
+        .filter_map(|(locals, block)| called_on(mir, locals, block));
+    calls
+        .filter(|(receiver, callee)| {
+            mir.function(*callee)
+                .is_some_and(|function| is_python_initializer(mir, function))
+                && !receiver.is_some_and(|class| is_super_call(mir, layouts, class, *callee))
+        })
+        .map(|(_, callee)| callee)
+        .collect()
 }
 
 /// Whether `ancestor` is `class` or one of the classes it extends.

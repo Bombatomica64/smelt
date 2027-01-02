@@ -47,7 +47,21 @@ fn verified_program(name: &str, modules: &[&str]) -> TestResult<String> {
         smelt_stdlib::NODE_PROFILE_TIMEZONE,
         &expected,
     )?;
-    generated_sources(&project)
+    let sources = generated_sources(&project)?;
+    ensure_no_debug_prints(&sources, name)?;
+    Ok(sources)
+}
+
+/// Check that no `console` call of a generated program writes Rust's `Debug` text of a
+/// value, which is nothing that a JavaScript console prints.
+fn ensure_no_debug_prints(sources: &str, name: &str) -> TestResult {
+    let printed = sources.lines().find(|line| {
+        line.contains("smelt_console_") && line.replace("{{:?}}", "").contains("{:?}")
+    });
+    ensure(
+        printed.is_none(),
+        format!("{name} prints Rust's debug text of a value: {printed:?}"),
+    )
 }
 
 /// The text of every module generated in `project`.
@@ -6720,7 +6734,8 @@ fn copies_of_a_dictionary_with_another_type() -> TestResult {
     verified_program("copies_of_a_dictionary_with_another_type", &[]).map(drop)
 }
 
-/// Such a value read at the dictionary's type throws a `TypeError` that `catch` gets.
+/// Such a value throws a `TypeError` that `catch` gets where the use needs the dictionary's
+/// type; printing it, `typeof`, `===` and a slot for any value take it as it is.
 #[test]
 fn typed_read_of_another_type_in_a_dictionary() -> TestResult {
     verify_decided_difference("typed_read_of_another_type_in_a_dictionary")

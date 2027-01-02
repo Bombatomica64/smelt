@@ -352,7 +352,7 @@ impl ModuleBuilder<'_> {
                 return Ok(slot);
             }
         }
-        let item = self.ctx.krate.push_item(lifted);
+        let item = self.declare_class_member(lifted);
         self.lifted_functions.insert(item);
         Ok(item)
     }
@@ -673,7 +673,7 @@ impl ModuleBuilder<'_> {
             .or_else(|| hinted.as_ref().map(|function_ty| function_ty.return_ty))
             .unwrap_or(unknown);
         let name = self.intern_exact_source_name(name_text);
-        self.ctx.krate.push_item(Item::Function(Function {
+        self.declare_class_member(Item::Function(Function {
             name,
             span,
             type_params: Vec::new(),

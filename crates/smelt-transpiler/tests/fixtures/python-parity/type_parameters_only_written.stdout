@@ -1,0 +1,11 @@
+3 3 2.0 2.0 it's "it's" True True None None
+Point(x=1, y=2) Point(x=1, y=2) named a Named('a') Box(Named('b')) Box(Named('b'))
+[1, 2] [1, 2] {'a': 1.0} {'a': 1.0} (1, 'b') (1, 'b') {4} {4}
+['a', 'b'] [Named('c')] [Box(1)]
+('a', 1) (Point(x=0, y=0), None)
+held Box(7) Box(Box('in'))
+hey!
+named d ValueError(Named('d'))
+2 KeyError(2)
+'b' KeyError('b')
+pair

@@ -539,7 +539,9 @@ impl FunctionEmitter<'_> {
             Constant::Int(value) => ("SmeltUnknown::Number(smelt_label)", format!("{value}_f64")),
             Constant::Float(_) => ("SmeltUnknown::Number(smelt_label)", label.to_owned()),
             Constant::Undefined => return Ok(MatchLabel::plain("SmeltUnknown::Undefined".into())),
-            Constant::None => return Ok(MatchLabel::plain("SmeltUnknown::Null".into())),
+            Constant::None | Constant::Declined => {
+                return Ok(MatchLabel::plain("SmeltUnknown::Null".into()));
+            }
             Constant::Bool(_)
             | Constant::BigInt(_)
             | Constant::PyInt(_)

@@ -1388,6 +1388,45 @@ mod regexp_family {
         assert_eq!(receiver.recv().as_deref(), Ok("bye"));
     }
 
+    /// A chain of any length is freed with the stack of one link, also while its thread ends; a
+    /// link something else holds stays, and a taken one is moved.
+    #[test]
+    fn a_nested_value_of_any_depth_is_freed() {
+        #[derive(Clone)]
+        struct Link(usize, Option<SmeltNested<Self>>, ::std::rc::Rc<()>);
+        thread_local! { static LAST: ::std::cell::RefCell<Option<Link>> = const { ::std::cell::RefCell::new(None) }; }
+        let links = || {
+            let mark = ::std::rc::Rc::new(());
+            let chain = (1..200_000).fold(Link(0, None, mark.clone()), |link, at| Link(at, Some(SmeltNested::new(link)), mark.clone()));
+            (chain, mark)
+        };
+        let (Link(at, next, own), mark) = links();
+        let second = next.map(SmeltNested::take);
+        let third = second.as_ref().and_then(|link| link.1.clone());
+        drop((own, second));
+        assert_eq!((at, third.as_ref().map(|link| link.0)), (199_999, Some(199_997)));
+        assert_eq!(::std::rc::Rc::strong_count(&mark), 199_999, "the links behind a held one stay");
+        drop(third);
+        assert_eq!(::std::rc::Rc::strong_count(&mark), 1, "every link is freed");
+        ::std::thread::spawn(move || LAST.set(Some(links().0))).join().expect("the thread ends");
+    }
+
+    /// A chain of wide tuples, each holding the next one in a list, is freed in a thread with a
+    /// stack of 256 KB.
+    #[test]
+    fn wide_nested_values_are_freed_on_a_small_stack() {
+        struct Row(Option<SmeltNested<(::std::rc::Rc<()>, [Option<String>; 8], [u64; 32], SmeltList<Self>)>>);
+        let free = || {
+            let mark = ::std::rc::Rc::new(());
+            let text = || ::std::array::from_fn(|at| Some(at.to_string()));
+            let rows = (0..20_000).fold(Row(None), |row, _| Row(Some(SmeltNested::new((mark.clone(), text(), [0; 32], SmeltList::from(vec![row]))))));
+            drop(rows);
+            ::std::rc::Rc::strong_count(&mark)
+        };
+        let worker = ::std::thread::Builder::new().stack_size(256 << 10).spawn(free).expect("a thread starts");
+        assert_eq!(worker.join().expect("the stack is enough"), 1, "every row is freed");
+    }
+
     /// `source` and `flags` read back as JavaScript spells them.
     #[test]
     fn a_pattern_reads_back_as_a_literal_spells_it() {

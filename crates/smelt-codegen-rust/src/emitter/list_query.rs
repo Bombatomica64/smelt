@@ -1543,7 +1543,7 @@ impl FunctionEmitter<'_> {
         let item_text = self.operand_expr(item)?;
         if let Some((needle, matches)) = own_search {
             return Ok(RustExpr::atom(format!(
-                "{{ let smelt_needle = {needle}; {list_text}.iter().filter(|smelt_item| {matches}).count() as i64 }}",
+                "{{ let smelt_needle = {needle}; {list_text}.iter().filter(|&smelt_item| {matches}).count() as i64 }}",
                 list_text = list_text.tight()
             )));
         }

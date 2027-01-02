@@ -107,7 +107,8 @@ fn literal_condition(value_text: &RustExpr, literal: &smelt_hir::Literal) -> Opt
         )),
         smelt_hir::Literal::Symbol(_)
         | smelt_hir::Literal::Undefined
-        | smelt_hir::Literal::None => None,
+        | smelt_hir::Literal::None
+        | smelt_hir::Literal::Declined => None,
     }
 }
 
@@ -130,7 +131,7 @@ fn literal_type_text(literal: &smelt_hir::Literal) -> String {
         smelt_hir::Literal::Bool(flag) => flag.to_string(),
         smelt_hir::Literal::Symbol(_) => "symbol".to_owned(),
         smelt_hir::Literal::Undefined => "undefined".to_owned(),
-        smelt_hir::Literal::None => "null".to_owned(),
+        smelt_hir::Literal::None | smelt_hir::Literal::Declined => "null".to_owned(),
     }
 }
 
@@ -251,7 +252,7 @@ impl FunctionEmitter<'_> {
                 true
             }
             Some(Type::Union(items)) => {
-                items.len() >= 2
+                !items.is_empty()
                     && items
                         .iter()
                         .all(|item| self.json_decodable(*item, position, judged))
@@ -470,7 +471,7 @@ impl FunctionEmitter<'_> {
                 for (index, item) in stored.unwrap_or(&items).iter().enumerate() {
                     let item_call = self.json_decode_call(*item, &RustExpr::path("value"), deps);
                     let success = if concrete {
-                        format!("return Ok({}::M{index}(decoded))", self.union_name(ty))
+                        format!("return Ok({})", self.in_arm(ty, index, "decoded"))
                     } else {
                         // The union's storage is already the dynamic value
                         // (a member such as `null` keeps it out of the tagged
@@ -771,7 +772,7 @@ impl FunctionEmitter<'_> {
         }
         let receiver_text = self.operand_expr(receiver)?;
         Ok(RustExpr::atom(format!(
-            "{{ let smelt_body_owner = {receiver_text}; SmeltFuture::from_future(Box::pin(async move {{ let smelt_text = smelt_body_owner.take_text()?; {decode}(&smelt_text) }})) }}",
+            "{{ let smelt_body_owner = {receiver_text}; SmeltFuture::computed(move || {{ let smelt_text = smelt_body_owner.take_text()?; {decode}(&smelt_text) }}) }}",
             decode = json_decode_entry_name(target),
             receiver_text = receiver_text.cloned_value().tight()
         )))

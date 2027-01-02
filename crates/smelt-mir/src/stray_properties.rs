@@ -573,6 +573,7 @@ const fn changed_property(value: &Rvalue) -> Option<(LocalId, PropertyKey<'_>)> 
         Rvalue::DictRemoveKey {
             dict: Operand::Copy(Place::Local(base)) | Operand::Move(Place::Local(base)),
             key,
+            ..
         } => Some((*base, PropertyKey::of_index(key))),
         // The spread of an object literal fills a new object.
         Rvalue::DictAssign {

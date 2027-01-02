@@ -361,7 +361,7 @@ impl<N: 'static> SmeltPyArgumentParser<N> {
     fn print_usage(&self) { smelt_print(format_args!("{}", self.usage())); }
     fn print_help(&self) -> Result<(), Box<dyn ::std::error::Error>> { smelt_print(format_args!("{}", self.help()?)); Ok(()) }
 
-    fn exit(status: i64) -> Box<dyn ::std::error::Error> { SmeltPyException::new(&["SystemExit", "BaseException"], vec![SmeltPyException::arg(&SmeltPyInt::from(status))]).into_error() }
+    fn exit(status: i64) -> Box<dyn ::std::error::Error> { SmeltPyException::new(&["SystemExit", "BaseException"], vec![SmeltPyException::typed_arg(&SmeltPyInt::from(status))]).into_error() }
 
     //~ `parser.error`: the exception that ends the program with status 2.
     fn error(&self, message: &str) -> Box<dyn ::std::error::Error> {
@@ -477,7 +477,7 @@ impl<N: Clone + 'static> SmeltPyArgumentParser<N> {
     fn error_exit(&self, message: &str) -> SmeltPyException { SmeltPyException::from_error(&*self.error(message)) }
     fn status_exit(_: &Self, status: &SmeltPyInt, message: &Option<String>) -> SmeltPyException {
         if let Some(message) = message { smelt_print_error(format_args!("{message}")); }
-        SmeltPyException::new(&["SystemExit", "BaseException"], vec![SmeltPyException::arg(status)])
+        SmeltPyException::new(&["SystemExit", "BaseException"], vec![SmeltPyException::typed_arg(status)])
     }
 }
 

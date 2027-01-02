@@ -58,7 +58,9 @@ impl ModuleBuilder<'_> {
             ty: Self::local_ty(body, source),
             span,
         });
-        let iter = self.collection_iterator(op, collection, span, body);
+        let iter = self
+            .host_items(op, collection, span, body)
+            .unwrap_or_else(|| self.collection_iterator(op, collection, span, body));
         let item = body.push_local(LocalDecl {
             name: Some(item_name),
             ty: item_ty,
@@ -81,11 +83,21 @@ impl ModuleBuilder<'_> {
     }
 
     /// The key type (`None` for a `Set`) and the value type of a collection
-    /// whose `forEach` walks its entries live; `None` for any other receiver.
+    /// whose `forEach` walks its entries; `None` for any other receiver.
     fn walked_entry_types(
-        &self,
+        &mut self,
         collection_ty: smelt_hir::TypeId,
     ) -> Option<(Option<smelt_hir::TypeId>, smelt_hir::TypeId)> {
+        use smelt_stdlib::StdlibClass as Class;
+        let text = self.ctx.krate.types.intern(Type::String);
+        if self.is_modeled_class(collection_ty, Class::FormData) {
+            return Some((Some(text), self.form_data_value_type()));
+        }
+        if self.is_modeled_class(collection_ty, Class::Headers)
+            || self.is_modeled_class(collection_ty, Class::UrlSearchParams)
+        {
+            return Some((Some(text), text));
+        }
         match self.ctx.krate.types.get(collection_ty) {
             Some(Type::Set(member)) => Some((None, *member)),
             Some(Type::Dict(key_ty, value_ty) | Type::JsMap(key_ty, value_ty)) => {
@@ -439,8 +451,9 @@ impl ModuleBuilder<'_> {
         let iter_ty = Self::expr_ty(body, iter);
         // An untyped value has the `forEach` of whatever it holds: the method
         // call asks it.
-        if self.ctx.krate.types.get(iter_ty) == Some(&Type::Unknown)
-            || self.receiver_declares_method(self.optional_receiver_inner_type(iter_ty), method)
+        let present_ty = self.optional_receiver_inner_type(iter_ty);
+        if self.ctx.krate.types.get(present_ty) == Some(&Type::Unknown)
+            || self.receiver_declares_method(present_ty, method)
         {
             return Ok(false);
         }
@@ -449,163 +462,8 @@ impl ModuleBuilder<'_> {
             self.collection_for_each(call, arrow, collection, entry, body, block)?;
             return Ok(true);
         }
-        // `FormData` is the one keyed collection with no position to read at:
-        // its callback walks the `[key, value]` entries its own `entries()`
-        // answers, and takes the KEY second, not a numeric index.
-        if self.is_modeled_class(iter_ty, smelt_stdlib::StdlibClass::FormData)
-            && arrow.params.items.len() >= 2
-        {
-            let key_ty = self.ctx.krate.types.intern(Type::String);
-            let value_ty = self.form_data_value_type();
-            let span = self.span(call.span.start, call.span.end);
-            let entry_ty = self
-                .ctx
-                .krate
-                .types
-                .intern(Type::Tuple(vec![key_ty, value_ty]));
-            let entries_ty = self.ctx.krate.types.intern(Type::List(entry_ty));
-            // The receiver is bound to a local ONLY when the callback declares
-            // the spec's third parameter (the collection itself): the binding
-            // exists so that parameter can be forwarded without evaluating the
-            // receiver expression twice — `getForm().forEach(..)` must call
-            // `getForm` once — and a callback that does not name it should not
-            // pay for a local nobody reads (an erased map's extra binding is
-            // two more `SmeltUnknown` mentions in the generated crate, which
-            // is a ratchet regression for a value that did not change).
-            let source_local = if arrow.params.items.len() >= 3 {
-                Some(self.evaluated_once("__for_each_source", iter, span, body, block))
-            } else {
-                None
-            };
-            let projected = source_local.map_or(iter, |local| {
-                body.push_expr(Expr {
-                    kind: ExprKind::Local(local),
-                    ty: iter_ty,
-                    span,
-                })
-            });
-            let entries = body.push_expr(Expr {
-                kind: ExprKind::FormDataOp {
-                    op: smelt_hir::FormDataOp::Entries,
-                    form: projected,
-                    args: Vec::new(),
-                },
-                ty: entries_ty,
-                span,
-            });
-            let entry_symbol = self.ctx.krate.symbols.intern("__for_each_entry");
-            let entry_local = body.push_local(LocalDecl {
-                name: Some(entry_symbol),
-                ty: entry_ty,
-                mutable: false,
-                span,
-            });
-            let entry_pat = body.push_pattern(Pattern::Binding(entry_local));
-            let loop_body = body.push_block(self.arrow_body_span(arrow));
-            let mut param_names = Vec::new();
-            for param in arrow.params.items.iter().take(3) {
-                Self::binding_pattern_names(&param.pattern, &mut param_names);
-            }
-            let saved_locals = param_names
-                .iter()
-                .map(|name| (name.clone(), self.scope.lookup(name)))
-                .collect::<Vec<_>>();
-            for (param_index, param) in arrow.params.items.iter().take(3).enumerate() {
-                // Callback order is `(value, key, collection)`; entries are
-                // `[key, value]`. The third parameter is the collection, which
-                // JavaScript passes to every `forEach` callback and which was
-                // simply left unbound before — a callback that declared it
-                // reported an unresolved identifier for its own parameter.
-                if param_index == 2 {
-                    let Some(local) = source_local else {
-                        continue;
-                    };
-                    let source_read = body.push_expr(Expr {
-                        kind: ExprKind::Local(local),
-                        ty: iter_ty,
-                        span,
-                    });
-                    self.binding_declaration(
-                        &param.pattern,
-                        Some(source_read),
-                        Some(iter_ty),
-                        false,
-                        body,
-                        loop_body,
-                    )?;
-                    continue;
-                }
-                let (tuple_index, ty) = if param_index == 0 {
-                    (1_usize, value_ty)
-                } else {
-                    (0_usize, key_ty)
-                };
-                let entry_read = body.push_expr(Expr {
-                    kind: ExprKind::Local(entry_local),
-                    ty: entry_ty,
-                    span,
-                });
-                let extracted = body.push_expr(Expr {
-                    kind: ExprKind::TupleIndex {
-                        tuple: entry_read,
-                        index: tuple_index,
-                    },
-                    ty,
-                    span,
-                });
-                self.binding_declaration(
-                    &param.pattern,
-                    Some(extracted),
-                    Some(ty),
-                    false,
-                    body,
-                    loop_body,
-                )?;
-            }
-            self.for_each_callback_body(arrow, body, loop_body)?;
-            for (name, prior) in saved_locals {
-                match prior {
-                    Some(local) => {
-                        self.scope.bind(name, local);
-                    }
-                    None => {
-                        self.scope.unbind(name.as_str());
-                    }
-                }
-            }
-            body.push_stmt_to_block(
-                block,
-                Stmt::For {
-                    pat: entry_pat,
-                    iter: entries,
-                    body: loop_body,
-                    walk: smelt_hir::ListWalk::Method,
-                },
-            );
-            return Ok(true);
-        }
         let item_ty = match self.ctx.krate.types.get(iter_ty).cloned() {
             Some(Type::List(item_ty)) => item_ty,
-            // A modeled host collection with one callback parameter iterates
-            // its VALUES, the same answer the record arm below gives. Placed
-            // before it because a host collection is a `Type::Class`, which no
-            // structural arm matches.
-            Some(Type::Class { .. })
-                if self.is_modeled_class(iter_ty, smelt_stdlib::StdlibClass::FormData) =>
-            {
-                let value_ty = self.form_data_value_type();
-                let list_ty = self.ctx.krate.types.intern(Type::List(value_ty));
-                iter = body.push_expr(Expr {
-                    kind: ExprKind::FormDataOp {
-                        op: smelt_hir::FormDataOp::Values,
-                        form: iter,
-                        args: Vec::new(),
-                    },
-                    ty: list_ty,
-                    span: self.span(member.object.span().start, member.object.span().end),
-                });
-                value_ty
-            }
             Some(Type::Unknown | Type::TypeParam { .. } | Type::Mapped(_) | Type::Class { .. }) => {
                 // An already-erased receiver was recorded where it was decided.
                 let item_ty = if self.ctx.krate.types.get(iter_ty) == Some(&Type::Unknown) {

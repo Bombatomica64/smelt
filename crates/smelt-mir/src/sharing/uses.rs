@@ -99,6 +99,7 @@ impl<'mir> Held<'mir> {
             | Rvalue::ObjectFromPrototype { .. }
             | Rvalue::SetPrototypeOf { .. }
             | Rvalue::ErasedArrayLike { .. }
+            | Rvalue::RequireList { .. }
             | Rvalue::ErasedIterate { .. }
             | Rvalue::PresentValue { .. }
             | Rvalue::PyValueRead { .. }
@@ -308,6 +309,7 @@ impl<'mir> Held<'mir> {
             | Rvalue::StringContains { .. }
             | Rvalue::StringSlice { .. }
             | Rvalue::PropertyKept { .. }
+            | Rvalue::EntriesKept { .. }
             | Rvalue::ListContains { .. }
             | Rvalue::SetContains { .. }
             | Rvalue::SetDisjoint { .. }

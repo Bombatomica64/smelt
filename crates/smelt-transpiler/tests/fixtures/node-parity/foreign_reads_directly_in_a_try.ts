@@ -1,13 +1,20 @@
 // A value its declared type does not hold, read in a statement of the `try` itself: no
-// call is between the read and the handler.
+// call is between the read and the handler. Arithmetic converts such a value as Node does;
+// a place for a number (here a parameter) refuses it.
 const marks = new Map<string, number>([["one", 1]]);
 (marks as any).set("odd", "x");
 const caught = (name: string, error: unknown): void => console.log(name, "caught", error instanceof TypeError);
+const plain = (value: number): string => `${value}`;
 
 try {
   console.log("sum", marks.get("odd")! + 1);
 } catch (error) {
   caught("sum", error);
+}
+try {
+  console.log("parameter", plain(marks.get("odd")!));
+} catch (error) {
+  caught("parameter", error);
 }
 try {
   const held = marks.get("odd");
@@ -88,14 +95,14 @@ try {
   try {
     console.log("first");
   } finally {
-    console.log("finally", marks.get("odd")! + 1);
+    console.log("finally", plain(marks.get("odd")!));
   }
 } catch (error) {
   caught("finally", error);
 }
 try {
   try {
-    console.log("nested", marks.get("odd")! + 1);
+    console.log("nested", plain(marks.get("odd")!));
   } finally {
     console.log("inner");
   }
@@ -106,14 +113,14 @@ try {
   try {
     throw new Error("first");
   } catch {
-    console.log("handler", marks.get("odd")! + 1);
+    console.log("handler", plain(marks.get("odd")!));
   }
 } catch (error) {
   caught("handler", error);
 }
 for (const key of ["one", "odd", "one"]) {
   try {
-    console.log("loop", key, marks.get(key)! + 1);
+    console.log("loop", key, plain(marks.get(key)!));
   } catch (error) {
     caught("loop", error);
   }

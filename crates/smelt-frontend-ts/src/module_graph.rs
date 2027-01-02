@@ -225,11 +225,15 @@ pub(crate) struct EarlyRead {
     pub(crate) member: Option<String>,
 }
 
+/// Where a read of a module binding stands: where its first name starts, and the path
+/// it spells. What the compiler writes may put several names in one place.
+pub(crate) type ReadPlace = (u32, String);
+
 /// The early reads of a crate; see [`ModuleGraph::early_reads`].
 #[derive(Debug, Default)]
 pub(crate) struct EarlyReads {
-    /// The early reads of each module, by where their first name starts.
-    pub(crate) reads: HashMap<ModuleKey, BTreeMap<u32, EarlyRead>>,
+    /// The early reads of each module.
+    pub(crate) reads: HashMap<ModuleKey, BTreeMap<ReadPlace, EarlyRead>>,
     /// The bindings of each module that some early read finds uninitialized.
     pub(crate) bindings: HashMap<ModuleKey, BTreeSet<String>>,
     /// Each `var` of a module that some early read reads, which finds `undefined`.
@@ -255,7 +259,7 @@ impl EarlyReads {
             .or_default()
             .insert(declared.name.clone());
         self.reads.entry(reader.clone()).or_default().insert(
-            read.start,
+            (read.start, read.path.clone()),
             EarlyRead {
                 binding: declared,
                 spelled: read.path.clone(),
@@ -263,6 +267,18 @@ impl EarlyReads {
                 member: None,
             },
         );
+    }
+
+    /// The early read at `start` whose path begins with `name`, which may have dots.
+    pub(crate) fn named<'r>(
+        reads: &'r BTreeMap<ReadPlace, EarlyRead>,
+        start: u32,
+        name: &str,
+    ) -> Option<&'r ReadPlace> {
+        let here = reads.range((start, String::new())..(start.saturating_add(1), String::new()));
+        here.map(|(place, _)| place).find(|(_, path)| {
+            (path.strip_prefix(name)).is_some_and(|rest| rest.is_empty() || rest.starts_with('.'))
+        })
     }
 
     /// Add those another order of evaluation makes.
@@ -743,6 +759,16 @@ impl ModuleGraph {
         Some(self.resolve_request(module, import, Aliases::Follow, &mut HashSet::new()))
     }
 
+    /// The binding (not the class an alias of one names) or module that `module` imports
+    /// as `local`, a value or a type.
+    pub(crate) fn imported(&self, module: &ModuleKey, local: &str) -> Option<ExportTarget> {
+        let import = self.modules.get(module)?.imports.get(local)?;
+        match self.resolve_request(module, import, Aliases::Stop, &mut HashSet::new()) {
+            ExportResolution::Found(target) => Some(target),
+            _ => None,
+        }
+    }
+
     /// The declaration the imported name `path` names in `module`: a binding
     /// it imports, or a member of a namespace it imports (`ns.Type`).
     pub(crate) fn imported_declaration(
@@ -1098,6 +1124,33 @@ impl ModuleGraph {
         early
     }
 
+    /// The `early` modules of `order`, one after those it imports from, which a
+    /// declaration of it may need (`class Tree extends make(3)`).
+    pub(crate) fn imported_first(
+        &self,
+        mut early: BTreeMap<usize, EarlyDeclarations>,
+        order: &[ModuleKey],
+    ) -> Vec<(usize, EarlyDeclarations)> {
+        let mut sorted = Vec::new();
+        let mut open = early.keys().rev().copied().collect::<Vec<_>>();
+        let mut entered = HashSet::new();
+        while let Some(&index) = open.last() {
+            if let Some(importer) = order.get(index).filter(|_| entered.insert(index)) {
+                let imported = self.imported_declarations(importer);
+                open.extend(early.keys().rev().copied().filter(|at| {
+                    !entered.contains(at)
+                        && imported
+                            .iter()
+                            .any(|one| order.get(*at) == Some(&one.module))
+                }));
+                continue;
+            }
+            open.pop();
+            sorted.extend(early.remove_entry(&index));
+        }
+        sorted
+    }
+
     /// The declarations `importer` imports as values, with every member of a
     /// namespace it imports.
     fn imported_declarations(&self, importer: &ModuleKey) -> Vec<QualifiedExport> {
@@ -1239,7 +1292,7 @@ impl ModuleGraph {
                                     .insert(declared.name.clone());
                             }
                             found.reads.entry(reader).or_default().insert(
-                                read.start,
+                                (read.start, read.path.clone()),
                                 EarlyRead {
                                     binding: declared.clone(),
                                     spelled: read.path.clone(),
@@ -1277,7 +1330,7 @@ impl ModuleGraph {
                                 .reads
                                 .entry(reader)
                                 .or_default()
-                                .insert(read.start, early);
+                                .insert((read.start, read.path.clone()), early);
                             continue;
                         }
                         if is_member && is_later {
@@ -1689,12 +1742,13 @@ impl ModuleRecord {
         record.declared_types = DeclaredTypes::collect(program);
         // `export default process` names no binding of the module, and
         // `export default count` of a `let` or `var` names one that can change
-        // after: each exports the value, as any other expression does.
-        if let Some(ExportEntry::Local(local)) = record.exports.get_mut(DEFAULT_EXPORT)
-            && (!declared.contains(local) || record.reassignable.contains(local))
-            && !record.imports.contains_key(local)
-        {
-            DEFAULT_EXPORT.clone_into(local);
+        // after: each exports the value, as any other expression does. A list,
+        // `export { count as default }`, exports the variable.
+        if record.default_copy.as_ref().is_some_and(|local| {
+            (!declared.contains(local) || record.reassignable.contains(local))
+                && !record.imports.contains_key(local)
+        }) {
+            record.copy_default();
         }
         // Every top-level declaration of a declaration file is visible to the
         // modules that see the file, `export` keyword or not.
@@ -1830,6 +1884,11 @@ impl ModuleRecord {
     /// under another one, by that other name.
     pub(crate) const fn js_names(&self) -> &IndexMap<String, String> {
         &self.shapes.js_names
+    }
+
+    /// Whether the code of the module at `span` is strict.
+    pub(crate) fn is_strict_at(&self, span: oxc::span::Span) -> bool {
+        self.shapes.strict.holds(span)
     }
 
     /// The namespaces the module declares, by path.

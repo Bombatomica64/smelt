@@ -186,7 +186,8 @@ impl FunctionEmitter<'_> {
             return Ok(ListStep::LinkedFromErased);
         }
         if self.context.demand().has(Need::RecordListLinks)
-            && crate::list_links::shares_elements(self.mir, held, wanted)
+            && (crate::list_links::shares_elements(self.mir, held, wanted)
+                || self.is_same_object(held, wanted))
         {
             return Ok(ListStep::LinkedObjects);
         }
@@ -718,7 +719,7 @@ impl FunctionEmitter<'_> {
             None
         };
         let named = Self::entry_key(kept.as_ref());
-        let key_text = if types.get(*key).is_some_and(Type::is_text) {
+        let key_text = if self.key_is_property_text(*held_key, *key) {
             self.property_key_to_string_expr(&named, *held_key)?
         } else {
             self.rendered_at_type(&named, *held_key, *key, &self.part_scope(source, 0, scope))?

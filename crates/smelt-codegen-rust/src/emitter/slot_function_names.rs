@@ -339,7 +339,9 @@ impl SlotFunctions {
                 MirGlobalInit::Call(function) => {
                     slots.answers.get(&BodyOwner::Function(*function)).cloned()
                 }
-                MirGlobalInit::Constant(Constant::Undefined | Constant::None) => Some(Vec::new()),
+                MirGlobalInit::Constant(
+                    Constant::Undefined | Constant::None | Constant::Declined,
+                ) => Some(Vec::new()),
                 MirGlobalInit::Constant(_) => None,
             };
             let slot = FunctionSlot::Global(index);
@@ -717,7 +719,7 @@ fn stored_closure(mir: &Mir, body: &OwnBody<'_>, value: &Rvalue) -> SlotContents
 fn operand_closure(mir: &Mir, body: &OwnBody<'_>, operand: &Operand) -> SlotContents {
     if matches!(
         operand,
-        Operand::Const(Constant::Undefined | Constant::None)
+        Operand::Const(Constant::Undefined | Constant::None | Constant::Declined)
     ) {
         return SlotContents::Absent;
     }

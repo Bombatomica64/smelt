@@ -10,6 +10,7 @@ use crate::lowering::js_text::{has_lone_surrogate, js_str_literal, number_text};
 use crate::lowering::stmt::destructured_pattern::{DestructuringPattern, PatternShape};
 use oxc::ast::ast::{BindingPattern, Expression, PropertyKey};
 use oxc::span::GetSpan;
+use smelt_hir::type_normalize::is_checked_at_once;
 use smelt_hir::{
     Body, ErasureReason, Expr, ExprKind, FileId, Literal, LocalDecl, Pattern, Span, Stmt, Type,
 };
@@ -64,9 +65,10 @@ impl ModuleBuilder<'_> {
             PatternShape::Object { .. } => {
                 value.map(|value| self.present_value(value, &ObjectUse::Destructure, body))
             }
-            PatternShape::Array { .. } => {
-                value.map(|value| self.present_value(value, &ObjectUse::Iterate, body))
-            }
+            PatternShape::Array { .. } => value.map(|value| {
+                let present = self.present_value(value, &ObjectUse::Iterate, body);
+                self.at_only_arm(present, body)
+            }),
             PatternShape::Name(_) | PatternShape::Place(_) | PatternShape::Default { .. } => value,
         };
         // The places a pattern writes can be what its value is read through
@@ -94,7 +96,9 @@ impl ModuleBuilder<'_> {
                 let erased_annotation = annotated_ty
                     .is_none_or(|annotated| self.type_is_erased_binding_type(annotated));
                 let typed_value = if erased_annotation {
-                    value.map(|value| self.checker_typed_erased_binding(binding, value, body))
+                    value.map(|value| {
+                        self.checker_typed_erased_binding((binding, mutable), value, body)
+                    })
                 } else {
                     value
                 };
@@ -974,18 +978,23 @@ impl ModuleBuilder<'_> {
     /// Interval<D, D>`), whose erased HIR type the backend renders as its real
     /// type: only a part of an erased value is erased at run time.
     ///
-    /// A `const` that holds a written cast is one already: each read of it converts
-    /// (`lowering::assertion_views`).
+    /// A `const` the checker types as a primitive holds the part itself, and each read of
+    /// it converts (`lowering::assertion_views`): `const [n, s] = row` of a shorter `row`
+    /// prints `s` as `undefined`. So does one that holds a written cast.
     fn checker_typed_erased_binding(
         &mut self,
-        binding: &oxc::ast::ast::BindingIdentifier<'_>,
+        (binding, is_mutable): (&oxc::ast::ast::BindingIdentifier<'_>, bool),
         value: smelt_hir::ExprId,
         body: &mut Body,
     ) -> smelt_hir::ExprId {
         let value_ty = Self::expr_ty(body, value);
         let declared = self.span(binding.span.start, binding.span.end);
         if self.declares_cast_view(declared) {
-            return value;
+            return if self.type_is_erased_binding_type(value_ty) {
+                self.bare_untyped_value(value, body)
+            } else {
+                value
+            };
         }
         // Only a PART read out of an erased container: a whole erased value
         // bound to a name (`const start = performance.now()`) keeps the name
@@ -1009,16 +1018,21 @@ impl ModuleBuilder<'_> {
         else {
             return value;
         };
-        let span = self.span(binding.span.start, binding.span.end);
+        let span = declared;
         // A record read by a key nothing proves present may be `undefined`,
         // which the checker's type leaves out: the conversion keeps it
         // (`lowering::record_reads`).
-        let checked = if self.record_read_may_miss(body, value) {
+        let may_miss = self.record_read_may_miss(body, value);
+        let checked = if may_miss {
             smelt_hir::type_normalize::admit_undefined(&mut self.ctx.krate.types, checked)
         } else {
             checked
         };
         let erased = self.bare_untyped_value(value, body);
+        if !is_mutable && !may_miss && is_checked_at_once(&self.ctx.krate.types, checked) {
+            self.note_cast_view(declared, checked);
+            return erased;
+        }
         body.push_expr(Expr {
             kind: ExprKind::UnknownCast {
                 value: erased,
@@ -1124,6 +1138,7 @@ impl ModuleBuilder<'_> {
                 kind: ExprKind::DictRemoveKey {
                     dict: rest_value,
                     key: *key,
+                    throws: false,
                 },
                 ty: self.ctx.krate.types.intern(Type::Bool),
                 span: key_span,

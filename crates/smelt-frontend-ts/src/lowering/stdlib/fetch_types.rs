@@ -32,8 +32,8 @@ use crate::lowering::support::source_spelling;
 use oxc::ast::ast::Expression;
 use oxc::span::GetSpan;
 use smelt_hir::{
-    AsyncOp, Body, ErasureReason, Expr, ExprKind, HeadersOp, RequestInitMember, RequestOp,
-    ResponseOp, Type,
+    AsyncOp, Body, DictProjectionOp, ErasureReason, Expr, ExprKind, FormDataOp, HeadersOp,
+    RequestInitMember, RequestOp, ResponseMaking, ResponseOp, Type, UrlSearchParamsOp,
 };
 use smelt_stdlib::{FetchInitKey, REQUEST_INIT_KEYS, RESPONSE_INIT_KEYS, RuleId};
 
@@ -86,6 +86,31 @@ impl InitFields {
     }
 }
 
+/// Whether `status` is written as a number a `Response` can be made with, given
+/// `content`: 200 to 599, and a body for none of 204, 205 and 304.
+fn is_allowed_status(
+    body: &Body,
+    status: smelt_hir::ExprId,
+    content: Option<smelt_hir::ExprId>,
+) -> bool {
+    let literal = |id: smelt_hir::ExprId| match &body.exprs.get(id.0 as usize)?.kind {
+        ExprKind::Literal(literal) => Some(literal),
+        _ => None,
+    };
+    let Some(&smelt_hir::Literal::Float(code)) = literal(status) else {
+        return false;
+    };
+    let has_body = content.is_some_and(|content| {
+        !matches!(
+            literal(content),
+            Some(smelt_hir::Literal::None | smelt_hir::Literal::Undefined)
+        )
+    });
+    (200.0..600.0).contains(&code)
+        && code.fract() == 0.0
+        && !(has_body && [204.0, 205.0, 304.0].contains(&code))
+}
+
 /// The global name that rebinding in source hides modeled class `class`, or `None`
 /// when no source declaration can stand for the class.
 const fn modeled_class_global(class: smelt_stdlib::StdlibClass) -> Option<&'static str> {
@@ -132,6 +157,20 @@ impl ModuleBuilder<'_> {
             Some(argument) => Some(self.argument(argument, body)?),
             None => None,
         };
+        let span = self.span(new_expr.span.start, new_expr.span.end);
+        // An untyped value is read as the init it is given for.
+        let init = init.map(|value| {
+            if !self.type_contains_unknown(Self::expr_ty(body, value)) {
+                return value;
+            }
+            let init_ty = self.headers_init_type();
+            let ty = smelt_hir::type_normalize::optional_of(&mut self.ctx.krate.types, init_ty);
+            body.push_expr(Expr {
+                kind: ExprKind::TypeAssert { value },
+                ty,
+                span,
+            })
+        });
         let ty = self.headers_type();
         Ok(body.push_expr(Expr {
             kind: ExprKind::HeadersNew { init },
@@ -213,6 +252,55 @@ impl ModuleBuilder<'_> {
         }))
     }
 
+    /// What iterating `value` gives, where it holds headers, a query or a form: the
+    /// list its `entries()` is over, which is their `[Symbol.iterator]()`. `None` for
+    /// any other value.
+    pub(in crate::lowering) fn host_entries(
+        &mut self,
+        value: smelt_hir::ExprId,
+        span: smelt_hir::Span,
+        body: &mut Body,
+    ) -> Option<smelt_hir::ExprId> {
+        self.host_items(DictProjectionOp::Entries, value, span, body)
+    }
+
+    /// The list of the entries of headers, a query or a form, or of their values where
+    /// `op` says so. `None` for any other `value`.
+    pub(in crate::lowering) fn host_items(
+        &mut self,
+        op: DictProjectionOp,
+        value: smelt_hir::ExprId,
+        span: smelt_hir::Span,
+        body: &mut Body,
+    ) -> Option<smelt_hir::ExprId> {
+        let held = Self::expr_ty(body, value);
+        let values = op == DictProjectionOp::Values;
+        let args = Vec::new();
+        let (kind, ty) = if self.is_modeled_class(held, smelt_stdlib::StdlibClass::Headers) {
+            let (all, headers) = (HeadersOp::Entries, value);
+            let op = if values { HeadersOp::Values } else { all };
+            let kind = ExprKind::HeadersOp { op, headers, args };
+            (kind, self.headers_op_result_type(op))
+        } else if self.is_modeled_class(held, smelt_stdlib::StdlibClass::UrlSearchParams) {
+            let (all, params) = (UrlSearchParamsOp::Entries, value);
+            let op = if values {
+                UrlSearchParamsOp::Values
+            } else {
+                all
+            };
+            let kind = ExprKind::UrlSearchParamsOp { op, params, args };
+            (kind, self.url_search_params_op_result_type(op))
+        } else if self.is_modeled_class(held, smelt_stdlib::StdlibClass::FormData) {
+            let (all, form) = (FormDataOp::Entries, value);
+            let op = if values { FormDataOp::Values } else { all };
+            let kind = ExprKind::FormDataOp { op, form, args };
+            (kind, self.form_data_op_result_type(op))
+        } else {
+            return None;
+        };
+        Some(body.push_expr(Expr { kind, ty, span }))
+    }
+
     /// Dispatch a modeled `URLSearchParams` method on a concrete receiver.
     ///
     /// Registered in the builtin call-handler chain next to the `Headers`
@@ -270,9 +358,9 @@ impl ModuleBuilder<'_> {
             span: self.span(call.span.start, call.span.end),
         });
         Ok(Some(match op {
-            smelt_hir::UrlSearchParamsOp::Keys
-            | smelt_hir::UrlSearchParamsOp::Values
-            | smelt_hir::UrlSearchParamsOp::Entries => self.snapshot_iterator(answered, body),
+            UrlSearchParamsOp::Keys | UrlSearchParamsOp::Values | UrlSearchParamsOp::Entries => {
+                self.snapshot_iterator(answered, body)
+            }
             _ => answered,
         }))
     }
@@ -604,8 +692,27 @@ impl ModuleBuilder<'_> {
             Some(argument) => Some(self.argument(argument, body)?),
             None => None,
         };
+        let span = self.span(new_expr.span.start, new_expr.span.end);
+        self.response_made(
+            ResponseMaking::New,
+            body_expr,
+            new_expr.arguments.get(1),
+            span,
+            body,
+        )
+    }
+
+    /// The `Response` that `op` makes from the lowered `content` and the init `init`.
+    fn response_made(
+        &mut self,
+        op: ResponseMaking,
+        content: Option<smelt_hir::ExprId>,
+        init: Option<&oxc::ast::ast::Argument<'_>>,
+        span: smelt_hir::Span,
+        body: &mut Body,
+    ) -> Result<smelt_hir::ExprId, SmeltError> {
         let mut fields = InitFields::default();
-        if let Some(init_argument) = new_expr.arguments.get(1) {
+        if let Some(init_argument) = init {
             self.lower_fetch_init(
                 init_argument,
                 &init_key_names(RESPONSE_INIT_KEYS),
@@ -614,22 +721,66 @@ impl ModuleBuilder<'_> {
                 body,
             )?;
         }
-        let (status, status_text, headers) = (
-            fields.take("status"),
-            fields.take("statusText"),
-            fields.take("headers"),
-        );
         let ty = self.response_type();
+        let status = fields.take("status");
+        let throws = op == ResponseMaking::Json
+            || status.is_some_and(|status| !is_allowed_status(body, status, content));
         Ok(body.push_expr(Expr {
             kind: ExprKind::ResponseNew {
-                body: body_expr,
+                op,
+                throws,
+                body: content,
                 status,
-                status_text,
-                headers,
+                status_text: fields.take("statusText"),
+                headers: fields.take("headers"),
             },
             ty,
-            span: self.span(new_expr.span.start, new_expr.span.end),
+            span,
         }))
+    }
+
+    /// Lower `Response.json(data, init?)`, `Response.redirect(url, status?)` and
+    /// `Response.error()`.
+    pub(in crate::lowering) fn response_static_call(
+        &mut self,
+        call: &oxc::ast::ast::CallExpression<'_>,
+        body: &mut Body,
+    ) -> Result<Option<smelt_hir::ExprId>, SmeltError> {
+        let Expression::StaticMemberExpression(member) = &call.callee else {
+            return Ok(None);
+        };
+        let span = self.span(call.span.start, call.span.end);
+        let second = call.arguments.get(1);
+        let made = match (member.property.name.as_str(), call.arguments.first()) {
+            ("json", Some(data)) => {
+                let value = self.argument(data, body)?;
+                let text = self.json_text(data, value, None, span, body);
+                self.response_made(ResponseMaking::Json, Some(text), second, span, body)?
+            }
+            ("redirect", Some(target)) => {
+                let given = self.argument(target, body)?;
+                let url = self.url_href_of(given, span, body).unwrap_or(given);
+                let status = second
+                    .map(|argument| self.argument(argument, body))
+                    .transpose()?;
+                let ty = self.response_type();
+                body.push_expr(Expr {
+                    kind: ExprKind::ResponseNew {
+                        op: ResponseMaking::Redirect,
+                        throws: true,
+                        body: Some(url),
+                        status,
+                        status_text: None,
+                        headers: None,
+                    },
+                    ty,
+                    span,
+                })
+            }
+            ("error", None) => self.response_made(ResponseMaking::Error, None, None, span, body)?,
+            _ => return Ok(None),
+        };
+        Ok(Some(made))
     }
 
     /// Dispatch a modeled `Response` method on a concrete `Response` receiver.
@@ -749,6 +900,9 @@ impl ModuleBuilder<'_> {
             "statusText" => Some(ResponseOp::StatusText),
             "headers" => Some(ResponseOp::Headers),
             "bodyUsed" => Some(ResponseOp::BodyUsed),
+            "url" => Some(ResponseOp::Url),
+            "type" => Some(ResponseOp::Type),
+            "redirected" => Some(ResponseOp::Redirected),
             // `body` is a `ReadableStream | null` that Smelt models as a body
             // handle: `ResponseOp::Body` reads it. A body is moved through
             // `await res.text()`, or by passing the response itself at the body
@@ -834,8 +988,12 @@ impl ModuleBuilder<'_> {
     ) -> smelt_hir::TypeId {
         match op {
             ResponseOp::Status => self.ctx.krate.types.intern(Type::Float),
-            ResponseOp::Ok | ResponseOp::BodyUsed => self.ctx.krate.types.intern(Type::Bool),
-            ResponseOp::StatusText => self.ctx.krate.types.intern(Type::String),
+            ResponseOp::Ok | ResponseOp::BodyUsed | ResponseOp::Redirected => {
+                self.ctx.krate.types.intern(Type::Bool)
+            }
+            ResponseOp::StatusText | ResponseOp::Url | ResponseOp::Type => {
+                self.ctx.krate.types.intern(Type::String)
+            }
             ResponseOp::Headers => self.headers_type(),
             ResponseOp::Body => self.body_handle_type(),
             ResponseOp::Clone => self.response_type(),
@@ -1186,7 +1344,8 @@ impl ModuleBuilder<'_> {
                                 format!("{type_name} init key `{key}` is not modeled yet"),
                             ));
                         }
-                        let value = self.expression(&property.value, body)?;
+                        let given = self.expression(&property.value, body)?;
+                        let value = self.at_init_key(given, &key, type_name, span, body);
                         fields.set(&key, value);
                     }
                     oxc::ast::ast::ObjectPropertyKind::SpreadProperty(spread) => {
@@ -1202,6 +1361,38 @@ impl ModuleBuilder<'_> {
         }
         let source = self.expression(init, body)?;
         self.spread_init_fields(source, keys, type_name, span, fields, body)
+    }
+
+    /// `value` at the type the library declares for `key` of a `type_name` init, when it
+    /// has none of its own.
+    fn at_init_key(
+        &mut self,
+        value: smelt_hir::ExprId,
+        key: &str,
+        type_name: &str,
+        span: smelt_hir::Span,
+        body: &mut Body,
+    ) -> smelt_hir::ExprId {
+        let has_type = !matches!(
+            self.ctx.krate.types.get(Self::expr_ty(body, value)),
+            Some(Type::Unknown)
+        );
+        let ambient = format!("globalThis.{type_name}Init");
+        if has_type {
+            return value;
+        }
+        let Some(init_ty) = self.ambient_init_interface_type(&ambient) else {
+            return value;
+        };
+        let field = self.intern_source_name(key);
+        let Ok(ty) = self.class_field_type(init_ty, field) else {
+            return value;
+        };
+        body.push_expr(Expr {
+            kind: ExprKind::TypeAssert { value },
+            ty,
+            span,
+        })
     }
 
     /// Read every modeled key off a typed init value as a typed field read.
@@ -1233,13 +1424,21 @@ impl ModuleBuilder<'_> {
         if self.is_modeled_class(source_ty, smelt_stdlib::StdlibClass::Response) {
             return self.response_init_fields(source, keys, span, fields, body);
         }
-        if matches!(self.ctx.krate.types.get(source_ty), Some(Type::Unknown)) {
-            return Err(SmeltError::unsupported(
+        let init_ty = self.optional_receiver_inner_type(source_ty);
+        let may_be_absent = init_ty != source_ty;
+        let is_init = matches!(self.ctx.krate.types.get(init_ty), Some(Type::Class { .. }))
+            && !self.is_modeled_class(init_ty, smelt_stdlib::StdlibClass::Request)
+            && !self.is_modeled_class(init_ty, smelt_stdlib::StdlibClass::Response);
+        // An untyped value is read as the init it is given for: the library's own, as a
+        // module may declare another of that name.
+        let library_init = format!("globalThis.{type_name}Init");
+        if !is_init && let Some(ambient_ty) = self.ambient_init_interface_type(&library_init) {
+            let asserted = body.push_expr(Expr {
+                kind: ExprKind::TypeAssert { value: source },
+                ty: self.optional_chain_result_type(ambient_ty),
                 span,
-                format!(
-                    "{type_name} init is an erased value, so its keys cannot be read with their types"
-                ),
-            ));
+            });
+            return self.spread_init_fields(asserted, keys, type_name, span, fields, body);
         }
         // An ambient init interface (`ResponseInit`/`RequestInit`) has no
         // runtime representation, so the value arrives as an erased record and
@@ -1252,12 +1451,21 @@ impl ModuleBuilder<'_> {
         // (`RequiredRequestInit = Required<Omit<RequestInit, ..>>`) do not, so a
         // value of either arrives as an erased record and a typed read of it
         // would claim a shape the runtime value does not have.
-        let ambient = matches!(self.ctx.krate.types.get(source_ty), Some(Type::Class { name, .. })
+        let ambient = matches!(self.ctx.krate.types.get(init_ty), Some(Type::Class { name, .. })
             if self.erased_init_receiver(*name));
+        // An init that is absent is one without keys.
+        let member = |field| {
+            let receiver = source;
+            if may_be_absent {
+                ExprKind::OptionalField { receiver, field }
+            } else {
+                ExprKind::Field { receiver, field }
+            }
+        };
         let mut read_any = false;
         for key in keys {
             let field = self.intern_source_name(key);
-            let Ok(field_ty) = self.class_field_type(source_ty, field) else {
+            let Ok(field_ty) = self.class_field_type(init_ty, field) else {
                 continue;
             };
             // An init interface may declare a key generically -- Hono's own
@@ -1285,6 +1493,11 @@ impl ModuleBuilder<'_> {
                 continue;
             }
             read_any = true;
+            let field_ty = if may_be_absent {
+                self.optional_chain_result_type(field_ty)
+            } else {
+                field_ty
+            };
             let read = if ambient {
                 // **Dynamic boundary.** The receiver is an erased record, so
                 // the key read yields an erased value and the cast is what
@@ -1295,10 +1508,7 @@ impl ModuleBuilder<'_> {
                 // not a new erasure: the ambient receiver is already an erased record
                 let unknown_ty = self.unknown_type(NotNewErasure::ErasedUpstream);
                 let erased = body.push_expr(Expr {
-                    kind: ExprKind::Field {
-                        receiver: source,
-                        field,
-                    },
+                    kind: member(field),
                     ty: unknown_ty,
                     span,
                 });
@@ -1312,10 +1522,7 @@ impl ModuleBuilder<'_> {
                 })
             } else {
                 body.push_expr(Expr {
-                    kind: ExprKind::Field {
-                        receiver: source,
-                        field,
-                    },
+                    kind: member(field),
                     ty: field_ty,
                     span,
                 })

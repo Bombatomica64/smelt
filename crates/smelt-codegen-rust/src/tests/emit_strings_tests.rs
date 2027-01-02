@@ -17,9 +17,8 @@ export function firstA(names: string[]): string | undefined {
         rust_fn(&source, "first_a"),
         r#"fn first_a(names: SmeltList<JsString>) -> Option<JsString> {
 let _smelt_tmp_2: Option<JsString> = { let smelt_callback = ::std::rc::Rc::new(|closure_arg_0: JsString| {
-let _smelt_tmp_2: JsString = smelt_text!("a").clone();
-let _smelt_tmp_3: bool = closure_arg_0.starts_with(&_smelt_tmp_2);
-_smelt_tmp_3
+let _smelt_tmp_2: bool = closure_arg_0.starts_with(smelt_text!("a"));
+_smelt_tmp_2
 }); names.borrow().iter().enumerate().find_map(|(smelt_index, smelt_item)| if (smelt_callback)(smelt_item.clone()) { Some(smelt_item.clone()) } else { None }) };
 return _smelt_tmp_2;
 }"#
@@ -352,9 +351,8 @@ const flags = words.map(word => word.startsWith("a"));
         r#"fn main() {
 let words: SmeltList<JsString> = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![smelt_text!("apple").clone(), smelt_text!("banana").clone()]; smelt_list_items });
 let flags: SmeltList<bool> = Into::<SmeltList<_>>::into({ let smelt_callback = ::std::rc::Rc::new(|closure_arg_0: JsString| {
-let _smelt_tmp_2: JsString = smelt_text!("a").clone();
-let _smelt_tmp_3: bool = closure_arg_0.starts_with(&_smelt_tmp_2);
-_smelt_tmp_3
+let _smelt_tmp_2: bool = closure_arg_0.starts_with(smelt_text!("a"));
+_smelt_tmp_2
 }); words.borrow().iter().enumerate().map(|(smelt_index, smelt_item)| { (smelt_callback)(smelt_item.clone()) }).collect::<Vec<_>>() });
 return;
 }"#

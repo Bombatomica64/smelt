@@ -335,7 +335,6 @@ pub(crate) fn emit_structured_clone_support(
         let Some(members) = emitter.concrete_union_members(ty) else {
             continue;
         };
-        let arity = members.len();
         if !emitter.structured_cloneable_in(ty, &records, &mut HashSet::new())? {
             continue;
         }
@@ -354,11 +353,12 @@ pub(crate) fn emit_structured_clone_support(
         )?;
         let bounds = item.held_bounds(&params)?;
         text.push('\n');
+        let generics = item.union_impl_generics(declared)?;
+        let name = item.union_declared_type(declared)?;
         text.push_str(&union_impl_text(
-            &item.union_impl_generics(declared)?,
-            item.union_declared_type(declared)?.as_ref(),
-            &bounds,
-            arity,
+            mir,
+            (&generics, name.as_ref(), &bounds),
+            (ty, members),
         ));
     }
     Ok(text)
@@ -569,11 +569,17 @@ fn record_impl_text(
 
 /// `impl SmeltStructuredClone` for the concrete union enum `name`, generic as
 /// `generics` says where `bounds` hold: each member is copied as itself.
-fn union_impl_text(generics: &str, name: &str, bounds: &str, arity: usize) -> String {
+fn union_impl_text(
+    mir: &Mir,
+    (generics, name, bounds): (&str, &str, &str),
+    (union, members): (TypeId, &[TypeId]),
+) -> String {
     let mut arms = String::new();
-    for index in 0..arity {
+    for (index, member) in members.iter().enumerate() {
+        let copy = "smelt_value.smelt_clone_in(memo)?";
+        let held = crate::shared_arms::stored(mir, (union, *member), copy);
         arms.push_str(&format!(
-            "            Self::M{index}(smelt_value) => Self::M{index}(smelt_value.smelt_clone_in(memo)?),\n"
+            "            Self::M{index}(smelt_value) => Self::M{index}({held}),\n"
         ));
     }
     format!(

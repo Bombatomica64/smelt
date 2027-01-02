@@ -30,6 +30,9 @@ pub enum Literal {
     Undefined,
     /// The None/null literal.
     None,
+    /// The absent value of Python beside `None` ([`crate::Absence::Declined`]):
+    /// `NotImplemented`, or an argument left out.
+    Declined,
 }
 
 /// Runtime tags supported by TypeScript `unknown` narrowing.

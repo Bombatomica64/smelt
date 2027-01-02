@@ -590,6 +590,9 @@ impl ModuleBuilder<'_> {
             // An object spreads through its `[Symbol.iterator]()`.
             let spread_value = self.iterated_value(spread_value, element_span, body)?;
             let spread_value = self.map_spread_entries(spread_value, element_span, body);
+            if let Some(elements) = self.tuple_spread_list(spread_value, element_span, body) {
+                return Ok(elements);
+            }
             let value_ty = self.type_param_constraint_or_self(Self::expr_ty(body, spread_value));
             let item_ty = match self.ctx.krate.types.get(value_ty) {
                 Some(Type::List(item_ty) | Type::Set(item_ty)) => *item_ty,
@@ -677,7 +680,30 @@ impl ModuleBuilder<'_> {
         Ok(self
             .typed_array_spread_list(value, span, body)
             .or_else(|| self.match_array_view(value, span, body))
+            .or_else(|| self.tuple_spread_list(value, span, body))
             .unwrap_or(value))
+    }
+
+    /// The elements of a spread tuple (`[...METHODS, "all"]` of a
+    /// `readonly ["get", "post"]`) as a list of their own.
+    fn tuple_spread_list(
+        &mut self,
+        value: smelt_hir::ExprId,
+        span: smelt_hir::Span,
+        body: &mut Body,
+    ) -> Option<smelt_hir::ExprId> {
+        let elements = self.tuple_value_elements(value, span, body)?;
+        let types: Vec<_> = elements
+            .iter()
+            .map(|element| Self::expr_ty(body, *element))
+            .collect();
+        let item_ty = self.tuple_items_element_type(&types);
+        let ty = self.ctx.krate.types.intern(Type::List(item_ty));
+        Some(body.push_expr(Expr {
+            kind: ExprKind::ListLit(elements),
+            ty,
+            span,
+        }))
     }
 
     /// Lower `...items` as an argument of a call: a `Set`, a `Map`, a string or a
@@ -701,7 +727,8 @@ impl ModuleBuilder<'_> {
         body: &mut Body,
     ) -> Result<smelt_hir::ExprId, SmeltError> {
         let value = Self::arguments_elements(value, body);
-        let value = self.map_spread_entries(value, self.span(span.start, span.end), body);
+        let at = self.span(span.start, span.end);
+        let value = self.map_spread_entries(value, at, body);
         if !matches!(
             self.ctx.krate.types.get(Self::expr_ty(body, value)),
             Some(
@@ -1017,8 +1044,9 @@ impl ModuleBuilder<'_> {
 
     /// A `Map` spread operand as the iterator its `[Symbol.iterator]()` returns,
     /// which is `entries()`: `[...map]` is the `[key, value]` pairs in
-    /// insertion order, typed `[K, V][]` like `[...map.entries()]`. Any other
-    /// operand is returned unchanged.
+    /// insertion order, typed `[K, V][]` like `[...map.entries()]`. A `Headers`, a
+    /// `FormData` and a `URLSearchParams` are their entries too. Any other operand is
+    /// returned unchanged.
     fn map_spread_entries(
         &mut self,
         value: smelt_hir::ExprId,
@@ -1032,7 +1060,7 @@ impl ModuleBuilder<'_> {
             .get(Self::expr_ty(body, value))
             .cloned()
         else {
-            return value;
+            return self.host_entries(value, span, body).unwrap_or(value);
         };
         let entry_ty = self
             .ctx

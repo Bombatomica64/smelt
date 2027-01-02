@@ -460,7 +460,8 @@ const status = made.status;
         "the ambient init must be emitted as a struct:\n{source}"
     );
     assert!(
-        source.contains("status: Option<f64>") && source.contains("status_text: Option<JsString>"),
+        source.contains("status: ::std::cell::Cell<Option<f64>>")
+            && source.contains("status_text: Option<JsString>"),
         "the init's scalar keys must be typed options:\n{source}"
     );
     assert!(

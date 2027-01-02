@@ -5,12 +5,53 @@
 // Most constructors make a base instance and copy its fields, as a hand-written
 // Rust `new` does. That is wrong when a base's `__init__` depends on the object
 // it runs on: it calls a method the subclass overrides, hands `self` out, or
-// asks for its class. There, and with several bases, `__init__` is a method.
+// asks for its class. There, with several bases, and where a class names an
+// `__init__` to call it (`Base.__init__(self)`), `__init__` is a method.
+
+/// Finds the calls of an `__init__` by its name in a method.
+struct NamedInitializerSearch<'a> {
+    /// The classes of the program.
+    classes: &'a std::collections::BTreeMap<String, ClassSketch>,
+    /// The method's name for the instance.
+    receiver: Option<&'a str>,
+    /// Whether it calls that of a class of the program: `Base.__init__(self)`.
+    of_a_class: bool,
+    /// Whether it calls that of the instance: `self.__init__()`.
+    of_the_instance: bool,
+}
+
+impl<'a> ruff_python_ast::visitor::Visitor<'a> for NamedInitializerSearch<'_> {
+    fn visit_expr(&mut self, expr: &'a Expr) {
+        if let Expr::Attribute(attribute) = expr
+            && attribute.attr.as_str() == "__init__"
+            && let Some(named) = last_name(&attribute.value)
+        {
+            let is_instance = self.receiver == Some(named);
+            self.of_the_instance |= is_instance;
+            self.of_a_class |= !is_instance && self.classes.contains_key(named);
+        }
+        ruff_python_ast::visitor::walk_expr(self, expr);
+    }
+}
+
+/// What `method` takes after its instance: whether each may be left out, and its type.
+fn listed_arguments(method: &StmtFunctionDef) -> Vec<(bool, Option<ruff_python_ast::comparable::ComparableExpr<'_>>)> {
+    let params = method.parameters.iter_non_variadic_params().skip(1);
+    params.map(|param| (param.default.is_some(), param.parameter.annotation.as_deref().map(Into::into))).collect()
+}
+
+/// Whether `below`, the `__init__` of a subclass, takes what `above` does.
+fn takes_the_arguments_of(below: &StmtFunctionDef, above: &StmtFunctionDef) -> bool {
+    let (taken, given) = (listed_arguments(below), listed_arguments(above));
+    taken.len() >= given.len()
+        && taken.iter().zip(&given).all(|((_, one), (_, other))| one == other)
+        && taken.iter().skip(given.len()).all(|(is_optional, _)| *is_optional)
+}
 
 impl ProgramClasses {
     /// The classes whose `__init__` is a method: those related to a class with
-    /// several bases, or to one that inherits or calls an `__init__` that needs
-    /// the instance itself. Related classes agree, because a base's constructor
+    /// several bases, to one that inherits or calls an `__init__` that needs the
+    /// instance itself, or to one that calls an `__init__` by its name. Related classes agree, because a base's constructor
     /// is lowered before the subclass that decides.
     ///
     /// A class with a `__new__`, a metaclass or a decorator that rebuilds it has
@@ -21,7 +62,8 @@ impl ProgramClasses {
             let mut classes = HashSet::new();
             for class in self.sketches.keys() {
                 let related = || self.related_classes(class);
-                if self.has_several_bases(class) || (self.needs_instance(class) && !related().iter().any(|other| self.has_own_constructor_kind(other))) {
+                let is_asked = || self.needs_instance(class) || self.names_an_initializer(class);
+                if self.has_several_bases(class) || (is_asked() && !related().iter().any(|other| self.has_own_constructor_kind(other))) {
                     classes.extend(related());
                 }
             }
@@ -43,6 +85,28 @@ impl ProgramClasses {
         let mut construction = Construction::new(self, class, "");
         construction.initialize(0, Presence::Unset);
         construction.needs_instance
+    }
+
+    /// Whether a method of `class` calls an `__init__` by its name. That of the
+    /// instance may be one of a class below, which has to take the same arguments.
+    fn names_an_initializer(&self, class: &str) -> bool {
+        let Some(sketch) = self.sketches.get(class) else {
+            return false;
+        };
+        let calls = |wanted: fn(&NamedInitializerSearch<'_>) -> bool| {
+            sketch.functions.iter().any(|function| {
+                let receiver = function.parameters.iter_non_variadic_params().next().map(|param| param.parameter.name.as_str());
+                let mut search = NamedInitializerSearch { classes: &self.sketches, receiver, of_a_class: false, of_the_instance: false };
+                ruff_python_ast::visitor::Visitor::visit_body(&mut search, &function.body);
+                wanted(&search)
+            })
+        };
+        let is_answered_below = || {
+            let own = self.hierarchy().mro(class).iter().find_map(|above| self.sketches.get(above)?.initializer());
+            let mut below = self.hierarchy().below(class).iter().filter_map(|name| self.sketches.get(name)?.initializer());
+            own.is_none_or(|taken| below.all(|initializer| takes_the_arguments_of(initializer, taken)))
+        };
+        calls(|search| search.of_a_class) || calls(|search| search.of_the_instance) && is_answered_below()
     }
 
     /// Whether the constructor of `class` is not the usual one.

@@ -107,15 +107,7 @@ impl FunctionEmitter<'_> {
         {
             text = text.cloned_value();
         }
-        // A handler declared as throwing already answers a `Result`; one that
-        // is not answers its body's value directly. Both are discarded — Node
-        // ignores a handler's return value — and only the throwing one has an
-        // error to propagate.
-        let call = if self.function_type_may_throw(ty) {
-            "smelt_handler(smelt_request, smelt_response)?;"
-        } else {
-            "let _ = smelt_handler(smelt_request, smelt_response);"
-        };
+        let call = self.discarded_call("smelt_handler(smelt_request, smelt_response)", ty);
         Ok(RustExpr::atom(format!(
             "{{ let smelt_handler = {text}; ::std::rc::Rc::new(move |smelt_request: SmeltIncomingMessage, smelt_response: SmeltServerResponse| {{ {call} Ok(()) }}) as SmeltHttpHandler }}",
             text = text.delimited()
@@ -238,15 +230,68 @@ impl FunctionEmitter<'_> {
         {
             text = text.cloned_value();
         }
-        let call = if self.function_type_may_throw(ty) {
-            "smelt_listening()?;"
-        } else {
-            "let _ = smelt_listening();"
-        };
+        let call = self.discarded_call("smelt_listening()", ty);
         Ok(RustExpr::atom(format!(
             "{{ let smelt_listening = {text}; ::std::rc::Rc::new(move || {{ {call} Ok(()) }}) as ::std::rc::Rc<dyn Fn() -> Result<(), Box<dyn ::std::error::Error>>> }}",
             text = text.delimited()
         )))
+    }
+
+    /// The `SmeltHeaders` of a record `init` in which a value may be a list, with one
+    /// header for each item; `None` for any other value.
+    fn headers_by_value(&self, init: &RustExpr, ty: TypeId) -> Result<Option<RustExpr>, EmitError> {
+        let Some(&Type::Dict(_, value)) = self.mir.types.get(ty) else {
+            return Ok(None);
+        };
+        let Some(texts) = self.listed_header_texts(value)? else {
+            return Ok(None);
+        };
+        Ok(Some(RustExpr::atom(format!(
+            "SmeltHeaders::from_pairs({}.iter().flat_map(|(smelt_name, smelt_held)| {{ let smelt_union_arm = &smelt_held; {texts}.into_iter().map(|smelt_text| (smelt_name.clone(), smelt_text)).collect::<Vec<_>>() }}).collect::<Vec<_>>())",
+            init.tight()
+        ))))
+    }
+
+    /// The texts that the header value `smelt_union_arm`, a reference to a value of
+    /// type `ty`, sends; `None` where it is never a list.
+    fn listed_header_texts(&self, ty: TypeId) -> Result<Option<String>, EmitError> {
+        let each = |items: &str, item: TypeId| -> Result<String, EmitError> {
+            let text = self.text_of_held(item)?;
+            Ok(format!(
+                "{items}.iter().map(|smelt_union_arm| {text}).collect::<Vec<_>>()"
+            ))
+        };
+        let one =
+            |ty| -> Result<String, EmitError> { Ok(format!("vec![{}]", self.text_of_held(ty)?)) };
+        match self.mir.types.get(ty) {
+            Some(&Type::List(item)) => each("smelt_union_arm.to_vec()", item).map(Some),
+            Some(Type::Unknown) => Ok(Some(format!(
+                "match smelt_union_arm {{ SmeltUnknown::Array(smelt_items) => {}, _ => {} }}",
+                each("smelt_items.clone().into_vec()", ty)?,
+                one(ty)?
+            ))),
+            Some(Type::Union(_)) => {
+                let Some(members) = self.concrete_union_members(ty) else {
+                    return Ok(None);
+                };
+                let mut is_listed = false;
+                let mut arms = Vec::new();
+                for (index, member) in members.iter().enumerate() {
+                    let listed = self.listed_header_texts(*member)?;
+                    is_listed |= listed.is_some();
+                    let texts = match listed {
+                        Some(texts) => texts,
+                        None => one(*member)?,
+                    };
+                    arms.push(format!(
+                        "{}::M{index}(smelt_union_arm) => {texts}",
+                        self.union_name(ty)
+                    ));
+                }
+                Ok(is_listed.then(|| format!("match smelt_union_arm {{ {} }}", arms.join(", "))))
+            }
+            _ => Ok(None),
+        }
     }
 
     /// Emit a `node:http` `IncomingMessage` property read.
@@ -335,12 +380,16 @@ impl FunctionEmitter<'_> {
                 // The headers argument goes through the SAME `HeadersInit`
                 // conversion `new Headers(init)` uses, so an object literal, a
                 // pair list and a `Headers` all mean here what they mean there
-                // rather than through a second, drifting reader.
+                // rather than through a second, drifting reader. Only a list of
+                // values differs: here each is a header of its own.
                 let headers_text = match args.get(1) {
                     Some(headers) => {
                         let headers_ty = self.operand_ty(headers)?;
                         let headers_value = self.operand_expr(headers)?;
-                        let converted = self.headers_conversion_expr(&headers_value, headers_ty)?;
+                        let converted = match self.headers_by_value(&headers_value, headers_ty)? {
+                            Some(listed) => listed,
+                            None => self.headers_conversion_expr(&headers_value, headers_ty)?,
+                        };
                         format!(
                             "Some({converted}.entries_in_insertion_order())",
                             converted = converted.tight()
@@ -394,22 +443,28 @@ impl FunctionEmitter<'_> {
              for (smelt_name, smelt_value) in smelt_request.headers().entries_in_insertion_order() {{ smelt_builder = smelt_builder.header(smelt_name, smelt_value); }} \
              let smelt_sent = smelt_request.body().take_bytes()?; \
              if !smelt_sent.is_empty() {{ smelt_builder = smelt_builder.body(smelt_sent); }} \
-             let smelt_http = smelt_builder.send().await.expect(\"HTTP request failed\"); \
-             let smelt_status = f64::from(smelt_http.status().as_u16()); \
-             let smelt_reason = smelt_http.status().canonical_reason().unwrap_or_default().to_owned(); \
-             let smelt_pairs: Vec<(String, String)> = smelt_http.headers().iter().map(|(smelt_name, smelt_value)| (smelt_name.as_str().to_owned(), smelt_value.to_str().unwrap_or_default().to_owned())).collect(); \
-             let smelt_bytes = smelt_http.bytes().await.expect(\"HTTP response body read failed\").to_vec(); \
-             Ok::<_, {ERROR_BOX}>(SmeltResponse::from_parts(smelt_status, smelt_reason, SmeltHeaders::from_pairs(smelt_pairs), SmeltBody::from_bytes(smelt_bytes))) }}))",
+             Ok::<_, {ERROR_BOX}>(SmeltResponse::fetched(&smelt_request.url(), smelt_builder.send().await).await) }}))",
             request_text = request_text.delimited()
         )))
     }
 
-    /// Return whether a function-typed operand's type is declared throwing.
-    ///
-    /// A non-function type answers `false`: an erased handler is called through
-    /// the adapter as an infallible value, which is what the erased callable
-    /// ABI already guarantees.
-    fn function_type_may_throw(&self, ty: TypeId) -> bool {
-        matches!(self.mir.types.get(ty), Some(Type::Function(function)) if function.may_throw)
+    /// The statement that makes `call`, to a callback of type `ty`, and drops its
+    /// answer: what it throws is thrown on, and a promise it rejects is reported.
+    fn discarded_call(&self, call: &str, ty: TypeId) -> String {
+        match self.mir.types.get(ty) {
+            Some(Type::Function(function))
+                if matches!(
+                    self.mir.types.get(function.return_ty),
+                    Some(Type::Future(_))
+                ) =>
+            {
+                format!(
+                    "let smelt_answered = {call}; {};",
+                    Self::discarded_promise("smelt_answered")
+                )
+            }
+            Some(Type::Function(function)) if function.may_throw => format!("{call}?;"),
+            _ => format!("let _ = {call};"),
+        }
     }
 }

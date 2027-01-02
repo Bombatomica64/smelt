@@ -67,3 +67,11 @@ fn param_spec_functions() -> TestResult {
 fn named_tuples_beside_a_dataclass() -> TestResult {
     verified_program("named_tuples_beside_a_dataclass").map(|_| ())
 }
+
+/// Behaviour, against `CPython`: calls of one nested function in several branches that
+/// leave out the same arguments. The value of a default was made in the first branch
+/// only, and the program was refused ("MIR is invalid after lowering").
+#[test]
+fn nested_defaults_in_branches() -> TestResult {
+    verified_program("nested_defaults_in_branches").map(drop)
+}

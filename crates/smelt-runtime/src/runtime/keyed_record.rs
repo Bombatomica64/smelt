@@ -52,6 +52,13 @@ impl<R: SmeltKeyedRecord> SmeltKeyed<R> where R::Key: ::std::cmp::Eq + ::std::ha
     //~ declares others than the type.
     #[inline]
     fn keeps(&self) -> bool { self.0.smelt_is_seen() || SMELT_SHAPES_KEEP.with(::std::cell::Cell::get) && smelt_open_shape_read(self.0.smelt_live_address(), SmeltOpenShape::keeps) == Some(true) }
+// @smelt:if held_entries
+    /// Whether a property may hold a value that the type's signature does not have.
+    #[inline]
+    fn holds_elsewhere(&self) -> bool { self.keeps() }
+    /// What the object has for `key`, as it is, where [`Self::holds_elsewhere`].
+    fn held_elsewhere(&self, key: &R::Key) -> Option<SmeltUnknown> { if self.keeps() { self.0.smelt_dictionary().held_elsewhere(key) } else { None } }
+// @smelt:end
     #[allow(dead_code)]
     #[inline]
     fn get(&self, key: &R::Key) -> Option<R::Held> {

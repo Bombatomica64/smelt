@@ -1424,7 +1424,14 @@ macro_rules! op_group_transcribed {
             // lets codegen build the concrete `SmeltResponse` without re-deriving a
             // shape from an erased record at run time. An init that is not an object
             // literal cannot be split this way and is a named blocker in the frontend.
+            //
+            // `Response.json(..)`, `Response.redirect(..)` and `Response.error()` are
+            // the same value made in another way.
             ResponseNew {
+                // Which of them the source writes.
+                op: [$crate::ResponseMaking],
+                // Whether making it can throw: what it is given may be refused.
+                throws: [bool],
                 // The body argument, when the source passed one.
                 body: opt,
                 // `init.status`, when the init literal set it.
@@ -1434,6 +1441,8 @@ macro_rules! op_group_transcribed {
                 // `init.headers`, when the init literal set it.
                 headers: opt,
             }
+                fallible(*throws)
+                call(format!("@response_{op}"))
                 => (
                     {
                         let mut parts = Vec::new();
@@ -1449,10 +1458,13 @@ macro_rules! op_group_transcribed {
                         if let Some(headers) = headers {
                             parts.push(format!("headers={headers}"));
                         }
+                        if *throws {
+                            parts.push("throws".to_owned());
+                        }
                         if parts.is_empty() {
-                            "response_new".to_owned()
+                            format!("response_{op}")
                         } else {
-                            format!("response_new {}", parts.join(" "))
+                            format!("response_{op} {}", parts.join(" "))
                         }
                     }
                 );
@@ -1677,6 +1689,8 @@ macro_rules! op_group_transcribed {
                 // Operation arguments (name, or name and value).
                 args: many,
             }
+                fallible(matches!(op, $crate::HeadersOp::Set | $crate::HeadersOp::Append | $crate::HeadersOp::Delete))
+                call(format!("@headers_{op}"))
                 => (format!("headers_{op} {}{}", headers, tail(", ", ", ", &args)));
             // Concatenate two lists into a new list.
             ListConcat {
@@ -2047,11 +2061,17 @@ macro_rules! op_group_transcribed {
                 list: one @RECV,
                 // Item to locate.
                 item: one @READ,
+                // First position to look at, or omitted for zero.
+                start: opt @READ,
+                // Position to stop before, or omitted for the length.
+                end: opt @READ,
+                // Whether the list is the items of a tuple, which the error names.
+                of_tuple: [bool],
             }
-                moves(Some(Moves::new(&[LIST, T], READ)))
+                moves(Some(Moves::new(&[LIST, T, READ, READ], READ)))
                 fallible(true)
                 call("@list_index".to_owned())
-                => (format!("list_index {list}, {item}"));
+                => (format!("{}_index {list}, {item}{}{}", if *of_tuple { "tuple" } else { "list" }, opt_after(&start), opt_after(&end)));
             // Test whether a tuple contains an item.
             TupleContains {
                 // Tuple value to search in.
@@ -2092,10 +2112,15 @@ macro_rules! op_group_transcribed {
                 dict: one,
                 // Key to remove.
                 key: one,
+                // Whether a property that stays is an error, as it is under the
+                // `delete` of strict code; else the answer is `false`.
+                throws: [bool],
             }
                 moves(Some(Moves::new(&[MAP, T], READ)))
                 mutates(Some(dict))
-                => (format!("dict_remove_key {dict}, {key}"));
+                fallible(*throws)
+                call("@dict_remove_key".to_owned())
+                => (format!("dict_remove_key {dict}, {key}{}", if *throws { " or throw" } else { "" }));
             // Look up a dictionary key and return an optional value or default.
             DictGet {
                 // Dictionary value to read.
@@ -3291,6 +3316,13 @@ macro_rules! op_group_transcribed {
                 value: one @ERASED,
             }
                 => (format!("erased_iterate {value}"));
+            // An erased value that has to be an array, as it is. Anything else throws:
+            // what a package's function returns where it declares a list.
+            RequireList {
+                // The value asked for.
+                value: one @ERASED,
+            }
+                => (format!("require_list {value}"));
             // The elements `Array.from` reads of a value whose type does not
             // say how: what it iterates, or what lies under the indices below
             // its `length`. The list is new; `null` and `undefined` throw.
@@ -3504,6 +3536,18 @@ macro_rules! op_group_transcribed {
             }
                 moves(Some(Moves::new(&[READ], READ)))
                 => (format!("property_kept {object}, {field}"));
+            // Whether a `Map` or a dictionary holds its entries otherwise than at its
+            // type, because another name of it may have stored one of another type.
+            // Where the answer is `false`, a lookup answers what it holds.
+            //
+            // MIR passes write it (`lower::passes::kept_reads`) before a lookup whose
+            // use takes any value.
+            EntriesKept {
+                // The container, which may be absent: an absent one holds none.
+                container: one @READ,
+            }
+                moves(Some(Moves::new(&[READ], READ)))
+                => (format!("entries_kept {container}"));
             // What a call answered, at the type the checker claims for it, one that a
             // look at the value decides
             // ([`crate::type_normalize::is_checked_at_once`]). Any other value throws
@@ -3866,13 +3910,16 @@ macro_rules! op_group_transcribed {
                 flush: [bool],
             }
                 => (format!("py_write {text}, stderr {stderr}, flush {flush}"));
-            // `e.value` of a `StopIteration`: its first argument, or `None`,
-            // as the runtime's `SmeltPyExceptionArg`.
+            // The arguments of an exception as dynamic values: the first, or
+            // `None`, which is `e.value` of a `StopIteration`, or the list of
+            // them, for `e.args`.
             PyExceptionValue {
                 // The exception.
                 exception: one,
+                // Whether it is the list of all.
+                all: [bool],
             }
-                => (format!("py_exception_value {exception}"));
+                => (format!("py_exception_value{} {exception}", if *all { "s" } else { "" }));
             // Whether an `except` clause naming `classes` catches `exception`.
             PyExceptionCaughtBy {
                 // The caught exception.
@@ -4580,6 +4627,14 @@ pub fn tail(lead: &str, separator: &str, items: &[String]) -> String {
     } else {
         format!("{lead}{}", items.join(separator))
     }
+}
+
+/// `, child`, or nothing for an absent optional child.
+#[must_use]
+pub fn opt_after(child: &Option<String>) -> String {
+    child
+        .as_ref()
+        .map_or_else(String::new, |text| format!(", {text}"))
 }
 
 /// An absent optional child's text is `_`.

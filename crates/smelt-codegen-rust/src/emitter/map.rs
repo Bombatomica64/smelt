@@ -11,6 +11,7 @@ use super::early_argument::{EarlyArgument, in_block};
 use super::representation::DictStorage;
 use super::*;
 use crate::rust::RustExpr;
+use smelt_hir::type_normalize::peel_optional;
 use smelt_hir::{Absence, Language, RecordMerge};
 
 /// A kind of scalar no value of another kind is equal to as a key. A Python
@@ -511,6 +512,139 @@ impl FunctionEmitter<'_> {
         }
     }
 
+    /// Whether the program has containers of the type `container` that hold their entries
+    /// at another type.
+    fn may_hold_elsewhere(&self, container: TypeId) -> bool {
+        match self.mir.types.get(container) {
+            Some(Type::JsMap(..)) => {
+                crate::runtime_prelude::has_live_containers(self.context.demand())
+            }
+            Some(Type::Dict(key_ty, _)) => {
+                self.dict_uses_smelt_record(*key_ty)
+                    && crate::runtime_prelude::flag(self.context, "live_views") == Some(true)
+            }
+            _ => false,
+        }
+    }
+
+    /// Whether `container`, which may be absent, holds its entries at another type than
+    /// its own ([`smelt_mir::Rvalue::EntriesKept`]).
+    pub(super) fn entries_kept(&self, container: &Operand) -> Result<RustExpr, EmitError> {
+        let (held_ty, undefined, null) =
+            peel_optional(&self.mir.types, self.operand_ty(container)?);
+        if !self.may_hold_elsewhere(held_ty) || self.is_constant_table(container) {
+            return Ok(RustExpr::atom("false"));
+        }
+        self.context.note_emitted_need(Need::HeldEntries);
+        let receiver = self.operand_borrow_expr(container)?;
+        Ok(RustExpr::chain(if undefined || null {
+            format!(
+                "{}.as_ref().is_some_and(|smelt_own| smelt_own.holds_elsewhere())",
+                receiver.tight()
+            )
+        } else {
+            format!("{}.holds_elsewhere()", receiver.tight())
+        }))
+    }
+
+    /// The entry of `container`, which may be absent, at `key` where the destination
+    /// `dest_ty` takes more than a lookup answers (`smelt_mir::read_kept_values`): what
+    /// the container holds, as it is where its entries are held at another type. `read`
+    /// is the lookup, for a destination of the type given. `None` for any other read.
+    pub(super) fn held_entry_expr(
+        &self,
+        container: &Operand,
+        key: &Operand,
+        dest_ty: TypeId,
+        read: impl FnOnce(TypeId) -> Result<RustExpr, EmitError>,
+    ) -> Result<Option<RustExpr>, EmitError> {
+        let types = &self.mir.types;
+        let (held_ty, undefined, null) = peel_optional(types, self.operand_ty(container)?);
+        let (Some(Type::Dict(key_ty, value_ty) | Type::JsMap(key_ty, value_ty)), false) =
+            (types.get(held_ty), crate::stdlib::is_python(self.mir))
+        else {
+            return Ok(None);
+        };
+        let lookup_ty = if peel_optional(types, *value_ty).1 {
+            Some(*value_ty)
+        } else {
+            types.lookup(&Type::Optional(*value_ty, Absence::Undefined))
+        };
+        let Some(found_ty) = lookup_ty.filter(|own| *own != dest_ty && dest_ty != *value_ty) else {
+            return Ok(None);
+        };
+        let scope = self.render_scope();
+        let looked_up = self.rendered_at_type(&read(found_ty)?, found_ty, dest_ty, &scope)?;
+        if !self.may_hold_elsewhere(held_ty)
+            || self.is_constant_table(container)
+            || self.is_untyped_key_of(key, *key_ty)?
+        {
+            return Ok(Some(looked_up));
+        }
+        self.context.note_emitted_need(Need::HeldEntries);
+        let held = self.held_entry_at(dest_ty, held_ty, &scope)?;
+        let receiver = self.operand_borrow_expr(container)?;
+        // The lookup takes the key after this one looked at it.
+        let looked_at = key.place().cloned().map(Operand::Copy);
+        let key_text = self.dict_key_reference_expr(looked_at.as_ref().unwrap_or(key), *key_ty)?;
+        let found = if undefined || null {
+            format!(
+                "{}.as_ref().and_then(|smelt_own| smelt_own.held_elsewhere({}))",
+                receiver.tight(),
+                key_text.delimited()
+            )
+        } else {
+            format!(
+                "{}.held_elsewhere({})",
+                receiver.tight(),
+                key_text.delimited()
+            )
+        };
+        Ok(Some(RustExpr::atom(format!(
+            "match {found} {{ Some(smelt_held) => {held}, None => {plain} }}",
+            plain = looked_up.delimited()
+        ))))
+    }
+
+    /// The untyped `smelt_held`, an entry of a container of the type `container`, at the
+    /// type `dest_ty`: a value that type does not have throws.
+    fn held_entry_at(
+        &self,
+        dest_ty: TypeId,
+        container: TypeId,
+        scope: &RenderScope,
+    ) -> Result<String, EmitError> {
+        if self.renders_erased(dest_ty)? {
+            return Ok("smelt_held".to_owned());
+        }
+        let taken = self.extract_rendered(&RustExpr::path("smelt_value"), dest_ty, scope)?;
+        let is_map = matches!(self.mir.types.get(container), Some(Type::JsMap(..)));
+        if !is_map && !self.may_mix_entries(container) {
+            let held = RustExpr::path("smelt_held");
+            return Ok(self
+                .extract_rendered(&held, dest_ty, scope)?
+                .delimited()
+                .to_owned());
+        }
+        let typed = RustExpr::atom(if is_map {
+            "smelt_typed"
+        } else {
+            "smelt_typed.clone()"
+        });
+        let erased = self.erase_rendered(&typed, dest_ty)?;
+        let (from_held, to_held) = (taken.delimited(), erased.delimited());
+        let own = self.rendered_type(dest_ty)?;
+        Ok(if is_map {
+            format!(
+                "SmeltSeenCrossing::<{own}>::new(|smelt_typed| {to_held}, |smelt_value| {from_held}).read(&smelt_held)"
+            )
+        } else {
+            format!(
+                "smelt_entry_as::<{own}>(&smelt_held, |smelt_value| {from_held}, |smelt_typed| {to_held})"
+            )
+        })
+    }
+
     /// Converts a dictionary setdefault operation to Rust text.
     ///
     /// This mapping supports the explicit-default form only, so generated Rust
@@ -706,11 +840,31 @@ impl FunctionEmitter<'_> {
         if operand_ty == key_ty {
             return self.value_at_type(key, key_ty);
         }
-        if self.mir.types.get(key_ty).is_some_and(Type::is_text) {
-            let key_text = self.operand_expr(key)?;
-            return self.property_key_to_string_expr(&key_text, operand_ty);
+        self.stored_key_expr(key, key_ty)
+    }
+
+    /// Whether a key of type `source` is stored in a dictionary keyed by `key_ty` as the
+    /// text JavaScript names a property by.
+    ///
+    /// Python has no such text: a value is a key at the type the dictionary declares, or
+    /// it raises `TypeError` there, as in every other typed slot.
+    pub(super) fn key_is_property_text(&self, source: TypeId, key_ty: TypeId) -> bool {
+        self.mir.types.get(key_ty).is_some_and(Type::is_text)
+            && (source == key_ty || self.function.language != Language::Python)
+    }
+
+    /// The key `key` as a dictionary keyed by `key_ty` stores it.
+    pub(super) fn stored_key_expr(
+        &self,
+        key: &Operand,
+        key_ty: TypeId,
+    ) -> Result<RustExpr, EmitError> {
+        let source = self.operand_ty(key)?;
+        if self.key_is_property_text(source, key_ty) {
+            self.property_key_to_string_expr(&self.operand_expr(key)?, source)
+        } else {
+            self.value_at_type(key, key_ty)
         }
-        self.value_at_type(key, key_ty)
     }
 
     /// Render a dictionary key for an argument position spelled `&K`.
@@ -842,11 +996,12 @@ impl FunctionEmitter<'_> {
         Ok(None)
     }
 
-    /// Converts a dictionary key removal operation to Rust text.
+    /// Converts a dictionary key removal operation to Rust text. With `throws`, a
+    /// property that stays is a `TypeError`.
     pub(super) fn dict_remove_key_expr(
         &self,
-        dict: &Operand,
-        key: &Operand,
+        (dict, key): (&Operand, &Operand),
+        throws: bool,
         dest_ty: TypeId,
     ) -> Result<RustExpr, EmitError> {
         let dict_ty = self.operand_ty(dict)?;
@@ -888,18 +1043,27 @@ impl FunctionEmitter<'_> {
                 };
                 // A proxy can be behind any erased receiver: its
                 // `deleteProperty` trap decides.
-                if self.context.demand().has(Need::Construct) {
-                    return Ok(RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
-                        "{{ let smelt_delete_from = {receiver}; let smelt_delete_key = {key_text}; match smelt_proxy_delete(smelt_delete_from, &smelt_delete_key) {{ Some(smelt_answer) => smelt_answer, None => match smelt_delete_from {{ {kept_characters}SmeltUnknown::Object(smelt_map) => {{ {through_named}smelt_map.remove(&smelt_delete_key); true }}, SmeltUnknown::Undefined | SmeltUnknown::Null => smelt_throw_absent_object(), smelt_other => smelt_delete_item(smelt_other, &smelt_delete_key) }} }} }}",
-                        receiver = receiver.delimited(),
-                        key_text = key_text.tight()
-                    ))));
-                }
-                return Ok(RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
-                    "{{ let smelt_delete_from = {receiver}; let smelt_delete_key = {key_text}; match smelt_delete_from {{ {kept_characters}SmeltUnknown::Object(smelt_map) => {{ {through_named}smelt_map.remove(&smelt_delete_key); true }}, SmeltUnknown::Undefined | SmeltUnknown::Null => smelt_throw_absent_object(), smelt_other => smelt_delete_item(smelt_other, &smelt_delete_key) }} }}",
+                let (proxied, end) = if self.context.demand().has(Need::Construct) {
+                    (
+                        "match smelt_proxy_delete(smelt_delete_from, &smelt_delete_key) { Some(smelt_answer) => smelt_answer, None => ",
+                        " }",
+                    )
+                } else {
+                    ("", "")
+                };
+                let deleted = self.carrier_format(self.carrier()?, format_args!(
+                    "{proxied}match smelt_delete_from {{ {kept_characters}SmeltUnknown::Object(smelt_map) => {{ {through_named}smelt_map.remove(&smelt_delete_key); true }}, SmeltUnknown::Undefined | SmeltUnknown::Null => smelt_throw_absent_object(), smelt_other => smelt_delete_item(smelt_other, &smelt_delete_key) }}{end}"
+                ));
+                let answer = if throws {
+                    format!("smelt_deleted({deleted}, smelt_delete_from, &smelt_delete_key)")
+                } else {
+                    deleted
+                };
+                return Ok(RustExpr::atom(format!(
+                    "{{ let smelt_delete_from = {receiver}; let smelt_delete_key = {key_text}; {answer} }}",
                     receiver = receiver.delimited(),
-                        key_text = key_text.tight()
-                ))));
+                    key_text = key_text.tight()
+                )));
             }
             // `delete tuple[i]` keeps the element: only a tuple held as a list
             // (`Rvalue::ListVacate`) has a value for an emptied slot.
@@ -1601,7 +1765,11 @@ impl FunctionEmitter<'_> {
             // rest of `const { strict, ...rest } = options` was empty once
             // `type Options = { .. }` became a struct.
             let source_is_unknown_like = self.renders_erased(dict_ty)?;
-            let source_is_record = matches!(self.mir.types.get(dict_ty), Some(Type::Class { .. }));
+            // So does a union of such types, each arm by its own.
+            let source_is_record = matches!(
+                self.mir.types.get(dict_ty),
+                Some(Type::Class { .. } | Type::Union(_))
+            );
             if (source_is_unknown_like || source_is_record)
                 && matches!(
                     self.mir.types.get(dest_ty),
@@ -1635,7 +1803,10 @@ impl FunctionEmitter<'_> {
                     erased = erased.tight()
                 )));
             }
-            return Err(EmitError::new("dict copy receiver must be a dict"));
+            return Err(EmitError::new(format!(
+                "dict copy receiver must be a dict, not {}",
+                self.rendered_type(dict_ty)?
+            )));
         }
         if dest_ty != dict_ty {
             return Err(EmitError::new(

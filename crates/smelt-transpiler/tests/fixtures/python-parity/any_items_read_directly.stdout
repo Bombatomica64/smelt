@@ -1,0 +1,182 @@
+dict 'a' | 1 | 1 1
+dict 'b' | None | None None
+dict 'z' | KeyError: 'z' | None 'none'
+dict 1 | KeyError: 1 | None 'none'
+dict 1.0 | KeyError: 1.0 | None 'none'
+dict True | KeyError: True | None 'none'
+dict -1 | KeyError: -1 | None 'none'
+dict 7 | KeyError: 7 | None 'none'
+dict None | KeyError: None | None 'none'
+dict (1, 2) | KeyError: (1, 2) | None 'none'
+dict [1] | TypeError: cannot use 'list' as a dict key (unhashable type: 'list') | TypeError: cannot use 'list' as a dict key (unhashable type: 'list')
+dict 'a' | KeyError: 'a' | None 'none'
+dict 'b' | KeyError: 'b' | None 'none'
+dict 'z' | KeyError: 'z' | None 'none'
+dict 1 | 'one' | 'one' 'one'
+dict 1.0 | 'one' | 'one' 'one'
+dict True | 'one' | 'one' 'one'
+dict -1 | KeyError: -1 | None 'none'
+dict 7 | KeyError: 7 | None 'none'
+dict None | KeyError: None | None 'none'
+dict (1, 2) | KeyError: (1, 2) | None 'none'
+dict [1] | TypeError: cannot use 'list' as a dict key (unhashable type: 'list') | TypeError: cannot use 'list' as a dict key (unhashable type: 'list')
+dict 'a' | 'text' | 'text' 'text'
+dict 'b' | KeyError: 'b' | None 'none'
+dict 'z' | KeyError: 'z' | None 'none'
+dict 1 | KeyError: 1 | None 'none'
+dict 1.0 | KeyError: 1.0 | None 'none'
+dict True | KeyError: True | None 'none'
+dict -1 | KeyError: -1 | None 'none'
+dict 7 | KeyError: 7 | None 'none'
+dict None | 'none' | 'none' 'none'
+dict (1, 2) | 'pair' | 'pair' 'pair'
+dict [1] | TypeError: cannot use 'list' as a dict key (unhashable type: 'list') | TypeError: cannot use 'list' as a dict key (unhashable type: 'list')
+list 'a' | TypeError: list indices must be integers or slices, not str | AttributeError: 'list' object has no attribute 'get'
+list 'b' | TypeError: list indices must be integers or slices, not str | AttributeError: 'list' object has no attribute 'get'
+list 'z' | TypeError: list indices must be integers or slices, not str | AttributeError: 'list' object has no attribute 'get'
+list 1 | 20 | AttributeError: 'list' object has no attribute 'get'
+list 1.0 | TypeError: list indices must be integers or slices, not float | AttributeError: 'list' object has no attribute 'get'
+list True | 20 | AttributeError: 'list' object has no attribute 'get'
+list -1 | 30 | AttributeError: 'list' object has no attribute 'get'
+list 7 | IndexError: list index out of range | AttributeError: 'list' object has no attribute 'get'
+list None | TypeError: list indices must be integers or slices, not NoneType | AttributeError: 'list' object has no attribute 'get'
+list (1, 2) | TypeError: list indices must be integers or slices, not tuple | AttributeError: 'list' object has no attribute 'get'
+list [1] | TypeError: list indices must be integers or slices, not list | AttributeError: 'list' object has no attribute 'get'
+list 'a' | TypeError: list indices must be integers or slices, not str | AttributeError: 'list' object has no attribute 'get'
+list 'b' | TypeError: list indices must be integers or slices, not str | AttributeError: 'list' object has no attribute 'get'
+list 'z' | TypeError: list indices must be integers or slices, not str | AttributeError: 'list' object has no attribute 'get'
+list 1 | None | AttributeError: 'list' object has no attribute 'get'
+list 1.0 | TypeError: list indices must be integers or slices, not float | AttributeError: 'list' object has no attribute 'get'
+list True | None | AttributeError: 'list' object has no attribute 'get'
+list -1 | 2.5 | AttributeError: 'list' object has no attribute 'get'
+list 7 | IndexError: list index out of range | AttributeError: 'list' object has no attribute 'get'
+list None | TypeError: list indices must be integers or slices, not NoneType | AttributeError: 'list' object has no attribute 'get'
+list (1, 2) | TypeError: list indices must be integers or slices, not tuple | AttributeError: 'list' object has no attribute 'get'
+list [1] | TypeError: list indices must be integers or slices, not list | AttributeError: 'list' object has no attribute 'get'
+tuple 'a' | TypeError: tuple indices must be integers or slices, not str | AttributeError: 'tuple' object has no attribute 'get'
+tuple 'b' | TypeError: tuple indices must be integers or slices, not str | AttributeError: 'tuple' object has no attribute 'get'
+tuple 'z' | TypeError: tuple indices must be integers or slices, not str | AttributeError: 'tuple' object has no attribute 'get'
+tuple 1 | 'two' | AttributeError: 'tuple' object has no attribute 'get'
+tuple 1.0 | TypeError: tuple indices must be integers or slices, not float | AttributeError: 'tuple' object has no attribute 'get'
+tuple True | 'two' | AttributeError: 'tuple' object has no attribute 'get'
+tuple -1 | None | AttributeError: 'tuple' object has no attribute 'get'
+tuple 7 | IndexError: tuple index out of range | AttributeError: 'tuple' object has no attribute 'get'
+tuple None | TypeError: tuple indices must be integers or slices, not NoneType | AttributeError: 'tuple' object has no attribute 'get'
+tuple (1, 2) | TypeError: tuple indices must be integers or slices, not tuple | AttributeError: 'tuple' object has no attribute 'get'
+tuple [1] | TypeError: tuple indices must be integers or slices, not list | AttributeError: 'tuple' object has no attribute 'get'
+str 'a' | TypeError: string indices must be integers, not 'str' | AttributeError: 'str' object has no attribute 'get'
+str 'b' | TypeError: string indices must be integers, not 'str' | AttributeError: 'str' object has no attribute 'get'
+str 'z' | TypeError: string indices must be integers, not 'str' | AttributeError: 'str' object has no attribute 'get'
+str 1 | 'é' | AttributeError: 'str' object has no attribute 'get'
+str 1.0 | TypeError: string indices must be integers, not 'float' | AttributeError: 'str' object has no attribute 'get'
+str True | 'é' | AttributeError: 'str' object has no attribute 'get'
+str -1 | 'o' | AttributeError: 'str' object has no attribute 'get'
+str 7 | IndexError: string index out of range | AttributeError: 'str' object has no attribute 'get'
+str None | TypeError: string indices must be integers, not 'NoneType' | AttributeError: 'str' object has no attribute 'get'
+str (1, 2) | TypeError: string indices must be integers, not 'tuple' | AttributeError: 'str' object has no attribute 'get'
+str [1] | TypeError: string indices must be integers, not 'list' | AttributeError: 'str' object has no attribute 'get'
+range 'a' | TypeError: range indices must be integers or slices, not str | AttributeError: 'range' object has no attribute 'get'
+range 'b' | TypeError: range indices must be integers or slices, not str | AttributeError: 'range' object has no attribute 'get'
+range 'z' | TypeError: range indices must be integers or slices, not str | AttributeError: 'range' object has no attribute 'get'
+range 1 | 7 | AttributeError: 'range' object has no attribute 'get'
+range 1.0 | TypeError: range indices must be integers or slices, not float | AttributeError: 'range' object has no attribute 'get'
+range True | 7 | AttributeError: 'range' object has no attribute 'get'
+range -1 | 27 | AttributeError: 'range' object has no attribute 'get'
+range 7 | IndexError: range object index out of range | AttributeError: 'range' object has no attribute 'get'
+range None | TypeError: range indices must be integers or slices, not NoneType | AttributeError: 'range' object has no attribute 'get'
+range (1, 2) | TypeError: range indices must be integers or slices, not tuple | AttributeError: 'range' object has no attribute 'get'
+range [1] | TypeError: range indices must be integers or slices, not list | AttributeError: 'range' object has no attribute 'get'
+Shelf 'a' | "'A'" | AttributeError: 'Shelf' object has no attribute 'get'
+Shelf 'b' | "'B'" | AttributeError: 'Shelf' object has no attribute 'get'
+Shelf 'z' | "'Z'" | AttributeError: 'Shelf' object has no attribute 'get'
+Shelf 1 | '1' | AttributeError: 'Shelf' object has no attribute 'get'
+Shelf 1.0 | '1.0' | AttributeError: 'Shelf' object has no attribute 'get'
+Shelf True | 'TRUE' | AttributeError: 'Shelf' object has no attribute 'get'
+Shelf -1 | '-1' | AttributeError: 'Shelf' object has no attribute 'get'
+Shelf 7 | '7' | AttributeError: 'Shelf' object has no attribute 'get'
+Shelf None | 'NONE' | AttributeError: 'Shelf' object has no attribute 'get'
+Shelf (1, 2) | '(1, 2)' | AttributeError: 'Shelf' object has no attribute 'get'
+Shelf [1] | '[1]' | AttributeError: 'Shelf' object has no attribute 'get'
+Counter 'a' | 0 | None 'none'
+Counter 'b' | 0 | None 'none'
+Counter 'z' | 0 | None 'none'
+Counter 1 | 0 | None 'none'
+Counter 1.0 | 0 | None 'none'
+Counter True | 0 | None 'none'
+Counter -1 | 0 | None 'none'
+Counter 7 | 0 | None 'none'
+Counter None | 0 | None 'none'
+Counter (1, 2) | 0 | None 'none'
+Counter [1] | TypeError: cannot use 'list' as a dict key (unhashable type: 'list') | TypeError: cannot use 'list' as a dict key (unhashable type: 'list')
+defaultdict 'a' | [1] | [1] [1]
+defaultdict 'b' | [] | [] []
+defaultdict 'z' | [] | [] []
+defaultdict 1 | [] | [] []
+defaultdict 1.0 | [] | [] []
+defaultdict True | [] | [] []
+defaultdict -1 | [] | [] []
+defaultdict 7 | [] | [] []
+defaultdict None | [] | [] []
+defaultdict (1, 2) | [] | [] []
+defaultdict [1] | TypeError: cannot use 'list' as a dict key (unhashable type: 'list') | TypeError: cannot use 'list' as a dict key (unhashable type: 'list')
+OrderedDict 'a' | 1 | 1 1
+OrderedDict 'b' | 2 | 2 2
+OrderedDict 'z' | KeyError: 'z' | None 'none'
+OrderedDict 1 | KeyError: 1 | None 'none'
+OrderedDict 1.0 | KeyError: 1.0 | None 'none'
+OrderedDict True | KeyError: True | None 'none'
+OrderedDict -1 | KeyError: -1 | None 'none'
+OrderedDict 7 | KeyError: 7 | None 'none'
+OrderedDict None | KeyError: None | None 'none'
+OrderedDict (1, 2) | KeyError: (1, 2) | None 'none'
+OrderedDict [1] | TypeError: cannot use 'list' as a dict key (unhashable type: 'list') | TypeError: cannot use 'list' as a dict key (unhashable type: 'list')
+int 'a' | TypeError: 'int' object is not subscriptable | AttributeError: 'int' object has no attribute 'get'
+int 'b' | TypeError: 'int' object is not subscriptable | AttributeError: 'int' object has no attribute 'get'
+int 'z' | TypeError: 'int' object is not subscriptable | AttributeError: 'int' object has no attribute 'get'
+int 1 | TypeError: 'int' object is not subscriptable | AttributeError: 'int' object has no attribute 'get'
+int 1.0 | TypeError: 'int' object is not subscriptable | AttributeError: 'int' object has no attribute 'get'
+int True | TypeError: 'int' object is not subscriptable | AttributeError: 'int' object has no attribute 'get'
+int -1 | TypeError: 'int' object is not subscriptable | AttributeError: 'int' object has no attribute 'get'
+int 7 | TypeError: 'int' object is not subscriptable | AttributeError: 'int' object has no attribute 'get'
+int None | TypeError: 'int' object is not subscriptable | AttributeError: 'int' object has no attribute 'get'
+int (1, 2) | TypeError: 'int' object is not subscriptable | AttributeError: 'int' object has no attribute 'get'
+int [1] | TypeError: 'int' object is not subscriptable | AttributeError: 'int' object has no attribute 'get'
+NoneType 'a' | TypeError: 'NoneType' object is not subscriptable | AttributeError: 'NoneType' object has no attribute 'get'
+NoneType 'b' | TypeError: 'NoneType' object is not subscriptable | AttributeError: 'NoneType' object has no attribute 'get'
+NoneType 'z' | TypeError: 'NoneType' object is not subscriptable | AttributeError: 'NoneType' object has no attribute 'get'
+NoneType 1 | TypeError: 'NoneType' object is not subscriptable | AttributeError: 'NoneType' object has no attribute 'get'
+NoneType 1.0 | TypeError: 'NoneType' object is not subscriptable | AttributeError: 'NoneType' object has no attribute 'get'
+NoneType True | TypeError: 'NoneType' object is not subscriptable | AttributeError: 'NoneType' object has no attribute 'get'
+NoneType -1 | TypeError: 'NoneType' object is not subscriptable | AttributeError: 'NoneType' object has no attribute 'get'
+NoneType 7 | TypeError: 'NoneType' object is not subscriptable | AttributeError: 'NoneType' object has no attribute 'get'
+NoneType None | TypeError: 'NoneType' object is not subscriptable | AttributeError: 'NoneType' object has no attribute 'get'
+NoneType (1, 2) | TypeError: 'NoneType' object is not subscriptable | AttributeError: 'NoneType' object has no attribute 'get'
+NoneType [1] | TypeError: 'NoneType' object is not subscriptable | AttributeError: 'NoneType' object has no attribute 'get'
+{'a': [1], 'b': [], 'z': [], 1: [], -1: [], 7: [], None: [], (1, 2): []} {'h': 1, 'e': 1, 'l': 2, 'o': 1}
+a [1, 2] [1, 2] [1, 2]
+n None None None
+é 'è' 'è' 'è'
+z KeyError: 'z' None 0
+a [1, 2] [1, 2] [1, 2]
+n None None None
+é 'è' 'è' 'è'
+z KeyError: 'z' None 0
+late {'deep': {'deeper': [0, {'end': 'here'}]}} {'deep': {'deeper': [0, {'end': 'here'}]}} {'deep': {'deeper': [0, {'end': 'here'}]}}
+here five five five
+[1, 2, 'three'] three three
+[1, 2, 3, 'four'] [1, 2, 3, 'four'] 'four' 'four' IndexError: list index out of range
+[1, 2, 3] [1, 2, 3]
+[1, 2, 3, 4, 5, 6, 7, 8]
+a c ['b', 'd']
+1 2 changed 4 
+RuntimeError: dictionary changed size during iteration
+[[1, None], ['n', 'é'], ['k'], [0, 1], ['only']]
+1 a; 2 b; c None; d e; f g; 
+ValueError not enough values to unpack (expected 2, got 1)
+ValueError too many values to unpack (expected 2, got 3)
+ValueError not enough values to unpack (expected 2, got 1)
+TypeError cannot unpack non-iterable int object
+TypeError cannot unpack non-iterable NoneType object
+['True False', 'False True', 'False True', 'False True', 'False True', 'False True', 'False True', 'False True', 'False True']
+True False True False | False True False True | False True False False
+True False True True

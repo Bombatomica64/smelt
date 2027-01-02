@@ -46,9 +46,14 @@ fn smelt_object_items(object: &SmeltObject, limit: usize) -> Vec<SmeltUnknown> {
     smelt_unknown_iterator_items(iterator, limit)
 }
 
+/// The `[Symbol.iterator]` of an erased object, own, of its prototype or of the host class it is of.
+fn smelt_iterator_method(object: &SmeltObject) -> SmeltUnknown {
+    smelt_host_method(object, "__smelt_symbol_iterator").unwrap_or_else(|| smelt_get_object_field(object, "__smelt_symbol_iterator"))
+}
+
 /// What the `[Symbol.iterator]()` of an erased object answers, when it has one.
 fn smelt_object_iterator(object: &SmeltObject) -> Option<SmeltUnknown> {
-    let SmeltUnknown::Function(iterator) = smelt_get_object_field(object, "__smelt_symbol_iterator") else { return None };
+    let SmeltUnknown::Function(iterator) = smelt_iterator_method(object) else { return None };
     /*@if this_channel*/let _smelt_this_guard = smelt_push_this(SmeltUnknown::Object(object.clone()));/*@end*/
     Some(smelt_erased_invoke(&iterator, Vec::new()))
 }
@@ -90,7 +95,7 @@ fn smelt_is_iterable_object(object: &SmeltObject) -> bool {
     ["__smelt_map", "__smelt_set"].into_iter().any(|marker| object.contains_key(marker))
         || smelt_host_buffer_elements(&SmeltUnknown::Object(object.clone())).is_some()
         || smelt_arguments_elements(object).is_some()
-        || matches!(smelt_get_object_field(object, "__smelt_symbol_iterator"), SmeltUnknown::Function(_))
+        || matches!(smelt_iterator_method(object), SmeltUnknown::Function(_))
 }
 
 //~ `Function.prototype.apply`/`call` on an erased receiver. A

@@ -39,11 +39,6 @@ pub enum StdlibClass {
     /// `tuple[Any, ...]`: its elements have no static type, so the value
     /// offers only what every element has, its `str` and `repr`.
     PyExceptionArgs,
-    /// `e.value` of a Python `StopIteration`, backed by the generated concrete
-    /// `SmeltPyExceptionArg` runtime type: its first argument, or `None`.
-    /// `StopIteration.value` is `Any`, so like an element of `args` the value
-    /// offers only its `str` and `repr`.
-    PyExceptionValue,
     /// A Python exception class as a value (`type[BaseException]`), backed by
     /// the generated concrete `SmeltPyExceptionClass` runtime type.
     PyExceptionClass,
@@ -434,7 +429,6 @@ impl StdlibClass {
                 Self::MatchGroups
                     | Self::PyException
                     | Self::PyExceptionArgs
-                    | Self::PyExceptionValue
                     | Self::PyExceptionClass
                     | Self::PyExceptionContext
                     | Self::PyTraceback
@@ -473,9 +467,7 @@ impl StdlibClass {
     pub const fn runtime(self) -> ClassRuntime {
         match self {
             Self::Headers => ClassRuntime::Headers,
-            Self::PyException | Self::PyExceptionArgs | Self::PyExceptionValue => {
-                ClassRuntime::PyException
-            }
+            Self::PyException | Self::PyExceptionArgs => ClassRuntime::PyException,
             Self::PyExceptionContext => ClassRuntime::PyExceptionContext,
             Self::PyExceptionClass | Self::PyTraceback => ClassRuntime::PyExceptionClass,
             Self::PyDeque | Self::PyCounter | Self::PyDefaultDict | Self::PyOrderedDict => {
@@ -577,10 +569,6 @@ pub const PY_EXCEPTION_CLASS_NAME: &str = "__SmeltPyException";
 /// Reserved synthetic class name of a Python exception's `args` (see
 /// [`StdlibClass::PyExceptionArgs`]).
 pub const PY_EXCEPTION_ARGS_CLASS_NAME: &str = "__SmeltPyExceptionArgs";
-
-/// Reserved synthetic class name of a Python `StopIteration`'s `value` (see
-/// [`StdlibClass::PyExceptionValue`]).
-pub const PY_EXCEPTION_VALUE_CLASS_NAME: &str = "__SmeltPyExceptionValue";
 
 /// Reserved synthetic class name of a Python exception class held as a value
 /// (see [`StdlibClass::PyExceptionClass`]).
@@ -706,7 +694,6 @@ pub fn typescript_stdlib_class(name: &str) -> Option<StdlibClass> {
         MATCH_GROUPS_CLASS_NAME => Some(StdlibClass::MatchGroups),
         PY_EXCEPTION_CLASS_NAME => Some(StdlibClass::PyException),
         PY_EXCEPTION_ARGS_CLASS_NAME => Some(StdlibClass::PyExceptionArgs),
-        PY_EXCEPTION_VALUE_CLASS_NAME => Some(StdlibClass::PyExceptionValue),
         PY_EXCEPTION_TYPE_CLASS_NAME => Some(StdlibClass::PyExceptionClass),
         PY_EXCEPTION_CONTEXT_CLASS_NAME => Some(StdlibClass::PyExceptionContext),
         PY_TRACEBACK_CLASS_NAME => Some(StdlibClass::PyTraceback),
@@ -1024,10 +1011,12 @@ pub fn host_data_property(class: StdlibClass, member: &str) -> Option<HostDataPr
         (StdlibClass::Response, "status") => (Number, "status"),
         (StdlibClass::Response, "ok") => (Bool, "ok"),
         (StdlibClass::Response, "statusText" | "status_text") => (String, "status_text"),
+        (StdlibClass::Response, "type") => (String, "kind"),
+        (StdlibClass::Response, "redirected") => (Bool, "redirected"),
         (StdlibClass::Response | StdlibClass::Request, "bodyUsed" | "body_used") => {
             (Bool, "body_used")
         }
-        (StdlibClass::Request, "url") => (String, "url"),
+        (StdlibClass::Response | StdlibClass::Request, "url") => (String, "url"),
         (StdlibClass::Request, "method") => (String, "method"),
         (StdlibClass::ReadableStream, "locked") => (Bool, "locked"),
         (StdlibClass::HostConstructor | StdlibClass::Error, "name") => (String, "name"),

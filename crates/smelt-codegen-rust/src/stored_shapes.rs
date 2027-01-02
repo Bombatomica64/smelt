@@ -160,21 +160,15 @@ impl StoredShapes {
         let shape = Shape::of(mir, context, ty, &TypeSubstitution::lexical(scoped))?;
         Ok(shape
             .filter(|found| self.shapes.contains(found))
-            .and_then(|found| {
-                found.shared_view(
-                    value,
-                    runtime_prelude::has_live_containers(context.demand()),
-                )
-            }))
+            .and_then(|found| found.shared_view(context, value)))
     }
 
     /// The implementations, each function's with the constant `kind` (the
     /// element kind a linked list asks for).
     pub(crate) fn impls_text(&self, context: &EmitContext, kind: &str) -> String {
-        let has_live_keyed = runtime_prelude::has_live_containers(context.demand());
         self.shapes
             .iter()
-            .map(|shape| shape.impls(kind, has_live_keyed))
+            .map(|shape| shape.impls(context, kind))
             .collect()
     }
 }
@@ -198,17 +192,54 @@ const FROM_ERASED: &str = "SmeltFromUnknown::smelt_from_unknown";
 /// The conversion to it.
 const TO_ERASED: &str = "SmeltSharedErasure::smelt_shared_erasure";
 
-/// The erased form of `value`, a `Map` or a `Set` with `parts` type arguments, each thing
-/// it holds in that one's own erased form. It is a live view of `value` where the program
-/// has one (`has_live_keyed`, [`runtime_prelude::has_live_containers`]). Where it has none,
-/// nothing tells the erased container from `value` itself, and it is a copy.
-pub(crate) fn keyed_erasure(value: &str, parts: usize, has_live_keyed: bool) -> String {
-    let (method, erase) = if has_live_keyed {
-        ("into_live_smelt_unknown_with", TO_ERASED.to_owned())
-    } else {
-        ("into_smelt_unknown_with", format!("&{TO_ERASED}"))
-    };
-    format!("{value}.{method}({})", vec![erase; parts].join(", "))
+/// A kind of container that holds functions.
+#[derive(Clone, Copy)]
+pub(crate) enum FunctionHolder {
+    /// An array.
+    List,
+    /// A `Set`.
+    Set,
+    /// A `Map`.
+    Map,
+    /// A dictionary whose keys are JavaScript strings.
+    Dictionary,
+}
+
+impl FunctionHolder {
+    /// The erased form of `value`, one of these, with each thing it holds in that one's
+    /// own erased form. It is a live view of `value` where the program has those of this
+    /// kind. Where it has none, nothing tells the erased container from `value` itself,
+    /// and it is a copy.
+    pub(crate) fn shared_erasure(self, context: &EmitContext, value: &str) -> String {
+        let has = |flag| runtime_prelude::flag(context, flag) == Some(true);
+        let (is_live, in_view, in_copy) = match self {
+            Self::List => (
+                has("live_arrays"),
+                TO_ERASED.to_owned(),
+                TO_ERASED.to_owned(),
+            ),
+            Self::Set => (
+                has("live_containers"),
+                TO_ERASED.to_owned(),
+                format!("&{TO_ERASED}"),
+            ),
+            Self::Map => (
+                has("live_containers"),
+                format!("{TO_ERASED}, {TO_ERASED}"),
+                format!("&{TO_ERASED}, &{TO_ERASED}"),
+            ),
+            Self::Dictionary => (
+                has("live_views"),
+                "|smelt_held| smelt_held.clone().smelt_shared_erasure()".to_owned(),
+                TO_ERASED.to_owned(),
+            ),
+        };
+        if is_live {
+            format!("{value}.into_live_smelt_unknown_with({in_view})")
+        } else {
+            format!("{value}.into_smelt_unknown_with({in_copy})")
+        }
+    }
 }
 
 /// What a generic implementation asks of the types it is generic in.
@@ -323,18 +354,15 @@ impl Shape {
         }
     }
 
-    /// The erased form of `value`, a container, that shares what it holds: a live view,
-    /// but for a `Map` or a `Set` as [`keyed_erasure`] says. `None` for a function and
-    /// data, which are erased by their own conversion.
-    fn shared_view(&self, value: &str, has_live_keyed: bool) -> Option<String> {
+    /// The erased form of `value`, a container, as [`FunctionHolder::shared_erasure`]
+    /// writes it. `None` for a function and data, which are erased by their own conversion.
+    fn shared_view(&self, context: &EmitContext, value: &str) -> Option<String> {
         Some(match self {
             Self::Data | Self::Function { .. } => return None,
-            Self::List(_) => format!("{value}.into_live_smelt_unknown_with({TO_ERASED})"),
-            Self::Set(_) => keyed_erasure(value, 1, has_live_keyed),
-            Self::Map(..) => keyed_erasure(value, 2, has_live_keyed),
-            Self::Dictionary(_) => format!(
-                "{value}.into_live_smelt_unknown_with(|smelt_held| smelt_held.clone().smelt_shared_erasure())"
-            ),
+            Self::List(_) => FunctionHolder::List.shared_erasure(context, value),
+            Self::Set(_) => FunctionHolder::Set.shared_erasure(context, value),
+            Self::Map(..) => FunctionHolder::Map.shared_erasure(context, value),
+            Self::Dictionary(_) => FunctionHolder::Dictionary.shared_erasure(context, value),
             Self::Optional(_, null) => format!(
                 "{value}.map_or(SmeltUnknown::{}, {TO_ERASED})",
                 if *null { "Null" } else { "Undefined" }
@@ -343,7 +371,7 @@ impl Shape {
     }
 
     /// The implementations of this shape.
-    fn impls(&self, kind: &str, has_live_keyed: bool) -> String {
+    fn impls(&self, context: &EmitContext, kind: &str) -> String {
         let mut params = Vec::new();
         let target = self.target(&mut params);
         let generics = params.join(", ");
@@ -353,7 +381,7 @@ impl Shape {
         } = self
         else {
             return self
-                .shared_view("self", has_live_keyed)
+                .shared_view(context, "self")
                 .map_or_else(String::new, |view| {
                     format!(
                         "impl<{generics}> SmeltSharedErasure for {target} {{\n    fn smelt_shared_erasure(self) -> SmeltUnknown {{ {view} }}\n}}\n"

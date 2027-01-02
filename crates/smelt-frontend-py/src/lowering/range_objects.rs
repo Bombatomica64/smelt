@@ -55,15 +55,11 @@ impl ModuleBuilder<'_> {
             return Ok(None);
         };
         let none = self.intern_type(Type::UNDEFINED);
-        let mut bounds = Vec::with_capacity(3);
-        for bound in [&slice.lower, &slice.upper, &slice.step] {
-            bounds.push(match bound.as_deref().filter(|written| !written.is_none_literal_expr()) {
-                Some(written) => self.slice_bound(written, body)?,
-                None => body.push_expr(HirExpr { kind: ExprKind::Literal(Literal::None), ty: none, span }),
-            });
-        }
+        let SliceBounds { bounds, held } = self.slice_bounds(slice, body)?;
+        let given = bounds.map(|bound| bound.unwrap_or_else(|| body.push_expr(HirExpr { kind: ExprKind::Literal(Literal::None), ty: none, span })));
         let ty = self.range_type();
-        Ok(Some(Self::py_collection_op(smelt_hir::PyCollectionMethod::Slice, range, bounds, ty, span, body)))
+        let taken = Self::py_collection_op(smelt_hir::PyCollectionMethod::Slice, range, given.to_vec(), ty, span, body);
+        Self::block_result(held, taken, body).map(Some)
     }
 
     /// The operands of `left op right` where one is a `range`: two ranges as they

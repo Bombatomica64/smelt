@@ -788,7 +788,7 @@ fn hands_on(value: &Rvalue) -> bool {
     let is_absent = |operand: &Operand| {
         matches!(
             operand,
-            Operand::Const(Constant::None | Constant::Undefined)
+            Operand::Const(Constant::None | Constant::Undefined | Constant::Declined)
         )
     };
     match value {

@@ -147,7 +147,7 @@ impl ModuleBuilder<'_> {
     /// one as `globalThis.ResponseInit` precisely to escape it. The answer comes
     /// from the module's facts, because a declaration later in the file must win
     /// over a reference earlier in it.
-    pub(super) fn ambient_init_interface_type(
+    pub(in crate::lowering) fn ambient_init_interface_type(
         &mut self,
         name_text: &str,
     ) -> Option<smelt_hir::TypeId> {
@@ -228,7 +228,7 @@ impl ModuleBuilder<'_> {
     /// construction site dispatches on them (see `headers_conversion_expr`);
     /// narrowing this to the `Headers` arm alone is what made a record literal
     /// recover as an empty header list.
-    fn headers_init_type(&mut self) -> smelt_hir::TypeId {
+    pub(in crate::lowering) fn headers_init_type(&mut self) -> smelt_hir::TypeId {
         let string_ty = self.ctx.krate.types.intern(Type::String);
         let pair_ty = self
             .ctx

@@ -68,7 +68,7 @@
 use crate::structural_views::cases;
 use smelt_hir::{Absence, Symbol, Type, TypeId};
 use smelt_mir::int_bools::operand_ty;
-use smelt_mir::{Mir, MirBody, Operand, Place, Rvalue};
+use smelt_mir::{BasicBlock, Mir, MirBody, Operand, Place, Rvalue};
 
 use super::field_entry::FieldEntry;
 use super::keyed_record::NamedArms;
@@ -389,6 +389,36 @@ pub(crate) fn program_mixes_entries(mir: &Mir) -> bool {
     lent && smelt_mir::stray_properties::property_writes(mir)
         .into_iter()
         .any(|(written, _)| is_untyped_object(mir, written))
+}
+
+/// Whether the program reads an object of another type as a typed dictionary, which then
+/// sees properties the object holds at other types than the dictionary's.
+///
+/// A cast of a value without a type gives such a dictionary where the value is an object
+/// that had a type before (`point as unknown as Record<string, number>`). Of any other
+/// object it makes a converted copy, which holds what its type says.
+pub(crate) fn program_sees_objects_as_dictionaries(mir: &Mir) -> bool {
+    let mut sees = false;
+    let mut loses_types = false;
+    for_each_object_flow(mir, |from, slot| {
+        let held = peeled(mir, from);
+        let to = peeled(mir, slot);
+        let is_typed = matches!(mir.types.get(held), Some(Type::Class { .. }));
+        sees |= is_property_dictionary(mir, to) && (is_typed || is_untyped_object(mir, held));
+        loses_types |= is_typed && is_untyped_object(mir, to);
+    });
+    sees || (loses_types && casts_to_dictionaries(mir))
+}
+
+/// Whether the program casts a value without a type to a typed dictionary.
+fn casts_to_dictionaries(mir: &Mir) -> bool {
+    mir.bodies()
+        .flat_map(|body| body.blocks)
+        .flat_map(BasicBlock::values)
+        .any(|value| {
+            matches!(value, Rvalue::UnknownCast { target, .. }
+                if is_property_dictionary(mir, peeled(mir, *target)))
+        })
 }
 
 /// Whether an object of any type can be seen as `ty`, which says nothing of its values.
@@ -832,12 +862,6 @@ impl FunctionEmitter<'_> {
         } else {
             ("key.units()", "key.to_js_string()", "smelt_key")
         };
-        // The symbols among the properties are the object's, not a view's.
-        let owned_symbols = if symbols {
-            "    fn smelt_owns_internal_key(&self, key: JsStr<'_>) -> bool { key.eq_str_prefix(\"__smelt_symbol\") }\n"
-        } else {
-            ""
-        };
         Ok(Some(OpenPartText {
             read: format!(
                 "{{ {open} let smelt_held = smelt_open.get({lent}); if let Some(smelt_held) = smelt_held {{ smelt_object_entries.push((\"\", {})); }} }}",
@@ -850,7 +874,7 @@ impl FunctionEmitter<'_> {
             remove: format!("{open} smelt_open.remove({lent}).is_some()"),
             part: part.into_string(),
             entries: format!(
-                "    #[allow(unused_mut)]\n    fn smelt_open_entries(&self) -> Vec<(JsString, SmeltUnknown)> {{ {open} smelt_open.iter().into_iter().map(|(smelt_key, smelt_held)| ({spelled}, {})).collect() }}\n    fn smelt_has_open_part(&self) -> bool {{ true }}\n{owned_symbols}",
+                "    #[allow(unused_mut)]\n    fn smelt_open_entries(&self) -> Vec<(JsString, SmeltUnknown)> {{ {open} smelt_open.iter().into_iter().map(|(smelt_key, smelt_held)| ({spelled}, {})).collect() }}\n    fn smelt_has_open_part(&self) -> bool {{ true }}\n",
                 erased.delimited()
             ),
         }))

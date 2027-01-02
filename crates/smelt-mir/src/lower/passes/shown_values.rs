@@ -29,7 +29,7 @@ use crate::{
 };
 
 use super::list_checks::{RecordFields, private_lists, record_fields};
-use super::wide_reads::{Records, accepted_reads, body_mut};
+use super::wide_reads::{KeptValues, Records, accepted_reads, body_mut};
 
 /// Gives the type of a dynamic value to each variable that only shows what it
 /// read off a container.
@@ -57,7 +57,7 @@ pub(in crate::lower) fn keep_strays(mir: &mut Mir) {
             continue;
         };
         let reads = item_reads(body, &mir.types, &fields, dynamic);
-        let kept = accepted_reads(mir, &Records::of(mir), owner, reads, &|_, _| false);
+        let kept = accepted_reads(mir, &Records::of(mir), owner, reads, KeptValues::NONE);
         if let Some((locals, _)) = body_mut(mir, owner) {
             for local in kept.keys() {
                 if let Some(decl) = locals.get_mut(local.index()) {

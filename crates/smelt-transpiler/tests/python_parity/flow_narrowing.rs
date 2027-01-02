@@ -102,3 +102,9 @@ fn a_property_may_take_a_fact_back() -> TestResult {
 fn attributes_changed_after_a_test() -> TestResult {
     verified_program("attributes_changed_after_a_test").map(drop)
 }
+
+/// Behaviour, against `CPython`: `x == None` and `x != None` prove what `is` does.
+#[test]
+fn none_by_equality() -> TestResult {
+    verified_program("none_by_equality").map(drop)
+}

@@ -77,6 +77,7 @@ impl<'v> Runs<'v> {
             | Rvalue::ErasedIterate { .. }
             | Rvalue::ErasedIterableTake { .. }
             | Rvalue::ErasedArrayLike { .. }
+            | Rvalue::RequireList { .. }
             | Rvalue::EventEmitterOp { .. }
             | Rvalue::HttpServerOp { .. }
             | Rvalue::FastCheckRun { .. }
@@ -484,6 +485,7 @@ impl<'v> Runs<'v> {
             | Rvalue::PropertyWriteCheck { .. }
             | Rvalue::PropertyReadCheck { .. }
             | Rvalue::PropertyKept { .. }
+            | Rvalue::EntriesKept { .. }
             | Rvalue::MethodCheck { .. }
             | Rvalue::PyValueRead { .. }
             | Rvalue::BoundValue { .. }

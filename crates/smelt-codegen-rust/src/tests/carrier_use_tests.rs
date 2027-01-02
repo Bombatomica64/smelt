@@ -846,11 +846,11 @@ const ERASED: &[(Source, &str)] = &[
     (
         Source::Py,
         r"
-def show(value: tuple[int, int, int, int, int, int, int] | int) -> None:
+def show(value: tuple[int, int, int, int, int, int, int, int, int, int, int, int, int] | int) -> None:
     print(value)
 
 
-show((1, 2, 3, 4, 5, 6, 7))
+show((1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13))
 ",
     ),
     // A generic class has no rule by which it is a key, and so has nothing that holds one.

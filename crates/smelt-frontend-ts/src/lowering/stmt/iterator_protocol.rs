@@ -964,6 +964,9 @@ impl ModuleBuilder<'_> {
         if let Some(iterator) = self.iterable_thunk_call(value, span, body) {
             return Ok(Some(iterator));
         }
+        if let Some(entries) = self.host_entries(value, span, body) {
+            return Ok(Some(self.snapshot_iterator(entries, body)));
+        }
         if let Some(Type::Union(arms)) = self
             .ctx
             .krate

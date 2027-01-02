@@ -67,7 +67,7 @@
 
 pub(crate) mod overrides;
 
-use std::collections::HashSet;
+use std::collections::{BTreeSet, HashSet};
 
 use smelt_hir::{Symbol, Type, TypeId};
 use smelt_mir::{Mir, MirClass, MirField};
@@ -75,6 +75,7 @@ use smelt_mir::{Mir, MirClass, MirField};
 use crate::classes::find_class;
 use crate::emitter::ViewedMethod;
 use crate::rust::RustExpr;
+use crate::stray_storage::PlannedViews;
 use crate::structural_views::ObjectView;
 
 /// The companion name of a widened class's converting view type.
@@ -151,7 +152,8 @@ fn widenable(
 /// A class is widened when the program names it at carried arguments
 /// mentioning the erased type (`Parser<unknown>`, `Parser<any>`, `Box<unknown[]>`): that is
 /// the instantiation any other one can flow to without a cast. It is one too when the
-/// program writes to an object through another instantiation than its own. Every generic
+/// program writes to an object through another instantiation than its own, or hands one to
+/// a function that erases the type parameters its slot names. Every generic
 /// ancestor of a widened class is widened too, so a view can answer its
 /// upcasts with views of its own. So is every generic subclass where the program
 /// writes through a view: the view runs the methods it overrides ([`overrides`]).
@@ -159,9 +161,16 @@ pub(crate) fn widened_classes(
     mir: &Mir,
     references: &HashSet<Symbol>,
     elision: &crate::generic_elision::TypeParamElision,
-    strays: &crate::stray_storage::StrayPlan,
+    planned: &PlannedViews,
 ) -> HashSet<Symbol> {
-    let mut widened = HashSet::new();
+    let strays = &planned.strays;
+    let mut widened: HashSet<Symbol> = planned
+        .views
+        .erased_classes(mir)
+        .filter(|name| {
+            find_class(mir, *name).is_some_and(|class| widenable(references, elision, class))
+        })
+        .collect();
     for ty in mir.types.all() {
         let Type::Class { name, args } = ty else {
             continue;
@@ -1005,10 +1014,11 @@ fn given_type(mir: &Mir, ty: TypeId) -> TypeId {
 
 /// The generic records a class that may be widened ([`widened_classes`]) holds in
 /// a field whose type names the class's parameters: a view of the class sees each
-/// at its own arguments. Asked before the reference classes are known, so a class
+/// at its own arguments. An object of each class in `crossed` is handed to a function that
+/// erases those. Asked before the reference classes are known, so a class
 /// that turns out to be no reference is counted too.
-pub(crate) fn viewed_records(mir: &Mir) -> HashSet<Symbol> {
-    let mut named = HashSet::new();
+pub(crate) fn viewed_records(mir: &Mir, crossed: impl Iterator<Item = Symbol>) -> HashSet<Symbol> {
+    let mut named: HashSet<Symbol> = crossed.collect();
     for ty in mir.types.all() {
         if let Type::Class { name, args } = ty
             && !named.contains(name)
@@ -1183,7 +1193,10 @@ pub(crate) fn widened_fields(
             crate::classes::NominalStorage::Opaque,
         ) {
             None
-        } else if matches!(mir.types.get(stored_ty), Some(Type::Dict(..))) {
+        } else if matches!(
+            mir.types.get(stored_ty),
+            Some(Type::Dict(..) | Type::JsMap(..) | Type::Set(_))
+        ) {
             Some("SmeltSharedErasure::smelt_shared_erasure(smelt_value.clone())".to_owned())
         } else {
             crate::emitter::record_coercion::record_field_unknown_expr(
@@ -1840,9 +1853,14 @@ fn viewable_types(
     context: &crate::emitter::EmitContext,
     class: Symbol,
 ) -> Vec<(TypeId, Vec<TypeId>)> {
+    let named = (0..mir.types.all().len()).filter_map(|index| u32::try_from(index).ok());
+    // The program names no type that an object is seen at only because a function erases
+    // the type parameters its slot names.
+    let crossed = context.structural_views().erased_instances();
+    let types: BTreeSet<u32> = named.chain(crossed.map(|ty| ty.0)).collect();
     let mut found = Vec::new();
-    for (index, ty) in mir.types.all().iter().enumerate() {
-        let (Type::Class { name, args }, Ok(id)) = (ty, u32::try_from(index)) else {
+    for id in types.into_iter().map(TypeId) {
+        let Some(Type::Class { name, args }) = mir.types.get(id) else {
             continue;
         };
         if *name != class {
@@ -1855,8 +1873,8 @@ fn viewable_types(
         for arg in &carried {
             crate::generic_bindings::collect_type_param_occurrences(mir, *arg, &mut params);
         }
-        if params.is_empty() && handle_may_be_view(mir, context, TypeId(id)) {
-            found.push((TypeId(id), carried));
+        if params.is_empty() && handle_may_be_view(mir, context, id) {
+            found.push((id, carried));
         }
     }
     found
@@ -1966,13 +1984,13 @@ fn gives_a_list(mir: &Mir, record: Symbol) -> bool {
 pub(crate) fn program_views_lists(
     mir: &Mir,
     references: &HashSet<Symbol>,
-    strays: &crate::stray_storage::StrayPlan,
+    planned: &PlannedViews,
 ) -> bool {
     widened_classes(
         mir,
         references,
         &crate::generic_elision::compute(mir),
-        strays,
+        planned,
     )
     .into_iter()
     .filter_map(|name| find_class(mir, name))

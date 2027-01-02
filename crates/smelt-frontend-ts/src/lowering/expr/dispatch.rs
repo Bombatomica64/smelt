@@ -391,6 +391,7 @@ impl ModuleBuilder<'_> {
                 {
                     return Ok(absent);
                 }
+                let negated = operand;
                 let mut tested = None;
                 let operand = if matches!(op, UnaryOp::Not) {
                     let operand = body.unnarrowed(operand);
@@ -415,6 +416,8 @@ impl ModuleBuilder<'_> {
                 });
                 if let Some(value) = tested {
                     Self::note_falsehood(answer, value, body);
+                } else {
+                    self.note_number(answer, negated, smelt_hir::ValueQuestion::Negates, body);
                 }
                 Ok(answer)
             }

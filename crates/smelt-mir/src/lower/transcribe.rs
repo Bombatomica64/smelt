@@ -290,7 +290,9 @@ impl LoweringCtx<'_> {
     fn iterates_erased(&self, value: &Rvalue) -> bool {
         if matches!(
             value,
-            Rvalue::ErasedArrayLike { .. } | Rvalue::ErasedIterate { .. }
+            Rvalue::ErasedArrayLike { .. }
+                | Rvalue::ErasedIterate { .. }
+                | Rvalue::RequireList { .. }
         ) {
             return true;
         }

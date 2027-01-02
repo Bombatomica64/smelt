@@ -73,6 +73,8 @@ pub struct ProgramClasses {
     names_equality: bool,
     /// Whether the program reads the `__context__` of an exception.
     names_context: bool,
+    /// How the program may read the arguments of an exception.
+    argument_reads: ExceptionArgumentReads,
     /// The name by which the program imports each module, by its path.
     module_names: std::collections::BTreeMap<String, String>,
     /// The methods that may answer `NotImplemented`, each with its class.
@@ -151,6 +153,7 @@ impl ProgramClasses {
             }
         }
         program.add_copied_stores();
+        program.read_base_initializers();
         program.mark_declining_methods();
         program
     }
@@ -217,6 +220,7 @@ impl ProgramClasses {
         self.context_managers.extend(module.context_managers);
         self.names_equality |= module.names_equality;
         self.names_context |= module.names_context;
+        self.argument_reads.add(module.argument_reads);
         self.calls.extend(module.calls);
     }
 }
@@ -246,6 +250,8 @@ struct ClassAttributeStores {
     names_equality: bool,
     /// Whether it reads an attribute `__context__`.
     names_context: bool,
+    /// As in [`ProgramClasses`].
+    argument_reads: ExceptionArgumentReads,
     /// The enclosing class names while walking, innermost last.
     classes: Vec<String>,
 }
@@ -311,6 +317,7 @@ impl<'a> ruff_python_ast::visitor::Visitor<'a> for ClassAttributeStores {
     fn visit_expr(&mut self, expr: &'a Expr) {
         self.names_equality |= matches!(expr, Expr::Attribute(attribute) if attribute.attr.as_str() == "__eq__");
         self.names_context |= matches!(expr, Expr::Attribute(attribute) if attribute.attr.as_str() == "__context__");
+        self.argument_reads.read(expr);
         if let Expr::Call(call) = expr
             && let Expr::Attribute(attribute) = call.func.as_ref()
         {

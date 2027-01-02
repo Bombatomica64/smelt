@@ -117,9 +117,15 @@ impl ModuleBuilder<'_> {
     fn untyped_attribute(&mut self, receiver: smelt_hir::ExprId, attr: &ruff_python_ast::ExprAttribute, body: &mut Body) -> Result<smelt_hir::ExprId, SmeltError> {
         let (span, name) = (self.span(attr.range), attr.attr.as_str());
         self.require_asked_attribute(name, span)?;
+        Ok(self.untyped_read(receiver, name, span, body))
+    }
+
+    /// The attribute `name`, one that the classes have methods for, of `receiver`, a value
+    /// of no static type.
+    fn untyped_read(&mut self, receiver: smelt_hir::ExprId, name: &str, span: Span, body: &mut Body) -> smelt_hir::ExprId {
         let kind = ExprKind::PyValueMethod { receiver, method: format!("{READS}{name}"), names: Vec::new(), args: Vec::new() };
         let ty = self.intern_type(Type::PyValue);
-        Ok(body.push_expr(HirExpr { kind, ty, span }))
+        body.push_expr(HirExpr { kind, ty, span })
     }
 
     /// Whether Python may call a value of type `ty`.
@@ -166,10 +172,12 @@ impl ModuleBuilder<'_> {
         }
     }
 
-    /// The type of `lambda` in a slot of any value: a function of such values.
-    fn any_lambda_type(&mut self, lambda: &ruff_python_ast::ExprLambda) -> TypeId {
+    /// The type of `lambda` in a slot of any value: a function of such values, of those
+    /// with a default too if it `passes_defaults`.
+    fn any_lambda_type(&mut self, lambda: &ruff_python_ast::ExprLambda, passes_defaults: bool) -> TypeId {
         let any = self.intern_type(Type::PyValue);
-        let params = vec![any; lambda.parameters.as_deref().map_or(0, |parameters| parameters.iter().count())];
+        let passed = |parameters: &ruff_python_ast::Parameters| parameters.iter().filter(|param| passes_defaults || param.default().is_none()).count();
+        let params = vec![any; lambda.parameters.as_deref().map_or(0, passed)];
         self.intern_type(Type::Function(FunctionType::new(params, any)))
     }
 
@@ -180,7 +188,7 @@ impl ModuleBuilder<'_> {
         let Expr::Lambda(lambda) = argument else {
             return self.expression_with_hint(argument, body, Some(any));
         };
-        let ty = self.any_lambda_type(lambda);
+        let ty = self.any_lambda_type(lambda, true);
         self.expression_with_hint(argument, body, Some(ty))
     }
 

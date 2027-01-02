@@ -30,6 +30,10 @@ impl ModuleBuilder<'_> {
         if let Some(lambda) = self.operator_lambda(&call.func) {
             return self.immediate_lambda_call(&lambda, call, body);
         }
+        if let Some(lambda) = self.made_operator(call) {
+            let slot = type_hint.filter(|ty| self.is_python_value(*ty) || self.callable_type(*ty).is_some());
+            return self.lambda_expression(&lambda, body, slot);
+        }
         if let Some(expr) = self.typed_dict_call(call, body, type_hint)? {
             return Ok(expr);
         }
@@ -956,9 +960,8 @@ impl ModuleBuilder<'_> {
             .map(|(index, param)| {
                 // A defaulted dataclass field is an `Optional` parameter whose
                 // `None` the constructor's prologue replaces with the default.
-                let defaulted = index >= required
-                    || matches!(self.ctx.krate.types.get(*param), Some(Type::Optional(_, smelt_hir::Absence::Undefined)));
-                defaulted.then(|| body.push_expr(HirExpr { kind: ExprKind::Literal(Literal::None), ty: *param, span }))
+                let defaulted = index >= required || self.is_left_out(*param);
+                defaulted.then(|| self.left_out(*param, span, body))
             })
             .collect::<Vec<_>>();
         let (mut args, instantiation) = self.instantiated_call_args(
@@ -1254,9 +1257,7 @@ impl ModuleBuilder<'_> {
                             .iter()
                             .enumerate()
                             .map(|(index, param)| {
-                                (index >= required).then(|| {
-                                    body.push_expr(HirExpr { kind: ExprKind::Literal(Literal::None), ty: *param, span })
-                                })
+                                (index >= required).then(|| self.left_out(*param, span, body))
                             })
                             .collect::<Vec<_>>();
                         let type_params = function.type_params.iter().map(|param| param.name).collect::<Vec<_>>();
@@ -1313,9 +1314,11 @@ impl ModuleBuilder<'_> {
             return Ok(None);
         };
         let callback_meta = self.scope.local_callbacks.get(name).cloned().or_else(|| self.described_callback(local_ty, call, body));
-        let defaults = callback_meta
-            .as_ref()
-            .map_or_else(|| self.omitted_values(&function.params, self.span(call.range()), body), |callback| callback.defaults.clone());
+        let defaults = match &callback_meta {
+            // An expression is evaluated where it first stands, and each call is a place of its own.
+            Some(callback) => callback.defaults.iter().map(|default| Some(Self::expression_again((*default)?, body))).collect(),
+            None => self.omitted_values(&function.params, self.span(call.range()), body),
+        };
         let names = callback_meta.as_ref().map(|callback| callback.names.as_slice()).filter(|names| names.len() == function.params.len());
         let callee = self.identifier_expression(name, call.func.range(), body)?;
         if callback_meta.as_ref().is_none_or(|callback| callback.shape.is_none())
@@ -1405,8 +1408,7 @@ impl ModuleBuilder<'_> {
     /// nothing, where the callable's type says that the parameter may be left
     /// to its default.
     fn omitted_values(&self, params: &[TypeId], span: Span, body: &mut Body) -> Vec<Option<smelt_hir::ExprId>> {
-        let may_omit = |ty: TypeId| matches!(self.ctx.krate.types.get(ty), Some(Type::Optional(_, smelt_hir::Absence::Undefined)));
-        params.iter().map(|ty| may_omit(*ty).then(|| body.push_expr(HirExpr { kind: ExprKind::Literal(Literal::None), ty: *ty, span }))).collect()
+        params.iter().map(|ty| self.is_left_out(*ty).then(|| self.left_out(*ty, span, body))).collect()
     }
 
     /// Lower a call whose callee expression has a statically known function type.
@@ -1482,6 +1484,20 @@ impl ModuleBuilder<'_> {
         // An `int` beside a generator of `float`s is answered as the `int` it is.
         let hint = item.filter(|ty| !matches!(self.ctx.krate.types.get(*ty), Some(Type::Float)));
         let default = default_ast.map(|written| self.expression_with_hint(written, body, hint)).transpose()?;
+        if matches!(self.ctx.krate.types.get(Self::expr_ty(body, generator)), Some(Type::Union(_))) {
+            // The default is evaluated once, before the iterator is asked what it is.
+            let block = body.push_block(span);
+            let iterator = self.held_value(generator, block, body);
+            let fallback = default.map(|value| self.bind_temporary(value, span, body, block));
+            let answer = self.union_member_dispatch(iterator, span, body, |this, member, inner| {
+                let otherwise = fallback.map(|local| Self::held_read(local, span, inner));
+                if matches!(this.ctx.krate.types.get(Self::expr_ty(inner, member)), Some(Type::Generator { is_async: false, .. })) {
+                    return this.generator_resume_expression(member, None, smelt_hir::GeneratorResumeKind::Next, otherwise, span, inner);
+                }
+                this.next_of_object((member, otherwise), call.range(), inner)
+            })?;
+            return Self::block_result(Some(block), answer, body).map(Some);
+        }
         if item.is_none() {
             return self.next_of_object((generator, default), call.range(), body).map(Some);
         }
@@ -2040,7 +2056,7 @@ impl ModuleBuilder<'_> {
         instantiation: &Instantiation,
         body: &mut Body,
     ) -> Result<LoweredClosure, SmeltError> {
-        let param = if self.is_python_value(declared_param) { self.any_lambda_type(lambda) } else { declared_param };
+        let param = if self.is_python_value(declared_param) { self.any_lambda_type(lambda, true) } else { declared_param };
         let Some(declared) = self.callable_type(param).cloned() else {
             return Err(SmeltError::unsupported(
                 self.span(lambda.range),
@@ -2309,7 +2325,7 @@ impl ModuleBuilder<'_> {
                 .iter()
                 .enumerate()
                 .map(|(index, param)| {
-                    (index >= required).then(|| body.push_expr(HirExpr { kind: ExprKind::Literal(Literal::None), ty: *param, span }))
+                    (index >= required).then(|| self.left_out(*param, span, body))
                 })
                 .collect::<Vec<_>>();
             self.callable_call_args(

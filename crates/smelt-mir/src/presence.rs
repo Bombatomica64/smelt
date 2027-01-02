@@ -438,6 +438,7 @@ impl<'a> Program<'a> {
         let Rvalue::DictRemoveKey {
             dict,
             key: Operand::Const(crate::Constant::String(key)),
+            ..
         } = rvalue
         else {
             return None;
@@ -453,7 +454,7 @@ impl<'a> Program<'a> {
 
     /// Adds the key `rvalue` deletes from an untyped value, if it does.
     fn untyped_deletion(&self, locals: &[LocalDecl], rvalue: &Rvalue, keys: &mut ErasedKeys) {
-        let Rvalue::DictRemoveKey { dict, key } = rvalue else {
+        let Rvalue::DictRemoveKey { dict, key, .. } = rvalue else {
             return;
         };
         let untyped = self.operand_ty(locals, dict).is_some_and(|ty| {

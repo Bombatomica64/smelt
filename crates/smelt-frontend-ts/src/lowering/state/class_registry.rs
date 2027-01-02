@@ -602,10 +602,18 @@ impl ClassRegistry {
     }
 
     /// Undo every shadow opened since `depth`.
+    ///
+    /// The names mean again what they meant. What is recorded of a class the scope
+    /// declared stays, under the name only that class has: its body may be lowered
+    /// again, and the class is not (`class_item_lowered_at`).
     pub(in crate::lowering) fn close_shadows(&mut self, depth: usize) {
         while self.shadows.len() > depth {
             if let Some(scope) = self.shadows.pop() {
+                let fields = std::mem::take(&mut self.fields);
+                let methods = std::mem::take(&mut self.methods);
                 self.restore_scope(scope);
+                keep_new(&mut self.fields, fields);
+                keep_new(&mut self.methods, methods);
             }
         }
     }
@@ -682,6 +690,14 @@ impl ClassRegistry {
         self.names.retain(|_, entry| !entry.is_empty());
         self.fields.retain(|name, _| scope.fields.contains(name));
         self.methods.retain(|name, _| scope.methods.contains(name));
+    }
+}
+
+/// Add to `known` the entries of `declared` under names it has nothing for.
+fn keep_new<T>(known: &mut HashMap<String, T>, declared: HashMap<String, T>) {
+    #[expect(clippy::iter_over_hash_type, reason = "keyed inserts of distinct keys")]
+    for (name, entry) in declared {
+        known.entry(name).or_insert(entry);
     }
 }
 

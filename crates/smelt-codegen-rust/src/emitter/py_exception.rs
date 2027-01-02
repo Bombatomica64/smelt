@@ -86,8 +86,15 @@ impl FunctionEmitter<'_> {
             && self.holds_type_param(ty)
     }
 
-    /// One constructor argument an exception keeps, as its `str` and `repr`.
+    /// One constructor argument an exception keeps, as its `str` and `repr`, and
+    /// itself where the program reads one.
     fn py_exception_arg_text(&self, arg: &Operand, value: &RustExpr) -> Result<String, EmitError> {
+        if self.context.demand().has(Need::PyExceptionValues)
+            && self.mir.types.get(self.operand_ty(arg)?) == Some(&Type::PyValue)
+        {
+            let kept = value.cloned_value();
+            return Ok(format!("SmeltPyException::arg_value({})", kept.delimited()));
+        }
         if self.text_needs_type_argument(self.operand_ty(arg)?) {
             return Ok(value.postfix(".smelt_exception_arg()").into_string());
         }
@@ -164,7 +171,7 @@ impl FunctionEmitter<'_> {
             | Type::PyValue
             | Type::None(_) => Step::Past,
             Type::Optional(..) | Type::List(_) => Step::Into,
-            Type::Tuple(items) => Step::found_or_into(items.len() > 6),
+            Type::Tuple(items) => Step::found_or_into(items.len() > 12),
             Type::Union(_) => self
                 .concrete_union_members(part)
                 .filter(|_| self.context.demand().has(Need::PyJsonDumps))
@@ -211,9 +218,8 @@ impl FunctionEmitter<'_> {
         self.py_stdlib_class_of(ty) == Some(smelt_stdlib::StdlibClass::PyException)
     }
 
-    /// Whether `ty` is a Python exception's `args` (`SmeltPyExceptionArgs`) or
-    /// a `StopIteration`'s `value` (`SmeltPyExceptionArg`): a value with no
-    /// static type that offers its `str` (its `Display`) and `repr` only.
+    /// Whether `ty` is a Python exception's `args` (`SmeltPyExceptionArgs`): a
+    /// value that offers its `str` (its `Display`) and `repr` only.
     ///
     /// So are its class and its traceback, as values, and an instance of a class
     /// of the library table (`pathlib.Path`).
@@ -222,7 +228,6 @@ impl FunctionEmitter<'_> {
             self.py_stdlib_class_of(ty),
             Some(
                 smelt_stdlib::StdlibClass::PyExceptionArgs
-                    | smelt_stdlib::StdlibClass::PyExceptionValue
                     | smelt_stdlib::StdlibClass::PyExceptionClass
                     | smelt_stdlib::StdlibClass::PyTraceback
                     | smelt_stdlib::StdlibClass::PyLibrary(_)

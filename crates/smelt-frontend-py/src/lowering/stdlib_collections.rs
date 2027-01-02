@@ -32,7 +32,7 @@ impl ModuleBuilder<'_> {
         let element_ty = *list_element_ty;
         let item = self.compared_item(&call.arguments.args[0], element_ty, body)?;
         if Self::expr_ty(body, item) != element_ty || self.compares_protocol_value(element_ty) {
-            return self.item_call_at_run_time((list, "count", item), Some(Type::PyInt), self.span(call.range()), body).map(Some);
+            return self.item_call_at_run_time((list, "count", vec![item]), Some(Type::PyInt), self.span(call.range()), body).map(Some);
         }
         let span = self.span(call.range());
         Ok(Some(self.machine_int_as_py_int(ExprKind::ListCount { list, item }, span, body)))

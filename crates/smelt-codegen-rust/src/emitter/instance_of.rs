@@ -810,19 +810,26 @@ impl FunctionEmitter<'_> {
             }
             _ => return Ok(None),
         };
-        let mut names = Vec::new();
-        for item in &self.mir.classes {
-            if self.class_extends_or_equals(item.name, class) {
-                let name = crate::class_identity::identity_literal(self.mir, item.name);
-                if !names.contains(&name) {
-                    names.push(name);
+        // A class that is a value (`typeof Base`) is of one declaration, which the type
+        // of its statics tells.
+        let probe = if self.is_statics_frame_class(class) {
+            let statics = self.type_rust_name(class)?;
+            format!("smelt_value.smelt_origin::<{statics}>().is_some()")
+        } else {
+            let mut names = Vec::new();
+            for item in &self.mir.classes {
+                if self.class_extends_or_equals(item.name, class) {
+                    let name = crate::class_identity::identity_literal(self.mir, item.name);
+                    if !names.contains(&name) {
+                        names.push(name);
+                    }
                 }
             }
-        }
-        let probe = self.carrier_format(self.carrier()?, format_args!(
-            "matches!(smelt_value.get(\"{SMELT_CLASS}\"), Some(SmeltUnknown::String(smelt_class_name)) if {})",
-            names.iter().map(|name| format!("smelt_class_name.eq_str({name})")).collect::<Vec<_>>().join(" || ")
-        ));
+            self.carrier_format(self.carrier()?, format_args!(
+                "matches!(smelt_value.get(\"{SMELT_CLASS}\"), Some(SmeltUnknown::String(smelt_class_name)) if {})",
+                names.iter().map(|name| format!("smelt_class_name.eq_str({name})")).collect::<Vec<_>>().join(" || ")
+            ))
+        };
         Ok(Some(if optional {
             RustExpr::atom(self.carrier_format(
                 self.carrier()?,

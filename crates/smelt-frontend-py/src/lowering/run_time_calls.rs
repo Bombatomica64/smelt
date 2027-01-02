@@ -489,7 +489,7 @@ impl ModuleBuilder<'_> {
             let read = self.argument_expression(&source.value, range, body)?;
             let given = Self::expr_ty(body, read);
             let slot = match otherwise.filter(|_| open) {
-                Some(_) => self.intern_type(Type::Optional(given, smelt_hir::Absence::Undefined)),
+                Some(_) => self.may_leave_out(given),
                 None if open => given,
                 None => param,
             };

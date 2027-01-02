@@ -77,3 +77,17 @@ fn a_removed_property_is_gone_from_every_view() -> TestResult {
     verify_node_parity("removed_widened_properties")?;
     verify_node_parity("removed_widened_property_kinds")
 }
+
+/// `delete` of a property that stays (a character, the `length` of a list, one a proxy
+/// keeps) throws, and `Reflect.deleteProperty` of it answers `false`.
+#[test]
+fn deleting_a_property_that_stays_throws() -> TestResult {
+    verify_node_parity("deleted_properties_that_stay")
+}
+
+/// A file without an `import` or an `export` is a script: only its class bodies and
+/// its `"use strict"` functions are strict.
+#[test]
+fn a_script_deletes_strictly_where_it_says_so() -> TestResult {
+    verify_node_parity("strict_code_of_a_script")
+}

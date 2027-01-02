@@ -654,6 +654,7 @@ impl FunctionEmitter<'_> {
             | Rvalue::ReflectGet { .. }
             | Rvalue::ReflectSet { .. }
             | Rvalue::ErasedArrayLike { .. }
+            | Rvalue::RequireList { .. }
             | Rvalue::ErasedFunctionMethodCall { .. }
             | Rvalue::ErasedIterableTake { .. }
             | Rvalue::ErasedIterate { .. }
@@ -738,6 +739,7 @@ impl FunctionEmitter<'_> {
             | Rvalue::ProcessEnvRead { .. }
             | Rvalue::ProcessStream { .. }
             | Rvalue::PropertyKept { .. }
+            | Rvalue::EntriesKept { .. }
             | Rvalue::PropertyReadAt { .. }
             | Rvalue::PropertyReadCheck { .. }
             | Rvalue::PropertyWriteCheck { .. }

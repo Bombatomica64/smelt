@@ -124,7 +124,20 @@ fn smelt_py_method_owner(type_name: &'static str, method: &str) -> &'static str 
 
 /// `value.method(..)` of a dynamic value.
 #[allow(dead_code)]
+#[inline]
 fn smelt_py_call_method(value: &SmeltPyValue, method: &str, values: &[SmeltPyValue], names: &[&str]) -> Result<SmeltPyValue, Box<dyn ::std::error::Error>> {
+    //~ The reads of an item that is there ask for nothing else.
+    if let (SmeltPyValue::Object(object), [key], []) = (value, values, names)
+        && (method == "__getitem__" || method == "get" && object.type_name() == "dict")
+        && let Some(item) = object.object_item(key)
+    {
+        return Ok(item);
+    }
+    smelt_py_call_named(value, method, values, names)
+}
+
+/// The call of `method`, found by its name.
+fn smelt_py_call_named(value: &SmeltPyValue, method: &str, values: &[SmeltPyValue], names: &[&str]) -> Result<SmeltPyValue, Box<dyn ::std::error::Error>> {
     let call = SmeltPyArguments { owner: smelt_py_method_owner(value.type_name(), method), method, values, names };
     // @smelt:if py_int_enum
     //~ A `str` takes the text of a member, and a member answers the methods of its text.
@@ -295,6 +308,13 @@ fn smelt_py_first_place(items: &[SmeltPyValue], call: &SmeltPyArguments<'_>, mis
 }
 
 // @smelt:if smelt_list
+/// The item of a list at the place `key`, if that is one.
+fn smelt_py_list_entry<T: SmeltPyTyped>(list: &SmeltList<T>, key: &SmeltPyValue) -> Option<SmeltPyValue> {
+    let SmeltPyValue::Int(SmeltPyInt::Small(index)) = key else { return None };
+    let items = list.borrow();
+    items.get(smelt_py_place(*index, items.len())?).cloned().map(SmeltPyTyped::into_py_value)
+}
+
 #[allow(clippy::too_many_lines, reason = "one arm per method of `list`")]
 fn smelt_py_list_method<T: SmeltPyTyped>(list: &SmeltList<T>, call: &SmeltPyArguments<'_>) -> SmeltPyAnswer {
     let shown = || list.borrow().iter().cloned().map(SmeltPyTyped::into_py_value).collect::<Vec<_>>();
@@ -513,6 +533,7 @@ impl SmeltPyDictView {
             identity: |view| Some(::std::rc::Rc::as_ptr(&view.0.id).addr()),
             change: None,
             methods: Some(smelt_py_view_method),
+            item: None,
             // @smelt:if py_wide
             wide: None,
             // @smelt:end
@@ -571,10 +592,15 @@ fn smelt_py_range_method(range: &SmeltPyRangeObject, call: &SmeltPyArguments<'_>
 }
 // @smelt:end
 
+/// The value of a dictionary under `key`.
+fn smelt_py_dict_entry<K: SmeltPyTyped, V: SmeltPyTyped, D: SmeltPyMapping<K, V>>(dict: &D, key: &SmeltPyValue) -> Option<SmeltPyValue> {
+    key.as_key::<K>("a dict key").and_then(|key| dict.read(&key)).map(SmeltPyTyped::into_py_value)
+}
+
 /// The method of a dictionary, which reads a missing key with `missing` and is
 /// copied by `copy`.
 fn smelt_py_dict_method<K: SmeltPyTyped, V: SmeltPyTyped, D: SmeltPyMapping<K, V>>(dict: &D, call: &SmeltPyArguments<'_>, missing: impl FnOnce(&SmeltPyValue) -> Option<Result<SmeltPyValue, Box<dyn ::std::error::Error>>>, copy: impl FnOnce() -> SmeltPyValue) -> SmeltPyAnswer {
-    let read = |key: &SmeltPyValue| key.as_key::<K>("a dict key").and_then(|key| dict.read(&key)).map(SmeltPyTyped::into_py_value);
+    let read = |key: &SmeltPyValue| smelt_py_dict_entry(dict, key);
     let take = |key: &SmeltPyValue| key.as_key::<K>("a dict key").and_then(|key| dict.take(&key)).map(SmeltPyTyped::into_py_value);
     let put = |key: &SmeltPyValue, value: &SmeltPyValue| -> Result<(), Box<dyn ::std::error::Error>> {
         //~ A key that is there keeps its place and its own value.
@@ -953,7 +979,7 @@ fn smelt_py_is_iterable(value: &SmeltPyValue) -> bool {
 #[allow(dead_code)]
 fn smelt_py_unpack_value<const N: usize>(value: &SmeltPyValue) -> Result<[SmeltPyValue; N], Box<dyn ::std::error::Error>> {
     match value.type_name() {
-        "list" | "tuple" | "dict" => smelt_py_unpack(&smelt_py_iterated(value)?, true),
+        "list" | "tuple" | "dict" => <[SmeltPyValue; N]>::try_from(smelt_py_iterated(value)?).or_else(|items| smelt_py_unpack(&items, true)),
         _ => smelt_py_unpack_steps(&smelt_py_iterate(value).map_err(|error| if smelt_py_is_iterable(value) { error } else { smelt_py_type_error(&format!("cannot unpack non-iterable {} object", smelt_py_operand_name(value))) })?),
     }
 }
@@ -967,12 +993,12 @@ fn smelt_py_unpack_value<const N: usize>(value: &SmeltPyValue) -> Result<[SmeltP
 fn smelt_py_iterate(value: &SmeltPyValue) -> Result<SmeltGenerator<SmeltPyValue, (), ()>, Box<dyn ::std::error::Error>> {
     let held = value.clone();
     let mut next = 0_usize;
-    if value.type_name() == "list" {
+    if let SmeltPyValue::Object(list) = value && list.type_name() == "list" {
+        let list = ::std::rc::Rc::clone(list);
         return Ok(SmeltGenerator::new(move |_command| {
-            let index = SmeltPyValue::Int(SmeltPyInt::from(next));
-            if smelt_py_len(&held)? <= SmeltPyInt::from(next) { return Ok(SmeltGeneratorResult::Complete(())); }
+            let item = list.object_item(&SmeltPyValue::Int(SmeltPyInt::from(next)));
             next += 1;
-            smelt_py_call_method(&held, "__getitem__", &[index], &[]).map(SmeltGeneratorResult::Yielded)
+            Ok(item.map_or(SmeltGeneratorResult::Complete(()), SmeltGeneratorResult::Yielded))
         }));
     }
     let view = value.stored_as::<SmeltPyDictView>();

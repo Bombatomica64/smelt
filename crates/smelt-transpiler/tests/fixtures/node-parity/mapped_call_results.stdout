@@ -1,0 +1,14 @@
+5 true { x: 1, y: 9 } { x: 5, y: 2 }
+undefined 2 { id: 1, name: null }
+true [ { id: 1, name: 'Bo' } ]
+{ b: 'y', c: false } Y true false [ 'b', 'c' ]
+true { host: true, port: false }
+[ 3, 3, 2 ] 72 [ 36, 36 ]
+2 a! false
+3 b! true
+[ [ 7, 'a', true ], [ 2, 'b', false ] ] 2 B
+[ [ 50, 'a' ], [ 2, undefined ], [ 7, 'z' ] ] 50 true true
+50 a
+2 undefined
+7 z
+[ 2, 'late' ]

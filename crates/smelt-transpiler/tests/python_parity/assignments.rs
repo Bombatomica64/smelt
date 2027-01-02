@@ -39,3 +39,28 @@ fn inferred_results() -> TestResult {
 fn names_bound_in_branches() -> TestResult {
     verified_program("names_bound_in_branches").map(drop)
 }
+
+/// Behaviour, against `CPython`: a name that is first `None` takes a value of no static
+/// type later, in a loop or a branch, and so does one in `size, end = 0, None`, which was
+/// Rust that did not compile. Later values of known types still give it their type.
+#[test]
+fn names_first_given_none() -> TestResult {
+    let program = verified_program("names_first_given_none")?;
+    ensure(
+        program.contains("Option<String>"),
+        "`size, end = 0, None` with a later `str` is no `Option<String>`",
+    )
+}
+
+/// Behaviour, against `CPython`: a name that is first `None` and is then given by a loop,
+/// an unpacking or `:=`, with typed values and with values of type `Any`.
+///
+/// Type preservation: the names of typed values are an `Option` of their type.
+#[test]
+fn names_first_given_none_by_loops() -> TestResult {
+    let program = verified_program("names_first_given_none_by_loops")?;
+    ensure(
+        program.contains("let mut line: Option<String>"),
+        "the name of a loop over `str`s is no `Option<String>`",
+    )
+}

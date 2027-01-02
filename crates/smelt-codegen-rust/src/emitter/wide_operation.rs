@@ -125,7 +125,21 @@ fn dynamic_form(value: &Rvalue) -> Option<Rvalue> {
             left,
             right,
         } => (left, "issuperset", vec![right.clone()]),
-        Rvalue::ListIndex { list, item } => (list, "index", vec![item.clone()]),
+        Rvalue::ListIndex {
+            list,
+            item,
+            start,
+            end,
+            ..
+        } => (
+            list,
+            "index",
+            [Some(item), start.as_ref(), end.as_ref()]
+                .into_iter()
+                .flatten()
+                .cloned()
+                .collect(),
+        ),
         Rvalue::ListRemove { list, item } => (list, "remove", vec![item.clone()]),
         Rvalue::ListPop { list, .. } => (list, "pop", vec![]),
         Rvalue::PyListPopAt { list, index } => (list, "pop", vec![index.clone()]),
@@ -283,7 +297,9 @@ impl FunctionEmitter<'_> {
             return Ok(None);
         };
         let container = self.operand_ty(receiver)?;
-        Ok(self.may_hold_strays(container).then_some(read))
+        // The typed read of a dictionary of any values gives each as it is.
+        let answers_any = matches!(self.mir.types.get(container), Some(Type::Dict(_, held)) if self.is_python_value(*held));
+        Ok((self.may_hold_strays(container) && !answers_any).then_some(read))
     }
 
     /// The text of `value`, an item read, where the destination takes any value.

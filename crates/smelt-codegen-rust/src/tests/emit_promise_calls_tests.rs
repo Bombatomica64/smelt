@@ -278,16 +278,17 @@ fn emits_fetch_as_a_response_assembling_future() {
     );
 
     assert!(
-        source.contains("reqwest::get(smelt_text!(\"https://example.com\").clone().to_string()"),
+        source.contains(
+            "let smelt_asked = smelt_text!(\"https://example.com\").clone().to_string(); Ok::<_, Box<dyn std::error::Error>>(SmeltResponse::fetched(&smelt_asked, reqwest::get(&smelt_asked).await).await)"
+        ),
         "{source}"
     );
-    assert!(source.contains("SmeltResponse::from_parts"), "{source}");
     assert!(
         source.contains("canonical_reason()"),
         "the reason phrase must come from the response: {source}"
     );
     assert!(
-        source.contains("smelt_http.headers().iter()"),
+        source.contains("sent.headers().iter()"),
         "the header list must come from the response: {source}"
     );
     assert!(

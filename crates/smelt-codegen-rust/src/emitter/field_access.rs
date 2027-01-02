@@ -308,7 +308,7 @@ impl FunctionEmitter<'_> {
             // too (see the reference-class read below).
             if self.is_reference_class_type(receiver_ty) {
                 return Ok(self
-                    .reference_field_read_expr(receiver_text, receiver_ty, field)?
+                    .handle_field_read_expr(receiver_text, receiver_ty, field)?
                     .cloned_value());
             }
             return Ok(receiver_text
@@ -345,7 +345,7 @@ impl FunctionEmitter<'_> {
         if self.is_reference_class_type(receiver_ty)
             && self.class_has_named_field(receiver_ty, field)
         {
-            let read = self.reference_field_read_expr(receiver_text, receiver_ty, field)?;
+            let read = self.handle_field_read_expr(receiver_text, receiver_ty, field)?;
             if accessor {
                 return Ok(crate::accessor_prelude::read_shared_expr(&read));
             }
@@ -600,7 +600,7 @@ impl FunctionEmitter<'_> {
     /// reads: both read a value by key from a `Dict(key, value)` and
     /// yield `Option<value>` where a missing key is `None` (JavaScript
     /// `undefined`). String keys coerce the index through
-    /// `property_key_to_string_expr`; a `SmeltRecord`/`SmeltJsMap` store already
+    /// `stored_key_expr`; a `SmeltRecord`/`SmeltJsMap` store already
     /// returns an owned `Option`, while a plain `HashMap` needs `.cloned()`.
     ///
     /// `result_ty` is the type inside the answered `Option`; see
@@ -612,15 +612,10 @@ impl FunctionEmitter<'_> {
         index: &Operand,
         result_ty: TypeId,
     ) -> Result<RustExpr, EmitError> {
-        let key = if self.mir.types.get(key_ty).is_some_and(Type::is_text) {
-            let index_ty = self.operand_ty(index)?;
-            if index_ty == key_ty {
-                self.value_at_type(index, key_ty)?
-            } else {
-                self.property_key_to_string_expr(&self.operand_expr(index)?, index_ty)?
-            }
-        } else {
+        let key = if self.operand_ty(index)? == key_ty {
             self.value_at_type(index, key_ty)?
+        } else {
+            self.stored_key_expr(index, key_ty)?
         };
         let key_text = key.looked_at();
         self.dict_entry_option_expr(store_text, &key_text, (key_ty, value_ty), result_ty)

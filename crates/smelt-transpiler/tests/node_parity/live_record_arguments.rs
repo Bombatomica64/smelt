@@ -248,9 +248,9 @@ fn a_function_fits_a_slot_that_keeps_its_key() -> TestResult {
     verify_node_parity("function_in_a_slot_with_its_key")
 }
 
-/// The one place this differs from Node: a read at the property's own type
+/// The one place this differs from Node: a property handed to a place for its own type
 /// throws a catchable `TypeError`, where JavaScript hands the string on as the
-/// `number` the type says it is.
+/// `number` the type says it is. Arithmetic on it converts the string as JavaScript does.
 #[test]
 fn a_typed_read_of_another_value_throws() -> TestResult {
     let name = "typed_read_of_another_value";
@@ -261,7 +261,7 @@ fn a_typed_read_of_another_value_throws() -> TestResult {
         &project,
         name,
         smelt_stdlib::NODE_PROFILE_TIMEZONE,
-        &format!("s\n{message}\n3 2\n{message}\n4\n{of_slot}\n7 n3\n"),
+        &format!("s\n{message}\n3 2\nNaN\n{message}\n4\ns1\n{of_slot}\n7 n3\n"),
     )
 }
 

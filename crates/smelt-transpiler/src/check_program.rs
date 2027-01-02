@@ -225,6 +225,9 @@ fn stub_path(provider: &Path, extension: &str, package_entry: &str) -> PathBuf {
 /// `real/src/x.ts`, and the two copies' types did not meet. The name the
 /// facts are filed under stays the spelled path ([`SourceInput::new`]).
 pub(crate) fn checker_location(source: &ManifestSource) -> PathBuf {
+    if let Some(declared) = &source.published {
+        return declared.place.clone();
+    }
     let absolute = source.canonical.clone();
     if source.lang != SourceLang::TypeScript {
         return absolute;
@@ -275,6 +278,7 @@ pub(crate) fn typescript_program(
             }
             smelt_ts_types::SourceInput::new(source.path.display().to_string(), text)
                 .located_at(checker_location(source).display().to_string())
+                .published(source.published.is_some())
                 .read_by_python(
                     read_by_python
                         .iter()

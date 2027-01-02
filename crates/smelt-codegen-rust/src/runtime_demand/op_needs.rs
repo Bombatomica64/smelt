@@ -215,8 +215,11 @@ impl RuntimeDemand {
             Rvalue::FormDataOp { .. } => {
                 self.add(Need::FormData);
             }
-            Rvalue::ResponseNew { .. } => {
+            Rvalue::ResponseNew { op, .. } => {
                 self.add(Need::Response);
+                if *op == smelt_hir::ResponseMaking::Redirect {
+                    self.add(Need::DepUrl);
+                }
             }
             Rvalue::EventEmitterNew => {
                 self.add(Need::EventEmitter);
@@ -616,7 +619,7 @@ impl RuntimeDemand {
                     | smelt_hir::UnboundRead::PyGlobal => self.add(Need::BindingPy),
                 }
             }
-            Rvalue::ClaimedRead { .. } => self.add(Need::ClaimedRead),
+            Rvalue::ClaimedRead { .. } | Rvalue::RequireList { .. } => self.add(Need::ClaimedRead),
             Rvalue::ListCheck { .. } => {
                 self.add(Need::ListCheck);
             }
@@ -624,6 +627,8 @@ impl RuntimeDemand {
             Rvalue::PropertyWriteCheck { .. } => {}
             // What keeps the other value is asked for by the stray plan.
             Rvalue::PropertyReadCheck { .. } => {}
+            // The container's own type asks for what answers it.
+            Rvalue::EntriesKept { .. } => {}
             Rvalue::PropertyKept { .. } | Rvalue::PropertyReadAt { .. } => self.add(Need::Strays),
             Rvalue::MethodCheck { .. } => self.add(Need::MethodCheck),
             Rvalue::PythonListRead { .. } => {
@@ -690,8 +695,11 @@ impl RuntimeDemand {
             Rvalue::PyJsonLoads { .. } => {
                 self.add(Need::PyJsonLoads);
             }
-            Rvalue::PyExceptionArgs { .. } | Rvalue::PyExceptionValue { .. } => {
+            Rvalue::PyExceptionArgs { .. } => {
                 self.add(Need::PyException);
+            }
+            Rvalue::PyExceptionValue { .. } => {
+                self.add(Need::PyExceptionValues);
             }
             Rvalue::PyExceptionContext { .. } | Rvalue::PyExceptionHandling { .. } => {
                 self.add(Need::PyExceptionContext);

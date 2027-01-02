@@ -222,7 +222,7 @@ impl ModuleBuilder<'_> {
         };
         let written = function.params.iter().skip(self.unwritten_parameters(function, true)).filter_map(|param| {
             let name = self.ctx.krate.symbols.get(param.name).filter(|name| !name.starts_with("__smelt"))?;
-            Some((name, matches!(self.ctx.krate.types.get(param.ty), Some(Type::Optional(_, smelt_hir::Absence::Undefined)))))
+            Some((name, self.is_left_out(param.ty)))
         });
         let params = written.collect::<Vec<_>>();
         let writes_constructor = |above: &&String| self.program_classes.sketches.get(*above).is_some_and(|sketch| sketch.is_dataclass || sketch.has_function("__init__"));

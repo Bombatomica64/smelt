@@ -221,11 +221,13 @@ impl ModuleBuilder<'_> {
             }
             _ => false,
         };
+        let span = self.span(alias.span.start, alias.span.end);
         if let Some(fields) = fields
             && !fields.is_empty()
             && !names_nominal_type
             && !names_record_intersection
             && !names_brand_class
+            && !self.is_record_of(ty, &fields, span)
         {
             self.types.set_alias_fields(name, fields.clone());
             self.ctx.type_alias_fields.write().insert(name, fields);
@@ -246,7 +248,7 @@ impl ModuleBuilder<'_> {
                 name,
                 type_params,
                 ty,
-                span: self.span(alias.span.start, alias.span.end),
+                span,
                 decode_facts,
             }));
         self.name_type_item(name_text, item);

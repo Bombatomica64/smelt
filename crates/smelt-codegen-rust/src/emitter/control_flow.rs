@@ -575,9 +575,9 @@ impl FunctionEmitter<'_> {
                     // The absent side of an absence test of a lifted type
                     // parameter value: never read, and no `T` can hold it
                     // (`emitter::generic_scrutinee`).
-                    Rvalue::Use(Operand::Const(Constant::None | Constant::Undefined))
-                        if self.is_absence_probe_temp(*dest)? =>
-                    {
+                    Rvalue::Use(Operand::Const(
+                        Constant::None | Constant::Undefined | Constant::Declined,
+                    )) if self.is_absence_probe_temp(*dest)? => {
                         Self::absence_probe_placeholder().to_owned()
                     }
                     _ => self.bound_value(*dest, value)?.into_string(),
@@ -916,17 +916,13 @@ impl FunctionEmitter<'_> {
                 self.absent_value_at(target, absence)?.delimited()
             )
         } else {
-            let name = self.union_name(ty);
             self.concrete_union_members(ty)
                 .unwrap_or_default()
                 .iter()
                 .enumerate()
                 .map(|(index, member)| {
                     let settled = self.settled_at(&held, *member, target)?;
-                    Ok(format!(
-                        "{name}::M{index}(smelt_settled) => {}",
-                        settled.delimited()
-                    ))
+                    Ok(self.taken_arm(ty, index, "smelt_settled", settled.delimited()))
                 })
                 .collect::<Result<Vec<_>, EmitError>>()?
                 .join(", ")
@@ -985,7 +981,7 @@ impl FunctionEmitter<'_> {
             // so wrap the terminator in `Ok(())` in both those cases.
             if !matches!(
                 operand,
-                Operand::Const(Constant::None | Constant::Undefined)
+                Operand::Const(Constant::None | Constant::Undefined | Constant::Declined)
             ) && !self.is_bare_absent(self.operand_ty(operand)?)
             {
                 out.push_str(&format!(
@@ -1011,7 +1007,9 @@ impl FunctionEmitter<'_> {
             // future whose `Output` is `Result<T, _>` even when the
             // source body never throws, so a bare `return value;` would
             // mismatch the `Result` output (E0308).
-            if let Operand::Const(constant @ (Constant::None | Constant::Undefined)) = operand
+            if let Operand::Const(
+                constant @ (Constant::None | Constant::Undefined | Constant::Declined),
+            ) = operand
                 && self.has_plain_default_value(body_return_ty)
             {
                 // The constant's own absent value at the return type: an

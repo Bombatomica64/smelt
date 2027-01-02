@@ -327,7 +327,62 @@ impl FunctionEmitter<'_> {
     ) -> Result<RustExpr, EmitError> {
         let unnamed = self.closure_value_unnamed_expr(id, dest_ty)?;
         let measured = self.register_typed_function_length(id, dest_ty, unnamed)?;
-        self.register_typed_function_name(id, dest_ty, measured)
+        let named = self.register_typed_function_name(id, dest_ty, measured)?;
+        self.as_made_class(id, dest_ty, named)
+    }
+
+    /// `function`, the closure `id` at `dest_ty`, as the class it is, where that is one
+    /// made at each evaluation ([`smelt_hir::ClosureThis::MadeClass`]): it has the
+    /// identity of the class read as an object, as the function of a class evaluated
+    /// once has ([`super::class_items`]).
+    fn as_made_class(
+        &self,
+        id: smelt_mir::ClosureId,
+        dest_ty: TypeId,
+        function: RustExpr,
+    ) -> Result<RustExpr, EmitError> {
+        let closure = self.mir_closure(id)?;
+        if closure.this_binding != smelt_hir::ClosureThis::MadeClass
+            || !self.context.demand().has(Need::ClassValue)
+        {
+            return Ok(function);
+        }
+        let Some(held) = closure.captures.first() else {
+            return Ok(function);
+        };
+        let Some(Type::Class { name: frame, .. }) = self.mir.types.get(held.ty) else {
+            return Ok(function);
+        };
+        // A class value that cannot construct is no function: code without types could
+        // not call what it gets then.
+        let constructs = crate::classes::find_class(self.mir, *frame)
+            .and_then(|found| found.statics_of)
+            .map(|owner| self.statics_frame_constructor(*frame, owner))
+            .transpose()?
+            .flatten()
+            .is_some();
+        if !constructs {
+            return Ok(function);
+        }
+        let class = Operand::Copy(Place::Local(held.source_local));
+        let callback = match self.mir.types.get(dest_ty) {
+            Some(Type::Function(_)) if self.is_erased_callable(dest_ty)? => "smelt_class.callback",
+            Some(Type::Function(_))
+                if self.is_callable_handle(dest_ty)?
+                    && !self.captures_borrowed_parameter(closure)? =>
+            {
+                "smelt_class"
+            }
+            // It is no allocation of its own that could have an identity.
+            Some(Type::Function(_)) => return Ok(function),
+            _ => return self.erase(&class),
+        };
+        let identity = self.made_class_identity(*frame, &self.operand_expr(&class)?.tight())?;
+        // Read before the closure takes the class it holds.
+        Ok(RustExpr::atom(format!(
+            "{{ let smelt_identity = {identity}; let smelt_class = {function}; smelt_join_function_identity(&{callback}, &smelt_identity); smelt_class }}",
+            function = function.delimited(),
+        )))
     }
 
     /// A closure created as a typed `Rc<dyn Fn>` whose `Function.prototype.length`
@@ -1386,7 +1441,9 @@ impl FunctionEmitter<'_> {
         // An absent constant is the slot's bare `None`, or the `Some(..)` an
         // inner layer holds it as (`Some(None)` for `null` in a
         // `T | null | undefined`).
-        if let Operand::Const(constant @ (Constant::Undefined | Constant::None)) = arg
+        if let Operand::Const(
+            constant @ (Constant::Undefined | Constant::None | Constant::Declined),
+        ) = arg
             && matches!(self.mir.types.get(param), Some(Type::Optional(..)))
         {
             let absence = constant

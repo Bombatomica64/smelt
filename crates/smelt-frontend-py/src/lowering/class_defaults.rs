@@ -60,6 +60,8 @@ struct ClassSketch {
     /// Whether a decorator other than `@dataclass`, or a metaclass, may change
     /// what it is.
     is_rebuilt: bool,
+    /// Whether it may have type parameters: it writes some, or a base with arguments.
+    may_be_generic: bool,
 }
 
 impl ClassSketch {
@@ -68,6 +70,7 @@ impl ClassSketch {
         let has_metaclass = class.keywords().iter().any(|keyword| keyword.arg.as_deref() == Some("metaclass") && last_name(&keyword.value) != Some("ABCMeta"));
         let mut sketch = Self {
             is_dataclass: is_decorated_with(&class.decorator_list, "dataclass"),
+            may_be_generic: class.type_params.is_some() || class.bases().iter().any(Expr::is_subscript_expr),
             generated: GeneratedMethods {
                 hash: generates_hash(class),
                 equality: is_decorated_with(&class.decorator_list, "dataclass") && generates_equality(class),

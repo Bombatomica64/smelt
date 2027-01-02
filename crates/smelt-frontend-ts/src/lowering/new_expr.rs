@@ -417,7 +417,8 @@ impl ModuleBuilder<'_> {
                 })
                 != Some(scoped_name)
         {
-            let (hints, class_args) = self.pending_constructor_hints(scoped_name, new_expr)?;
+            let (hints, class_args) =
+                self.pending_constructor_hints(scoped_name, new_expr, type_hint)?;
             let args = self.new_arguments(scoped_name, &hints, new_expr, body)?;
             let ty = self.ctx.krate.types.intern(Type::Class {
                 name: scoped_name,
@@ -437,7 +438,8 @@ impl ModuleBuilder<'_> {
             if self.classes.is_pending(name) {
                 let class_name = self.intern_type_name(name);
                 let declared = self.module_qualified_type_name(name).unwrap_or(class_name);
-                let (hints, class_args) = self.pending_constructor_hints(declared, new_expr)?;
+                let (hints, class_args) =
+                    self.pending_constructor_hints(declared, new_expr, type_hint)?;
                 let args = self.new_arguments(declared, &hints, new_expr, body)?;
                 let ty = self.ctx.krate.types.intern(Type::Class {
                     name: class_name,
@@ -496,7 +498,8 @@ impl ModuleBuilder<'_> {
                 // Constructor parameter types are known from the prepass even
                 // before the class item exists; see the registered-class path
                 // below for why the arguments need them.
-                let (hints, class_args) = self.pending_constructor_hints(class_name, new_expr)?;
+                let (hints, class_args) =
+                    self.pending_constructor_hints(class_name, new_expr, type_hint)?;
                 let args = self.new_arguments(class_name, &hints, new_expr, body)?;
                 let ty = self.ctx.krate.types.intern(Type::Class {
                     name: class_name,
@@ -587,7 +590,10 @@ impl ModuleBuilder<'_> {
                     })
                     .collect()
             }
-            None => self.pending_constructor_hints(class_name, new_expr)?.0,
+            None => {
+                self.pending_constructor_hints(class_name, new_expr, None)?
+                    .0
+            }
         };
         let mut args = self.new_arguments(class_name, &hints, new_expr, body)?;
         let class_args = self.class_instantiation_args(
@@ -755,16 +761,11 @@ impl ModuleBuilder<'_> {
             type_params
                 .iter()
                 .map(|param| {
-                    inferred
-                        .get(&param.name)
-                        .copied()
-                        .or(param.default)
-                        .unwrap_or_else(|| {
-                            self.ctx
-                                .krate
-                                .types
-                                .intern(Type::TypeParam { name: param.name })
-                        })
+                    let bound = inferred.get(&param.name).copied().or(param.default);
+                    bound.unwrap_or_else(|| {
+                        let own = Type::TypeParam { name: param.name };
+                        self.ctx.krate.types.intern(own)
+                    })
                 })
                 .collect()
         };
@@ -825,11 +826,14 @@ impl ModuleBuilder<'_> {
     /// parameter is dropped rather than guessed.
     /// The class arguments are the explicit ones when written, so
     /// `new Hono<E, S>(..)` inside `Hono` keeps `Hono<E, S>` rather than a bare
-    /// `Hono`; without them the result stays as before.
+    /// `Hono`; without them the result is what TypeScript infers, and a class that
+    /// neither an argument nor the contextual type `type_hint` says anything of holds
+    /// anything.
     pub(in crate::lowering) fn pending_constructor_hints(
         &mut self,
         declared: smelt_hir::Symbol,
         new_expr: &oxc::ast::ast::NewExpression<'_>,
+        type_hint: Option<smelt_hir::TypeId>,
     ) -> Result<(Vec<Option<smelt_hir::TypeId>>, Vec<smelt_hir::TypeId>), SmeltError> {
         let explicit = new_expr
             .type_arguments
@@ -849,15 +853,39 @@ impl ModuleBuilder<'_> {
             .get(&declared)
             .cloned()
             .unwrap_or_default();
+        let class_args = if !explicit.is_empty() && type_params.len() == explicit.len() {
+            explicit.clone()
+        } else if !type_params.is_empty()
+            && let Some(Type::Class { name, args }) = self
+                .checker_call_type(new_expr.span.start, new_expr.span.end)
+                .and_then(|ty| self.ctx.krate.types.get(ty).cloned())
+            && name == declared
+            && args.len() == type_params.len()
+        {
+            // No explicit arguments: the instantiation TypeScript inferred for
+            // this `new` (`new MatchExpression(value, unmatched)` is a
+            // `MatchExpression<input, never>`), as the declared-class path
+            // takes it. A bare reference left every parameter for Rust to
+            // infer, and one no argument pins (`output`) it cannot (E0283).
+            args
+        } else if new_expr.arguments.is_empty()
+            && type_hint
+                .and_then(|hint| self.contextual_instance_args(hint, declared))
+                .is_none()
+        {
+            // Nothing says what one holds: anything.
+            type_params
+                .iter()
+                .map(|param| {
+                    let open = || self.erase(ErasureReason::SourceUnknown);
+                    param.default.unwrap_or_else(open)
+                })
+                .collect()
+        } else {
+            Vec::new()
+        };
         let Some(params) = self.known_constructor_params(declared, 0) else {
-            return Ok((
-                Vec::new(),
-                if type_params.len() == explicit.len() {
-                    explicit
-                } else {
-                    Vec::new()
-                },
-            ));
+            return Ok((Vec::new(), class_args));
         };
         let substitutions: HashMap<smelt_hir::Symbol, smelt_hir::TypeId> = type_params
             .iter()
@@ -881,24 +909,6 @@ impl ModuleBuilder<'_> {
                 (all_replaced || !self.type_mentions_type_param(ty)).then_some(ty)
             })
             .collect();
-        let class_args = if !explicit.is_empty() && type_params.len() == explicit.len() {
-            explicit
-        } else if !type_params.is_empty()
-            && let Some(Type::Class { name, args }) = self
-                .checker_call_type(new_expr.span.start, new_expr.span.end)
-                .and_then(|ty| self.ctx.krate.types.get(ty).cloned())
-            && name == declared
-            && args.len() == type_params.len()
-        {
-            // No explicit arguments: the instantiation TypeScript inferred for
-            // this `new` (`new MatchExpression(value, unmatched)` is a
-            // `MatchExpression<input, never>`), as the declared-class path
-            // takes it. A bare reference left every parameter for Rust to
-            // infer, and one no argument pins (`output`) it cannot (E0283).
-            args
-        } else {
-            Vec::new()
-        };
         Ok((hints, class_args))
     }
 

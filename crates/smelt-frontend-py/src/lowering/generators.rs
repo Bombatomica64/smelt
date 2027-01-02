@@ -34,8 +34,8 @@
 // - `g.send(v)` of a value that may be other than `None` to a just-started
 //   generator raises `TypeError`, as CPython does;
 // - `except StopIteration as e: e.value` reads the generator's return value as
-//   its Python text (`StopIteration.value` is `Any`; see
-//   `exception_attribute_expr`).
+//   the `Any` it is declared, checked where it goes into a slot of a type
+//   (`exception_argument_values`).
 
 /// Whether calling `function` makes a generator: its body, outside nested
 /// functions, contains `yield`.
@@ -457,11 +457,12 @@ impl ModuleBuilder<'_> {
                     ty: step_ty,
                     span,
                 });
-                args.push(body.push_expr(HirExpr {
+                let returned = body.push_expr(HirExpr {
                     kind: ExprKind::GeneratorValue { result: step_value },
                     ty: return_ty,
                     span,
-                }));
+                });
+                args.push(self.kept_exception_argument(returned, body)?);
             }
             let chain = builtin_exception_chain("StopIteration").unwrap_or_default();
             let classes = chain.iter().map(|class| self.intern_name(class)).collect();

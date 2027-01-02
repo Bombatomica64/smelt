@@ -71,6 +71,18 @@ impl ModuleBuilder<'_> {
     /// cannot hold: `CPython` checks nothing here and fails later, where the
     /// value is used.
     pub(crate) fn at_dynamic_slot(&mut self, given: smelt_hir::ExprId, slot: TypeId, body: &mut Body) -> Result<smelt_hir::ExprId, SmeltError> {
+        // One beside an argument left out: a `None` read here is a value of the slot's own.
+        if let (payload, true) = self.declined_payload(slot)
+            && let given_ty = Self::expr_ty(body, given)
+            && !matches!(self.ctx.krate.types.get(given_ty), Some(&Type::DECLINED | Type::Optional(_, smelt_hir::Absence::Declined)))
+        {
+            let value = self.at_dynamic_slot(given, payload, body)?;
+            if Self::expr_ty(body, value) == payload {
+                return Ok(value);
+            }
+            let span = Self::expr_span(body, value);
+            return Ok(body.push_expr(HirExpr { kind: ExprKind::TypeAssert { value }, ty: slot, span }));
+        }
         let entries = self.plain_dict_at(given, slot, body)?;
         let whole = self.tuple_at_slot(entries, slot, body)?;
         let held = self.held_for(whole, slot, body);
@@ -372,6 +384,12 @@ impl ModuleBuilder<'_> {
             && let Some(reference) = self.callable_reference(expr, arity, body)
         {
             return self.lambda_expression(&reference.lambda, body, type_hint);
+        }
+        if type_hint.is_none()
+            && matches!(expr, Expr::Name(_) | Expr::Attribute(_))
+            && let Some(lambda) = self.operator_lambda(expr)
+        {
+            return self.lambda_expression(&lambda, body, None);
         }
         match expr {
             // --- Literals ---
@@ -1055,10 +1073,9 @@ impl ModuleBuilder<'_> {
     /// Python lambda parameters never carry type annotations, so their types can
     /// only come from an expected `Callable[...]`/function `type_hint` supplied
     /// by the surrounding context (an annotated assignment, an annotated call
-    /// parameter, a typed return). When no function-typed hint is available the
-    /// lambda's parameter types are unknowable and the construct is rejected with
-    /// a specific message rather than routed through an erased ABI — keeping the
-    /// static-shape-first policy. A lambda called where it is written takes its
+    /// parameter, a typed return). Without one (`{"add": lambda a, b: a + b}`) nobody
+    /// says what the lambda takes, as no checker does: a function of any values. A
+    /// lambda called where it is written takes its
     /// call's argument types (`immediate_lambda_call`), and an unannotated
     /// `x = lambda ...` is typed at each call of `x` (`record_lambda_template`).
     fn lambda_expression(
@@ -1067,14 +1084,11 @@ impl ModuleBuilder<'_> {
         body: &mut Body,
         type_hint: Option<TypeId>,
     ) -> Result<smelt_hir::ExprId, SmeltError> {
-        let Some(expected) = type_hint else {
-            return Err(SmeltError::unsupported(
-                self.span(lambda.range),
-                "lambda expressions need an expected `Callable[...]` type from their context \
-                 (annotate the assignment target or call parameter)",
-            ));
+        let hint = match type_hint {
+            Some(expected) if !self.is_python_value(expected) => expected,
+            // Where nothing says what the function takes, it takes any values.
+            other => self.any_lambda_type(lambda, other.is_some()),
         };
-        let hint = if self.is_python_value(expected) { self.any_lambda_type(lambda) } else { expected };
         let Some(function) = self.callable_type(hint).cloned() else {
             return Err(SmeltError::unsupported(
                 self.span(lambda.range),
@@ -1508,8 +1522,15 @@ impl ModuleBuilder<'_> {
     }
 
     /// The type of a conditional whose branches have the types `then_ty` and
-    /// `else_ty`.
+    /// `else_ty`, where either may be `NotImplemented`.
     fn either_type(&mut self, (then_ty, else_ty): (TypeId, TypeId), span: Span) -> Result<TypeId, SmeltError> {
+        if let Some(answers) = self.without_declined(&[then_ty, else_ty]) {
+            let answer = match answers.as_slice() {
+                &[one, other] => self.either_type((one, other), span)?,
+                _ => self.union_from_types(answers, span)?,
+            };
+            return Ok(self.declining_type(answer));
+        }
         if then_ty == else_ty || self.is_python_value(then_ty) {
             return Ok(then_ty);
         }
@@ -2140,6 +2161,11 @@ impl ModuleBuilder<'_> {
         if members.iter().any(|member| matches!(self.ctx.krate.types.get(*member), Some(Type::None(_) | Type::Union(_)))) {
             return Err(SmeltError::unsupported(span, "an operation on a union with a `None` member is not supported; test for `None` first"));
         }
+        // `type Tree = tuple[int, list[Tree]]` is always the tuple: there is nothing to ask.
+        if let [only] = members.as_slice() {
+            let held = body.push_expr(HirExpr { kind: ExprKind::UnknownCast { value, target: *only }, ty: *only, span });
+            return lower(self, held, body);
+        }
         let block = body.push_block(span);
         let split = self.bind_temporary(value, span, body, block);
         let mut branches = Vec::with_capacity(members.len());
@@ -2458,7 +2484,11 @@ impl ModuleBuilder<'_> {
             ExprKind::PythonDictRead { dict, key } => match self.ctx.krate.types.get(Self::expr_ty(body, dict)) {
                 Some(&Type::Dict(key_ty, _)) => {
                     let given = self.tuple_at_slot(key, key_ty, body)?;
-                    (dict, self.numbers_at_slot(given, key_ty, body)?)
+                    let number = self.numbers_at_slot(given, key_ty, body)?;
+                    // A key of no static type goes in as any value does: it is one of
+                    // the dict's type, or raises.
+                    let is_untyped = self.holds_python_value(Self::expr_ty(body, number));
+                    (dict, if is_untyped { self.at_dynamic_slot(number, key_ty, body)? } else { number })
                 }
                 _ => (dict, key),
             },
@@ -2485,7 +2515,8 @@ impl ModuleBuilder<'_> {
             return read;
         };
         let given_ty = Self::expr_ty(body, key);
-        if !self.holds_float(slot) || !self.has_int_at_float(given_ty, slot) {
+        let is_converted = (self.holds_float(slot) && self.has_int_at_float(given_ty, slot)) || (given_ty != slot && self.holds_python_value(given_ty));
+        if !is_converted {
             return read;
         }
         let dict_name = self.bind_temporary(dict, span, body, block);

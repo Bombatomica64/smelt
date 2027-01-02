@@ -238,7 +238,7 @@ impl<'a> Tests<'a> {
         if let Operand::Const(constant) = operand {
             return match constant {
                 Constant::Bool(value) => Some(*value),
-                Constant::Undefined | Constant::None => Some(false),
+                Constant::Undefined | Constant::None | Constant::Declined => Some(false),
                 _ => None,
             };
         }
@@ -259,8 +259,10 @@ impl<'a> Tests<'a> {
             Rvalue::Binary { op, lhs, rhs } => {
                 let equal = equality(*op)?;
                 let absent_and_present = |absent: &Operand, present: &Operand| {
-                    matches!(absent, Operand::Const(Constant::Undefined | Constant::None))
-                        && self.is_present(present)
+                    matches!(
+                        absent,
+                        Operand::Const(Constant::Undefined | Constant::None | Constant::Declined)
+                    ) && self.is_present(present)
                 };
                 (absent_and_present(lhs, rhs) || absent_and_present(rhs, lhs)).then_some(!equal)
             }

@@ -395,7 +395,7 @@ impl StrayPlan {
             }
         }
         plan.find_in_dictionaries(mir, views);
-        plan.find_in_instances(mir);
+        plan.find_in_instances(mir, views);
         let keys = OpenKeys::of(mir);
         if plan.writes_through_instances() {
             let writes = property_writes(mir);
@@ -669,15 +669,19 @@ impl StrayPlan {
 
     /// Adds the properties of generic classes that a write through a view of another
     /// instantiation (`wide.value = "free"`) may leave without a value of their type.
-    fn find_in_instances(&mut self, mir: &Mir) {
+    fn find_in_instances(&mut self, mir: &Mir, views: &StructuralViews) {
         let known = mir.types.all().len();
         let writes = instance_writes(mir, &mut mir.types.clone());
         let classes: HashSet<Symbol> = writes.iter().map(|write| write.class).collect();
         let viewed = viewed_handles(mir, &classes);
+        let erased: HashSet<Symbol> = views.erased_classes(mir).collect();
         let left: Vec<_> = writes
             .iter()
             // A type that only a call states is that of a view the call makes.
             .filter(|write| {
+                if write.if_erased {
+                    return erased.contains(&write.class);
+                }
                 viewed.contains(&write.through)
                     || usize::try_from(write.through.0).is_ok_and(|index| index >= known)
             })

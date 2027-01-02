@@ -71,15 +71,19 @@ mod module_requests;
 mod module_shapes;
 mod program_facts;
 mod prototype_members;
+mod published_types;
+mod reached_code;
 mod recursive_aliases;
 mod reflect_calls;
 mod replaced_classes;
+mod strict_code;
 #[doc(hidden)]
 pub mod test_support;
 mod type_declarations;
 mod type_imports;
 mod untyped_declarations;
 mod untyped_imports;
+mod untyped_places;
 pub use program_facts::{
     AbstractMembers, ClassObjects, ErrorOptions, OwnMethodFields, PrivateNames, TypeOnlyBrands,
     analyze_abstract_members, analyze_class_objects, analyze_error_options,
@@ -107,6 +111,8 @@ pub use lowering::{
 };
 pub use module_graph::{AbsentError, AbsentModule, ModuleGraph, ModuleRecord};
 pub use module_requests::{ModuleRequest, ReExport, scan_module_requests, scan_re_exports};
+pub use published_types::published_module_text;
+pub use reached_code::{ProgramModule, Reached, reached_code};
 
 #[cfg(test)]
 mod tests;

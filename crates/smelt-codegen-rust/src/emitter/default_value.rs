@@ -5,6 +5,9 @@ use super::*;
 use crate::rust::RustExpr;
 use smelt_hir::FunctionType;
 
+/// The default of a type that has no value: `type Only = [Only]`.
+pub(super) const NO_VALUE: &str = "unreachable!(\"no value has this type\")";
+
 impl FunctionEmitter<'_> {
     /// The `undefined` of an in-scope type parameter `T`: what a slot of a
     /// `T[]` that JavaScript leaves empty reads as.
@@ -136,15 +139,13 @@ impl FunctionEmitter<'_> {
             Type::TypeParam { name } if self.current_function_has_type_param(*name) => {
                 Ok(RustExpr::atom("Default::default()").delegating_default())
             }
-            Type::Union(own) if let Some(arms) = self.concrete_union_members(ty) => {
-                let (index, first) = default_arm(own, arms)?;
+            Type::Union(_) if let Some(arms) = self.concrete_union_members(ty) => {
+                let Some(first) = self.mir.types.default_arm(ty) else {
+                    return Ok(RustExpr::atom(NO_VALUE));
+                };
+                let index = variant_of(first, arms)?;
                 let arm = self.default_value(first)?;
-                Ok(RustExpr::atom(format!(
-                    "{}::M{index}({arm})",
-                    self.union_name(ty),
-                    arm = arm.delimited()
-                ))
-                .delegating_with([&arm]))
+                Ok(RustExpr::atom(self.in_arm(ty, index, arm.delimited())).delegating_with([&arm]))
             }
             Type::TypeParam { .. } | Type::Union(_) => Ok(self.null_value()?),
             Type::Class { .. } if self.is_py_exception_type(ty) => {
@@ -408,15 +409,13 @@ impl FunctionEmitter<'_> {
                 });
                 Ok(tuple.delegating_with(&item_values))
             }
-            Type::Union(own) if let Some(arms) = self.concrete_union_members(ty) => {
-                let (index, first) = default_arm(own, arms)?;
+            Type::Union(_) if let Some(arms) = self.concrete_union_members(ty) => {
+                let Some(first) = self.mir.types.default_arm(ty) else {
+                    return Ok(RustExpr::atom(NO_VALUE));
+                };
+                let index = variant_of(first, arms)?;
                 let arm = self.default_value_with_scoped_type_params(first, substitution)?;
-                Ok(RustExpr::atom(format!(
-                    "{}::M{index}({arm})",
-                    self.union_name(ty),
-                    arm = arm.delimited()
-                ))
-                .delegating_with([&arm]))
+                Ok(RustExpr::atom(self.in_arm(ty, index, arm.delimited())).delegating_with([&arm]))
             }
             Type::Function(function) => self.function_default(function, None, substitution),
             Type::Future(item) => {
@@ -650,10 +649,8 @@ impl FunctionEmitter<'_> {
     }
 }
 
-/// The arm a union's default is of, its first, and the number of its variant in
-/// the enum that stores it, which declares the arms as `stored`.
-fn default_arm(own: &[TypeId], stored: &[TypeId]) -> Result<(usize, TypeId), EmitError> {
-    own.first()
-        .and_then(|first| Some((stored.iter().position(|arm| arm == first)?, *first)))
-        .ok_or_else(|| EmitError::new("a union's enum has no variant for its first arm"))
+/// The number of the variant for `arm` in the enum that declares the arms as `stored`.
+fn variant_of(arm: TypeId, stored: &[TypeId]) -> Result<usize, EmitError> {
+    let found = stored.iter().position(|own| *own == arm);
+    found.ok_or_else(|| EmitError::new("a union's enum has no variant for its default arm"))
 }

@@ -15,3 +15,10 @@ fn text_walks() -> TestResult {
         "a character should be read at a known offset, not counted to",
     )
 }
+
+/// Behaviour, against `CPython`: `split` and `rsplit` without a separator, over every kind
+/// of whitespace and every limit.
+#[test]
+fn split_at_any_whitespace() -> TestResult {
+    verified_program("split_at_any_whitespace").map(drop)
+}

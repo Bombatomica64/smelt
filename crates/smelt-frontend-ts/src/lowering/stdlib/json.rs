@@ -64,13 +64,34 @@ impl ModuleBuilder<'_> {
                 space = Some(lowered);
             }
         }
+        let span = self.span(call.span.start, call.span.end);
+        let text = self.json_text(argument, value, replacer, span, body);
+        let Some(space) = space else {
+            return Ok(Some(text));
+        };
+        let ty = Self::expr_ty(body, text);
+        Ok(Some(body.push_expr(Expr {
+            kind: ExprKind::JsonIndent { text, space },
+            ty,
+            span,
+        })))
+    }
+
+    /// The JSON text of `value`, lowered from `argument`.
+    pub(in crate::lowering) fn json_text(
+        &mut self,
+        argument: &Argument<'_>,
+        value: smelt_hir::ExprId,
+        replacer: Option<smelt_hir::ExprId>,
+        span: smelt_hir::Span,
+        body: &mut Body,
+    ) -> smelt_hir::ExprId {
         let value = self.absence_kept(value, body);
         let value_ty = Self::expr_ty(body, value);
         if !self.is_json_serializable_type(value_ty)
             && self.is_json_serializable_type_but_bigints(value_ty)
         {
-            let span = self.span(call.span.start, call.span.end);
-            return Ok(Some(self.bigint_json_stringify(value, span, body)));
+            return self.bigint_json_stringify(value, span, body);
         }
         // Every other value has a JSON answer (ECMA-262 `SerializeJSONProperty`:
         // a function or symbol property is omitted, `null` in an array), which
@@ -89,21 +110,12 @@ impl ModuleBuilder<'_> {
         } else {
             string_ty
         };
-        let span = self.span(call.span.start, call.span.end);
         let value = self.inspected_value(body, value);
-        let text = body.push_expr(Expr {
+        body.push_expr(Expr {
             kind: ExprKind::JsonStringify { value, replacer },
             ty,
             span,
-        });
-        let Some(space) = space else {
-            return Ok(Some(text));
-        };
-        Ok(Some(body.push_expr(Expr {
-            kind: ExprKind::JsonIndent { text, space },
-            ty,
-            span,
-        })))
+        })
     }
 
     /// Whether the only undefined-answering case of the value is an absent

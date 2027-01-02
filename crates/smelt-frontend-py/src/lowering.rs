@@ -270,6 +270,8 @@ pub(crate) struct ModuleBuilder<'ctx> {
     type_var_facts: HashMap<String, TypeParamFacts>,
     /// Module-level type aliases (`Result: TypeAlias = Ok | Err`) by source name.
     type_aliases: HashMap<String, TypeAliasDef>,
+    /// The aliases of this module that name themselves, alone or through each other.
+    recursive_aliases: HashMap<String, AliasCircle>,
     /// The names some function of this module declares `global` or `nonlocal`:
     /// calling it may bind them again.
     names_bound_from_inside: HashSet<String>,
@@ -438,6 +440,8 @@ struct FnScope {
     check_before_call: Option<smelt_hir::BlockId>,
     /// The calls whose arguments are let go (`lowering/let_go.rs`).
     letting_go: LettingGo,
+    /// The call whose answer the statement being lowered leaves unused.
+    unused_call: Option<TextRange>,
 }
 
 /// What the `break`s of a loop being lowered tell the code after it.
@@ -726,6 +730,7 @@ impl<'ctx> ModuleBuilder<'ctx> {
             class_param_facts: HashMap::new(),
             type_var_facts: HashMap::new(),
             type_aliases: HashMap::new(),
+            recursive_aliases: HashMap::new(),
             type_param_names: Vec::new(),
             module_namespaces,
             import_aliases: HashMap::new(),
@@ -811,8 +816,10 @@ impl<'ctx> ModuleBuilder<'ctx> {
         let checked = structured.as_ref().unwrap_or(imported);
         let aliased = with_methods_written(checked, &self.ctx.program_classes.dataclass_fields);
         let methodical = aliased.as_ref().unwrap_or(checked);
-        let declining = self.with_declining_methods(methodical);
-        let run = declining.as_ref().unwrap_or(methodical);
+        let initialized = self.with_base_initializers(methodical);
+        let constructed = initialized.as_ref().unwrap_or(methodical);
+        let declining = self.with_declining_methods(constructed);
+        let run = declining.as_ref().unwrap_or(constructed);
         let described = self.without_overload_forms(run);
         let implemented = described.as_ref().unwrap_or(run);
         let memoized = self.memoized_module(implemented)?;
@@ -884,6 +891,7 @@ impl<'ctx> ModuleBuilder<'ctx> {
         self.alias_imported_classes(&import_statements(&parsed.body));
         // An annotation of a global may name an alias; pass 1 records each alias
         // again, where every class it names is known.
+        self.recursive_aliases = alias_circles(&module.body);
         for stmt in &module.body {
             self.register_type_alias_statement(stmt);
         }
@@ -1071,6 +1079,7 @@ impl ModuleBuilder<'_> {
 include!("lowering/module_imports.rs");
 // Top-level bindings as module globals.
 include!("lowering/module_variables.rs");
+include!("lowering/recursive_aliases.rs");
 // Default parameter values, applied by the callee.
 include!("lowering/default_params.rs");
 // Host-runtime specialization manifest consumption.
@@ -1096,6 +1105,8 @@ include!("lowering/operator_methods.rs");
 include!("lowering/method_aliases.rs");
 // The orders of `@total_ordering`.
 include!("lowering/total_ordering.rs");
+// `Base.__init__(self)` where that is `super().__init__()`.
+include!("lowering/base_initializers.rs");
 // The methods that may answer `NotImplemented`.
 include!("lowering/declined_operators.rs");
 // `type(x) is type(y)` and `type(x) is C`.
@@ -1193,6 +1204,7 @@ include!("lowering/operator_functions.rs");
 include!("lowering/any_length_tuples.rs");
 // A `range` a program holds.
 include!("lowering/range_objects.rs");
+include!("lowering/slice_bounds.rs");
 include!("lowering/frozen_sets.rs");
 // `*xs` and `**d` at a call, and values only their slot types.
 include!("lowering/packed_arguments.rs");

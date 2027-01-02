@@ -194,10 +194,10 @@ impl FunctionEmitter<'_> {
             self.union_collection_arm_for_list_literal(dest_ty, items.len())
         {
             let inner = self.rvalue_expr_for_dest(value, arm_ty)?;
-            return Ok(RustExpr::opaque(format!(
-                "{}::M{index}({inner})",
-                self.union_name(dest_ty),
-                inner = inner.delimited()
+            return Ok(RustExpr::opaque(self.in_arm(
+                dest_ty,
+                index,
+                inner.delimited(),
             )));
         }
         // An array at a record type (`count([1, 2])` with `value: { length:
@@ -529,17 +529,11 @@ impl FunctionEmitter<'_> {
                 .iter()
                 .map(|(key, entry_value)| {
                     let key_text = if let Some((key_ty, _)) = dict_types {
-                        if self.mir.types.get(key_ty).is_some_and(Type::is_text)
-                            && self
-                                .mir
-                                .types
-                                .get(self.operand_ty(key)?)
-                                .is_none_or(|candidate| !candidate.is_text())
+                        let source = self.operand_ty(key)?;
+                        if self.key_is_property_text(source, key_ty)
+                            && self.mir.types.get(source).is_none_or(|ty| !ty.is_text())
                         {
-                            self.property_key_to_string_expr(
-                                &self.operand_expr(key)?,
-                                self.operand_ty(key)?,
-                            )?
+                            self.property_key_to_string_expr(&self.operand_expr(key)?, source)?
                         } else if self.holds_function(key_ty) {
                             self.function_value_at_slot(key, key_ty)?
                         } else {

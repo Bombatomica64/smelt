@@ -232,23 +232,24 @@ def run() -> int:
 }
 
 #[test]
-fn bare_lambda_without_hint_is_rejected_with_actionable_message() -> TestResult {
-    // Without a `Callable[...]` context the parameter types are unknowable.
-    // The lambda must be rejected with a specific, actionable message rather
-    // than the generic "unsupported expression: lambda".
+fn bare_lambda_without_hint_takes_any_value() -> TestResult {
+    // Nothing says what the lambda takes, so it is a function of values of no
+    // static type, as type checkers read it.
     let source = py!(r"
 def run() -> int:
     handlers = [lambda x: x]
     return 0
 ");
     let mut ctx = HirCtx::new();
-    let errors = lower_errors(source, &mut ctx)?;
-    let message = &first_error(&errors)?.message;
+    lower_module(source, &mut ctx)?;
+    let takes_any = ctx.krate.types.all().iter().any(|ty| {
+        matches!(ty, Type::Function(function)
+            if function.params.iter().all(|param| ctx.krate.types.get(*param) == Some(&Type::PyValue)) && !function.params.is_empty())
+    });
     ensure(
-        message.contains("lambda") && message.contains("Callable"),
-        "expected a hint-less lambda to be rejected with a Callable-oriented message",
-    )?;
-    Ok(())
+        takes_any,
+        "expected the lambda to be a function of any value",
+    )
 }
 
 #[test]

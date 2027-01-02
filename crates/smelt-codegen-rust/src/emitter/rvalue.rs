@@ -297,13 +297,26 @@ impl FunctionEmitter<'_> {
                 receiver,
                 index,
                 from_end,
-            } => self.optional_index_expr(receiver, index, *from_end, dest_ty),
+            } => {
+                let read = |ty| self.optional_index_expr(receiver, index, *from_end, ty);
+                self.held_entry_expr(receiver, index, dest_ty, read)?
+                    .map_or_else(|| read(dest_ty), Ok)
+            }
             Rvalue::OptionalMethod {
                 receiver,
                 method,
                 args,
                 ..
-            } => self.optional_method_expr(receiver, *method, args, dest_ty),
+            } => {
+                let read = |ty| self.optional_method_expr(receiver, *method, args, ty);
+                let held = match args.as_slice() {
+                    [key] if self.symbol_name(*method)? == "get" => {
+                        self.held_entry_expr(receiver, key, dest_ty, read)?
+                    }
+                    _ => None,
+                };
+                held.map_or_else(|| read(dest_ty), Ok)
+            }
             Rvalue::UnionMethod {
                 receiver,
                 method,
@@ -420,10 +433,9 @@ impl FunctionEmitter<'_> {
                     written.delimited()
                 )))
             }
-            Rvalue::PyExceptionValue { exception } => {
-                let exception_text = self.operand_expr(exception)?;
-                Ok(exception_text.postfix(".value()"))
-            }
+            Rvalue::PyExceptionValue { exception, all } => Ok(self
+                .operand_borrow_expr(exception)?
+                .postfix(if *all { ".values()" } else { ".value()" })),
             Rvalue::PyExceptionClassOf { exception } => {
                 Ok(self.operand_borrow_expr(exception)?.postfix(".class()"))
             }
@@ -647,11 +659,14 @@ impl FunctionEmitter<'_> {
             }
             Rvalue::RequestOp { op, request, args } => self.request_op_expr(*op, request, args),
             Rvalue::ResponseNew {
+                op,
                 body,
                 status,
                 status_text,
                 headers,
+                ..
             } => self.response_new_expr(
+                *op,
                 body.as_ref(),
                 status.as_ref(),
                 status_text.as_ref(),
@@ -785,6 +800,7 @@ impl FunctionEmitter<'_> {
                 }
             }
             Rvalue::PropertyKept { object, field } => self.property_kept(object, *field),
+            Rvalue::EntriesKept { container } => self.entries_kept(container),
             Rvalue::ClaimedRead {
                 value: answer,
                 target,
@@ -1170,6 +1186,10 @@ impl FunctionEmitter<'_> {
                 Ok(list)
             }
             Rvalue::ErasedIterate { value: source } => self.erased_iterate_expr(source, dest_ty),
+            Rvalue::RequireList { value: source } => Ok(RustExpr::chain(self.carrier_format(
+                self.carrier()?,
+                format_args!("smelt_require_list({})", self.erase(source)?.delimited()),
+            ))),
             Rvalue::ErasedArrayLike { value: source } => {
                 let items = RustExpr::atom(self.carrier_format(
                     self.carrier()?,
@@ -1216,8 +1236,8 @@ impl FunctionEmitter<'_> {
                 key,
                 value: dict_value,
             } => self.dict_set_expr(dict, key, dict_value, dest_ty),
-            Rvalue::DictRemoveKey { dict, key } => {
-                let removed = self.dict_remove_key_expr(dict, key, dest_ty)?;
+            Rvalue::DictRemoveKey { dict, key, throws } => {
+                let removed = self.dict_remove_key_expr((dict, key), *throws, dest_ty)?;
                 // `delete` answers `true` for a key the object never had.
                 let is_map = matches!(
                     self.mir.types.get(self.operand_ty(dict)?),
@@ -1227,12 +1247,20 @@ impl FunctionEmitter<'_> {
                 self.where_sought(dict, key, removed, &absent)
             }
             Rvalue::DictGet { dict, key, default } => {
-                let found = self.dict_get_expr(dict, key, default.as_ref(), dest_ty)?;
-                let absent = match default {
-                    Some(given) => self.value_at_type(given, dest_ty)?,
-                    None => self.absent_value_at(dest_ty, smelt_hir::Absence::Undefined)?,
+                let read = |ty| {
+                    let found = self.dict_get_expr(dict, key, default.as_ref(), ty)?;
+                    let absent = match default {
+                        Some(given) => self.value_at_type(given, ty)?,
+                        None => self.absent_value_at(ty, smelt_hir::Absence::Undefined)?,
+                    };
+                    self.where_sought(dict, key, found, &absent)
                 };
-                self.where_sought(dict, key, found, &absent)
+                let held = if default.is_none() {
+                    self.held_entry_expr(dict, key, dest_ty, read)?
+                } else {
+                    None
+                };
+                held.map_or_else(|| read(dest_ty), Ok)
             }
             Rvalue::DictSetDefault { dict, key, default } => {
                 self.dict_setdefault_expr(dict, key, default, dest_ty)

@@ -353,7 +353,7 @@ impl ModuleBuilder<'_> {
             let next = if is_written && self.declined_payload(Self::expr_ty(body, told)).1 { Some(self.asked_operand(left, own, right, body)?) } else { None };
             let whole = self.unless_declined(told, next, body)?;
             let then_expr = Self::block_result(Some(block), whole, body)?;
-            let ty = self.either_answer(Self::expr_ty(body, then_expr), Self::expr_ty(body, chosen), span)?;
+            let ty = self.either_type((Self::expr_ty(body, then_expr), Self::expr_ty(body, chosen)), span)?;
             chosen = body.push_expr(HirExpr { kind: ExprKind::Conditional { cond, then_expr, else_expr: chosen }, ty, span });
         }
         Ok(Some(chosen))

@@ -17,3 +17,10 @@ fn a_base_init_runs_on_the_instance_being_made() -> TestResult {
         "a constructor's `__init__` looks for an override",
     )
 }
+
+/// `Base.__init__(self)` is `super().__init__()` where that is the one base, and
+/// `self.__init__()` on a finished instance asks the class of that.
+#[test]
+fn an_init_is_called_by_its_name() -> TestResult {
+    verified_program("initializers_called_by_name").map(drop)
+}

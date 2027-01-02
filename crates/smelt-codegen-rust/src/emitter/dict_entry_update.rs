@@ -113,16 +113,7 @@ impl FunctionEmitter<'_> {
             ));
         };
         let (key_ty, entry_ty) = (*dict_key_ty, *dict_entry_ty);
-        // The key is coerced exactly as every other dict write coerces it: a
-        // string-keyed container takes a JavaScript property-key string, any
-        // other key type takes the container's key type directly.
-        let entry_key = if self.mir.types.get(key_ty).is_some_and(Type::is_text) {
-            let source_key = self.operand_ty(index)?;
-            let index_text = self.operand_expr(index)?;
-            self.property_key_to_string_expr(&index_text, source_key)?
-        } else {
-            self.value_at_type(index, key_ty)?
-        };
+        let entry_key = self.stored_key_expr(index, key_ty)?;
         let default_text = self.value_at_type(default, entry_ty)?;
         let EntryBase {
             bindings,

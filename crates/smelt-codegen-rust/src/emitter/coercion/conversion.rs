@@ -465,7 +465,12 @@ impl FunctionEmitter<'_> {
                     | Type::Tuple(_)
             )
         );
-        if self.builtin_value_at_record(source, target) || is_text(target) && has_no_text {
+        // A value that no arm of a union takes by its type is asked what it is.
+        let has_no_arm = source != target && self.concrete_union_members(target).is_some();
+        if self.builtin_value_at_record(source, target)
+            || is_text(target) && has_no_text
+            || has_no_arm
+        {
             return Ok(Conversion::ThroughErased);
         }
         Ok(Conversion::Same)

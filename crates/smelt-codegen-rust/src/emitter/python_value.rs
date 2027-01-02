@@ -63,6 +63,8 @@ pub(in crate::emitter) enum PythonValueEquality {
     Contents,
     /// `is`.
     Identity,
+    /// `value is None` of a value of no static type.
+    IsNone,
 }
 
 /// Why the text being rendered may move a value between the two.
@@ -359,7 +361,13 @@ impl FunctionEmitter<'_> {
         scope: &RenderScope,
     ) -> Option<PythonStep> {
         let is_python = |ty: TypeId| matches!(self.mir.types.get(ty), Some(Type::PyValue));
+        // A `None` goes into one that may be left out as the value it is.
+        let is_declinable = matches!(
+            self.mir.types.get(target),
+            Some(Type::Optional(_, smelt_hir::Absence::Declined))
+        );
         match (is_python(source), is_python(target)) {
+            (true, false) if is_declinable => None,
             (true, false) if self.erased_reason(target, scope).is_some() => {
                 Some(PythonStep::Cross(PythonCrossing::IntoErased))
             }
@@ -407,10 +415,21 @@ impl FunctionEmitter<'_> {
             self.is_bare_absent(ty)
                 || matches!(
                     operand,
-                    Operand::Const(Constant::None | Constant::Undefined)
+                    Operand::Const(Constant::None | Constant::Undefined | Constant::Declined)
                 )
         };
         let has_absent = is_absent(lhs, left) || is_absent(rhs, right);
+        if has_absent && matches!(op, BinOp::JsStrictEq | BinOp::JsStrictNotEq) {
+            let asked = if is_absent(rhs, right) { left } else { right };
+            match self.mir.types.get(asked) {
+                Some(Type::PyValue) => return Ok(Some(PythonValueEquality::IsNone)),
+                // The optional itself says whether the value is there.
+                Some(Type::Optional(present, _)) if self.is_never_none(*present) => {
+                    return Ok(None);
+                }
+                _ => {}
+            }
+        }
         let of_argument = !has_absent
             && (self.asks_argument_equality(left) || self.asks_argument_equality(right));
         let is_contents = matches!(op, BinOp::Eq | BinOp::NotEq);
@@ -440,6 +459,24 @@ impl FunctionEmitter<'_> {
         })
     }
 
+    /// Whether no value of type `ty` is Python's `None`.
+    fn is_never_none(&self, ty: TypeId) -> bool {
+        matches!(
+            self.mir.types.get(ty),
+            Some(
+                Type::Bool
+                    | Type::PyInt
+                    | Type::Float
+                    | Type::PyStr
+                    | Type::List(_)
+                    | Type::Dict(_, _)
+                    | Type::Set(_)
+                    | Type::Tuple(_)
+                    | Type::Class { .. }
+            )
+        )
+    }
+
     /// Writes the equality `rule` decides, or its negation.
     pub(in crate::emitter) fn write_python_value(
         &self,
@@ -450,7 +487,11 @@ impl FunctionEmitter<'_> {
     ) -> Result<RustExpr, EmitError> {
         let (method, left, right) = match rule {
             PythonValueEquality::Argument => (
-                "smelt_eq",
+                if self.context.demand().has(Need::PyEqualParams) {
+                    "eq"
+                } else {
+                    "smelt_eq"
+                },
                 self.operand_borrow_expr(lhs)?,
                 self.operand_borrow_expr(rhs)?,
             ),
@@ -464,6 +505,19 @@ impl FunctionEmitter<'_> {
                 self.python_operand(lhs)?,
                 self.python_operand(rhs)?,
             ),
+            PythonValueEquality::IsNone => {
+                let is_left = matches!(
+                    self.mir.types.get(self.operand_ty(lhs)?),
+                    Some(Type::PyValue)
+                );
+                let asked = self.operand_borrow_expr(if is_left { lhs } else { rhs })?;
+                let test = format!("matches!({}, SmeltPyValue::None)", asked.delimited());
+                return Ok(if negated {
+                    RustExpr::loose(format!("!{test}"))
+                } else {
+                    RustExpr::atom(test)
+                });
+            }
         };
         let equal = left.postfix(format!(".{method}({})", right.looked_at().delimited()));
         let asks_builtin = matches!(rule, PythonValueEquality::Contents)
@@ -478,12 +532,14 @@ impl FunctionEmitter<'_> {
         })
     }
 
-    /// Whether two values of type `ty` are compared by their type argument
-    /// (`SmeltPyTyped::smelt_eq`): `ty` is or holds a type parameter this
-    /// Python body spells as a Rust generic, which has no `PartialEq` bound.
+    /// Whether two values of type `ty` are compared by their type argument: `ty` is or
+    /// holds a type parameter this Python body spells as a Rust generic, whose bound is
+    /// `PartialEq`, or `SmeltPyTyped` (`smelt_eq`) where that does not say it all
+    /// ([`crate::param_bounds`]).
     pub(in crate::emitter) fn asks_argument_equality(&self, ty: TypeId) -> bool {
         self.function.language == Language::Python
-            && self.context.demand().has(Need::PyTypedParams)
+            && (self.context.demand().has(Need::PyTypedParams)
+                || self.context.demand().has(Need::PyEqualParams))
             && self.holds_lifted_type_param(ty)
     }
 
@@ -1343,7 +1399,7 @@ pub(crate) fn python_union_key_text(
 /// where its arguments (`params`) have it.
 pub(crate) fn python_typed_union_impl_text(
     mir: &Mir,
-    members: &[TypeId],
+    (union, members): (TypeId, &[TypeId]),
     impl_generics: &str,
     target: &str,
     params: &[impl std::fmt::Display],
@@ -1360,21 +1416,27 @@ pub(crate) fn python_typed_union_impl_text(
     let mut into = String::new();
     let mut builtin = String::new();
     let mut classes = String::new();
-    for index in 0..members.len() {
-        into.push_str(&format!(
-            "            Self::M{index}(value) => SmeltPyTyped::into_py_value(value),\n"
-        ));
+    for (index, member) in members.iter().enumerate() {
+        let read = "SmeltPyTyped::into_py_value(value)";
+        let given = crate::shared_arms::taken(mir, (union, *member), "value", read);
+        into.push_str(&format!("            Self::M{index}(value) => {given},\n"));
+        let lent = crate::shared_arms::lent(mir, (union, *member), "value");
         builtin.push_str(&format!(
-            "            Self::M{index}(value) => SmeltPyTyped::is_builtin(value, builtin),\n"
+            "            Self::M{index}(value) => SmeltPyTyped::is_builtin({lent}, builtin),\n"
         ));
         classes.push_str(&format!(
-            "            Self::M{index}(value) => SmeltPyTyped::class_names(value),\n"
+            "            Self::M{index}(value) => SmeltPyTyped::class_names({lent}),\n"
         ));
     }
+    let made = |index: usize, member: TypeId| {
+        crate::shared_arms::constructor(mir, (union, member), &format!("Self::M{index}"))
+    };
     let first_of = |read: &str| {
         ordered
             .iter()
-            .map(|(index, _)| format!("SmeltPyTyped::{read}(value).map(Self::M{index})"))
+            .map(|(index, member)| {
+                format!("SmeltPyTyped::{read}(value).map({})", made(*index, *member))
+            })
             .reduce(|first, next| format!("{first}.or_else(|| {next})"))
             .unwrap_or_else(|| "None".to_owned())
     };
@@ -1382,8 +1444,10 @@ pub(crate) fn python_typed_union_impl_text(
     let from_key = first_of("from_py_key");
     // A dictionary that is almost one of the members tells which key it lacks.
     let misread = if has_typed_dicts {
-        let reasons = (0..members.len())
-            .map(|index| format!("smelt_py_misread_as(Self::M{index}, value)"))
+        let reasons = members
+            .iter()
+            .enumerate()
+            .map(|(index, member)| format!("smelt_py_misread_as({}, value)", made(index, *member)))
             .collect::<Vec<_>>()
             .join(", ");
         format!(

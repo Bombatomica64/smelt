@@ -1248,6 +1248,19 @@ impl RequestInitMember {
     }
 }
 
+/// How a `Response` is made.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ResponseMaking {
+    /// `new Response(body?, init?)`.
+    New,
+    /// `Response.json(data, init?)`: the body is the JSON text of `data`.
+    Json,
+    /// `Response.redirect(url, status?)`: the URL stands in place of the body.
+    Redirect,
+    /// `Response.error()`: what a failed fetch answers.
+    Error,
+}
+
 /// A directly lowered WHATWG `Response` operation.
 ///
 /// One enum for the whole surface, like [`HeadersOp`], and for the same reason:
@@ -1273,6 +1286,12 @@ pub enum ResponseOp {
     Headers,
     /// `bodyUsed`: whether a reader has consumed the body.
     BodyUsed,
+    /// `url`: where a fetched response came from, or `""`.
+    Url,
+    /// `type`: `"default"`, `"basic"` for a fetched one, `"error"`.
+    Type,
+    /// `redirected`: whether the fetch followed a redirect.
+    Redirected,
     /// `body`: the body HANDLE, or absent when there is no body.
     ///
     /// The spec's `body` is a `ReadableStream | null`, and Smelt models the
@@ -1829,8 +1848,6 @@ pub enum FormDataOp {
     Values,
     /// `entries()`: name/value pairs in insertion order.
     Entries,
-    /// `forEach(callback)`: the callback receives `(value, name)`.
-    ForEach,
 }
 
 /// A directly lowered WHATWG `Blob`/`File` member.

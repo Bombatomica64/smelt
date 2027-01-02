@@ -198,11 +198,13 @@ impl SmeltServerResponse {
     pub fn set_header(&self, name: &(impl SmeltHostText + ?Sized), value: &(impl SmeltHostText + ?Sized)) { let name = name.host_text(); let name: &str = &name; let value = value.host_text(); let value: &str = &value;
         let key = name.to_ascii_lowercase();
         let mut headers = self.headers.borrow_mut();
-        if let Some(existing) = headers.iter_mut().find(|(entry, _)| *entry == key) {
-            existing.1 = value.to_owned();
-            return;
-        }
-        headers.push((key, value.to_owned()));
+        let mut is_set = false;
+        headers.retain_mut(|(entry, held)| {
+            if *entry != key { return true; }
+            *held = value.to_owned();
+            !::std::mem::replace(&mut is_set, true)
+        });
+        if !is_set { headers.push((key, value.to_owned())); }
     }
     //~ `res.getHeader(name)`: the pending value, or null.
     pub fn get_header(&self, name: &(impl SmeltHostText + ?Sized)) -> Option<String> { let name = name.host_text(); let name: &str = &name; let key = name.to_ascii_lowercase(); self.headers.borrow().iter().find(|(entry, _)| *entry == key).map(|(_, value)| value.clone()) }
@@ -213,9 +215,8 @@ impl SmeltServerResponse {
     pub fn write_head(&self, status: f64, headers: Option<Vec<(String, String)>>) -> Self {
         self.set_status_code(status);
         if let Some(pairs) = headers {
-            for (name, value) in pairs {
-                self.set_header(&name, &value);
-            }
+            self.headers.borrow_mut().retain(|(held, _)| pairs.iter().all(|(name, _)| name != held));
+            self.headers.borrow_mut().extend(pairs);
         }
         //~ Node answers the response so `writeHead(..).end(..)` chains.
         self.clone()

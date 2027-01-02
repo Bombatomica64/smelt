@@ -1,0 +1,10 @@
+True False int 3
+(2, 'No such file or directory') 2 no such file
+[2, 'No such file or directory']
+(2, 'No such file or directory') str False
+4
+True 0 No such file or directory
+(2, 'No such file or directory') 2 PosixPath('no such folder') True None
+'no such folder' True
+6 file
+PosixPath('file')

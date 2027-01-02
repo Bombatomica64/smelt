@@ -44,8 +44,15 @@ pub(super) fn may_be_foreign(mir: &Mir) -> bool {
     let Some(first) = maps.next() else {
         return false;
     };
+    maps.any(|other| other != first) || sets_entries_untyped(mir)
+}
+
+/// Whether `mir` may give a `Map` an entry by the `set` of a value that is no `Map` to
+/// the compiler.
+#[must_use]
+pub fn sets_entries_untyped(mir: &Mir) -> bool {
     let erased = ErasedReceivers::of_mir(mir);
-    maps.any(|other| other != first) || mir.bodies().any(|body| reads_set(mir, body, &erased))
+    mir.bodies().any(|body| reads_set(mir, body, &erased))
 }
 
 /// The positions of the body `owner` that read an entry of a `Map` at its type, except
@@ -68,7 +75,7 @@ pub(super) fn reads(mir: &Mir, owner: BodyOwner) -> Vec<ConversionAt> {
 }
 
 /// The `Map` that `operation` may be the `get` of.
-fn entry_read<'mir>(mir: &Mir, operation: &'mir Rvalue) -> Option<&'mir Operand> {
+pub(super) fn entry_read<'mir>(mir: &Mir, operation: &'mir Rvalue) -> Option<&'mir Operand> {
     if let Rvalue::DictGet { dict, .. } = operation {
         return Some(dict);
     }

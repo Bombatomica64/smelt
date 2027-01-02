@@ -172,7 +172,10 @@ use smelt_hir::record_views::{
 use smelt_hir::{Symbol, Type, TypeId};
 use smelt_mir::{Mir, MirField, MirInterface};
 
+use crate::emitter::record_coercion::type_round_trips_unknown;
+use crate::generic_bindings::visit_type_params;
 use crate::generic_lifting::holds_bare_function;
+use crate::runtime_demand::Need;
 use crate::rust::RustExpr;
 use crate::stray_storage::Crossing;
 use crate::union_arm_fit::RecordFacts;
@@ -1581,7 +1584,12 @@ impl StructuralViews {
         let facts = RecordFacts::default();
         let assigned = code::Assigned::of(mir);
         let wrapped = crate::view_retarget::wrapped_records(mir);
-        let mut param_slots = ParamSlots::of(wrapped.clone());
+        let mut param_slots = ParamSlots::of(
+            crate::view_retarget::classes_seen_whole(mir, &wrapped)
+                .into_iter()
+                .chain(wrapped.iter().copied())
+                .collect(),
+        );
         let mut see_flow = |source: TypeId, slot: TypeId| {
             let mut at_params = |held, wanted| param_slots.crosses(mir, (held, wanted), erased);
             let mut see_pair = |from: Symbol, to: Symbol| {
@@ -1636,7 +1644,8 @@ impl StructuralViews {
         for_each_generic_closure_flow(mir, &mut see_flow);
         // A view of a generic class sees the records in its fields so too, and a view of
         // either kind of record those that its functions give.
-        let mut viewed = crate::class_widening::viewed_records(mir);
+        let mut viewed =
+            crate::class_widening::viewed_records(mir, param_slots.crossed_classes(mir));
         let seen_again = open_edges
             .iter()
             .filter(|(from, to)| from == to)
@@ -1862,6 +1871,20 @@ impl StructuralViews {
     /// its slot names.
     pub(crate) fn erased_instances(&self) -> impl Iterator<Item = TypeId> + '_ {
         self.param_slots.crossed()
+    }
+
+    /// The classes an object of which is seen at other type arguments because a function
+    /// erases the type parameters its slot names.
+    pub(crate) fn erased_classes<'plan>(
+        &'plan self,
+        mir: &'plan Mir,
+    ) -> impl Iterator<Item = Symbol> + 'plan {
+        self.param_slots.crossed_classes(mir)
+    }
+
+    /// Whether an object of `class` is seen at other type arguments with all it holds.
+    pub(crate) fn sees_class_whole(&self, class: Symbol) -> bool {
+        self.param_slots.sees_whole(class)
     }
 
     /// Whether a record is handed to a slot over a type parameter that would need a
@@ -3405,8 +3428,28 @@ fn widened_value_text(
         Some(Type::Class { .. }) => nested::view_text(mir, context, value, (held, wanted))?,
         // `unknown`, or a union the generated crate stores erased.
         _ if holds_bare_function(mir, held) => crossing.erased(held, value)?,
+        _ if erases_live(crossing, held) => format!("{value}.into_live_smelt_unknown()"),
         _ => format!("IntoSmeltUnknown::into_smelt_unknown({value})"),
     })
+}
+
+/// Whether an erased `ty` is a live view of the list, map or set it was: a `push` through
+/// the erased one is seen in the object that holds it.
+fn erases_live(crossing: &Crossing<'_>, ty: TypeId) -> bool {
+    let Crossing { mir, context, .. } = *crossing;
+    let (need, held) = match mir.types.get(ty) {
+        Some(Type::List(item)) => (Need::LiveArrays, vec![*item]),
+        Some(Type::Set(item)) => (Need::LiveContainers, vec![*item]),
+        Some(Type::JsMap(key, item)) => (Need::LiveContainers, vec![*key, *item]),
+        _ => return false,
+    };
+    let demand = context.demand();
+    demand.has(need)
+        && demand.has(Need::Unknown)
+        && held.into_iter().all(|part| {
+            !visit_type_params(mir, part, &mut |_| true)
+                && type_round_trips_unknown(mir, context, part)
+        })
 }
 
 /// `value`, an owned value of the wider type `wanted`, stored back at the

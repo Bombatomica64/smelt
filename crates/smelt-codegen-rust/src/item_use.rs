@@ -230,7 +230,9 @@ impl<'mir> ItemUse<'mir> {
             // Whether an erased view left it with a value of another type.
             Rvalue::ListCheck { list } => moves(list),
             Rvalue::PropertyReadCheck { .. } => Self::new(Answer::Moves),
-            Rvalue::PropertyKept { object, .. } => moves(object),
+            Rvalue::PropertyKept { object, .. } | Rvalue::EntriesKept { container: object } => {
+                moves(object)
+            }
             Rvalue::TupleIndex { tuple, .. }
             | Rvalue::TupleSlice { tuple, .. }
             | Rvalue::TupleToList { tuple } => moves(tuple),
@@ -242,7 +244,7 @@ impl<'mir> ItemUse<'mir> {
             | Rvalue::DictProjection { dict, .. } => moves(dict),
             Rvalue::EnumeratedKeyKept { object: dict, key, .. }
             | Rvalue::DictContainsKey { dict, key, .. }
-            | Rvalue::DictRemoveKey { dict, key }
+            | Rvalue::DictRemoveKey { dict, key, .. }
             | Rvalue::DictGet { dict, key, .. }
             | Rvalue::DictPop { dict, key, .. }
             | Rvalue::PythonDictRead { dict, key } => keyed(dict, Some(key)),
@@ -510,6 +512,7 @@ impl<'mir> ItemUse<'mir> {
             | Rvalue::SetPrototypeOf { .. }
             | Rvalue::ErasedIterableTake { .. }
             | Rvalue::ErasedArrayLike { .. }
+            | Rvalue::RequireList { .. }
             | Rvalue::ErasedIterate { .. }
             | Rvalue::UriTranscode { .. }
             | Rvalue::HostModuleCall { .. }
