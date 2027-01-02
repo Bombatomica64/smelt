@@ -1329,6 +1329,7 @@ impl ModuleBuilder<'_> {
     /// string | undefined` is `(string | number) | undefined`.
     fn joined_union(&mut self, items: Vec<smelt_hir::TypeId>) -> smelt_hir::TypeId {
         let mut arms = Vec::with_capacity(items.len());
+        let mut joined_in = HashSet::with_capacity(items.len());
         let (mut undefined, mut null) = (false, false);
         for item in items {
             let (present, may_be_undefined, may_be_null) =
@@ -1336,14 +1337,10 @@ impl ModuleBuilder<'_> {
             undefined |= may_be_undefined;
             null |= may_be_null;
             let parts = match self.ctx.krate.types.get(present) {
-                Some(Type::Union(inner)) => inner.clone(),
-                _ => vec![present],
+                Some(Type::Union(inner)) => inner.as_slice(),
+                _ => &[present],
             };
-            for part in parts {
-                if !arms.contains(&part) {
-                    arms.push(part);
-                }
-            }
+            arms.extend(parts.iter().filter(|part| joined_in.insert(**part)));
         }
         let joined = match arms.as_slice() {
             [single] => *single,
@@ -1363,8 +1360,16 @@ impl ModuleBuilder<'_> {
         ty: smelt_hir::TypeId,
         substitutions: &HashMap<smelt_hir::Symbol, smelt_hir::TypeId>,
     ) -> smelt_hir::TypeId {
-        let Some(value) = self.ctx.krate.types.get(ty).cloned() else {
-            return ty;
+        let value = match self.ctx.krate.types.get(ty) {
+            None => return ty,
+            // Most arms of a large union: nothing in it to substitute. A mentioned
+            // type goes on, for here the program spells it.
+            Some(Type::Class { args, .. })
+                if args.is_empty() && !smelt_hir::TypeInterner::is_mentioned(ty) =>
+            {
+                return ty;
+            }
+            Some(value) => value.clone(),
         };
         if self.ctx.krate.types.is_closed_recursion(ty) {
             return ty;

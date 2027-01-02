@@ -25,22 +25,52 @@ const ACCESSOR_SET: &str = smelt_stdlib::runtime_symbols::markers::SMELT_SETTER;
 /// Whether two literal values are the same JavaScript value (`1` and `1.0`
 /// are one number).
 pub(in crate::lowering) fn literal_values_equal(left: &Literal, right: &Literal) -> bool {
-    #[expect(
-        clippy::cast_precision_loss,
-        clippy::as_conversions,
-        reason = "a JavaScript number literal is an f64"
-    )]
-    let number = |literal: &Literal| match literal {
-        Literal::Int(value) => Some(*value as f64),
-        Literal::Float(value) => Some(*value),
-        _ => None,
-    };
-    match (number(left), number(right)) {
-        // JavaScript `===` on numbers: exact IEEE equality is the semantics.
-        (Some(left), Some(right)) => {
-            left.total_cmp(&right).is_eq() || (left == 0.0 && right == 0.0)
+    LiteralValue::of(left) == LiteralValue::of(right)
+}
+
+/// The JavaScript value of a literal: two literals are `===` where theirs are
+/// equal.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+pub(in crate::lowering) enum LiteralValue<'literal> {
+    /// A number, by the bits of its `f64`.
+    Number(u64),
+    /// A boolean.
+    Bool(bool),
+    /// A bigint, by its digits.
+    BigInt(&'literal str),
+    /// A string.
+    String(&'literal str),
+    /// A string holding a lone surrogate.
+    StringUnits(&'literal [u16]),
+    /// A symbol.
+    Symbol(&'literal str),
+    /// `undefined`.
+    Undefined,
+    /// `null`.
+    Null,
+}
+
+impl<'literal> LiteralValue<'literal> {
+    /// The value of `literal`.
+    pub(in crate::lowering) fn of(literal: &'literal Literal) -> Self {
+        // `-0 + 0` is `0`, and any other number stays itself.
+        let number = |value: f64| Self::Number((value + 0.0).to_bits());
+        match literal {
+            #[expect(
+                clippy::cast_precision_loss,
+                clippy::as_conversions,
+                reason = "a JavaScript number literal is an f64"
+            )]
+            Literal::Int(value) => number(*value as f64),
+            Literal::Float(value) => number(*value),
+            Literal::Bool(value) => Self::Bool(*value),
+            Literal::BigInt(digits) => Self::BigInt(digits),
+            Literal::String(text) => Self::String(text),
+            Literal::StringUnits(units) => Self::StringUnits(units),
+            Literal::Symbol(name) => Self::Symbol(name),
+            Literal::Undefined => Self::Undefined,
+            Literal::None => Self::Null,
         }
-        _ => left == right,
     }
 }
 

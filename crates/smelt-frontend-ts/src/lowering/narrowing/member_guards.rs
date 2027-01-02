@@ -2,11 +2,12 @@
 //! discriminant-property comparisons, in `if` conditions and `switch` arms.
 
 use crate::lowering::ModuleBuilder;
-use crate::lowering::expr::object_literals::literal_values_equal;
+use crate::lowering::expr::object_literals::{LiteralValue, literal_values_equal};
 use crate::lowering::js_text::{js_str_literal, js_str_text};
 use oxc::ast::ast::{Argument, Expression, IdentifierReference, StaticMemberExpression};
 use oxc::syntax::operator::BinaryOperator;
 use smelt_hir::{Body, ErasureReason, Literal, Type};
+use std::collections::HashSet;
 
 impl ModuleBuilder<'_> {
     /// Whether `member` is the host's `Array.isArray`.
@@ -606,17 +607,16 @@ impl ModuleBuilder<'_> {
 
     /// Whether each of `arms` admits literals of its own for `field`.
     fn is_discriminant(&self, arms: &[smelt_hir::TypeId], field: &str) -> bool {
-        let mut seen: Vec<&Literal> = Vec::new();
+        let mut seen = HashSet::new();
         arms.iter().all(|arm| {
             let types = &self.ctx.krate.types;
             let literals = types
                 .get(*arm)
                 .and_then(|arm| self.arm_field_literals(arm, field));
             literals.is_some_and(|literals| {
-                let is_new = literals
-                    .iter()
-                    .all(|own| !seen.iter().any(|other| literal_values_equal(own, other)));
-                seen.extend(literals);
+                let own = || literals.iter().map(LiteralValue::of);
+                let is_new = own().all(|value| !seen.contains(&value));
+                seen.extend(own());
                 is_new
             })
         })

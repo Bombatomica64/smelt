@@ -143,6 +143,11 @@ impl TypeScope {
         self.namespace_prefix.push(name);
     }
 
+    /// Whether a type parameter is in scope here.
+    pub(in crate::lowering) fn has_param(&self) -> bool {
+        self.param_scopes.iter().any(|scope| !scope.is_empty())
+    }
+
     /// Leave the innermost TypeScript namespace.
     pub(in crate::lowering) fn pop_namespace(&mut self) {
         self.namespace_prefix.pop();
