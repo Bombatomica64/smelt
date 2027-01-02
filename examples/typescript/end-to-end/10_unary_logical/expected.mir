@@ -3,26 +3,25 @@ fn main (FuncId(0)) -> None
     %0 user ready: Bool
     %1 user blocked: Bool
     %2 user value: Float
-    %3 temp: Float
+    %3 temp: Bool
     %4 temp: Bool
     %5 temp: Bool
-    %6 temp: Bool
-    %7 temp: None
+    %6 temp: None
   bb0:
     %0 = true
     %1 = false
     %2 = -3.0
-    %4 = !move %1
-    switch move %4 ? bb1 : bb2
+    %3 = !move %1
+    switch move %3 ? bb1 : bb2
   bb1:
-    %5 = move %0
+    %4 = move %0
     goto bb3
   bb2:
-    %5 = false
+    %4 = false
     goto bb3
   bb3:
-    %6 = move %5 || false
-    %7 = call @console_log(move %6, move %2) -> bb4
+    %5 = move %4 || false
+    %6 = call @console_log(move %5, move %2) -> bb4
   bb4:
     return undefined
 

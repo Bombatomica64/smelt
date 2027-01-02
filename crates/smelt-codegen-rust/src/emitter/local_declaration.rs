@@ -27,6 +27,18 @@ impl FunctionEmitter<'_> {
         self.static_typeof_str_locals.contains(&local)
     }
 
+    /// The constant table that `local` names, if it names one.
+    fn constant_table_of(&self, local: LocalId) -> Option<u32> {
+        let tables = self.context.constant_tables();
+        self.assigned_to(local).find_map(|value| {
+            if let Rvalue::GlobalGet { global } = value {
+                tables.get(*global).map(|_| *global)
+            } else {
+                None
+            }
+        })
+    }
+
     /// Whether a list local is emitted as a plain `Vec<T>`; see
     /// [`vec_list_locals`].
     pub(super) fn local_is_vec_list(&self, local: LocalId) -> bool {
@@ -49,6 +61,11 @@ impl FunctionEmitter<'_> {
         }
         if let Some(units) = self.code_unit_locals.get(&local) {
             return Ok(RustType::raw(format!("[u16; {units}]")));
+        }
+        if let Some(table) = self.constant_table_of(local) {
+            return Ok(RustType::raw(crate::constant_tables::type_name(
+                self.mir, table,
+            )));
         }
         if self.local_is_vec_list(local)
             && let Some(&Type::List(item_ty)) = self.mir.types.get(ty)

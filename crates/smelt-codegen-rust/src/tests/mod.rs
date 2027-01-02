@@ -315,6 +315,7 @@ mod closure_body_tests;
 mod closure_capture_frame_tests;
 mod collection_walk_tests;
 mod console_inspect_tests;
+mod constant_literal_tests;
 mod conversion_tests;
 mod counted_calls_tests;
 mod cycle_collection_tests;

@@ -56,3 +56,15 @@ const checked = new Checked();
 try { keep(checked, "positive", -1); } catch (error) { console.log((error as Error).message); }
 keep(checked, "positive", 5);
 console.log(checked.value);
+
+// A member of a union with only a getter refuses the store, and the other takes it.
+class Sealed { size = 1; get area(): number { return 7; } }
+function grow<K extends "size" | "area">(shape: Square | Sealed, key: K, value: (Square | Sealed)[K]): string {
+  try { shape[key] = value; } catch (error) { return `${(error as Error).name}: ${(error as Error).message}`; }
+  return "stored";
+}
+const sealed = new Sealed();
+console.log(grow(square, "area", 21), grow(square, "size", 5), square.area, square.size);
+console.log(grow(sealed, "area", 22), grow(sealed, "size", 6), sealed.area, sealed.size);
+
+export {};

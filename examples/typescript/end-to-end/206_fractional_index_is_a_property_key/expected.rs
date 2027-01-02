@@ -5940,110 +5940,106 @@ fn main() {
     let mut total: f64;
     let mut k_1: f64;
     let mut value: Option<f64>;
-    let mut _smelt_tmp_19: usize;
-    let mut _smelt_tmp_20: bool;
+    let mut _smelt_tmp_15: usize;
+    let mut _smelt_tmp_16: bool;
+    let mut _smelt_tmp_17: JsString;
+    let mut _smelt_tmp_18: JsString;
     let mut _smelt_tmp_21: JsString;
-    let mut _smelt_tmp_22: JsString;
-    let mut _smelt_tmp_25: JsString;
+    let mut _smelt_tmp_23: JsString;
+    let mut _smelt_tmp_24: JsString;
     let mut _smelt_tmp_27: JsString;
-    let mut _smelt_tmp_28: JsString;
-    let mut _smelt_tmp_31: JsString;
+    let mut _smelt_tmp_29: JsString;
+    let mut _smelt_tmp_30: JsString;
     let mut _smelt_tmp_33: JsString;
-    let mut _smelt_tmp_34: JsString;
+    let mut _smelt_tmp_35: bool;
     let mut _smelt_tmp_37: JsString;
-    let mut _smelt_tmp_39: bool;
+    let mut _smelt_tmp_38: JsString;
+    let mut _smelt_tmp_40: JsString;
     let mut _smelt_tmp_41: JsString;
     let mut _smelt_tmp_42: JsString;
-    let mut _smelt_tmp_44: JsString;
-    let mut _smelt_tmp_45: JsString;
+    let mut _smelt_tmp_43: JsString;
     let mut _smelt_tmp_46: JsString;
-    let mut _smelt_tmp_47: JsString;
-    let mut _smelt_tmp_50: JsString;
-    let mut _smelt_tmp_53: usize;
-    let mut _smelt_tmp_54: usize;
-    let mut _smelt_tmp_55: bool;
-    let mut _smelt_tmp_56: bool;
+    let mut _smelt_tmp_49: usize;
+    let mut _smelt_tmp_50: usize;
+    let mut _smelt_tmp_51: bool;
+    let mut _smelt_tmp_52: bool;
+    let mut _smelt_tmp_53: f64;
+    let mut _smelt_tmp_55: JsString;
     let mut _smelt_tmp_57: f64;
-    let mut _smelt_tmp_59: JsString;
-    let mut _smelt_tmp_61: f64;
-    let mut _smelt_tmp_62: f64;
-    let mut _smelt_tmp_63: f64;
+    let mut _smelt_tmp_58: f64;
+    let mut _smelt_tmp_59: f64;
     let xs: SmeltList<f64> = SmeltList::from({ let smelt_list_items: Vec<f64> = vec![10.0, 20.0, 30.0]; smelt_list_items });
     let s: JsString = smelt_text!("abc").clone();
-    let _smelt_tmp_10: f64 = -1.0;
-    let _smelt_tmp_11: f64 = -0.5;
-    let _smelt_tmp_12: f64 = f64::NEG_INFINITY;
-    let _smelt_tmp_13: f64 = -0.0;
-    let _smelt_tmp_14: f64 = (2.0 as f64).powf(60.0 as f64);
-    let _smelt_tmp_15: f64 = (2.0 as f64).powf(60.0 as f64);
-    let _smelt_tmp_16: f64 = -_smelt_tmp_15;
-    let keys: Vec<f64> = vec![1.0, _smelt_tmp_10, 1.5, _smelt_tmp_11, f64::NAN, f64::INFINITY, _smelt_tmp_12, _smelt_tmp_13, _smelt_tmp_14, _smelt_tmp_16, 2.0];
-    let mut _smelt_tmp_18: usize = 0;
+    let _smelt_tmp_10: f64 = (2.0 as f64).powf(60.0 as f64);
+    let _smelt_tmp_11: f64 = (2.0 as f64).powf(60.0 as f64);
+    let _smelt_tmp_12: f64 = -_smelt_tmp_11;
+    let keys: Vec<f64> = vec![1.0, -1.0, 1.5, -0.5, f64::NAN, f64::INFINITY, f64::NEG_INFINITY, -0.0, _smelt_tmp_10, _smelt_tmp_12, 2.0];
+    let mut _smelt_tmp_14: usize = 0;
     loop {
-    _smelt_tmp_19 = keys.len();
-    _smelt_tmp_20 = _smelt_tmp_18 < _smelt_tmp_19;
-    if !(_smelt_tmp_20) { break; }
-    k = keys[_smelt_tmp_18];
-    _smelt_tmp_21 = smelt_text!("xs[").clone() + &JsString::from(smelt_number_to_string(k));
-    _smelt_tmp_22 = _smelt_tmp_21 + smelt_text!("] = ");
-    let _smelt_tmp_23: Option<f64> = read_at(&xs, k);
-    let _smelt_tmp_24: JsString = describe(_smelt_tmp_23.map(|smelt_value| SmeltUnion10::M0(smelt_value)));
-    _smelt_tmp_25 = _smelt_tmp_22 + &_smelt_tmp_24;
-    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_25)); };
-    _smelt_tmp_27 = smelt_text!("s[").clone() + &JsString::from(smelt_number_to_string(k));
-    _smelt_tmp_28 = _smelt_tmp_27 + smelt_text!("] = ");
-    let _smelt_tmp_29: Option<JsString> = char_at(&s, k);
-    let _smelt_tmp_30: JsString = describe(_smelt_tmp_29.map(|smelt_value| SmeltUnion10::M1(smelt_value)));
-    _smelt_tmp_31 = _smelt_tmp_28 + &_smelt_tmp_30;
-    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_31)); };
-    _smelt_tmp_33 = smelt_text!("xs?.[").clone() + &JsString::from(smelt_number_to_string(k));
-    _smelt_tmp_34 = _smelt_tmp_33 + smelt_text!("] = ");
-    let _smelt_tmp_35: Option<f64> = read_optional(&Some(xs.clone()), k);
-    let _smelt_tmp_36: JsString = describe(_smelt_tmp_35.map(|smelt_value| SmeltUnion10::M0(smelt_value)));
-    _smelt_tmp_37 = _smelt_tmp_34 + &_smelt_tmp_36;
-    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_37)); };
-    _smelt_tmp_18 = _smelt_tmp_18 + 1;
+    _smelt_tmp_15 = keys.len();
+    _smelt_tmp_16 = _smelt_tmp_14 < _smelt_tmp_15;
+    if !(_smelt_tmp_16) { break; }
+    k = keys[_smelt_tmp_14];
+    _smelt_tmp_17 = smelt_text!("xs[").clone() + &JsString::from(smelt_number_to_string(k));
+    _smelt_tmp_18 = _smelt_tmp_17 + smelt_text!("] = ");
+    let _smelt_tmp_19: Option<f64> = read_at(&xs, k);
+    let _smelt_tmp_20: JsString = describe(_smelt_tmp_19.map(|smelt_value| SmeltUnion10::M0(smelt_value)));
+    _smelt_tmp_21 = _smelt_tmp_18 + &_smelt_tmp_20;
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_21)); };
+    _smelt_tmp_23 = smelt_text!("s[").clone() + &JsString::from(smelt_number_to_string(k));
+    _smelt_tmp_24 = _smelt_tmp_23 + smelt_text!("] = ");
+    let _smelt_tmp_25: Option<JsString> = char_at(&s, k);
+    let _smelt_tmp_26: JsString = describe(_smelt_tmp_25.map(|smelt_value| SmeltUnion10::M1(smelt_value)));
+    _smelt_tmp_27 = _smelt_tmp_24 + &_smelt_tmp_26;
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_27)); };
+    _smelt_tmp_29 = smelt_text!("xs?.[").clone() + &JsString::from(smelt_number_to_string(k));
+    _smelt_tmp_30 = _smelt_tmp_29 + smelt_text!("] = ");
+    let _smelt_tmp_31: Option<f64> = read_optional(&Some(xs.clone()), k);
+    let _smelt_tmp_32: JsString = describe(_smelt_tmp_31.map(|smelt_value| SmeltUnion10::M0(smelt_value)));
+    _smelt_tmp_33 = _smelt_tmp_30 + &_smelt_tmp_32;
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_33)); };
+    _smelt_tmp_14 = _smelt_tmp_14 + 1;
     }
     i = 0;
     loop {
-    _smelt_tmp_39 = i < 6;
-    if !(_smelt_tmp_39) { break; }
-    _smelt_tmp_61 = i as f64;
-    half = _smelt_tmp_61 / 2.0;
-    _smelt_tmp_62 = i as f64;
-    _smelt_tmp_41 = smelt_text!("xs[").clone() + &JsString::from(smelt_number_to_string(_smelt_tmp_62));
-    _smelt_tmp_42 = _smelt_tmp_41 + smelt_text!("/2] = ");
-    let _smelt_tmp_43: JsString = describe(xs.borrow().get({ let smelt_normalized = { let smelt_key: f64 = half; if smelt_key.fract() == 0.0 && smelt_key.abs() <= 9_007_199_254_740_991.0 { smelt_key as i64 } else { -1 } }; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().map(|smelt_value| SmeltUnion10::M0(smelt_value)));
-    _smelt_tmp_44 = _smelt_tmp_42 + &_smelt_tmp_43;
-    _smelt_tmp_45 = _smelt_tmp_44 + smelt_text!("; s[");
-    _smelt_tmp_63 = i as f64;
-    _smelt_tmp_46 = _smelt_tmp_45 + &JsString::from(smelt_number_to_string(_smelt_tmp_63));
-    _smelt_tmp_47 = _smelt_tmp_46 + smelt_text!("/2] = ");
-    let _smelt_tmp_48: Option<JsString> = char_at(&s, half);
-    let _smelt_tmp_49: JsString = describe(_smelt_tmp_48.map(|smelt_value| SmeltUnion10::M1(smelt_value)));
-    _smelt_tmp_50 = _smelt_tmp_47 + &_smelt_tmp_49;
-    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_50)); };
+    _smelt_tmp_35 = i < 6;
+    if !(_smelt_tmp_35) { break; }
+    _smelt_tmp_57 = i as f64;
+    half = _smelt_tmp_57 / 2.0;
+    _smelt_tmp_58 = i as f64;
+    _smelt_tmp_37 = smelt_text!("xs[").clone() + &JsString::from(smelt_number_to_string(_smelt_tmp_58));
+    _smelt_tmp_38 = _smelt_tmp_37 + smelt_text!("/2] = ");
+    let _smelt_tmp_39: JsString = describe(xs.borrow().get({ let smelt_normalized = { let smelt_key: f64 = half; if smelt_key.fract() == 0.0 && smelt_key.abs() <= 9_007_199_254_740_991.0 { smelt_key as i64 } else { -1 } }; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().map(|smelt_value| SmeltUnion10::M0(smelt_value)));
+    _smelt_tmp_40 = _smelt_tmp_38 + &_smelt_tmp_39;
+    _smelt_tmp_41 = _smelt_tmp_40 + smelt_text!("; s[");
+    _smelt_tmp_59 = i as f64;
+    _smelt_tmp_42 = _smelt_tmp_41 + &JsString::from(smelt_number_to_string(_smelt_tmp_59));
+    _smelt_tmp_43 = _smelt_tmp_42 + smelt_text!("/2] = ");
+    let _smelt_tmp_44: Option<JsString> = char_at(&s, half);
+    let _smelt_tmp_45: JsString = describe(_smelt_tmp_44.map(|smelt_value| SmeltUnion10::M1(smelt_value)));
+    _smelt_tmp_46 = _smelt_tmp_43 + &_smelt_tmp_45;
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_46)); };
     i = i + 1;
     }
     total = 0.0;
-    _smelt_tmp_53 = 0;
+    _smelt_tmp_49 = 0;
     loop {
-    _smelt_tmp_54 = keys.len();
-    _smelt_tmp_55 = _smelt_tmp_53 < _smelt_tmp_54;
-    if !(_smelt_tmp_55) { break; }
-    k_1 = keys[_smelt_tmp_53];
+    _smelt_tmp_50 = keys.len();
+    _smelt_tmp_51 = _smelt_tmp_49 < _smelt_tmp_50;
+    if !(_smelt_tmp_51) { break; }
+    k_1 = keys[_smelt_tmp_49];
     value = xs.borrow().get({ let smelt_normalized = { let smelt_key: f64 = k_1; if smelt_key.fract() == 0.0 && smelt_key.abs() <= 9_007_199_254_740_991.0 { smelt_key as i64 } else { -1 } }; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().filter(|smelt_value| !smelt_is_number_hole(*smelt_value));
-    _smelt_tmp_56 = !(value.is_none());
-    if _smelt_tmp_56 {
-    _smelt_tmp_57 = value.expect("optional value was absent after narrowing");
-    total = total + _smelt_tmp_57;
+    _smelt_tmp_52 = !(value.is_none());
+    if _smelt_tmp_52 {
+    _smelt_tmp_53 = value.expect("optional value was absent after narrowing");
+    total = total + _smelt_tmp_53;
     } else {
     }
-    _smelt_tmp_53 = _smelt_tmp_53 + 1;
+    _smelt_tmp_49 = _smelt_tmp_49 + 1;
     continue;
     }
-    _smelt_tmp_59 = smelt_text!("hits sum to ").clone() + &JsString::from(smelt_number_to_string(total));
-    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_59)); };
+    _smelt_tmp_55 = smelt_text!("hits sum to ").clone() + &JsString::from(smelt_number_to_string(total));
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_55)); };
     return;
 }
 

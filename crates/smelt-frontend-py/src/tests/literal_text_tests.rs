@@ -1,6 +1,8 @@
 //! What a declaration states about the texts of its value
 //! ([`smelt_hir::literal_texts`]).
 
+use smelt_hir::literal_texts::LiteralTextNote;
+
 use super::*;
 
 /// The unions `source` declares, in the order it does: the text of each declaration and
@@ -9,7 +11,7 @@ fn stated(source: &str) -> Result<Vec<String>, String> {
     let mut ctx = HirCtx::new();
     lower_module(source, &mut ctx)?;
     let mut found = Vec::new();
-    for (span, texts) in &ctx.krate.literal_texts {
+    for LiteralTextNote { span, texts, .. } in &ctx.krate.literal_texts {
         let start = usize::try_from(span.start).map_err(|error| error.to_string())?;
         let end = usize::try_from(span.end).map_err(|error| error.to_string())?;
         let declares = source.get(start..end).ok_or("a span outside the module")?;
