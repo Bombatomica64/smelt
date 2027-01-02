@@ -316,6 +316,23 @@ processor time:
 Times against the loop without a mark, on generated code, 4 threads: a sum of 100,000 numbers 0.94 to 1.16 times as fast, of 10 million 2.7 to 3.0;
 `Math.sin` 1.9 to 2.9 and 3.5 to 3.7. Filling a list gains more (5 to 10 times), because the step borrows each list once and the loop does at every turn.
 
+Loops that call functions, against the same loop without a mark (two runs for each number of threads, on a busy machine with 16 processors):
+
+| Turn | Turns | 2 threads | 4 threads |
+| --- | --- | --- | --- |
+| `if (score(xs[i], k) > 9) n++`, numbers only | 1,000 | 1.0 | 1.0 |
+| | 100,000 | 3.7 to 4.0 | 3.8 to 4.0 |
+| | 10 million | 7.5 to 7.6 | 13.2 to 13.8 |
+| `out[i] = mean(xs, i, 16)`, a list and a loop | 1,000 | 3.5 to 4.0 | 3.0 to 4.0 |
+| | 100,000 | 4.0 to 7.0 | 9.0 to 11.0 |
+| | 10 million | 4.6 to 6.8 | 9.1 to 9.4 |
+| `out[i] = next(xs, i)`, a list | 1,000 | 0.9 to 1.0 | 1.0 |
+| | 100,000 | 3.6 to 3.8 | 3.8 |
+| | 10 million | 4.1 to 5.8 | 4.8 to 5.4 |
+
+More than the number of threads, since the piece also borrows each list once, which the loop does at each read. With 10 turns, `mean` takes 70 to
+80 ns in place of 40 to 70: nobody knows how long its loop takes, so the clock is read after the first turn.
+
 ### The numbers that led here
 
 They were measured on code changed by hand, with a limit of 2 ms in place of 200 us.

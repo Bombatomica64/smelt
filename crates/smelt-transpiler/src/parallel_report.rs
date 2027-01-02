@@ -29,15 +29,15 @@ pub(crate) fn warnings(
             let (file, line, column) = index.place(one.mark);
             // A place in the file of the mark needs no path.
             let place_of = |span| {
-                let (other, line, column) = index.place(span);
+                let (other, row, at) = index.place(span);
                 let path = (other != file).then(|| format!("{}:", other.display()));
-                format!("{}{line}:{column}", path.unwrap_or_default())
+                format!("{}{row}:{at}", path.unwrap_or_default())
             };
             let message = one.stays.as_ref().map_or_else(
                 || "there is no loop below this mark".to_owned(),
                 |stays| {
-                    let inside = stays.callee.as_ref();
-                    let inside = inside.map(|name| format!("it calls `{name}`, and there "));
+                    let callee = stays.callee.as_ref();
+                    let inside = callee.map(|name| format!("it calls `{name}`, and there "));
                     let place = stays.place.map(|span| format!(" ({})", place_of(span)));
                     format!(
                         "the loop at {} stays on one core: {}{}{}",

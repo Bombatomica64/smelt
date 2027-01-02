@@ -26,8 +26,8 @@ fn a_split_loop_gives_what_the_ordinary_one_gives() -> TestResult {
         .collect();
     ensure_node_agrees(&borrowed, "main.ts", &expected, name)?;
     let program = generated_sources(&project)?;
-    let marks = borrowed.iter().flat_map(|(_, text)| text.lines());
-    let marks = marks.filter(|line| line.trim() == "// @parallel").count();
+    let lines = borrowed.iter().flat_map(|(_, text)| text.lines());
+    let marks = lines.filter(|line| line.trim() == "// @parallel").count();
     ensure_eq(
         &program.matches("= smelt_many_turns(").count(),
         &marks,

@@ -30,9 +30,12 @@ const SAID: [&str; 3] = [
     "11:4: there is no loop below this mark",
 ];
 
+/// A project after a run, with stdout and stderr.
+type Ran = (TempProject, String, String);
+
 /// Runs `smelt` with `args` on a project of the one module `main`, and answers it with
 /// stdout and stderr.
-fn run(name: &str, main: &str, args: &[&str]) -> TestResult<(TempProject, String, String)> {
+fn run(name: &str, main: &str, args: &[&str]) -> TestResult<Ran> {
     let project = TempProject::new()?;
     let root = project.path();
     fs::create_dir_all(root.join("src"))?;
@@ -98,8 +101,8 @@ fn the_json_of_a_check_has_the_same_warnings() -> TestResult {
             )
         })
         .collect();
-    let lines: Vec<&str> = lines.iter().map(String::as_str).collect();
-    ensure_said("warning parallel src/main.ts ", &lines)
+    let borrowed: Vec<&str> = lines.iter().map(String::as_str).collect();
+    ensure_said("warning parallel src/main.ts ", &borrowed)
 }
 
 /// Marks that have no effect change nothing but the warnings: the program is the one that
@@ -114,10 +117,10 @@ fn a_mark_without_effect_changes_no_code() -> TestResult {
     for file in ["src/main.rs", "src/source_main.rs", "Cargo.toml"] {
         let read =
             |project: &TempProject| fs::read_to_string(project.path().join("out").join(file));
-        let (with, without) = (read(&with)?, read(&without)?);
+        let (marked, plain) = (read(&with)?, read(&without)?);
         ensure(
             // The text that is printed has the word in it.
-            with.replace("@parallel", "_parallel") == without && !with.contains("rayon"),
+            marked.replace("@parallel", "_parallel") == plain && !marked.contains("rayon"),
             format!("a mark without effect changes {file}"),
         )?;
     }
