@@ -5,6 +5,15 @@
 //! and a mapped type are noted as the union they are. A declaration without an
 //! annotation states nothing: `const unit = "day"` is a string that starts as
 //! one text.
+//!
+//! `keyof T` of a type parameter has no texts where it is written. The body that a
+//! generic function has for one type (`decls/overload_bodies.rs`) has them, the names of
+//! the properties of that type, and a note of that body alone says so:
+//!
+//! ```ts
+//! function column<T>(rows: T[], key: keyof T) { return rows.map((row) => row[key]); }
+//! column(sales, "qty");  // in the body for `Sale`, `key` is "id" | "price" | "qty"
+//! ```
 
 use oxc::ast::ast::{
     ArrowFunctionExpression, BindingPattern, FormalParameter, FormalParameters, Function,
@@ -13,10 +22,13 @@ use oxc::ast::ast::{
 };
 use oxc::ast_visit::{Visit, walk};
 use oxc::span::{GetSpan, Span};
-use smelt_hir::literal_texts::{LiteralTexts, TextUnion};
+use smelt_hir::literal_texts::{LiteralTextNote, LiteralTexts, NotedBody, TextUnion};
+use smelt_hir::{BodyId, Function as HirFunction, Type, TypeId};
+use smelt_ts_model::model::TsDeferredKind;
 use smelt_ts_model::{TsTypeFacts, TsTypeId, TsTypeKind};
 
 use super::ModuleBuilder;
+use super::support::source_spelling;
 
 impl ModuleBuilder<'_> {
     /// Notes the literal unions the declarations of `program` state.
@@ -29,7 +41,7 @@ impl ModuleBuilder<'_> {
         let stated = |annotation: Span| {
             facts
                 .type_node_id_at(&self.path, annotation.start, annotation.end)
-                .map_or_default(|ty| literal_texts(facts, ty, &mut Vec::new()))
+                .map_or_default(|ty| Stated::at(facts, &|_, _| None).texts(ty))
         };
         let values = declared
             .found
@@ -42,9 +54,110 @@ impl ModuleBuilder<'_> {
         let noted: Vec<_> = values
             .chain(methods)
             .filter(|(_, texts)| !texts.is_empty())
-            .map(|(declaration, texts)| (self.span(declaration.start, declaration.end), texts))
+            .map(|(declaration, texts)| LiteralTextNote {
+                span: self.span(declaration.start, declaration.end),
+                body: NotedBody::Every,
+                texts,
+            })
             .collect();
         self.ctx.krate.literal_texts.extend(noted);
+    }
+
+    /// The string literals that the type `ty` of the checker is one of. None where it is
+    /// any other type.
+    pub(in crate::lowering) fn literal_texts_of(&self, ty: TsTypeId) -> Vec<String> {
+        let texts = self
+            .ts_facts
+            .and_then(|facts| Stated::at(facts, &|_, _| None).texts(ty).own);
+        texts.map_or_default(|own| own.texts().to_vec())
+    }
+
+    /// Notes the literal unions that the declarations of `function` state in `lowered`,
+    /// its body for the types its type parameters are in scope as, and in the bodies made
+    /// with it: those from `first` on.
+    pub(in crate::lowering) fn note_instance_texts(
+        &mut self,
+        function: &Function<'_>,
+        lowered: &HirFunction,
+        first: usize,
+    ) {
+        let (Some(facts), Some(own)) = (self.ts_facts, lowered.body) else {
+            return;
+        };
+        let keys = |object: &str, key: Option<&str>| {
+            let ty = self.types.param_type(object)?;
+            let read = key.and_then(|key| self.names_read_as(ty, (object, key)));
+            read.or_else(|| self.property_names(ty))
+        };
+        let mut declared = Declared::default();
+        declared.visit_function(function, oxc::syntax::scope::ScopeFlags::empty());
+        let mut noted = Vec::new();
+        for (declaration, annotation) in &declared.found {
+            let Some(ty) = facts.type_node_id_at(&self.path, annotation.start, annotation.end)
+            else {
+                continue;
+            };
+            let mut stated = Stated::at(facts, &keys);
+            let texts = stated.texts(ty);
+            // The note of every body has what depends on no type parameter.
+            if !stated.asked || texts.is_empty() {
+                continue;
+            }
+            let span = self.span(declaration.start, declaration.end);
+            if lowered.span == span {
+                noted.push(note_in(own, span, &texts));
+                continue;
+            }
+            for body in self.ctx.krate.bodies.iter().skip(first) {
+                // A closure's answer is noted by the closure, which is in no local.
+                let is_answer = body.blocks.first().is_some_and(|root| {
+                    span.start <= root.span.start && root.span.end <= span.end && body.id != own
+                });
+                if is_answer || body.locals.iter().any(|local| local.span == span) {
+                    noted.push(note_in(body.id, span, &texts));
+                }
+            }
+        }
+        self.ctx.krate.literal_texts.extend(noted);
+    }
+
+    /// The names of the properties of a record of type `ty`, which `keyof` of it is.
+    /// `None` for another type, and for a record that has others.
+    fn property_names(&self, ty: TypeId) -> Option<Vec<String>> {
+        let Some(&Type::Class { name, .. }) = self.ctx.krate.types.get(ty) else {
+            return None;
+        };
+        let names: Vec<_> = if let Some(class) = self.class_by_symbol(name) {
+            let fields = class.fields.iter();
+            let fields = fields.filter(|field| field.visibility == smelt_hir::Visibility::Public);
+            let accessors = class.descriptors.iter().filter(|own| !own.is_static);
+            fields
+                .map(|field| field.name)
+                .chain(accessors.map(|own| own.name))
+                .collect()
+        } else {
+            let interface = self.find_interface(name)?;
+            if interface.index.is_some() {
+                return None;
+            }
+            let fields = interface.fields.iter().map(|field| field.name);
+            fields
+                .chain(interface.methods.iter().map(|method| method.name))
+                .collect()
+        };
+        names
+            .into_iter()
+            .map(|own| source_spelling(&self.ctx.krate, own).map(str::to_owned))
+            .collect()
+    }
+}
+
+/// The note that the declaration at `span` states `texts` in `body`.
+fn note_in(body: BodyId, span: smelt_hir::Span, texts: &LiteralTexts) -> LiteralTextNote {
+    LiteralTextNote {
+        span,
+        body: NotedBody::One(body),
+        texts: texts.clone(),
     }
 }
 
@@ -150,69 +263,123 @@ impl<'a> Visit<'a> for Declared {
     }
 }
 
-/// The literal unions in the type `id`.
-///
-/// The arguments of a type, the parts of a function and the values of a dictionary are
-/// looked into. The properties of an object are not: each is a declaration of its own. Nor is a type inside
-/// itself (`type Tree = [string, Tree[]]`): `around` has the ones it is in.
-fn literal_texts(facts: &TsTypeFacts, id: TsTypeId, around: &mut Vec<TsTypeId>) -> LiteralTexts {
-    let Some(ty) = facts.types.get(id).filter(|_| !around.contains(&id)) else {
-        return LiteralTexts::default();
-    };
-    around.push(id);
-    let mut inside = |parts: &[TsTypeId]| {
-        let parts = parts.iter();
-        LiteralTexts::around(parts.map(|part| literal_texts(facts, *part, around)))
-    };
-    let texts = match &ty.kind {
-        TsTypeKind::Array { element, .. } => inside(&[*element]),
-        TsTypeKind::Tuple { elements, .. } => inside(
-            &elements
-                .iter()
-                .map(|element| element.ty)
-                .collect::<Vec<_>>(),
-        ),
-        TsTypeKind::Named { type_arguments, .. } if !type_arguments.is_empty() => {
-            inside(type_arguments)
+/// The names of the properties of the first type parameter that the second can be.
+type Keys<'keys> = dyn Fn(&str, Option<&str>) -> Option<Vec<String>> + 'keys;
+
+/// Reads the literal unions in a type.
+struct Stated<'facts> {
+    /// The types of the checker.
+    facts: &'facts TsTypeFacts,
+    /// The names of the properties of the type a type parameter is, by its name and that
+    /// of the type parameter that is one of them.
+    keys: &'facts Keys<'facts>,
+    /// The type parameter whose bound is being read.
+    bounded: Option<&'facts str>,
+    /// The types that the one being read is inside of.
+    around: Vec<TsTypeId>,
+    /// Whether `keys` answered: what was read is so for that type only.
+    asked: bool,
+}
+
+impl<'facts> Stated<'facts> {
+    /// Reads the types of `facts`, with the properties `keys` of the type parameters.
+    fn at(facts: &'facts TsTypeFacts, keys: &'facts Keys<'facts>) -> Self {
+        Self {
+            facts,
+            keys,
+            bounded: None,
+            around: Vec::new(),
+            asked: false,
         }
-        TsTypeKind::Object(object) if let [signature] = object.call_signatures.as_slice() => {
-            let parameters = signature.parameters.iter().map(|parameter| parameter.ty);
-            inside(
-                &parameters
-                    .chain([signature.return_type])
-                    .collect::<Vec<_>>(),
-            )
-        }
-        // A dictionary: its keys are strings.
-        TsTypeKind::Object(object) if let [index] = object.index_signatures.as_slice() => {
-            let value = literal_texts(facts, index.value, around);
-            LiteralTexts::around([LiteralTexts::default(), value])
-        }
-        TsTypeKind::Union { members, .. } => {
-            let present: Vec<_> = members
-                .iter()
-                .filter(|member| !is_absent(facts, **member))
-                .collect();
-            if let [only] = present.as_slice() {
-                literal_texts(facts, **only, around)
-            } else {
-                let texts = present.iter().map(|member| text_of(facts, **member));
-                let name = ty.alias.as_ref().map(|alias| alias.symbol.name.clone());
-                LiteralTexts {
-                    own: texts
-                        .collect::<Option<_>>()
-                        .and_then(|texts| TextUnion::new(name, texts)),
-                    inside: Vec::new(),
+    }
+
+    /// The literal unions in the type `id`.
+    ///
+    /// The arguments of a type, the parts of a function and the values of a dictionary are
+    /// looked into. The properties of an object are not: each is a declaration of its own. Nor is a type inside
+    /// itself (`type Tree = [string, Tree[]]`): `around` has the ones it is in.
+    fn texts(&mut self, id: TsTypeId) -> LiteralTexts {
+        let facts = self.facts;
+        let Some(ty) = facts.types.get(id).filter(|_| !self.around.contains(&id)) else {
+            return LiteralTexts::default();
+        };
+        self.around.push(id);
+        let texts = match &ty.kind {
+            TsTypeKind::Array { element, .. } => self.inside([*element]),
+            TsTypeKind::Tuple { elements, .. } => {
+                self.inside(elements.iter().map(|element| element.ty))
+            }
+            TsTypeKind::Named { type_arguments, .. } if !type_arguments.is_empty() => {
+                self.inside(type_arguments.iter().copied())
+            }
+            TsTypeKind::Object(object) if let [signature] = object.call_signatures.as_slice() => {
+                let parameters = signature.parameters.iter().map(|parameter| parameter.ty);
+                self.inside(parameters.chain([signature.return_type]))
+            }
+            // A dictionary: its keys are strings.
+            TsTypeKind::Object(object) if let [index] = object.index_signatures.as_slice() => {
+                let value = self.texts(index.value);
+                LiteralTexts::around([LiteralTexts::default(), value])
+            }
+            TsTypeKind::Union { members, .. } => {
+                let present: Vec<_> = members
+                    .iter()
+                    .filter(|member| !is_absent(facts, **member))
+                    .collect();
+                if let [only] = present.as_slice() {
+                    self.texts(**only)
+                } else {
+                    let name = ty.alias.as_ref().map(|alias| alias.symbol.name.clone());
+                    let texts = present.iter().map(|member| self.texts_of(**member));
+                    LiteralTexts {
+                        own: texts
+                            .collect::<Option<Vec<_>>>()
+                            .and_then(|texts| TextUnion::new(name, texts.concat())),
+                        inside: Vec::new(),
+                    }
                 }
             }
-        }
-        _ => LiteralTexts {
-            own: text_of(facts, id).and_then(|text| TextUnion::new(None, vec![text])),
-            inside: Vec::new(),
-        },
-    };
-    around.pop();
-    texts
+            // `K extends keyof T` is one of its bound's.
+            TsTypeKind::TypeParameter {
+                name,
+                constraint: Some(bound),
+                ..
+            } => {
+                let outer = self.bounded.replace(name);
+                let texts = self.texts(*bound);
+                self.bounded = outer;
+                texts
+            }
+            _ => LiteralTexts {
+                own: self
+                    .texts_of(id)
+                    .and_then(|texts| TextUnion::new(None, texts)),
+                inside: Vec::new(),
+            },
+        };
+        self.around.pop();
+        texts
+    }
+
+    /// The unions in the type that is made of `parts`.
+    fn inside(&mut self, parts: impl IntoIterator<Item = TsTypeId>) -> LiteralTexts {
+        LiteralTexts::around(parts.into_iter().map(|part| self.texts(part)))
+    }
+
+    /// The texts of the type `id`, if it is a string literal or the names of the
+    /// properties of a type parameter.
+    fn texts_of(&mut self, id: TsTypeId) -> Option<Vec<String>> {
+        let object = match &self.facts.types.get(id)?.kind {
+            TsTypeKind::Deferred(TsDeferredKind::Index(of)) => &self.facts.types.get(*of)?.kind,
+            _ => return text_of(self.facts, id).map(|text| vec![text]),
+        };
+        let TsTypeKind::TypeParameter { name, .. } = object else {
+            return None;
+        };
+        let names = (self.keys)(name, self.bounded)?;
+        self.asked = true;
+        Some(names)
+    }
 }
 
 /// Whether the type `id` has only absent values.

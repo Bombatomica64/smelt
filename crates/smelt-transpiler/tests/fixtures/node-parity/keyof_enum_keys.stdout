@@ -1,0 +1,16 @@
+1|n1|undefined|null|t1|false
+5 6 undefined n1 x y
+12 7
+undefined true
+40 forced true
+t1,more
+key,value 3
+77 3 limit
+1 2 1 2
+6 12 get,set,get
+1 e undefined
+4 3 4
+ok too high 4 ok 20
+ok Cannot set property total of #<Sum> which has only a getter 7
+6 held {"size":6,"text":"held"} true
+1 t shown 3

@@ -72,7 +72,6 @@ fn in_block (FuncId(2)) -> Float throws
     %1 user fact: fn(Float) -> Float (maybe unbound)
     %2 temp: fn(Float) -> Float
     %3 temp: Float
-    %4 temp: Float
   bb0:
     switch move %0 ? bb1 : bb2
   bb1:
@@ -81,8 +80,7 @@ fn in_block (FuncId(2)) -> Float throws
     %3 = closure_call copy %1(5.0)
     return move %3
   bb2:
-    %4 = -1.0
-    return move %4
+    return -1.0
 
 fn main (FuncId(3)) -> None throws
   locals

@@ -21,6 +21,7 @@ use std::ops::Deref;
 use std::rc::Rc;
 
 use smelt_hir::Symbol;
+use smelt_mir::constant_tables::ConstantTables;
 use smelt_mir::sharing::{Facts, References};
 use smelt_mir::{HirOrigin, Mir, MirFunction};
 
@@ -68,6 +69,8 @@ pub(crate) struct RepresentationPlan {
     /// The parameters taken as a `&T`, and the locals that are views of an
     /// element.
     references: Rc<References>,
+    /// The module tables that are a `match`, not a container.
+    constant_tables: Rc<ConstantTables>,
     /// How lists of records are stored.
     columns: Rc<ListStorage>,
     /// What each call decided under that set.
@@ -235,6 +238,7 @@ impl RepresentationPlan {
             stored_shapes,
             body_analyses: context.body_analyses,
             references: Rc::default(),
+            constant_tables: Rc::new(ConstantTables::of(mir)),
             columns: context.columns,
         })
     }
@@ -352,6 +356,7 @@ impl PlannedContext {
         context.generic_candidates = Rc::clone(&plan.candidates);
         context.body_analyses = Rc::clone(&plan.body_analyses);
         context.references = Rc::clone(&plan.references);
+        context.constant_tables = Rc::clone(&plan.constant_tables);
         context.columns = Rc::clone(&plan.columns);
         context.demand = context.demand.union(plan.settled_needs());
         context

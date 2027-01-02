@@ -144,16 +144,6 @@ impl IntegerRange {
         let is_analyzed = |is_generator: bool, language: Language| {
             !is_generator && language == Language::TypeScript
         };
-        for body in functions.iter_mut() {
-            if is_analyzed(body.is_generator, body.language) {
-                fold_negated_constants(&mut body.blocks);
-            }
-        }
-        for body in closures.iter_mut() {
-            if is_analyzed(body.is_generator, body.language) {
-                fold_negated_constants(&mut body.blocks);
-            }
-        }
         let (analyzed, opaque): (Vec<_>, Vec<_>) = functions
             .iter()
             .map(|body| {
@@ -230,22 +220,6 @@ impl IntegerRange {
         };
         callbacks::retype_holders(&callbacks, &indices, functions, closures, types);
         true
-    }
-}
-
-/// Writes the negation of a constant as the constant it is: `-4` arrives as an
-/// operator on `4`. `-0` is no integer, and stays.
-fn fold_negated_constants(blocks: &mut [BasicBlock]) {
-    for statement in blocks.iter_mut().flat_map(|block| &mut block.statements) {
-        if let Statement::Assign { value, .. } | Statement::AssignPlace { value, .. } = statement
-            && let Rvalue::Unary {
-                op: UnaryOp::Neg,
-                operand: Operand::Const(Constant::Float(magnitude)),
-            } = value
-            && *magnitude != 0.0_f64
-        {
-            *value = Rvalue::Use(Operand::Const(Constant::Float(-*magnitude)));
-        }
     }
 }
 

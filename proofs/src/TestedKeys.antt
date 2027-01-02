@@ -1,0 +1,81 @@
+-- When a call may reach a body that reads only some properties of a record: those with the type its caller reads
+-- (`names_read_as` in ty/bound_access.rs), by a key that `test_keys` in tested_keys.rs found to be one of their
+-- names.
+--
+-- An object is its properties, each a name and a value. A name and a value are numbers here: only which one it is
+-- matters. Two properties may have one name; the first is read, in both bodies.
+--
+-- Trusted: that the two bodies are made from one function, so that they differ in nothing but which properties
+-- they match; that is what `alike` takes as given for what else a body does.
+from Prim.Native.Nat use ℕ
+from native.Bool use eqb, eqb-eq-true_iff
+from smelt.Variants use mem
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], ◌∷◌
+from std.Option use Option, none, some
+from std.Path use refl, subst, sym, ◌≡◌
+
+abbrev pub Object : Type 0
+Object = List (ℕ × ℕ)
+
+-- what JavaScript reads at a name, `none` for `undefined`
+unfoldable pub find : ℕ → Object → Option ℕ
+find k [] = none
+find k (f ∷ fs) = cond (eqb f.0 k) (some f.1) (find k fs)
+
+-- the properties that the typed body matches
+unfoldable pub pick : (ℕ → Bool) → Object → Object
+pick p [] = []
+pick p (f ∷ fs) = cond (p f.0) (f ∷ pick p fs) (pick p fs)
+
+-- the call: a text that is one of the names goes to the typed body, any other to the erased one
+unfoldable pub tested : {A : Type 0} → List ℕ → (ℕ → A) → (ℕ → A) → ℕ → A
+tested names typed erased k = cond (mem k names) (typed k) (erased k)
+
+clash : (P : Type 0) (b : Bool) → b ≡ true → b ≡ false → P
+clash P true e f = absurd (grind_qf f)
+clash P false e f = absurd (grind_qf e)
+
+-- one property more, by whether it is matched and whether it has the name
+step : (p : ℕ → Bool) (k : ℕ) (f : ℕ × ℕ) (fs : Object) (m s : Bool) → p f.0 ≡ m → eqb f.0 k ≡ s
+    → p k ≡ true → find k (pick p fs) ≡ find k fs
+    → find k (cond m (f ∷ pick p fs) (pick p fs)) ≡ cond s (some f.1) (find k fs)
+unfolding find
+step p k f fs true true a b e h = subst (λ x. cond x (some f.1) (find k (pick p fs)) ≡ some f.1) (sym b) refl
+step p k f fs true false a b e h =
+    subst (λ x. cond x (some f.1) (find k (pick p fs)) ≡ find k fs) (sym b) h
+step p k f fs false true a b e h =
+    clash (find k (pick p fs) ≡ some f.1) (p k) e (subst (λ x. p x ≡ false) ((eqb-eq-true_iff f.0 k).0 b) a)
+step p k f fs false false a b e h = h
+
+-- A body that matches only some properties reads at the name of one of them what the whole object has there.
+pub picked_sound : (p : ℕ → Bool) (k : ℕ) (fs : Object) → p k ≡ true → find k (pick p fs) ≡ find k fs
+unfolding find pick
+picked_sound p k [] e = refl
+picked_sound p k (f ∷ fs) e = step p k f fs (p f.0) (eqb f.0 k) refl refl e (picked_sound p k fs e)
+
+choose : {A : Type 0} (b : Bool) (x y : A) → (b ≡ true → x ≡ y) → cond b x y ≡ y
+choose true x y h = h refl
+choose false x y h = refl
+
+-- Where the two bodies answer alike for each of the names, the call answers as the erased body does for any text.
+pub tested_keys_sound : {A : Type 0} (names : List ℕ) (typed erased : ℕ → A)
+    → ((k : ℕ) → mem k names ≡ true → typed k ≡ erased k) → (k : ℕ) → tested names typed erased k ≡ erased k
+unfolding tested
+tested_keys_sound names typed erased alike k = choose (mem k names) (typed k) (erased k) (alike k)
+
+-- So a read of `item[key]` through such a call is the read of the whole object, whatever text the key is.
+pub read_sound : (names : List ℕ) (fs : Object) (k : ℕ)
+    → tested names (λ n. find n (pick (λ m. mem m names) fs)) (λ n. find n fs) k ≡ find k fs
+read_sound names fs k =
+    tested_keys_sound names (λ n. find n (pick (λ m. mem m names) fs)) (λ n. find n fs)
+      (λ n. λ e. picked_sound (λ m. mem m names) n fs e) k
+
+-- Without the test it is not: the object {1: 5} has no property 1 for a body that matches only the name 0.
+pub untested_differs : find 1 (pick (λ m. mem m (0 ∷ [])) ((1, 5) ∷ [])) ≡ none
+unfolding find pick mem
+untested_differs = refl
+
+pub whole_has_it : find 1 ((1, 5) ∷ []) ≡ some 5
+unfolding find
+whole_has_it = refl

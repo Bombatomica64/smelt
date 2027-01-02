@@ -490,6 +490,16 @@ fn array_literal_lines(n: usize) -> String {
     format!("const values: number[] = [\n{elements}];\nconsole.log(values.length);\n")
 }
 
+/// One dictionary literal with a text per line, in a function.
+fn constant_dictionary(n: usize) -> String {
+    let entries = (0..n)
+        .map(|k| format!("    k{k}: \"v{k}\",\n"))
+        .collect::<String>();
+    format!(
+        "function table(): Record<string, string> {{\n  return {{\n{entries}  }};\n}}\nconsole.log(Object.keys(table()).length);\n"
+    )
+}
+
 /// A function that throws for a negative argument, called by the `try` shapes.
 const CHECKED: &str = "function checked(k: number): number {\n  if (k < 0) throw new Error(\"negative \" + k);\n  return k;\n}\n";
 
@@ -746,4 +756,12 @@ fn calls_with_lent_lists_scale_linearly() {
 #[test]
 fn elements_before_writes_scale_linearly() {
     assert_linear("elements read before writes", 32, elements_before_writes);
+}
+
+/// A dictionary of constants, which is one array in the generated program. What `rustc`
+/// does with it is not measured here: `constant_literal_tests` holds that the program has
+/// no code per entry.
+#[test]
+fn constant_dictionary_scales_linearly() {
+    assert_linear("dictionary of constants", 64, constant_dictionary);
 }
