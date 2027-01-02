@@ -4088,6 +4088,7 @@ macro_rules! op_group_transcribed {
                 moves(Some(Moves::new(&[READ, READ], READ)))
                 fallible(true)
                 call("@py_list_store_at".to_owned())
+                any_thread(true)
                 => (format!("py_list_store_at {list}, {index}"));
             // Python's `sorted(iterable)` where the values compared answer `<`
             // themselves: values of a type parameter, or instances of a class

@@ -485,6 +485,16 @@ impl<'mir> Region<'mir> {
         })
     }
 
+    /// The variable that gets the next number of the Python `range`.
+    pub(super) fn number_of(&self, range: LocalId) -> Option<LocalId> {
+        let gives = |step: &&Step<'mir>| {
+            matches!(step.value(), Some(Rvalue::PyCollectionOp { method: PyCollectionMethod::RangeNext, receiver, .. })
+                if receiver.local() == Some(range))
+        };
+        let number = self.steps.iter().find(gives)?.dest?;
+        self.only_write(number).map(|_| number)
+    }
+
     /// Whether `operand` is the number of the turn.
     pub(super) fn is_counter(&self, operand: &Operand, counter: LocalId) -> bool {
         let Some(local) = operand.local() else {

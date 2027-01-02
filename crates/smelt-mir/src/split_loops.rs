@@ -26,7 +26,7 @@ use smelt_hir::marks::MarkedLoop;
 use smelt_hir::{Span, Symbol};
 
 pub use folds::{Better, Fold};
-pub use piece::Piece;
+pub use piece::{Piece, Turns};
 pub use shape::Counting;
 
 use crate::{BodyOwner, LocalId, Mir, MirBody, ReadOnlyArguments};
@@ -68,8 +68,6 @@ pub enum Why {
         /// What the value is.
         kept: Kept,
     },
-    /// A list of Python's whole numbers, which have no limit, is read from outside the turn.
-    BigNumbers(String),
     /// A list from outside the turn is given to a function.
     HandsList(String, String),
     /// A property whose read runs code.
@@ -124,9 +122,6 @@ impl Why {
             }
             Self::Sort => "a sort gains nothing on several cores".to_owned(),
             Self::Value { name, holds, kept } => value_text(name.as_deref(), *holds, kept),
-            Self::BigNumbers(name) => format!(
-                "`{name}` holds whole numbers of any size, which cannot be used on several threads yet"
-            ),
             Self::HandsList(name, callee) => {
                 format!("a turn gives the list `{name}` to `{callee}`, which cannot be split yet")
             }

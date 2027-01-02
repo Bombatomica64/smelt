@@ -127,6 +127,42 @@ fn a_mark_without_effect_changes_no_code() -> TestResult {
     Ok(())
 }
 
+/// Python's `int` is ready for other threads only in a program with a split loop. Any other has the
+/// code it had, also where a mark has no effect.
+#[test]
+fn a_python_int_crosses_threads_only_where_a_loop_is_split() -> TestResult {
+    const MAIN: &str = "\
+def f(xs: list[int]) -> int:
+    n = 2**70
+    # @parallel
+    for x in xs:
+        n += x
+    return n
+
+
+print(f([1, 2]))
+";
+    let source = |main: &str| -> TestResult<String> {
+        let (project, _, _) = run("main.py", main, &["build"])?;
+        Ok(fs::read_to_string(project.path().join("out/src/main.rs"))?)
+    };
+    let is_shared = |code: &str| code.contains("sync::Arc<::num_bigint::BigInt>");
+    let (split, unmarked, refused) = (
+        source(MAIN)?,
+        source(&MAIN.replace("@parallel", "_parallel"))?,
+        source(&MAIN.replace("n += x", "n = n * 3 + x"))?,
+    );
+    ensure(is_shared(&split), "no `Arc` in a program with a split loop")?;
+    ensure(
+        !is_shared(&unmarked) && unmarked.contains("Big(::std::rc::Rc<::num_bigint::BigInt>)"),
+        "an `Arc` in a program without a mark",
+    )?;
+    ensure(
+        !is_shared(&refused) && !refused.contains("many_turns"),
+        "an `Arc` where the mark has no effect",
+    )
+}
+
 /// A comprehension and a `for` in Python, one with a reason and one without.
 #[test]
 fn python_loops_are_read_too() -> TestResult {

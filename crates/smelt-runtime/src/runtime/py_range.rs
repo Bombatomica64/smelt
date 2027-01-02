@@ -75,6 +75,22 @@ impl SmeltPyRange {
         self.big.as_ref().map_or_else(|| SmeltPyInt::from(self.left.get()), |range| SmeltPyInt::from_big(range.left.borrow().clone().max(::num_bigint::BigInt::ZERO)))
     }
     // @smelt:end
+    // @smelt:if split_loops
+
+    //~ The numbers that are left, if there are more than `few` and they are turns of a loop that
+    //~ goes up by one from 0 or later.
+    fn many_turns(&self, few: usize) -> Option<::std::ops::Range<usize>> {
+        let from = usize::try_from(self.next.get()).ok().filter(|_| self.step == 1)?;
+        let end = from.checked_add(usize::try_from(self.left.get()).ok()?)?;
+        (end - from > few).then_some(from..end)
+    }
+
+    //~ Goes on from `turn`, one of those numbers or their end.
+    fn go_to(&self, turn: usize) {
+        let next = i64::try_from(turn).unwrap_or(i64::MAX);
+        self.left.set(self.left.get() - next.abs_diff(self.next.replace(next)));
+    }
+    // @smelt:end
 
     //~ `reversed(r)`: the same numbers from the last to the first. The last one is
     //~ between the bounds, so arithmetic that wraps on the way comes back to it.

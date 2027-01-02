@@ -13,6 +13,9 @@ impl FunctionEmitter<'_> {
         dest: LocalId,
         out: &mut String,
     ) -> Result<(), EmitError> {
+        if self.emit_call_in_piece(callee, dest, out)? {
+            return Ok(());
+        }
         self.give_back_before(callee, out)?;
         let _reads = self.enter_statement(Some(dest));
         let local = self.local_decl(dest)?;

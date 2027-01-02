@@ -16,6 +16,15 @@ use crate::{
     BlockId, BodyOwner, Callee, Constant, FuncId, LocalId, Mir, Operand, Place, Rvalue, Terminator,
 };
 
+/// How many turns a piece's loop has.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Turns {
+    /// As many as from the counter up to this, which is known once the head has run.
+    Below(Operand),
+    /// As many as a Python `range` has left.
+    Range(LocalId),
+}
+
 /// The parts of a loop that counts up by one and is a function's own.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Piece {
@@ -27,40 +36,44 @@ pub struct Piece {
     pub after: BlockId,
     /// The number of the turn.
     pub counter: LocalId,
-    /// What it counts up to, known once the head has run.
-    pub end: Operand,
+    /// How many turns there are.
+    pub turns: Turns,
     /// What a turn reads from outside.
     pub reads: BTreeSet<LocalId>,
     /// What a turn has for itself.
     pub own: BTreeSet<LocalId>,
+    /// The lists that have to have an element for each turn: Python throws where there is none.
+    pub long: BTreeSet<LocalId>,
     /// The float sums with one term, under a condition, and whether the term is taken away.
     pub later: BTreeMap<LocalId, bool>,
     /// The functions that the turns give lists to, which get them as slices.
     pub on_slices: BTreeSet<FuncId>,
     /// How long a turn takes at most, in nanoseconds: each operation at the dearest that
-    /// was measured of its kind, with the functions it calls. `u32::MAX` if one has a loop.
+    /// was measured of its kind, with the functions it calls. `u32::MAX` if nobody knows.
     pub nanoseconds: u32,
 }
 
-/// The piece of the loop `region`, if loops like it can be split already.
-pub(super) fn of(
+/// The number of the turn in the loop `region`, and its end if it goes up by one to it.
+fn turns_of(
     mir: &Mir,
     region: &Region<'_>,
     counting: Counting,
-    folds: &[Fold],
-) -> Option<Piece> {
-    let body = region.body;
-    let Counting::Steps(counter) = counting else {
-        return None;
-    };
-    let head = body.blocks.get(region.natural.head)?;
-    let Some(Terminator::Switch {
-        cond,
-        then_block,
-        else_block,
-    }) = &head.terminator
-    else {
-        return None;
+    cond: &Operand,
+) -> Option<(LocalId, Turns)> {
+    let counter = match counting {
+        Counting::Steps(counter) => counter,
+        // Whether it goes up by one is asked when the loop is reached.
+        Counting::Range(range) => {
+            let counter = region.number_of(range)?;
+            let mut asked = 0_usize;
+            for step in &region.steps {
+                step.read_locals(|local| {
+                    asked = asked.saturating_add(usize::from(local == range));
+                });
+            }
+            // The head and the next number.
+            return (asked == 2).then_some((counter, Turns::Range(range)));
+        }
     };
     let Rvalue::Binary {
         op: BinOp::Lt,
@@ -83,15 +96,33 @@ pub(super) fn of(
         Operand::Const(Constant::Float(step)) => step.to_bits() == 1.0_f64.to_bits(),
         _ => false,
     };
-    let ty = |local: LocalId| mir.types.get(body.local_decl(local)?.ty);
     let counts = matches!(
-        ty(counter),
+        mir.types.get(region.body.local_decl(counter)?.ty),
         Some(Type::Float | Type::FixedInt(IntWidth::Usize | IntWidth::I64))
     );
+    (lhs.local() == Some(counter) && is_one && counts).then(|| (counter, Turns::Below(end.clone())))
+}
+
+/// The piece of the loop `region`, if loops like it can be split already.
+pub(super) fn of(
+    mir: &Mir,
+    region: &Region<'_>,
+    counting: Counting,
+    folds: &[Fold],
+) -> Option<Piece> {
+    let body = region.body;
+    let head = body.blocks.get(region.natural.head)?;
+    let Some(Terminator::Switch {
+        cond,
+        then_block,
+        else_block,
+    }) = &head.terminator
+    else {
+        return None;
+    };
+    let (counter, turns) = turns_of(mir, region, counting, cond)?;
+    let ty = |local: LocalId| mir.types.get(body.local_decl(local)?.ty);
     if !matches!(body.owner, BodyOwner::Function(_))
-        || lhs.local() != Some(counter)
-        || !is_one
-        || !counts
         || !region.inner().is_empty()
         || region.leaves_early()
     {
@@ -114,22 +145,31 @@ pub(super) fn of(
     if own.iter().any(|local| live.at_entry(head.id, *local)) {
         return None;
     }
-    let mut reads = BTreeSet::new();
+    let (mut reads, mut long) = (BTreeSet::new(), BTreeSet::new());
     for step in &region.steps {
         match step.act {
-            Act::Value(_) | Act::Store(..) | Act::End(_) => {}
+            Act::Value(_) | Act::Store(..) | Act::End(_) | Act::Call(Callee::Op(..), ..) => {}
             // What can throw has no piece yet, neither in the turn nor in what it calls.
             Act::Call(Callee::Static(id, _), ..) if mir.function(*id)?.can_throw => return None,
             Act::Call(Callee::Static(..), ..) => {}
             Act::Entry(_) | Act::Call(..) | Act::Wait => return None,
         }
         step.read_locals(|local| {
-            if !own.contains(&local) && !results.contains(&local) && local != counter {
+            let is_range = turns == Turns::Range(local);
+            if !own.contains(&local) && !results.contains(&local) && local != counter && !is_range {
                 reads.insert(local);
             }
         });
+        if let Some(Rvalue::PythonListRead { list, .. }) = step.value() {
+            long.extend(list.local());
+        }
     }
-    let is_number = |kind: &Type| matches!(kind, Type::Bool | Type::Float | Type::FixedInt(_));
+    let is_number = |kind: &Type| {
+        matches!(
+            kind,
+            Type::Bool | Type::Float | Type::FixedInt(_) | Type::Int | Type::PyInt
+        )
+    };
     let is_list = |local: LocalId| matches!(ty(local), Some(Type::List(item)) if mir.types.get(*item).is_some_and(is_number));
     let mut touched = reads.iter().chain(&own).chain(&results);
     let is_captured = touched.any(|local| is_seen_elsewhere(mir, region, *local));
@@ -142,9 +182,12 @@ pub(super) fn of(
     };
     let is_read = |list: LocalId| {
         let mut is_read = false;
-        in_turn().for_each(|step| step.read_locals(|local| is_read |= local == list));
+        in_turn()
+            .filter(|step| !matches!(step.value(), Some(Rvalue::PyListStoreAt { .. })))
+            .for_each(|step| step.read_locals(|local| is_read |= local == list));
         is_read
     };
+    // A list that the turn itself takes from somewhere is not there before the loop.
     let fits = folds.iter().all(|fold| match fold {
         Fold::Store(local) => is_list(*local) && !is_read(*local) && !region.is_written(*local),
         _ => true,
@@ -166,9 +209,10 @@ pub(super) fn of(
         turn: *then_block,
         after: *else_block,
         counter,
-        end: end.clone(),
+        turns,
         reads,
         own,
+        long,
         later: later.collect(),
         on_slices: BTreeSet::new(),
         nanoseconds: 0,
@@ -198,10 +242,11 @@ pub(super) fn reads_as_slice<'mir>(
     list: LocalId,
 ) -> bool {
     steps.into_iter().all(|step| {
-        let takes_list = matches!(
-            step.act,
-            Act::Call(Callee::Static(..), ..) | Act::Value(Rvalue::Len { .. })
-        );
+        let takes_list = matches!(step.act, Act::Call(Callee::Static(..), ..))
+            || matches!(
+                step.value(),
+                Some(Rvalue::Len { .. } | Rvalue::PythonListRead { .. })
+            );
         let mut fits =
             step.dest != Some(list) && !matches!(step.act, Act::Value(Rvalue::Closure { .. }));
         step.reads(|operand| {

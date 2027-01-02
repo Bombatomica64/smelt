@@ -12,6 +12,7 @@
 // * `Big(Rc<BigInt>)`, every value that does not fit. `num-bigint` is the
 //   crate a Rust team reaches for; the `Rc` makes a copy of a big value a
 //   reference-count bump, which is sound because a Python `int` is immutable.
+//   In a program with a loop that runs on several threads it is an `Arc`.
 //
 // The two arms are normalised: a value that fits `i64` is always `Small`, so
 // the derived `PartialEq`/`Hash` (arm, then payload) is value equality.
@@ -55,7 +56,11 @@ pub enum SmeltPyInt {
     //~ Every value in `i64` range.
     Small(i64),
     //~ Every value outside `i64` range; never one that fits it.
-    Big(::std::rc::Rc<::num_bigint::BigInt>),
+    // @smelt:if split_loops
+    Big(::std::sync::Arc<::num_bigint::BigInt>),
+    // @smelt:else
+//=     Big(::std::rc::Rc<::num_bigint::BigInt>),
+    // @smelt:end
     // @smelt:if int_bools
     //~ A `bool` in an `int` slot, still the object it was.
     Bool(bool),
@@ -125,7 +130,11 @@ fn smelt_py_ldexp(mut value: f64, mut exponent: i64) -> f64 {
 impl SmeltPyInt {
     //~ The value of a `BigInt`, normalised onto the small arm when it fits.
     fn from_big(value: ::num_bigint::BigInt) -> Self {
-        i64::try_from(&value).map_or_else(|_wide| Self::Big(::std::rc::Rc::new(value)), Self::Small)
+        // @smelt:if split_loops
+        i64::try_from(&value).map_or_else(|_wide| Self::Big(::std::sync::Arc::new(value)), Self::Small)
+        // @smelt:else
+//=         i64::try_from(&value).map_or_else(|_wide| Self::Big(::std::rc::Rc::new(value)), Self::Small)
+        // @smelt:end
     }
 
     //~ The value as a `BigInt` (a copy).

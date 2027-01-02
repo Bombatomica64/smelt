@@ -85,6 +85,7 @@ mod range_objects;
 mod recursive_enums;
 mod set_collection_operands;
 mod sorted_tuples;
+mod split_loops;
 mod standard_input;
 mod stored_attributes;
 mod stored_class_attributes;

@@ -34,9 +34,9 @@
 use super::control_flow::RegionExit;
 use super::*;
 use crate::runtime_demand::Need;
-use smelt_hir::BinOp;
+use smelt_hir::{BinOp, PyNumericOp};
 use smelt_mir::BodyOwner;
-use smelt_mir::split_loops::{Fold, Piece, SplitLoop};
+use smelt_mir::split_loops::{Fold, Piece, SplitLoop, Turns};
 
 /// What the emitter knows while it writes a piece, or the second body of a function that the
 /// turns give lists to, which gets them as slices.
@@ -171,11 +171,16 @@ impl FunctionEmitter<'_> {
             .checked_div(piece.nanoseconds)
             .unwrap_or(200_000)
             .max(2);
-        let counter = self.local_name(piece.counter)?.into_owned();
-        let end = self.operand_expr(&piece.end)?;
+        let many = match &piece.turns {
+            Turns::Below(end) => format!(
+                "smelt_many_turns({}, {}, {few})",
+                self.local_name(piece.counter)?,
+                self.operand_expr(end)?.delimited()
+            ),
+            Turns::Range(range) => format!("{}.many_turns({few})", self.local_name(*range)?),
+        };
         out.push_str(&format!(
-            "    if let Some(smelt_turns) = smelt_many_turns({counter}, {}, {few}){} {{\n    let smelt_end = smelt_turns.end;\n",
-            end.delimited(),
+            "    if let Some(smelt_turns) = {many}{} {{\n    let smelt_end = smelt_turns.end;\n",
             self.stores_apart(piece, &stores)?,
         ));
         out.push_str("    let (smelt_sums, smelt_next, smelt_parts) = {\n");
@@ -210,14 +215,12 @@ impl FunctionEmitter<'_> {
         ));
         self.emit_piece(piece, slices, &sums, &stores, out)?;
         out.push_str("    })\n    };\n");
-        let as_counter = |turn: &str, ty: &str| match ty {
-            "usize" => turn.to_owned(),
-            other => format!("{turn} as {other}"),
-        };
-        let ty = self.counter_type(piece)?;
-        let (next, last) = (as_counter("smelt_next", &ty), as_counter("smelt_end", &ty));
+        let (next, last) = (
+            self.go_to(piece, "smelt_next")?,
+            self.go_to(piece, "smelt_end")?,
+        );
         if sums.is_empty() {
-            out.push_str(&format!("    {counter} = {last};\n    }}\n"));
+            out.push_str(&format!("    {last}\n    }}\n"));
             return Ok(());
         }
         let (mut wholes, mut given, mut sets) = (String::new(), String::new(), String::new());
@@ -227,6 +230,8 @@ impl FunctionEmitter<'_> {
             if self.is_float(*sum)? {
                 wholes.push_str(&format!("smelt_whole_sum({name}, smelt_parts.iter().map(|(sums, sizes)| (sums.{position}, sizes.{sizes}))), "));
                 sizes = sizes.saturating_add(1);
+            } else if self.is_big(*sum)? {
+                wholes.push_str(&format!("Some(smelt_parts.iter().fold({name}.clone(), |sum, part| &sum + &part.0.{position})), "));
             } else {
                 wholes.push_str(&format!("Some(smelt_parts.iter().fold({name}, |sum, part| sum.wrapping_add(part.0.{position}))), "));
             }
@@ -234,13 +239,26 @@ impl FunctionEmitter<'_> {
             sets.push_str(&format!("{name} = smelt_sum_{position}; "));
         }
         out.push_str(&format!(
-            "    ({names}) = smelt_sums;\n    {counter} = {next};\n    if let ({given}) = ({wholes}) {{ {sets}{counter} = {last}; }}\n    }}\n"
+            "    ({names}) = smelt_sums;\n    {next}\n    if let ({given}) = ({wholes}) {{ {sets}{last} }}\n    }}\n"
         ));
         Ok(())
     }
 
-    /// What must hold of the lists: none has a view at another type, and each that is written
-    /// has room for every turn and is none of the others.
+    /// Goes on with the loop of `piece` from the turn `turn`.
+    fn go_to(&self, piece: &Piece, turn: &str) -> Result<String, EmitError> {
+        if let Turns::Range(range) = &piece.turns {
+            return Ok(format!("{}.go_to({turn});", self.local_name(*range)?));
+        }
+        let counter = self.local_name(piece.counter)?;
+        Ok(match self.counter_type(piece)?.as_str() {
+            "usize" => format!("{counter} = {turn};"),
+            other => format!("{counter} = {turn} as {other};"),
+        })
+    }
+
+    /// What must hold of the lists: none has a view at another type, and each that is written,
+    /// or that Python reads, has an element for every turn. One that is written is none of the
+    /// others.
     fn stores_apart(&self, piece: &Piece, stores: &[LocalId]) -> Result<String, EmitError> {
         let mut asked = String::new();
         if self.context.demand().has(Need::LinkedLists) {
@@ -250,6 +268,12 @@ impl FunctionEmitter<'_> {
                     asked.push_str(&format!(" && smelt_is_unlinked(&{name})"));
                 }
             }
+        }
+        for list in &piece.long {
+            asked.push_str(&format!(
+                " && smelt_turns.end <= {}.len()",
+                self.local_name(*list)?
+            ));
         }
         for (position, list) in stores.iter().enumerate() {
             let name = self.local_name(*list)?;
@@ -311,7 +335,11 @@ impl FunctionEmitter<'_> {
         out: &mut String,
     ) -> Result<(), EmitError> {
         let scope = self.declared_scope();
-        for read in piece.reads.iter().filter(|local| !slices.contains(local)) {
+        for read in &piece.reads {
+            // Every piece looks at the same slices and Python integers.
+            if slices.contains(read) || self.is_big(*read)? {
+                continue;
+            }
             let name = self.local_name(*read)?;
             out.push_str(&format!("    let {name} = {name};\n"));
         }
@@ -333,6 +361,10 @@ impl FunctionEmitter<'_> {
             let name = self.local_name(*sum)?;
             names.push_str(&format!("mut {name}, "));
             given.push_str(&format!("{name}, "));
+            if self.is_big(*sum)? {
+                starts.push_str("SmeltPyInt::Small(0), ");
+                continue;
+            }
             starts.push_str(if self.is_float(*sum)? {
                 "-0.0, "
             } else {
@@ -379,7 +411,11 @@ impl FunctionEmitter<'_> {
             turn = format!("({turn}, smelt_at_{name})");
         }
         out.push_str(&format!("    for {turn} in {turns} {{\n"));
-        if !is_turn {
+        if matches!(piece.turns, Turns::Range(_)) {
+            out.push_str(&format!(
+                "    let {counter} = {counter_type}::from(smelt_turn);\n"
+            ));
+        } else if !is_turn {
             out.push_str(&format!(
                 "    let {counter} = smelt_turn as {counter_type};\n"
             ));
@@ -489,6 +525,43 @@ impl FunctionEmitter<'_> {
         }
     }
 
+    /// Writes `callee`, which gives `dest`, where a piece has it other than the loop: what throws
+    /// only for a turn that a list has no element for is a plain read there. The answer is
+    /// whether it did.
+    pub(super) fn emit_call_in_piece(
+        &self,
+        callee: &Callee,
+        dest: LocalId,
+        out: &mut String,
+    ) -> Result<bool, EmitError> {
+        let is_turn = self
+            .piece
+            .borrow()
+            .as_ref()
+            .is_some_and(|piece| piece.counter.is_some());
+        let Callee::Op(op, _) = callee else {
+            return Ok(false);
+        };
+        let value = match op.as_ref() {
+            Rvalue::PyNumericCall {
+                op: PyNumericOp::ToIndex,
+                ..
+            } => "smelt_turn as i64".to_owned(),
+            Rvalue::PyListStoreAt { .. } => "smelt_turn".to_owned(),
+            Rvalue::PythonListRead { list, .. } => {
+                let list = list
+                    .local()
+                    .ok_or_else(|| EmitError::new("internal: a read of no list"))?;
+                format!("{}[smelt_turn].clone()", self.local_name(list)?)
+            }
+            _ => return Ok(false),
+        };
+        if is_turn {
+            out.push_str(&format!("    {} = {value};\n", self.local_name(dest)?));
+        }
+        Ok(is_turn)
+    }
+
     /// The type of the elements of `local`, if it is a list.
     pub(super) fn list_item(&self, local: LocalId) -> Option<TypeId> {
         match self.mir.types.get(self.local_decl(local).ok()?.ty) {
@@ -501,6 +574,12 @@ impl FunctionEmitter<'_> {
     fn counter_type(&self, piece: &Piece) -> Result<String, EmitError> {
         let ty = self.local_decl(piece.counter)?.ty;
         Ok(self.rendered_type(ty)?.to_string())
+    }
+
+    /// Whether `local` is a Python integer, of any size.
+    fn is_big(&self, local: LocalId) -> Result<bool, EmitError> {
+        let ty = self.local_decl(local)?.ty;
+        Ok(matches!(self.mir.types.get(ty), Some(Type::PyInt)))
     }
 
     /// Whether `local` is a float in Rust.

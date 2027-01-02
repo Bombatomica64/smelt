@@ -583,10 +583,7 @@ fn stores(
         let name = || reading.subject(region.body, *base);
         let is_at_turn = match counting {
             Counting::Steps(counter) => region.is_counter(index, counter),
-            Counting::Range(range) => index.local().is_some_and(|own| {
-                matches!(scope.value_of(own), Some(Rvalue::PyCollectionOp { receiver, .. })
-                    if receiver.local() == Some(range))
-            }),
+            Counting::Range(_) => scope.is_number(index),
         };
         if !is_at_turn {
             return Err(scope.stop(Why::WritesShared(name()), step.at));
@@ -598,8 +595,12 @@ fn stores(
                 is_read |= match operand.place() {
                     Some(Place::Index { base: read, .. }) => storage(scope, *read) == own,
                     Some(Place::Local(local)) => {
-                        let names_it =
-                            matches!(other.value(), Some(Rvalue::Use(_) | Rvalue::Len { .. }));
+                        let names_it = matches!(
+                            other.value(),
+                            Some(
+                                Rvalue::Use(_) | Rvalue::Len { .. } | Rvalue::PyListStoreAt { .. }
+                            )
+                        );
                         storage(scope, *local) == own && !names_it
                     }
                     _ => false,

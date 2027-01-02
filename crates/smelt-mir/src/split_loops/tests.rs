@@ -439,6 +439,7 @@ fn only_plain_types_are_read_on_several_threads() {
         ("text", Type::String),
         ("no type", Type::Unknown),
         ("big", Type::BigInt),
+        ("Python's int", Type::PyInt),
     ]
     .iter()
     .filter_map(|(name, ty)| {

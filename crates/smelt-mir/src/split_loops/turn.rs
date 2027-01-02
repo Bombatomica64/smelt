@@ -7,15 +7,15 @@
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 
-use smelt_hir::{ListCallbackOp, Span, Symbol, Type, TypeId};
+use smelt_hir::{BinOp, ListCallbackOp, PyNumericOp, Span, Symbol, Type, TypeId};
 use smelt_stdlib::{StdlibClass, typescript_stdlib_class};
 
-use super::shape::{Act, Endless, Region, Step, naturals, steps};
+use super::shape::{Act, Counting, Endless, Region, Step, naturals, steps};
 use super::{Fold, Kept, Piece, Shape, SplitLoop, Stop, Why};
 use super::{folds, piece};
 use crate::columns::fields_of;
 use crate::format::op_name;
-use crate::int_bools::{declared_field, place_ty};
+use crate::int_bools::{declared_field, int_holds_member, place_ty};
 use crate::{
     BasicBlock, BodyOwner, BuiltinFn, Callee, Constant, FuncId, HirOrigin, LocalId, LocalKind, Mir,
     MirBody, MirClosure, MirFunction, Operand, Place, ReadOnlyArguments, Rvalue, Terminator,
@@ -74,6 +74,8 @@ pub(super) struct Reading<'mir, 'ask> {
     is_direct: &'ask dyn Fn(Symbol) -> bool,
     /// The variables of the module that were read.
     globals: BTreeSet<u32>,
+    /// Whether a Python `int` of the program may be a member of an enum.
+    holds_members: bool,
     /// Which arguments a function only reads.
     read_only: &'ask ReadOnlyArguments,
     /// The functions that were read, and whether they were given lists of the loop.
@@ -100,6 +102,8 @@ pub(super) struct Scope<'mir> {
     throwing: HashSet<usize>,
     /// Whether it is the body of a loop, and not of a function.
     is_loop: bool,
+    /// The number that a Python `range` gives each turn of this loop.
+    number: Option<LocalId>,
     /// The name of the function, when the turn calls it.
     callee: Option<String>,
 }
@@ -122,6 +126,35 @@ impl<'mir> Scope<'mir> {
         let mut own = self.writes(local);
         let first = own.next()?.value();
         first.filter(|_| own.next().is_none())
+    }
+
+    /// Whether `operand` is the number that a `range` gives the turn, or the place of a list
+    /// at that number.
+    pub(super) fn is_number(&self, operand: &Operand) -> bool {
+        let Some(local) = operand.local() else {
+            return false;
+        };
+        let place = self
+            .value_of(local)
+            .filter(|value| !matches!(value, Rvalue::PythonListRead { .. }));
+        self.number == Some(local) || place.is_some_and(|value| self.is_at_number(value))
+    }
+
+    /// Whether `value` throws only where a list has no element for the turn. A piece is for
+    /// turns that all have one, and the ordinary loop for the others.
+    fn is_at_number(&self, value: &Rvalue) -> bool {
+        match value {
+            Rvalue::PyNumericCall {
+                op: PyNumericOp::ToIndex,
+                args,
+            } => args
+                .iter()
+                .all(|arg| arg.local().is_some() && arg.local() == self.number),
+            Rvalue::PythonListRead { list, index } | Rvalue::PyListStoreAt { list, index } => {
+                list.local().is_some_and(|own| self.is_outside(own)) && self.is_number(index)
+            }
+            _ => false,
+        }
     }
 
     /// `why` at `at`, in the function that this is.
@@ -219,6 +252,7 @@ impl<'mir, 'ask> Reading<'mir, 'ask> {
         Self {
             mir,
             is_direct,
+            holds_members: int_holds_member(mir),
             read_only,
             globals: BTreeSet::new(),
             known: HashMap::new(),
@@ -252,6 +286,9 @@ impl<'mir, 'ask> Reading<'mir, 'ask> {
             .collect();
         let mut scope = self.scope(body, region.steps.clone(), outside);
         scope.is_loop = true;
+        if let Counting::Range(range) = counting {
+            scope.number = region.number_of(range);
+        }
         folds::results(&self, &scope)?;
         for inner in region.inner() {
             self.ends(&scope, &inner)?;
@@ -360,6 +397,7 @@ impl<'mir, 'ask> Reading<'mir, 'ask> {
             numbers: HashSet::new(),
             throwing: HashSet::new(),
             is_loop: false,
+            number: None,
             callee: None,
         };
         let dests: HashSet<LocalId> = scope.steps.iter().filter_map(|step| step.dest).collect();
@@ -460,6 +498,9 @@ impl<'mir, 'ask> Reading<'mir, 'ask> {
     fn steps(&mut self, scope: &Scope<'mir>) -> Result<(), Stop> {
         for step in &scope.steps {
             self.does.takes(step.value().map_or(0, piece::cost));
+            if self.may_be_long(scope, step) {
+                self.does.takes(u32::MAX);
+            }
             let answer = if scope.throwing.contains(&step.block) && self.is_thrown(scope, step) {
                 self.does.can_stop = true;
                 Ok(())
@@ -472,6 +513,13 @@ impl<'mir, 'ask> Reading<'mir, 'ask> {
             })?;
         }
         Ok(())
+    }
+
+    /// Whether `step` takes as long as its numbers have digits, more than once.
+    fn may_be_long(&self, scope: &Scope<'mir>, step: &Step<'mir>) -> bool {
+        let ty = step.dest.and_then(|dest| scope.body.local_decl(dest));
+        matches!(step.value(), Some(Rvalue::Binary { op: BinOp::Mul, .. }))
+            && ty.is_some_and(|own| self.mir.types.get(own.ty) == Some(&Type::PyInt))
     }
 
     /// Whether `step` only makes what is thrown away on a thread that is no main thread.
@@ -561,7 +609,8 @@ impl<'mir, 'ask> Reading<'mir, 'ask> {
 
     /// Whether `value` may be worked out on any thread, its operands apart.
     fn value(&mut self, scope: &Scope<'mir>, value: &'mir Rvalue) -> Result<(), Found> {
-        self.does.can_stop |= value.is_fallible() || matches!(value, Rvalue::PresentValue { .. });
+        self.does.can_stop |= (value.is_fallible() && !scope.is_at_number(value))
+            || matches!(value, Rvalue::PresentValue { .. });
         let object = || Why::Value {
             name: None,
             holds: false,
@@ -781,9 +830,6 @@ impl<'mir, 'ask> Reading<'mir, 'ask> {
                     Plain::Range if scope.is_outside(*local) && !scope.is_loop => {
                         refused(Kept::Object, false)
                     }
-                    Plain::List if scope.is_outside(*local) && self.holds_big(decl.ty) => {
-                        Err(Why::BigNumbers(self.subject(scope.body, *local)))
-                    }
                     Plain::Value | Plain::List | Plain::Bytes | Plain::Range => Ok(()),
                 }
             }
@@ -844,6 +890,8 @@ impl<'mir, 'ask> Reading<'mir, 'ask> {
             }
         };
         match kind {
+            // A member of an `IntEnum` is an object.
+            Type::PyInt if self.holds_members => object(),
             Type::Bool
             | Type::Int
             | Type::PyInt
@@ -907,25 +955,6 @@ impl<'mir, 'ask> Reading<'mir, 'ask> {
             | Type::Generator { .. }
             | Type::GeneratorResult { .. } => object(),
         }
-    }
-
-    /// Whether `ty` has a whole number without a limit in it, also in the fields of records.
-    fn holds_big(&self, ty: TypeId) -> bool {
-        let mut ahead = vec![ty];
-        let mut seen = HashSet::new();
-        while let Some(next) = ahead.pop() {
-            match self.mir.types.get(next).filter(|_| seen.insert(next)) {
-                Some(Type::PyInt) => return true,
-                Some(kind) => {
-                    if let Type::Class { name, .. } = kind {
-                        ahead.extend(fields_of(self.mir, *name).iter().map(|own| own.ty));
-                    }
-                    ahead.extend(kind.children());
-                }
-                None => {}
-            }
-        }
-        false
     }
 
     /// `symbol` as the source writes it.

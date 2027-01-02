@@ -123,7 +123,7 @@ A marked loop is split when all of this holds. Each line is one reason in the wa
 1. **It walks a list or counts** from a start to an end that the loop does not change.
 2. **What it reads is plain**: numbers, booleans, and lists of them or of records stored without a handle; also
    columns and typed arrays. A list, or the buffer of a typed array, is borrowed once for the whole loop. Not text, not
-   an object, not a list that is also seen with a wider element type: that is one fact, asked of `WiderLists` (from train 23). A field of an object that holds a number or a boolean (`this.numTiles`) is
+   an object. A list that is also seen with a wider element type is found before the loop. A field of an object that holds a number or a boolean (`this.numTiles`) is
    read once before the loop: no turn writes an object, so it stays the same. A getter is refused.
 3. **A turn writes only its own locals**, and the variables the loop folds into.
 4. **A fold can be cut**, and the turn does not read it otherwise:
@@ -245,9 +245,8 @@ with ``it calls `score`, and there `` and the place is the one in that function.
 | 2b | An object is read other than by a field of 2. | `` `user` is an object, which cannot be used on several threads `` |
 | 2c | `any`, `unknown` | `` `x` has no type ``, and where the trace of [erasure origins](../erasure-origins.md) knows the place: `` `x` has no type since 4:9 `` |
 | 2d | A type parameter kept as a generic | `` `x` is of type `T`, which may be an object `` |
-| 2e | A list also seen with a wider element type, erased or not (`WiderLists`) | `` `xs` is also used as a list of another type `` |
 | 2f | A getter | `` `total` is a getter, which runs code `` |
-| 2g | A list of Python's whole numbers, until they can cross threads | `` `xs` holds whole numbers of any size, which cannot be used on several threads yet `` |
+| 2g | A list of Python's `int` in a program where one may be a member of an `IntEnum`, which is an object | `` `xs` holds objects, which cannot be used on several threads `` |
 | 2h | A list is given to a function that cannot take a slice | ``a turn gives the list `xs` to `place`, which cannot be split yet`` |
 | 3a | A write to an object, a list or a `Map` from outside the turn | ``a turn writes `cart`, which others can see`` |
 | 3b | A write to a module variable | ``a turn writes `calls`, a variable of the module`` |
@@ -274,7 +273,26 @@ writing code. In `--message-format json` they are entries as those of an erasure
 the mark, and the text as `message`. `@columns` can use the same way.
 
 The texts say `turn` for one pass of the loop, and use the names of the source. Not a refusal, and without a word, since the data
-decides: a sum that could leave 2^53, a list too short for `out[i]`, a written list that is also one that is read, less than 200 us of work, one processor, and no threads to be had.
+decides: a sum that could leave 2^53, a list too short for `out[i]` (in Python also for `xs[i]`), a written list that is also one that
+is read, a list with a view at another type, a `range` that does not go up by one from 0 or later, less than 200 us of work, one
+processor, and no threads to be had.
+
+### What a piece holds borrowed
+
+A piece borrows each list that it reads or writes for the whole loop. So nothing in a turn may write a list that is read, or
+touch one that is written. Every way to do that, and where it is decided:
+
+| Way | Decided by |
+| --- | --- |
+| The turn reads the list it writes by the same variable, property or module variable | the rule (4e, `stores` in `folds.rs`) |
+| Another variable for the same list, or two written lists that are one | `Rc::ptr_eq` before the loop (`stores_apart`) |
+| The same list at another type (`unknown[]`, Python's `Sequence[float]` of a `list[int]`): a write to one is a write to both, and bringing them in step may throw | no list with such a view has a piece (`smelt_is_unlinked`, before the loop) |
+| `cart.items[i]`, `grid[1][i]`, `table[i]` of the module: the turn takes the list itself each time | no piece (`piece.rs`): N. `const items = cart.items` before the loop is a list like another, and holds no borrow of `cart` |
+| A function that the turn calls writes the list | 2h, by `ReadOnlyArguments` |
+| A function that the turn calls reaches the list through a variable of the module | 6d; a write is 3b |
+| A function inside the turn that captured the list | 2h |
+| `toString`, `valueOf`, a getter, an item whose field leads back | no such value in a turn: a piece has only numbers and booleans, in lists of such (2a to 2f) |
+| A borrow around the loop, as of a walk over the list that the turns write | the ordinary loop is in the same place and writes the same lists, so the walk has given back what it held (`list_borrow.rs`) |
 
 ## How a loop is split
 
@@ -285,7 +303,7 @@ of its own by the same names. With `smelt_split` in the runtime:
 1. **Few turns: nothing happens** but one comparison of the length. Few are as many as cannot take 200 us: that time divided by the
    cost of the operations in a turn, each taken at the dearest that was measured of its kind: 5 ns for a plain one (a read far
    from the last, 4.5), 120 for `%` and the functions of `Math` (`Math.tan` of a large number, 115). A call costs what its function does.
-   These are derived, not tuned. With a loop in the turn, or in what it calls, nobody knows, and few are 2.
+   These are derived, not tuned. With a loop in the turn, or in what it calls, or a product of two `int`s of Python, nobody knows, and few are 2.
 2. **The first turns run here**, in parts that grow, and the clock is read after each. The first part is 1/64 of the few.
 3. **Once the rest takes 200 us or more, it goes to the other threads**, as far as the last part tells: eight pieces for each thread,
    none under 50 us. The clock decides only where a turn runs, and the proof holds for every cut.
@@ -428,39 +446,27 @@ Decided:
 
 ## The proof: `proofs/src/Split.antt`
 
-A turn is a function of what the loop reads, the place and the folds before it. It gives new folds and goes on, or it
-stops (`throw`, `break`, `return`). Nothing is said of the values: lists, lengths, starts and cuts are variables.
+A turn is code that reads elements, writes elements, reads and sets variables, adds terms and may leave the loop. What it does next
+may depend on all that it read, so the values are any that a program may have. Lists, lengths, starts, cuts and the number of pieces are variables too.
 
-- `Turn`, `Ordinary`: the run of a list of turns, one after the other, up to the first that stops.
-- `Cut`: any way to write the turns as pieces one after another. `cut_same`: running piece after piece on the real
-  folds is the ordinary loop.
-- `Fold`: an operation with a start `e`, where `e + x = x` and `(a + b) + c = a + (b + c)`. `piece_sound`: where no turn of a
-  piece stops, folding it from `e` and adding that is running it on the real folds.
-- `split_sound`: take the first piece that stops, add the pieces before it, run it on the real folds. The result is that
-  of the ordinary loop, for every cut, whatever the later pieces do. No order of the pieces is assumed, as a turn reads nothing that another writes.
-- One instance of `Fold` for each line of the table: `count_fold`, `extreme_fold` (with NaN, and with 0 above -0 as
-  `Math.max` has it), `first_best_fold` and `last_best_fold` (`>` keeps the first of equal values, `>=` the last), `flag_fold`, `append_fold`.
-- `objects_sound`: making the objects afterwards, in order, gives the ids that the ordinary loop gives, up to a renaming that no
-  comparison sees. 
-- `apart_sound`: for every pair of a written and a read storage that the decision or the comparison says differ, a turn reads nothing that
-  another turn writes. This is what `split_sound` takes for granted of a turn. `shared_differs`: with one storage for both, a cut changes the result.
-- `whole_sound`: with terms in `[lo, hi]`, a whole start and the test at run time, no sum on the way leaves 2^53, so the
-  sum of doubles is the exact one. On top of `Integers`. `float_differs`: one sum of doubles that a cut changes.
-- `allowed_sound`: where a body and all it may call are made of allowed operations, a run of it writes only its own locals and
-  reads the same on a worker that got the module variables it reads. On top of `Calls`. `missed_differs`: one variable that
-  was not copied is enough for the two to differ.
+- `Lets` is the rule: a turn does not leave the loop, reads by no name that the turns write by, writes only at its own
+  number, and reads no variable that an earlier turn may have set. `Loop.apart` and `Ready` are the questions asked before the
+  loop: the lists are different ones, and each has an element where Python or the write needs one.
+- `rule_sound`: then the ordinary loop ends, throws nothing, and has the lists and the sum that the pieces give, for any cut.
+  `worker_ends`: every piece comes to its end. Where the rule or a question says no, the ordinary loop runs, with its errors.
+- `woven_sound`: the writes of the pieces may come in any order.
+- `again_sound`: where a sum could have rounded, the ordinary loop does the turns once more on the lists already written, and
+  comes to the same.
+- `whole_sound`: where the sizes of all terms stay below 2^53, no step of the sum rounded. `rounds_apart`: without that
+  question the sums can differ.
+- `split_sound` and the `*_fold`: the same for turns that can stop, and for each line of the table of folds. Most have no piece yet.
 - `slice_sound`: a function that gets a list as a slice answers what the one with the handle does, if it writes the list by no
-  name. `written_differs`: if it does, they differ.
-- `ends_sound`: a turn of counted loops and calls without a cycle has finitely many steps.
-- `quits_sound`: after a piece has stopped, each later piece ends within a fixed number of steps, which the source gives
-  and no counter does: 1,024 rounds for each depth of loop, multiplied, where a walk of a list in the runtime counts as one step. `unasked_differs`: without the look inside
-  the turn, no such number exists. **Taken for granted about time**: a step ends (a walk of a list is as long as what is in memory), and a worker sees the number some time after it was
-  written. Nothing is proved about seconds, and the result never depends on when it is seen.
+  name.
+- `reads_written_differs`, `written_differs`: a turn or a function that the rule refuses, and that does give another result.
 
-`proofs/cases/split.json` has the shared cases: bodies with the answer and the reason, and cuts with their result.
-Among them: turn 5 stops and a later turn has a loop of 10^15 rounds, in the turn (split, and ends) and in a function it calls (refused, 5c).
-Tested and not proved: that the operations marked `any_thread` do what the model says, that the clock only chooses a
-cut, and `rayon` itself.
+Not in the model, and tested: how the names that a turn reads and writes are found in the source (`tests.rs` has a case for each
+refusal), that the generated piece is that turn, that the operations marked `any_thread` do what the model says, and `rayon`. The
+clock only chooses a cut. Nothing is said about time.
 
 ## Where it goes
 
@@ -475,7 +481,7 @@ cut, and `rayon` itself.
 | `smelt-stdlib/src/deps.rs` | `rayon`, only with the demand | 10 |
 | `smelt-transpiler`: `lowering.rs`, `pipeline.rs` | read the marks, print the warnings | 50 |
 | Fixtures and tests for Node, Python and the command line | each fold, each way to stop, each reason | 550 |
-| `proofs/src/Split.antt`, `proofs/cases/split.json`, `docs/antt-proofs.md` | | 400 |
+| `proofs/src/Split.antt`, `docs/antt-proofs.md` | | 1,200 |
 
 About 3,000 lines, which is also the limit. It stands on the branch of that mark (#1102). `integer_range*`, `cycle_collector.rs`, `cycle_collection.rs`
 and the `Drop` of handles are not touched; the range of a term is only asked for.
@@ -486,18 +492,18 @@ job `corpus-identity` in CI checks that on the corpora, and a test on the comman
 ## Order of building
 
 It starts after train 22 is in main, on one branch and in one pull request with all four steps: none that only warns.
-`WiderLists`, which 2e asks, comes with train 23.
 
 The condition was: a marked loop that is not split loses no more than about 5 % on any of the five bodies above from 1,000 turns
 on, and a body that cannot reach 2 ms at its length reads no clock. The second holds. The first holds up to the limit of 80,000 to
 133,000 turns; above it the worst was 8.6 %, and the project owner accepted that for marked loops.
 
 1. Mark, rule and warnings, nothing split.
-2. `Split.antt` with its shared cases.
+2. `Split.antt`.
 3. Counted loops and walks of lists, with counts, extremes, flags, `map`, `filter`, `push` and `out[i]`, on lists and typed arrays.
 4. New plain objects: 4f, 4g and `objects_sound`. Until then a turn that gives one is refused: `a turn gives a new object, which cannot be split yet`.
 
-Built: 1; of 3, counted loops with sums and `out[i]`, over lists, with calls. Next, in this order, once decided: `map`, `filter`, `push`.
+Built: 1; 2; of 3, counted loops and Python's `range` with sums and `out[i]`, over lists, with calls. Python's `int` has an `Arc` in place of
+an `Rc` for what is past 64 bits, only in a program with a split loop. A mark on `map`, `filter` or a loop with `push` warns (N) and runs on one core. Next, in this order, once decided: `map`, `filter`, `push`.
 
 The swing of the inner loop is measured once more, on the generated code and not on code changed by hand, and the result goes into
 the pull request as it is.

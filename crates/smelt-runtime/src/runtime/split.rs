@@ -52,7 +52,7 @@ fn smelt_piece<W, S, P>(piece: &impl Fn(::std::ops::Range<usize>, W, Option<S>) 
 #[cold]
 #[inline(never)]
 #[allow(clippy::cast_possible_truncation, clippy::cast_precision_loss, clippy::cast_sign_loss, reason = "how long the turns take is an estimate")]
-fn smelt_split<W: SmeltCut, S: Copy + Send + Sync, Z: Send>(turns: ::std::ops::Range<usize>, few: usize, mut writes: W, mut sums: S, piece: impl Fn(::std::ops::Range<usize>, W, Option<S>) -> (S, Z) + Sync) -> (S, usize, Vec<(S, Z)>) {
+fn smelt_split<W: SmeltCut, S: Send, Z: Send>(turns: ::std::ops::Range<usize>, few: usize, mut writes: W, mut sums: S, piece: impl Fn(::std::ops::Range<usize>, W, Option<S>) -> (S, Z) + Sync) -> (S, usize, Vec<(S, Z)>) {
     use ::rayon::iter::{IndexedParallelIterator, IntoParallelIterator, ParallelIterator};
     let (mut from, mut size) = (turns.start, (few / 64).max(1));
     while size < turns.end - from {
