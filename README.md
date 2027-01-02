@@ -69,6 +69,16 @@ behind a pin or a baseline.
 | date-fns | exactly 330 passed, 0 failed (pinned) | blocking pin | `.github/workflows/ci.yml` job `date-fns-build` |
 <!-- results:suites:end -->
 
+**These totals leave cases out.** They count the tests Smelt generates. From the
+same spec files vitest runs more: 5,966 cases in all six libraries, of which
+1,095 are not generated, and the build does not say so yet. Measured on
+2 January 2027: hono 667 of 1,212, remeda 411 of 2,200, ts-pattern 15 of 453,
+es-toolkit 2 of 1,384, radash and date-fns none. They are cases registered by a
+helper function, from a table that is computed, in a loop, or through
+`test.fails` and `it.skipIf`. How many of them would pass is not known. Spec
+files that a manifest in [`.github/compat`](.github/compat) excludes are in
+neither number.
+
 Each library is checked out at the commit pinned in
 [`.github/compat/libraries.json`](.github/compat/libraries.json). These jobs
 always run on pushes to `main`; on a pull request they run only with the
