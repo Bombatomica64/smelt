@@ -166,22 +166,22 @@ impl<'a> JsStr<'a> {
         pieces
     }
 
-    fn replace_units(self, pattern: &[u16], all: bool, mut write: impl FnMut(usize, &mut Vec<u16>)) -> JsString {
+    fn replace_units(self, pattern: &[u16], all: bool, mut write: impl FnMut(usize, &mut Vec<u16>)) -> Option<JsString> {
+        let mut next = Some(self.index_of_units(pattern, 0)?);
         let mut out = Vec::with_capacity(self.0.len());
-        let (mut start, mut from) = (0, 0);
-        while from <= self.0.len() {
-            let Some(at) = self.index_of_units(pattern, from) else { break };
+        let mut start = 0;
+        while let Some(at) = next {
             out.extend_from_slice(&self.0[start..at]);
             write(at, &mut out);
             start = at + pattern.len();
-            from = start.max(at + 1);
-            if !all { break; }
+            let from = start.max(at + 1);
+            next = if all && from <= self.0.len() { self.index_of_units(pattern, from) } else { None };
         }
         out.extend_from_slice(&self.0[start..]);
-        JsString::from(out)
+        Some(JsString::from(out))
     }
 
-    fn replace_text(self, pattern: &[u16], all: bool, replacement: JsStr<'_>) -> JsString {
+    fn replace_text(self, pattern: &[u16], all: bool, replacement: JsStr<'_>) -> Option<JsString> {
         self.replace_units(pattern, all, |_, out| out.extend_from_slice(replacement.0))
     }
 
@@ -219,10 +219,19 @@ impl JsString {
         Self(::std::rc::Rc::new(units.to_vec()))
     }
 
+    fn concat(pieces: &[JsStr<'_>]) -> Self {
+        let mut out = Vec::with_capacity(pieces.iter().map(|piece| piece.0.len()).sum());
+        for piece in pieces { out.extend_from_slice(piece.0); }
+        Self::from(out)
+    }
+
     fn push_str(&mut self, other: impl SmeltJsText) {
         let other = other.as_js_str();
         if other.is_empty() { return; }
-        ::std::rc::Rc::make_mut(&mut self.0).extend_from_slice(other.0);
+        match ::std::rc::Rc::get_mut(&mut self.0) {
+            Some(units) => units.extend_from_slice(other.0),
+            None => *self = Self::concat(&[self.as_js_str(), other]),
+        }
     }
 
     fn push_unit(&mut self, unit: u16) {
@@ -310,15 +319,15 @@ pub trait SmeltJsText {
     }
 
     fn replace_first(&self, pattern: impl SmeltJsPattern, replacement: impl SmeltJsText) -> JsString {
-        pattern.with_units(|pattern| self.as_js_str().replace_text(pattern, false, replacement.as_js_str()))
+        pattern.with_units(|pattern| self.as_js_str().replace_text(pattern, false, replacement.as_js_str())).unwrap_or_else(|| self.to_js_string())
     }
 
     fn replace_all(&self, pattern: impl SmeltJsPattern, replacement: impl SmeltJsText) -> JsString {
-        pattern.with_units(|pattern| self.as_js_str().replace_text(pattern, true, replacement.as_js_str()))
+        pattern.with_units(|pattern| self.as_js_str().replace_text(pattern, true, replacement.as_js_str())).unwrap_or_else(|| self.to_js_string())
     }
 
     fn replace_by(&self, pattern: impl SmeltJsPattern, all: bool, mut replacer: impl FnMut(usize) -> JsString) -> JsString {
-        pattern.with_units(|pattern| self.as_js_str().replace_units(pattern, all, |at, out| out.extend_from_slice(replacer(at).units())))
+        pattern.with_units(|pattern| self.as_js_str().replace_units(pattern, all, |at, out| out.extend_from_slice(replacer(at).units()))).unwrap_or_else(|| self.to_js_string())
     }
 
     fn chars_lossless(&self) -> impl Iterator<Item = Result<char, u16>> + '_ { self.as_js_str().chars_lossless() }
@@ -1421,6 +1430,14 @@ macro_rules! smelt_text {
 #[allow(unused_imports)]
 pub(crate) use smelt_text;
 
+/// A template or a sum of several pieces, each a text, in a buffer of their size.
+#[allow(unused_macros)]
+macro_rules! smelt_concat {
+    ($($piece:expr),+) => { JsString::concat(&[$($piece.as_js_str()),+]) };
+}
+#[allow(unused_imports)]
+pub(crate) use smelt_concat;
+
 /// `console.log`: one line to standard output.
 #[allow(dead_code)]
 fn smelt_console_log(line: ::std::fmt::Arguments<'_>) { smelt_write_output(format_args!("{line}\n"), false, true); }
@@ -1551,17 +1568,11 @@ fn main() {
     let mut truthy: f64;
     let __smelt_logical_value_32: f64;
     let _smelt_tmp_40: JsString;
-    let _smelt_tmp_41: JsString;
-    let _smelt_tmp_42: JsString;
     let _smelt_tmp_43: JsString;
     let _smelt_tmp_44: JsString;
     let _smelt_tmp_47: JsString;
-    let _smelt_tmp_48: JsString;
-    let _smelt_tmp_49: JsString;
     let _smelt_tmp_50: SmeltList<JsString>;
     let _smelt_tmp_51: JsString;
-    let _smelt_tmp_52: JsString;
-    let _smelt_tmp_53: JsString;
     let _smelt_tmp_54: Option<f64>;
     let _smelt_tmp_55: JsString;
     let _smelt_tmp_56: JsString;
@@ -1571,8 +1582,6 @@ fn main() {
     let _smelt_tmp_61: bool;
     let _smelt_tmp_62: bool;
     let _smelt_tmp_63: JsString;
-    let _smelt_tmp_64: JsString;
-    let _smelt_tmp_65: JsString;
     let _smelt_tmp_66: JsString;
     let _smelt_tmp_67: JsString;
     let _smelt_tmp_70: bool;
@@ -1581,20 +1590,16 @@ fn main() {
     let _smelt_tmp_73: bool;
     let _smelt_tmp_74: bool;
     let _smelt_tmp_75: JsString;
-    let _smelt_tmp_76: JsString;
-    let _smelt_tmp_77: JsString;
     let _smelt_tmp_78: JsString;
     let _smelt_tmp_79: JsString;
     let _smelt_tmp_82: bool;
     let _smelt_tmp_83: bool;
-    let _smelt_tmp_85: JsString;
     let _smelt_tmp_86: JsString;
     let _smelt_tmp_87: SmeltList<JsString>;
     let _smelt_tmp_88: JsString;
     let _smelt_tmp_89: JsString;
     let _smelt_tmp_91: bool;
     let _smelt_tmp_92: bool;
-    let _smelt_tmp_94: JsString;
     let _smelt_tmp_95: JsString;
     let _smelt_tmp_96: SmeltList<JsString>;
     let _smelt_tmp_97: JsString;
@@ -1603,8 +1608,6 @@ fn main() {
     let _smelt_tmp_102: bool;
     let _smelt_tmp_103: SmeltList<JsString>;
     let _smelt_tmp_104: JsString;
-    let _smelt_tmp_105: JsString;
-    let _smelt_tmp_106: JsString;
     let _smelt_tmp_107: Option<f64>;
     let _smelt_tmp_108: JsString;
     let _smelt_tmp_109: JsString;
@@ -1636,33 +1639,25 @@ fn main() {
     local = 5.0;
     let local_value: f64 = 5.0;
     let _smelt_tmp_33: JsString = JsString::from(smelt_number_to_string(local_value));
-    let _smelt_tmp_34: JsString = smelt_text!("local: ").clone() + &_smelt_tmp_33;
-    let _smelt_tmp_35: JsString = _smelt_tmp_34 + smelt_text!(" ");
     let _smelt_tmp_36: JsString = JsString::from(smelt_number_to_string(local));
-    let _smelt_tmp_37: JsString = _smelt_tmp_35 + &_smelt_tmp_36;
+    let _smelt_tmp_37: JsString = smelt_concat!(smelt_text!("local: "), _smelt_tmp_33, smelt_text!(" "), _smelt_tmp_36);
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_37)); };
     holder = SmeltRecordafe31d233aec0610(::std::rc::Rc::new(SmeltRecordafe31d233aec0610Shared { field: ::std::cell::Cell::new(0.0) }));
     holder.0.field.set(5.0);
     field_value = 5.0;
     _smelt_tmp_40 = JsString::from(smelt_number_to_string(field_value));
-    _smelt_tmp_41 = smelt_text!("field: ").clone() + &_smelt_tmp_40;
-    _smelt_tmp_42 = _smelt_tmp_41 + smelt_text!(" ");
     _smelt_tmp_43 = JsString::from(smelt_number_to_string(holder.0.field.get()));
-    _smelt_tmp_44 = _smelt_tmp_42 + &_smelt_tmp_43;
+    _smelt_tmp_44 = smelt_concat!(smelt_text!("field: "), _smelt_tmp_40, smelt_text!(" "), _smelt_tmp_43);
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_44)); };
     numbers = SmeltRecord::from([]);
     numbers.insert(smelt_text!("a").clone(), 5.0);
     element_value = 5.0;
     _smelt_tmp_47 = JsString::from(smelt_number_to_string(element_value));
-    _smelt_tmp_48 = smelt_text!("element: ").clone() + &_smelt_tmp_47;
-    _smelt_tmp_49 = _smelt_tmp_48 + smelt_text!(" ");
     _smelt_tmp_50 = Into::<SmeltList<_>>::into(numbers.keys().collect::<Vec<_>>());
     _smelt_tmp_51 = JsString::join(_smelt_tmp_50.borrow().iter(), smelt_text!(","));
-    _smelt_tmp_52 = _smelt_tmp_49 + &_smelt_tmp_51;
-    _smelt_tmp_53 = _smelt_tmp_52 + smelt_text!(" ");
     _smelt_tmp_54 = numbers.get(smelt_text!("a"));
     _smelt_tmp_55 = JsString::from(_smelt_tmp_54.map_or_else(|| "undefined".to_owned(), |smelt_value| smelt_number_to_string(smelt_value)));
-    _smelt_tmp_56 = _smelt_tmp_53 + &_smelt_tmp_55;
+    _smelt_tmp_56 = smelt_concat!(smelt_text!("element: "), _smelt_tmp_47, smelt_text!(" "), _smelt_tmp_51, smelt_text!(" "), _smelt_tmp_55);
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_56)); };
     falsy_local = 0.0;
     _smelt_tmp_58 = falsy_local != 0.0;
@@ -1679,10 +1674,8 @@ fn main() {
     }
     or_local = __smelt_logical_7;
     _smelt_tmp_63 = JsString::from(smelt_number_to_string(or_local));
-    _smelt_tmp_64 = smelt_text!("or local: ").clone() + &_smelt_tmp_63;
-    _smelt_tmp_65 = _smelt_tmp_64 + smelt_text!(" ");
     _smelt_tmp_66 = JsString::from(smelt_number_to_string(falsy_local));
-    _smelt_tmp_67 = _smelt_tmp_65 + &_smelt_tmp_66;
+    _smelt_tmp_67 = smelt_concat!(smelt_text!("or local: "), _smelt_tmp_63, smelt_text!(" "), _smelt_tmp_66);
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_67)); };
     falsy_holder = SmeltRecordafe31d233aec0610(::std::rc::Rc::new(SmeltRecordafe31d233aec0610Shared { field: ::std::cell::Cell::new(0.0) }));
     _smelt_tmp_70 = falsy_holder.0.field.get() != 0.0;
@@ -1699,10 +1692,8 @@ fn main() {
     }
     or_field = __smelt_logical_11;
     _smelt_tmp_75 = JsString::from(smelt_number_to_string(or_field));
-    _smelt_tmp_76 = smelt_text!("or field: ").clone() + &_smelt_tmp_75;
-    _smelt_tmp_77 = _smelt_tmp_76 + smelt_text!(" ");
     _smelt_tmp_78 = JsString::from(smelt_number_to_string(falsy_holder.0.field.get()));
-    _smelt_tmp_79 = _smelt_tmp_77 + &_smelt_tmp_78;
+    _smelt_tmp_79 = smelt_concat!(smelt_text!("or field: "), _smelt_tmp_75, smelt_text!(" "), _smelt_tmp_78);
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_79)); };
     leaves = SmeltRecord::from([]);
     _smelt_tmp_82 = leaves.contains_key(smelt_text!("a"));
@@ -1716,8 +1707,7 @@ fn main() {
     __smelt_logical_15 = leaves.get(smelt_text!("a")).unwrap_or(Default::default());
     }
     leaf = __smelt_logical_15;
-    _smelt_tmp_85 = smelt_text!("or element: ").clone() + &leaf.tag;
-    _smelt_tmp_86 = _smelt_tmp_85 + smelt_text!(" ");
+    _smelt_tmp_86 = smelt_concat!(smelt_text!("or element: "), leaf.tag, smelt_text!(" "));
     _smelt_tmp_87 = Into::<SmeltList<_>>::into(leaves.keys().collect::<Vec<_>>());
     _smelt_tmp_88 = JsString::join(_smelt_tmp_87.borrow().iter(), smelt_text!(","));
     _smelt_tmp_89 = _smelt_tmp_86 + &_smelt_tmp_88;
@@ -1733,8 +1723,7 @@ fn main() {
     __smelt_logical_18 = leaves.get(smelt_text!("a")).unwrap_or(Default::default());
     }
     kept = __smelt_logical_18;
-    _smelt_tmp_94 = smelt_text!("or element again: ").clone() + &kept.tag;
-    _smelt_tmp_95 = _smelt_tmp_94 + smelt_text!(" ");
+    _smelt_tmp_95 = smelt_concat!(smelt_text!("or element again: "), kept.tag, smelt_text!(" "));
     _smelt_tmp_96 = Into::<SmeltList<_>>::into(leaves.keys().collect::<Vec<_>>());
     _smelt_tmp_97 = JsString::join(_smelt_tmp_96.borrow().iter(), smelt_text!(","));
     _smelt_tmp_98 = _smelt_tmp_95 + &_smelt_tmp_97;
@@ -1748,11 +1737,9 @@ fn main() {
     }
     _smelt_tmp_103 = Into::<SmeltList<_>>::into(nullish.keys().collect::<Vec<_>>());
     _smelt_tmp_104 = JsString::join(_smelt_tmp_103.borrow().iter(), smelt_text!(","));
-    _smelt_tmp_105 = smelt_text!("nullish absent: ").clone() + &_smelt_tmp_104;
-    _smelt_tmp_106 = _smelt_tmp_105 + smelt_text!(" ");
     _smelt_tmp_107 = nullish.get(smelt_text!("a"));
     _smelt_tmp_108 = JsString::from(_smelt_tmp_107.map_or_else(|| "undefined".to_owned(), |smelt_value| smelt_number_to_string(smelt_value)));
-    _smelt_tmp_109 = _smelt_tmp_106 + &_smelt_tmp_108;
+    _smelt_tmp_109 = smelt_concat!(smelt_text!("nullish absent: "), _smelt_tmp_104, smelt_text!(" "), _smelt_tmp_108);
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_109)); };
     conjunction = SmeltRecord::from([]);
     _smelt_tmp_112 = conjunction.get(smelt_text!("a"));

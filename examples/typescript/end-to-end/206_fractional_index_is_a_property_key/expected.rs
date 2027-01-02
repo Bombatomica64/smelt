@@ -5981,10 +5981,18 @@ fn main() {
     let mut value: Option<f64>;
     let mut _smelt_tmp_19: usize;
     let mut _smelt_tmp_20: bool;
+    let mut _smelt_tmp_22: JsString;
     let mut _smelt_tmp_25: JsString;
+    let mut _smelt_tmp_28: JsString;
     let mut _smelt_tmp_31: JsString;
+    let mut _smelt_tmp_34: JsString;
     let mut _smelt_tmp_37: JsString;
     let mut _smelt_tmp_39: bool;
+    let mut _smelt_tmp_42: JsString;
+    let mut _smelt_tmp_44: JsString;
+    let mut _smelt_tmp_45: JsString;
+    let mut _smelt_tmp_46: JsString;
+    let mut _smelt_tmp_47: JsString;
     let mut _smelt_tmp_50: JsString;
     let mut _smelt_tmp_53: usize;
     let mut _smelt_tmp_54: usize;
@@ -6011,17 +6019,20 @@ fn main() {
     _smelt_tmp_20 = _smelt_tmp_18 < _smelt_tmp_19;
     if !(_smelt_tmp_20) { break; }
     k = keys[_smelt_tmp_18];
+    _smelt_tmp_22 = smelt_concat!(smelt_text!("xs["), JsString::from(smelt_number_to_string(k)), smelt_text!("] = "));
     let _smelt_tmp_23: Option<f64> = read_at(&xs, k);
     let _smelt_tmp_24: JsString = describe(_smelt_tmp_23.map(|smelt_value| SmeltUnion10::M0(smelt_value)));
-    _smelt_tmp_25 = smelt_concat!(smelt_text!("xs["), JsString::from(smelt_number_to_string(k)), smelt_text!("] = "), _smelt_tmp_24);
+    _smelt_tmp_25 = _smelt_tmp_22 + &_smelt_tmp_24;
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_25)); };
+    _smelt_tmp_28 = smelt_concat!(smelt_text!("s["), JsString::from(smelt_number_to_string(k)), smelt_text!("] = "));
     let _smelt_tmp_29: Option<JsString> = char_at(&s, k);
     let _smelt_tmp_30: JsString = describe(_smelt_tmp_29.map(|smelt_value| SmeltUnion10::M1(smelt_value)));
-    _smelt_tmp_31 = smelt_concat!(smelt_text!("s["), JsString::from(smelt_number_to_string(k)), smelt_text!("] = "), _smelt_tmp_30);
+    _smelt_tmp_31 = _smelt_tmp_28 + &_smelt_tmp_30;
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_31)); };
+    _smelt_tmp_34 = smelt_concat!(smelt_text!("xs?.["), JsString::from(smelt_number_to_string(k)), smelt_text!("] = "));
     let _smelt_tmp_35: Option<f64> = read_optional(&Some(xs.clone()), k);
     let _smelt_tmp_36: JsString = describe(_smelt_tmp_35.map(|smelt_value| SmeltUnion10::M0(smelt_value)));
-    _smelt_tmp_37 = smelt_concat!(smelt_text!("xs?.["), JsString::from(smelt_number_to_string(k)), smelt_text!("] = "), _smelt_tmp_36);
+    _smelt_tmp_37 = _smelt_tmp_34 + &_smelt_tmp_36;
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_37)); };
     _smelt_tmp_18 = _smelt_tmp_18 + 1;
     }
@@ -6032,11 +6043,16 @@ fn main() {
     _smelt_tmp_61 = i as f64;
     half = _smelt_tmp_61 / 2.0;
     _smelt_tmp_62 = i as f64;
+    _smelt_tmp_42 = smelt_concat!(smelt_text!("xs["), JsString::from(smelt_number_to_string(_smelt_tmp_62)), smelt_text!("/2] = "));
     let _smelt_tmp_43: JsString = describe(xs.borrow().get({ let smelt_normalized = { let smelt_key: f64 = half; if smelt_key.fract() == 0.0 && smelt_key.abs() <= 9_007_199_254_740_991.0 { smelt_key as i64 } else { -1 } }; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().map(|smelt_value| SmeltUnion10::M0(smelt_value)));
+    _smelt_tmp_44 = _smelt_tmp_42 + &_smelt_tmp_43;
+    _smelt_tmp_45 = _smelt_tmp_44 + smelt_text!("; s[");
     _smelt_tmp_63 = i as f64;
+    _smelt_tmp_46 = _smelt_tmp_45 + &JsString::from(smelt_number_to_string(_smelt_tmp_63));
+    _smelt_tmp_47 = _smelt_tmp_46 + smelt_text!("/2] = ");
     let _smelt_tmp_48: Option<JsString> = char_at(&s, half);
     let _smelt_tmp_49: JsString = describe(_smelt_tmp_48.map(|smelt_value| SmeltUnion10::M1(smelt_value)));
-    _smelt_tmp_50 = smelt_concat!(smelt_text!("xs["), JsString::from(smelt_number_to_string(_smelt_tmp_62)), smelt_text!("/2] = "), _smelt_tmp_43, smelt_text!("; s["), JsString::from(smelt_number_to_string(_smelt_tmp_63)), smelt_text!("/2] = "), _smelt_tmp_49);
+    _smelt_tmp_50 = _smelt_tmp_47 + &_smelt_tmp_49;
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_50)); };
     i = i + 1;
     }
