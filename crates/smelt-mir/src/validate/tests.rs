@@ -88,7 +88,7 @@ fn closure(
     MirClosure {
         id: ClosureId(0),
         span: Span::new(FileId(0), 0, 0),
-        body: smelt_hir::BodyId(0),
+        body: BodyId(0),
         params: Vec::new(),
         rest: None,
         required_params: None,

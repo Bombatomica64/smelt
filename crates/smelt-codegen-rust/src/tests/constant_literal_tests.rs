@@ -64,11 +64,11 @@ fn a_large_literal_has_no_code_per_entry() {
 /// Numbers need nothing kept between two evaluations, and a Python text is copied by each.
 #[test]
 fn only_javascript_texts_are_kept() {
-    let numbers = source_for(&format!(
+    let numbers_program = source_for(&format!(
         "export function numbers(): number[] {{ return [{}]; }}",
         listed(20, |index| index.to_string())
     ));
-    let numbers = rust_fn(&numbers, "numbers");
+    let numbers = rust_fn(&numbers_program, "numbers");
     assert!(
         numbers.contains("SmeltList::from_iter({ static SMELT_ENTRIES: [f64; 20] = [0.0, 1.0,"),
         "{numbers}"
@@ -77,20 +77,20 @@ fn only_javascript_texts_are_kept() {
         numbers.contains("SMELT_ENTRIES.iter().copied() })"),
         "{numbers}"
     );
-    let signed = source_for(&format!(
+    let signed_program = source_for(&format!(
         "export function numbers(): number[] {{ return [{}, -0]; }}",
         listed(20, |index| format!("-{}", index + 1))
     ));
-    let signed = rust_fn(&signed, "numbers");
+    let signed = rust_fn(&signed_program, "numbers");
     assert!(
         signed.contains("[f64; 21] = [-1.0, -2.0,") && signed.contains("-20.0, -0.0];"),
         "a negative number is a constant: {signed}"
     );
-    let python = source_for_py(&format!(
+    let python_program = source_for_py(&format!(
         "def table() -> dict[str, int]:\n    return {{{}}}\n",
         listed(20, |index| format!("\"t{index}\": {index}"))
     ));
-    let python = rust_fn(&python, "table");
+    let python = rust_fn(&python_program, "table");
     assert!(
         python.contains("static SMELT_ENTRIES: [(&str, i64); 20] = [(\"t0\", 0),"),
         "{python}"

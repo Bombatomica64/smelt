@@ -897,7 +897,7 @@ fn a_list_of_keys_is_one_of_an_enum() {
 /// parameter is an enum, and of the others.
 fn calls_by_key(mir: &Mir, name: &str) -> (usize, usize) {
     let settled = settled(mir);
-    let (mut typed, mut other) = (0, 0);
+    let mut has_enum = Vec::new();
     for block in settled.bodies().flat_map(|body| body.blocks) {
         let Some(crate::Terminator::Call {
             callee: crate::Callee::Static(function, _),
@@ -920,13 +920,12 @@ fn calls_by_key(mir: &Mir, name: &str) -> (usize, usize) {
             .params
             .last()
             .and_then(|key| called.locals.get(key.index()));
-        if key.is_some_and(|own| matches!(settled.types.get(own.ty), Some(Type::Variants(_)))) {
-            typed += 1;
-        } else {
-            other += 1;
-        }
+        has_enum.push(
+            key.is_some_and(|own| matches!(settled.types.get(own.ty), Some(Type::Variants(_)))),
+        );
     }
-    (typed, other)
+    let count = |wanted| has_enum.iter().filter(|own| **own == wanted).count();
+    (count(true), count(false))
 }
 
 /// A key that may be any text is tested at the call: the typed body keeps its enum, and a

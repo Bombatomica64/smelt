@@ -85,18 +85,19 @@ fn negative_numbers_are_constants() {
 #[test]
 fn a_large_table_keeps_the_container() {
     let of_texts = |count: usize| {
-        let entries: String = (0..count).map(|n| format!("k{n}: {n}, ")).collect();
+        let entries: Vec<String> = (0..count).map(|n| format!("k{n}: {n}")).collect();
+        let listed = entries.join(", ");
         format!(
-            "const TABLE: Record<string, number> = {{ {entries} }};\n\
+            "const TABLE: Record<string, number> = {{ {listed} }};\n\
              export function f(key: string): number {{ return TABLE[key] ?? 0; }}\n"
         )
     };
     let of_numbers = |count: usize, step: usize| {
-        let entries: String = (0..count)
-            .map(|n| format!("[{}, {n}], ", n * step))
-            .collect();
+        let keys = (0..).step_by(step).take(count);
+        let entries: Vec<String> = keys.map(|key: usize| format!("[{key}, 1]")).collect();
+        let listed = entries.join(", ");
         format!(
-            "const TABLE = new Map<number, number>([{entries}]);\n\
+            "const TABLE = new Map<number, number>([{listed}]);\n\
              export function f(key: number): number {{ return TABLE.get(key) ?? 0; }}\n"
         )
     };
