@@ -6589,7 +6589,6 @@ fn smelt_inspect_string(indentation: usize, value: impl SmeltJsText) -> String {
 // @smelt:prelude-end — generated program below
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let windowed: SmeltDataView;
-    let _smelt_tmp_27: f64;
     let buffer: SmeltArrayBuffer = SmeltArrayBuffer::new(((4.0) as f64).max(0.0) as usize);
     let view: SmeltDataView = SmeltDataView::over_buffer(&buffer, 0, None);
     let _ = smelt_data_view_set_throwing(&view.clone(), SmeltTypedArrayKind::Int16, (2.0) as f64, 258.0, false)?;
@@ -6614,18 +6613,17 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let _smelt_tmp_24: JsString = read_at(&view, 1.9);
     let _smelt_tmp_25: JsString = read_at(&view, 2.0);
     let _ = { smelt_console_format(false, &[SmeltFormatArg::Text(&_smelt_tmp_24), SmeltFormatArg::Text(&_smelt_tmp_25)]); };
-    _smelt_tmp_27 = -1.0;
-    let _smelt_tmp_28: JsString = read_at(&view, _smelt_tmp_27);
-    let _smelt_tmp_29: JsString = read_at(&view, f64::INFINITY);
-    let _ = { smelt_console_format(false, &[SmeltFormatArg::Text(&_smelt_tmp_28), SmeltFormatArg::Text(&_smelt_tmp_29)]); };
+    let _smelt_tmp_27: JsString = read_at(&view, -1.0);
+    let _smelt_tmp_28: JsString = read_at(&view, f64::INFINITY);
+    let _ = { smelt_console_format(false, &[SmeltFormatArg::Text(&_smelt_tmp_27), SmeltFormatArg::Text(&_smelt_tmp_28)]); };
     windowed = SmeltDataView::over_buffer(&buffer, ((2.0) as f64).max(0.0) as usize, Some((((2.0)) as f64).max(0.0) as usize));
-    let _smelt_tmp_32: JsString = read_byte(&windowed, 1.0);
-    let _smelt_tmp_33: JsString = read_byte(&windowed, 2.0);
-    let _ = { smelt_console_format(false, &[SmeltFormatArg::Text(&_smelt_tmp_32), SmeltFormatArg::Text(&_smelt_tmp_33)]); };
-    let _smelt_tmp_35: JsString = brand_of(&windowed);
-    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_35)); };
-    let _smelt_tmp_37: JsString = propagated(&windowed);
-    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_37)); };
+    let _smelt_tmp_31: JsString = read_byte(&windowed, 1.0);
+    let _smelt_tmp_32: JsString = read_byte(&windowed, 2.0);
+    let _ = { smelt_console_format(false, &[SmeltFormatArg::Text(&_smelt_tmp_31), SmeltFormatArg::Text(&_smelt_tmp_32)]); };
+    let _smelt_tmp_34: JsString = brand_of(&windowed);
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_34)); };
+    let _smelt_tmp_36: JsString = propagated(&windowed);
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_36)); };
     return Ok(());
 }
 

@@ -156,73 +156,62 @@ fn scan__module_main (FuncId(5)) -> Optional<String>
     %6 user next: Float
     %7 user eq: Float
     %8 temp: Float
-    %9 temp: Float
+    %9 temp: Bool
     %10 temp: Bool
     %11 temp: Bool
     %12 temp: Bool
     %13 temp: Bool
-    %14 temp: Bool
-    %15 temp: String
-    %16 temp: Float
+    %14 temp: String
+    %15 temp: Float
+    %16 temp: Bool
     %17 temp: Float
     %18 temp: Bool
     %19 temp: Float
-    %20 temp: Float
-    %21 temp: Bool
+    %20 temp: Bool
+    %21 temp: Float
     %22 temp: Float
     %23 temp: Float
     %24 temp: Bool
-    %25 temp: Float
-    %26 temp: Float
-    %27 temp: Float
+    %25 temp: Bool
+    %26 temp: Bool
+    %27 temp: String
     %28 temp: Bool
-    %29 temp: Bool
-    %30 temp: Float
-    %31 temp: Bool
+    %29 temp: String
+    %30 temp: Bool
+    %31 temp: String
     %32 temp: Float
-    %33 temp: String
-    %34 temp: Float
-    %35 temp: Bool
+    %33 temp: Bool
+    %34 temp: Optional<Float>
+    %35 temp: String
     %36 temp: String
-    %37 temp: Bool
-    %38 temp: String
-    %39 temp: Float
-    %40 temp: Float
-    %41 temp: Bool
-    %42 temp: Optional<Float>
-    %43 temp: String
-    %44 temp: String
-    %45 temp: String
+    %37 temp: String
   bb0:
     %8 = string_find copy %0, "%"
-    %9 = -1.0
-    %3 = move %8 != move %9
-    %11 = !copy %2
-    switch move %11 ? bb1 : bb2
+    %3 = move %8 != -1.0
+    %10 = !copy %2
+    switch move %10 ? bb1 : bb2
   bb1:
-    %12 = primitive_cast_bool copy %1
+    %11 = primitive_cast_bool copy %1
     goto bb3
   bb2:
-    %12 = false
+    %11 = false
     goto bb3
   bb3:
-    switch move %12 ? bb4 : bb5
+    switch move %11 ? bb4 : bb5
   bb4:
-    %15 = move %1
-    %16 = string_find move %15, "%"
-    %17 = -1.0
-    %14 = move %16 == move %17
+    %14 = move %1
+    %15 = string_find move %14, "%"
+    %13 = move %15 == -1.0
     goto bb6
   bb5:
-    %14 = false
+    %13 = false
     goto bb6
   bb6:
-    switch move %14 ? bb7 : bb8
+    switch move %13 ? bb7 : bb8
   bb7:
-    %19 = string_find copy %0, "?"
-    %20 = -1.0
-    %21 = move %19 == move %20
-    switch move %21 ? bb9 : bb10
+    %17 = string_find copy %0, "?"
+    %18 = move %17 == -1.0
+    switch move %18 ? bb9 : bb10
   bb8:
     %4 = string_find copy %0, "?"
     %5 = ""
@@ -232,26 +221,24 @@ fn scan__module_main (FuncId(5)) -> Optional<String>
   bb10:
     goto bb8
   bb11:
-    %23 = -1.0
-    %24 = copy %4 != move %23
-    switch move %24 ? bb12 : bb13
+    %20 = copy %4 != -1.0
+    switch move %20 ? bb12 : bb13
   bb12:
-    %25 = copy %4 + 1.0
-    %6 = string_find copy %0, "&", move %25
+    %21 = copy %4 + 1.0
+    %6 = string_find copy %0, "&", move %21
     %7 = string_find copy %0, "=", copy %4
-    %28 = copy %7 > copy %6
-    switch move %28 ? bb14 : bb15
+    %24 = copy %7 > copy %6
+    switch move %24 ? bb14 : bb15
   bb13:
     return move %5
   bb14:
-    %30 = -1.0
-    %29 = copy %6 != move %30
+    %25 = copy %6 != -1.0
     goto bb16
   bb15:
-    %29 = false
+    %25 = false
     goto bb16
   bb16:
-    switch move %29 ? bb17 : bb18
+    switch move %25 ? bb17 : bb18
   bb17:
     %7 = -1.0
     goto bb18
@@ -261,14 +248,13 @@ fn scan__module_main (FuncId(5)) -> Optional<String>
     %5 = move %5 + "%"
     goto bb20
   bb20:
-    %34 = -1.0
-    %35 = move %7 == move %34
-    switch move %35 ? bb21 : bb22
+    %28 = move %7 == -1.0
+    switch move %28 ? bb21 : bb22
   bb21:
     switch copy %3 ? bb23 : bb24
   bb22:
-    %37 = primitive_cast_bool copy %2
-    switch move %37 ? bb25 : bb26
+    %30 = primitive_cast_bool copy %2
+    switch move %30 ? bb25 : bb26
   bb23:
     %5 = move %5 + "?"
     goto bb24
@@ -278,20 +264,19 @@ fn scan__module_main (FuncId(5)) -> Optional<String>
     %5 = move %5 + "m"
     goto bb26
   bb26:
-    %39 = move %4 + 1.0
-    %40 = -1.0
-    %41 = copy %6 == move %40
-    switch move %41 ? bb27 : bb28
+    %32 = move %4 + 1.0
+    %33 = copy %6 == -1.0
+    switch move %33 ? bb27 : bb28
   bb27:
-    %42 = undefined
+    %34 = undefined
     goto bb29
   bb28:
-    %42 = copy %6
+    %34 = copy %6
     goto bb29
   bb29:
-    %43 = string_slice copy %0, move %39, move %42
-    %44 = move %43 + ";"
-    %5 = move %5 + move %44
+    %35 = string_slice copy %0, move %32, move %34
+    %36 = move %35 + ";"
+    %5 = move %5 + move %36
     %4 = move %6
     goto bb11
 

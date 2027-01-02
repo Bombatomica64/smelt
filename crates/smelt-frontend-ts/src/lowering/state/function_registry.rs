@@ -299,6 +299,8 @@ mod tests {
             required_params: None,
             return_ty: TypeId(return_ty),
             deferred_return: None,
+            deferred_params: Vec::new(),
+            accesses: Vec::new(),
             is_async: false,
             param_names: Vec::new(),
             bindings: Vec::new(),

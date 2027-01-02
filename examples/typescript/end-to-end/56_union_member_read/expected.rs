@@ -6489,7 +6489,6 @@ pub(crate) fn status_of(arg: SmeltUnion6) -> f64 {
     let mut _smelt_tmp_8: Option<f64>;
     let _smelt_tmp_9: f64;
     let _smelt_tmp_10: f64;
-    let _smelt_tmp_11: f64;
     let _smelt_tmp_1: bool = matches!(&arg, SmeltUnion6::M1(_) | SmeltUnion6::M2(_));
     if _smelt_tmp_1 {
     _smelt_tmp_2 = match arg { SmeltUnion6::M1(value) => SmeltUnion9::M0(value), SmeltUnion6::M2(value) => SmeltUnion9::M1(value), SmeltUnion6::M0(_) => smelt_throw_union_arm("InitLike | Response", "number") };
@@ -6502,11 +6501,10 @@ pub(crate) fn status_of(arg: SmeltUnion6) -> f64 {
     _smelt_tmp_7 = match _smelt_tmp_2 { SmeltUnion9::M0(value) => value, SmeltUnion9::M1(_) => smelt_throw_union_arm("InitLike", "Response") };
     _smelt_tmp_8 = _smelt_tmp_7.status;
     }
-    _smelt_tmp_9 = -1.0;
-    _smelt_tmp_10 = _smelt_tmp_8.unwrap_or(_smelt_tmp_9);
-    return _smelt_tmp_10;
+    _smelt_tmp_9 = _smelt_tmp_8.unwrap_or(-1.0);
+    return _smelt_tmp_9;
     } else {
-    _smelt_tmp_11 = match arg { SmeltUnion6::M0(value) => value, smelt_excluded => smelt_throw_union_arm("number", smelt_excluded.type_name()) };
-    return _smelt_tmp_11;
+    _smelt_tmp_10 = match arg { SmeltUnion6::M0(value) => value, smelt_excluded => smelt_throw_union_arm("number", smelt_excluded.type_name()) };
+    return _smelt_tmp_10;
     }
 }

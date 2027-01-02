@@ -7228,67 +7228,56 @@ pub(crate) fn scan__module_main(url: &JsString, key: Option<JsString>, multiple:
     let mut out: JsString;
     let mut next: f64;
     let mut eq: f64;
-    let mut _smelt_tmp_12: bool;
-    let mut _smelt_tmp_14: bool;
-    let _smelt_tmp_15: JsString;
-    let _smelt_tmp_16: f64;
+    let mut _smelt_tmp_11: bool;
+    let mut _smelt_tmp_13: bool;
+    let _smelt_tmp_14: JsString;
+    let _smelt_tmp_15: f64;
     let _smelt_tmp_17: f64;
-    let _smelt_tmp_19: f64;
-    let _smelt_tmp_20: f64;
-    let _smelt_tmp_21: bool;
-    let mut _smelt_tmp_23: f64;
+    let _smelt_tmp_18: bool;
+    let mut _smelt_tmp_20: bool;
+    let mut _smelt_tmp_21: f64;
     let mut _smelt_tmp_24: bool;
-    let mut _smelt_tmp_25: f64;
+    let mut _smelt_tmp_25: bool;
     let mut _smelt_tmp_28: bool;
-    let mut _smelt_tmp_29: bool;
-    let mut _smelt_tmp_30: f64;
-    let mut _smelt_tmp_34: f64;
-    let mut _smelt_tmp_35: bool;
-    let mut _smelt_tmp_37: bool;
-    let mut _smelt_tmp_39: f64;
-    let mut _smelt_tmp_40: f64;
-    let mut _smelt_tmp_41: bool;
-    let mut _smelt_tmp_42: Option<f64>;
-    let mut _smelt_tmp_43: JsString;
-    let mut _smelt_tmp_44: JsString;
+    let mut _smelt_tmp_30: bool;
+    let mut _smelt_tmp_32: f64;
+    let mut _smelt_tmp_33: bool;
+    let mut _smelt_tmp_34: Option<f64>;
+    let mut _smelt_tmp_35: JsString;
+    let mut _smelt_tmp_36: JsString;
     let _smelt_tmp_8: f64 = url.index_of(smelt_text!("%"), 0).map_or(-1.0, |smelt_index| smelt_index as f64);
-    let _smelt_tmp_9: f64 = -1.0;
-    let encoded: bool = { let smelt_lhs: f64 = _smelt_tmp_8; let smelt_rhs: f64 = _smelt_tmp_9; !(smelt_lhs == smelt_rhs || (smelt_is_number_hole(smelt_lhs) && smelt_is_number_hole(smelt_rhs))) };
-    let _smelt_tmp_11: bool = !(matches!(multiple, Some(true)));
-    let _smelt_tmp_12: bool = if _smelt_tmp_11 { key.as_ref().is_some_and(|smelt_value| !smelt_value.is_empty()) } else { false };
-    if _smelt_tmp_12 {
-    _smelt_tmp_15 = key.expect("optional value was absent after narrowing");
-    _smelt_tmp_16 = _smelt_tmp_15.index_of(smelt_text!("%"), 0).map_or(-1.0, |smelt_index| smelt_index as f64);
-    _smelt_tmp_17 = -1.0;
-    _smelt_tmp_14 = { let smelt_lhs: f64 = _smelt_tmp_16; let smelt_rhs: f64 = _smelt_tmp_17; (smelt_lhs == smelt_rhs || (smelt_is_number_hole(smelt_lhs) && smelt_is_number_hole(smelt_rhs))) };
+    let encoded: bool = _smelt_tmp_8 != -1.0;
+    let _smelt_tmp_10: bool = !(matches!(multiple, Some(true)));
+    let _smelt_tmp_11: bool = if _smelt_tmp_10 { key.as_ref().is_some_and(|smelt_value| !smelt_value.is_empty()) } else { false };
+    if _smelt_tmp_11 {
+    _smelt_tmp_14 = key.expect("optional value was absent after narrowing");
+    _smelt_tmp_15 = _smelt_tmp_14.index_of(smelt_text!("%"), 0).map_or(-1.0, |smelt_index| smelt_index as f64);
+    _smelt_tmp_13 = _smelt_tmp_15 == -1.0;
     } else {
-    _smelt_tmp_14 = false;
+    _smelt_tmp_13 = false;
     }
-    if _smelt_tmp_14 {
-    _smelt_tmp_19 = url.index_of(smelt_text!("?"), 0).map_or(-1.0, |smelt_index| smelt_index as f64);
-    _smelt_tmp_20 = -1.0;
-    _smelt_tmp_21 = { let smelt_lhs: f64 = _smelt_tmp_19; let smelt_rhs: f64 = _smelt_tmp_20; (smelt_lhs == smelt_rhs || (smelt_is_number_hole(smelt_lhs) && smelt_is_number_hole(smelt_rhs))) };
-    if _smelt_tmp_21 {
+    if _smelt_tmp_13 {
+    _smelt_tmp_17 = url.index_of(smelt_text!("?"), 0).map_or(-1.0, |smelt_index| smelt_index as f64);
+    _smelt_tmp_18 = _smelt_tmp_17 == -1.0;
+    if _smelt_tmp_18 {
     return None::<JsString>;
     }
     }
     index = url.index_of(smelt_text!("?"), 0).map_or(-1.0, |smelt_index| smelt_index as f64);
     out = smelt_text!("").clone();
     loop {
-    _smelt_tmp_23 = -1.0;
-    _smelt_tmp_24 = { let smelt_lhs: f64 = index; let smelt_rhs: f64 = _smelt_tmp_23; !(smelt_lhs == smelt_rhs || (smelt_is_number_hole(smelt_lhs) && smelt_is_number_hole(smelt_rhs))) };
-    if !(_smelt_tmp_24) { break; }
-    _smelt_tmp_25 = index + 1.0;
-    next = url.index_of(smelt_text!("&"), (_smelt_tmp_25 as i64).max(0) as usize).map_or(-1.0, |smelt_index| smelt_index as f64);
+    _smelt_tmp_20 = index != -1.0;
+    if !(_smelt_tmp_20) { break; }
+    _smelt_tmp_21 = index + 1.0;
+    next = url.index_of(smelt_text!("&"), (_smelt_tmp_21 as i64).max(0) as usize).map_or(-1.0, |smelt_index| smelt_index as f64);
     eq = url.index_of(smelt_text!("="), (index as i64).max(0) as usize).map_or(-1.0, |smelt_index| smelt_index as f64);
-    _smelt_tmp_28 = eq > next;
-    if _smelt_tmp_28 {
-    _smelt_tmp_30 = -1.0;
-    _smelt_tmp_29 = { let smelt_lhs: f64 = next; let smelt_rhs: f64 = _smelt_tmp_30; !(smelt_lhs == smelt_rhs || (smelt_is_number_hole(smelt_lhs) && smelt_is_number_hole(smelt_rhs))) };
+    _smelt_tmp_24 = eq > next;
+    if _smelt_tmp_24 {
+    _smelt_tmp_25 = next != -1.0;
     } else {
-    _smelt_tmp_29 = false;
+    _smelt_tmp_25 = false;
     }
-    if _smelt_tmp_29 {
+    if _smelt_tmp_25 {
     eq = -1.0;
     } else {
     }
@@ -7296,31 +7285,29 @@ pub(crate) fn scan__module_main(url: &JsString, key: Option<JsString>, multiple:
     out = out + smelt_text!("%");
     } else {
     }
-    _smelt_tmp_34 = -1.0;
-    _smelt_tmp_35 = { let smelt_lhs: f64 = eq; let smelt_rhs: f64 = _smelt_tmp_34; (smelt_lhs == smelt_rhs || (smelt_is_number_hole(smelt_lhs) && smelt_is_number_hole(smelt_rhs))) };
-    if _smelt_tmp_35 {
+    _smelt_tmp_28 = eq == -1.0;
+    if _smelt_tmp_28 {
     if encoded {
     out = out + smelt_text!("?");
     } else {
     }
     } else {
     }
-    _smelt_tmp_37 = matches!(multiple, Some(true));
-    if _smelt_tmp_37 {
+    _smelt_tmp_30 = matches!(multiple, Some(true));
+    if _smelt_tmp_30 {
     out = out + smelt_text!("m");
     } else {
     }
-    _smelt_tmp_39 = index + 1.0;
-    _smelt_tmp_40 = -1.0;
-    _smelt_tmp_41 = { let smelt_lhs: f64 = next; let smelt_rhs: f64 = _smelt_tmp_40; (smelt_lhs == smelt_rhs || (smelt_is_number_hole(smelt_lhs) && smelt_is_number_hole(smelt_rhs))) };
-    if _smelt_tmp_41 {
-    _smelt_tmp_42 = None::<f64>;
+    _smelt_tmp_32 = index + 1.0;
+    _smelt_tmp_33 = next == -1.0;
+    if _smelt_tmp_33 {
+    _smelt_tmp_34 = None::<f64>;
     } else {
-    _smelt_tmp_42 = Some(next);
+    _smelt_tmp_34 = Some(next);
     }
-    _smelt_tmp_43 = { let smelt_len_units = url.len(); { let smelt_start = { let smelt_len = smelt_len_units as i64; let smelt_index = _smelt_tmp_39 as i64; if smelt_index < 0 { (smelt_len + smelt_index).clamp(0, smelt_len) as usize } else { smelt_index.clamp(0, smelt_len) as usize } }; url.slice(smelt_start, smelt_start.saturating_add({ let smelt_len = smelt_len_units as i64; let smelt_index = _smelt_tmp_42.unwrap_or(smelt_len_units as f64) as i64; if smelt_index < 0 { (smelt_len + smelt_index).clamp(0, smelt_len) as usize } else { smelt_index.clamp(0, smelt_len) as usize } }.saturating_sub({ let smelt_len = smelt_len_units as i64; let smelt_index = _smelt_tmp_39 as i64; if smelt_index < 0 { (smelt_len + smelt_index).clamp(0, smelt_len) as usize } else { smelt_index.clamp(0, smelt_len) as usize } }))) } };
-    _smelt_tmp_44 = _smelt_tmp_43 + smelt_text!(";");
-    out = out + &_smelt_tmp_44;
+    _smelt_tmp_35 = { let smelt_len_units = url.len(); { let smelt_start = { let smelt_len = smelt_len_units as i64; let smelt_index = _smelt_tmp_32 as i64; if smelt_index < 0 { (smelt_len + smelt_index).clamp(0, smelt_len) as usize } else { smelt_index.clamp(0, smelt_len) as usize } }; url.slice(smelt_start, smelt_start.saturating_add({ let smelt_len = smelt_len_units as i64; let smelt_index = _smelt_tmp_34.unwrap_or(smelt_len_units as f64) as i64; if smelt_index < 0 { (smelt_len + smelt_index).clamp(0, smelt_len) as usize } else { smelt_index.clamp(0, smelt_len) as usize } }.saturating_sub({ let smelt_len = smelt_len_units as i64; let smelt_index = _smelt_tmp_32 as i64; if smelt_index < 0 { (smelt_len + smelt_index).clamp(0, smelt_len) as usize } else { smelt_index.clamp(0, smelt_len) as usize } }))) } };
+    _smelt_tmp_36 = _smelt_tmp_35 + smelt_text!(";");
+    out = out + &_smelt_tmp_36;
     index = next;
     continue;
     }

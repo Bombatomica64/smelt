@@ -4366,16 +4366,17 @@ fn type_only_brand_generic_alias() -> TestResult {
 /// callee is seen by the next read, and a `/g` pattern's `lastIndex` carries
 /// across calls (`test` answers true, false, true; an `exec` loop ends). A
 /// regex literal consumed by `test` without `g`/`y` is built once too.
-/// Behaviour matches Node. Types: each constant is a typed thread-local slot
-/// (`SmeltPrimSet<JsString>`, `SmeltList<JsString>`, `SmeltRegExp`), and no
-/// function rebuilds the set or a pattern per call.
+/// Behaviour matches Node. Types: the array and the patterns are typed
+/// thread-local slots (`SmeltList<JsString>`, `SmeltRegExp`), the set is a
+/// constant table, and no function rebuilds the set or a pattern per call.
 #[test]
 fn module_const_slots() -> TestResult {
     let name = "module_const_slots";
     verify_node_parity(name)?;
     let program = generated_program(name)?;
     for slot_ty in [
-        "RefCell<SmeltPrimSet<JsString>>",
+        // A set that is only asked for a member is a `match`.
+        "struct SmeltTable_SMELT_IDENTITY__SEPARATORS_1",
         "RefCell<SmeltList<JsString>>",
         "RefCell<SmeltRegExp>",
     ] {
