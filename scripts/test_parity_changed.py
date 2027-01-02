@@ -29,6 +29,7 @@ case " $* " in
       if grep -q "breaks $test\$" "$RUNTIME"; then status=101; echo "test $test ... FAILED"
       else echo "test $test ... ok"; fi
     done
+    if [ "$HANGS" = end ]; then exit 124; fi
     echo "test result: done. $ran; finished in $((ran * 10)).00s"
     exit $status ;;
 esac
@@ -121,6 +122,12 @@ class InParts(unittest.TestCase):
         self.assertEqual(status, 3, text)
         self.assertIn("NOT A FULL PASS: 30 tests", text)
         self.assertEqual(self.run_once()[1][0], "t10")
+
+    def test_a_batch_stopped_after_its_last_test_counts_whole(self) -> None:
+        status, tests, text = self.run_once(hangs="end")
+        self.assertEqual((status, tests), (3, TESTS[:8]), text)
+        self.assertIn("NOT A FULL PASS: 32 tests", text)
+        self.assertEqual(self.run_once()[1][0], TESTS[8])
 
 
 if __name__ == "__main__":

@@ -165,7 +165,7 @@ check() {
   unrun=$((unrun + $#))
   # Stopped by `timeout`, as a queue for builds may do: what has passed until then counts.
   if [ "$status" -eq 124 ] && [ -n "$seconds" ] && ! grep -q '^test .* \.\.\. FAILED$' "$log.run"; then
-    unrun=$((unrun + $(printf '%s\n' "${batch[@]}" | grep -cvxFf <(passed)))) status=0 seconds=0
+    unrun=$((unrun + $(printf '%s\n' "${batch[@]}" | grep -cvxFf <(passed) || true))) status=0 seconds=0
   fi
   if [ "$status" -ne 0 ] && [ "$unrun" -gt 0 ]; then echo "stopped: $unrun more tests not run" >&2; fi
   return "$status"
