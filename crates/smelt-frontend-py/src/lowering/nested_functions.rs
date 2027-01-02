@@ -81,9 +81,11 @@ impl ModuleBuilder<'_> {
         let span = self.span(func.range);
         let mut signature = self.nested_signature(func)?;
         let mut sources = Vec::new();
+        let mut declared = self.scope.forward_defaults.remove(func.name.as_str()).unwrap_or_default().into_iter();
         let defaults = func.parameters.iter_non_variadic_params().zip(&signature.params).zip(&mut signature.callback.defaults);
         for ((param, &ty), held) in defaults {
-            let source = param.default.as_deref().map(|default| self.default_held(default, ty, body, block)).transpose()?;
+            let forward = declared.next().flatten();
+            let source = param.default.as_deref().map(|default| self.default_held(default, (ty, forward), body, block)).transpose()?;
             *held = source.as_ref().map(|(value, _)| *value);
             sources.push(source.map(|(_, written)| written));
         }
@@ -209,9 +211,18 @@ impl ModuleBuilder<'_> {
                 && !self.scope.locals.contains_key(func.name.as_str())
                 && func.returns.is_some()
             {
-                let signature = self.nested_signature(func)?;
+                let mut signature = self.nested_signature(func)?;
                 let result = self.nested_result(func)?;
                 let ty = self.nested_type(&signature, &result);
+                // An earlier function reads each default where the `def` will store it.
+                let mut held = Vec::new();
+                for ((param, &param_ty), default) in func.parameters.iter_non_variadic_params().zip(&signature.params).zip(&mut signature.callback.defaults) {
+                    let span = self.span(param.range);
+                    let local = param.default.is_some().then(|| body.push_local(LocalDecl { name: None, ty: param_ty, mutable: true, span }));
+                    *default = local.map(|stored| body.push_expr(HirExpr { kind: ExprKind::Local(stored), ty: param_ty, span }));
+                    held.push(local);
+                }
+                self.scope.forward_defaults.insert(func.name.to_string(), held);
                 self.nested_local(func.name.as_str(), ty, self.span(func.range), body);
                 self.scope.local_callbacks.insert(func.name.as_str().to_owned(), signature.callback);
             }
@@ -305,16 +316,18 @@ is_async: result.is_async,
 
     /// The value of a parameter's default as each call reads it: the literal
     /// itself, or the local it is stored in once, where the `def` runs. With
-    /// it, the source that reads it.
-    fn default_held(&mut self, default: &Expr, ty: TypeId, body: &mut Body, block: smelt_hir::BlockId) -> Result<(smelt_hir::ExprId, Expr), SmeltError> {
-        let value = self.expression_with_hint(default, body, Some(ty))?;
-        if Self::is_literal(value, body) {
+    /// it, the source that reads it. `forward` is that local where a function before
+    /// the `def` reads it.
+    fn default_held(&mut self, default: &Expr, (ty, forward): (TypeId, Option<smelt_hir::LocalId>), body: &mut Body, block: smelt_hir::BlockId) -> Result<(smelt_hir::ExprId, Expr), SmeltError> {
+        let given = self.expression_with_hint(default, body, Some(ty))?;
+        let value = if forward.is_some() { self.at_dynamic_slot(given, ty, body)? } else { given };
+        if forward.is_none() && Self::is_literal(value, body) {
             return Ok((value, default.clone()));
         }
         let (held_ty, span) = (Self::expr_ty(body, value), Self::expr_span(body, value));
         // Unnamed, as a temporary is: a `def` in a loop holds a new value each
         // time it runs.
-        let local = body.push_local(LocalDecl { name: None, ty: held_ty, mutable: false, span });
+        let local = forward.unwrap_or_else(|| body.push_local(LocalDecl { name: None, ty: held_ty, mutable: false, span }));
         let pat = body.push_pattern(HirPattern::Binding(local));
         body.push_stmt_to_block(block, HirStmt::Let { pat, ty: held_ty, value: Some(value) });
         let name = format!("__smelt_default_of_{}", local.0);

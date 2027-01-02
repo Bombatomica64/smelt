@@ -37,9 +37,9 @@ enum Put {
 }
 
 impl Put {
-    /// Whether the name itself gets another value, not the container it has.
-    const fn is_for_name(&self) -> bool {
-        matches!(self, Self::Whole(_) | Self::Part(_))
+    /// The value that the name itself gets, where the put is not in the container it has.
+    const fn name_value(&self) -> Option<&Expr> {
+        if let Self::Whole(value) | Self::Part(value) = self { Some(value) } else { None }
     }
 }
 
@@ -238,7 +238,7 @@ fn puts_of(stmts: &[Stmt]) -> Puts {
         if counts.get(other.as_str()) == Some(&1)
             && let Some(puts) = collector.found.get(&other).cloned()
         {
-            collector.found.entry(name).or_default().extend(puts.into_iter().filter(|put| !put.is_for_name()));
+            collector.found.entry(name).or_default().extend(puts.into_iter().filter(|put| put.name_value().is_none()));
         }
     }
     collector.found
@@ -389,7 +389,12 @@ impl ModuleBuilder<'_> {
         let written = value.and_then(|value| self.display_item_type(value));
         let is_none = matches!(self.ctx.krate.types.get(first), Some(Type::None(_)));
         let mut held = vec![first];
+        let is_straight = value.is_some_and(|stored| self.scope.straight_stores.contains(&stored.range()));
         for put in puts {
+            // What the name got before is in the variable it had then.
+            if is_straight && put.name_value().is_some_and(|earlier| earlier.start().to_u32() < span.start) {
+                continue;
+            }
             let later = match put {
                 Put::Whole(later) => later,
                 Put::Part(later) if is_none => later,
@@ -410,6 +415,10 @@ impl ModuleBuilder<'_> {
             if let Some(narrower) = held.iter_mut().find(|known| is_wider(self, **known)) {
                 *narrower = ty;
             } else if !held.iter().any(|known| self.is_stored_as(ty, *known)) {
+                // From here on the name is another variable.
+                if self.scope.straight_stores.contains(&later.range()) {
+                    break;
+                }
                 held.push(ty);
             }
         }
@@ -417,6 +426,16 @@ impl ModuleBuilder<'_> {
             [only] => *only,
             _ => self.put_union(held, span).unwrap_or(first),
         }
+    }
+
+    /// Whether `value`, stored in `name`, makes another variable of it: the one it has is
+    /// of a type that does not hold the value, and is read no more.
+    fn starts_anew(&mut self, name: &str, value: &Expr, body: &Body) -> bool {
+        let Some(local) = self.scope.locals.get(name).copied().filter(|_| self.scope.straight_stores.contains(&value.range())) else {
+            return false;
+        };
+        let given = self.display_item_type(value).or_else(|| self.comprehension_type(value, self.span(value.range())));
+        given.is_some_and(|ty| !self.is_stored_as(ty, Self::local_ty(body, local)))
     }
 
     /// The type of `value`, of type `given`, with the items that `target` takes apart at

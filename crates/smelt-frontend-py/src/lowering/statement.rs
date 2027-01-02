@@ -104,7 +104,7 @@ impl ModuleBuilder<'_> {
                     return result;
                 }
                 if let Expr::Name(target_name) = target_expr
-                    && !self.scope.locals.contains_key(target_name.id.as_str())
+                    && (!self.scope.locals.contains_key(target_name.id.as_str()) || self.starts_anew(target_name.id.as_str(), &s.value, body))
                 {
                     let puts = self.scope.puts.get(target_name.id.as_str()).cloned();
                     let placed = self.placed_container_type(&s.value, puts.as_ref(), body);
@@ -126,6 +126,8 @@ impl ModuleBuilder<'_> {
                     self.note_alias(target_name.id.as_str(), &s.value);
                     if let Some(callback) = self.bound_method_callback(&s.value, value_ty, s.range, body) {
                         self.scope.local_callbacks.insert(target_name.id.to_string(), callback);
+                    } else {
+                        self.scope.local_callbacks.remove(target_name.id.as_str());
                     }
                     return Ok(());
                 }

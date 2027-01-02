@@ -45,6 +45,38 @@ struct ModuleStores<'a> {
     other: HashSet<&'a str>,
     /// Every plain binding statement of each name, in source order.
     plain: HashMap<&'a str, Vec<&'a Stmt>>,
+    /// Every name of an unpacking (`a, b = value`), in source order.
+    unpacked: std::collections::BTreeMap<&'a str, Vec<TextRange>>,
+}
+
+/// The names that a lambda or a generator reads, maybe after a later store.
+#[derive(Default)]
+struct HeldNames<'a>(HashSet<&'a str>);
+
+impl<'a> ruff_python_ast::visitor::Visitor<'a> for HeldNames<'a> {
+    fn visit_expr(&mut self, expr: &'a Expr) {
+        if matches!(expr, Expr::Lambda(_) | Expr::Generator(_)) {
+            let mut read = NamesRead::default();
+            read.visit_expr(expr);
+            self.0.extend(read.names);
+        }
+        ruff_python_ast::visitor::walk_expr(self, expr);
+    }
+}
+
+impl<'a> ModuleStores<'a> {
+    /// Record the names of the unpacking target `target`, which binds names alone.
+    fn unpack(&mut self, target: &'a Expr) {
+        match target {
+            Expr::Tuple(tuple) => tuple.elts.iter().for_each(|each| self.unpack(each)),
+            Expr::List(list) => list.elts.iter().for_each(|each| self.unpack(each)),
+            Expr::Name(name) => {
+                self.all.insert(name.id.as_str());
+                self.unpacked.entry(name.id.as_str()).or_default().push(name.range);
+            }
+            _ => {}
+        }
+    }
 }
 
 impl<'a> ruff_python_ast::visitor::Visitor<'a> for ModuleStores<'a> {
@@ -57,6 +89,10 @@ impl<'a> ruff_python_ast::visitor::Visitor<'a> for ModuleStores<'a> {
                     self.all.insert(target.id.as_str());
                     self.plain.entry(target.id.as_str()).or_default().push(stmt);
                 }
+                self.visit_expr(&assign.value);
+            }
+            Stmt::Assign(assign) if matches!(assign.targets.as_slice(), [target] if ModuleBuilder::binds_names(target)) => {
+                assign.targets.iter().for_each(|target| self.unpack(target));
                 self.visit_expr(&assign.value);
             }
             Stmt::AnnAssign(ann) if matches!(ann.target.as_ref(), Expr::Name(_)) => {
@@ -117,9 +153,18 @@ impl ModuleBuilder<'_> {
             ruff_python_ast::visitor::Visitor::visit_stmt(&mut stores, stmt);
         }
         self.module_rebound = Self::rebound_names(&stores, &module.body);
+        let unpacked = self.unpacked_variable_types(&stores, &module.body);
+        stores.other.extend(stores.unpacked.keys().filter(|name| !unpacked.contains_key(*name)));
         let puts = puts_of(&module.body);
-        // A name the module body gives another value is another variable from there on.
-        self.scope.puts = puts.iter().map(|(name, all)| (name.clone(), all.iter().filter(|put| !put.is_for_name()).cloned().collect())).collect();
+        self.scope.puts.clone_from(&puts);
+        // Such a store may make another variable: nothing that runs later reads the first.
+        let mut held = HeldNames::default();
+        ruff_python_ast::visitor::Visitor::visit_body(&mut held, &module.body);
+        let stores_again = module.body.iter().filter_map(|stmt| match stmt {
+            Stmt::Assign(assign) => matches!(assign.targets.as_slice(), [Expr::Name(name)] if !held.0.contains(name.id.as_str())).then(|| assign.value.range()),
+            _ => None,
+        });
+        self.scope.straight_stores = stores_again.collect();
         // Candidates in source order: the first plain binding of each name.
         let mut candidates: Vec<(&str, TypeId, &Expr, Option<Literal>, TextRange)> = Vec::new();
         for stmt in &module.body {
@@ -171,6 +216,10 @@ impl ModuleBuilder<'_> {
             {
                 continue;
             }
+            if unpacked.get(name).is_some_and(|given| *given != ty) {
+                stores.other.insert(name);
+                continue;
+            }
             let literal = Self::scalar_literal(value).filter(|literal| self.literal_has_type(literal, ty));
             candidates.push((name, ty, value, literal, stmt.range()));
         }
@@ -185,7 +234,8 @@ impl ModuleBuilder<'_> {
         });
         let constants = assigned.collect::<HashSet<_>>();
         loop {
-            let globals = candidates.iter().map(|(name, ..)| *name).chain(constants.iter().copied()).collect::<HashSet<_>>();
+            let of_unpackings = unpacked.keys().copied().filter(|name| !stores.other.contains(name) && !stores.plain.contains_key(name) && !defined.contains(name));
+            let globals = candidates.iter().map(|(name, ..)| *name).chain(of_unpackings).chain(constants.iter().copied()).collect::<HashSet<_>>();
             let before = candidates.len();
             candidates.retain(|(_, _, value, literal, _)| {
                 literal.is_some() || {
@@ -201,8 +251,18 @@ impl ModuleBuilder<'_> {
                 break;
             }
         }
-        for (name, ty, _, literal, range) in candidates {
-            let bound_in_a_block = stores.plain.get(name).and_then(|bindings| bindings.first()).is_some_and(|first| first.range() != range);
+        let mut declared: Vec<_> = candidates.into_iter().map(|(name, ty, _, literal, range)| (name, ty, literal, range)).collect();
+        for (name, ty) in unpacked {
+            let is_new = !declared.iter().any(|(known, ..)| *known == name) && !self.module_variables.contains_key(name);
+            if is_new && !defined.contains(name) && !stores.other.contains(name) && !stores.plain.contains_key(name) {
+                declared.extend(stores.unpacked.get(name).and_then(|ranges| ranges.first()).map(|range| (name, ty, None, *range)));
+            }
+        }
+        declared.sort_by_key(|(.., range)| range.start());
+        for (name, ty, literal, range) in declared {
+            let first_plain = stores.plain.get(name).and_then(|bindings| bindings.first()).map(|first| first.range());
+            let is_unpacked_before = stores.unpacked.get(name).and_then(|ranges| ranges.first()).is_some_and(|first| first.start() <= range.start());
+            let bound_in_a_block = is_unpacked_before || first_plain.is_some_and(|first| first != range);
             let init = literal.filter(|_| !bound_in_a_block).map_or(smelt_hir::MutableGlobalInit::Pending, smelt_hir::MutableGlobalInit::Literal);
             let span = self.span(range);
             let name_sym = self.intern_name(name);
@@ -218,6 +278,29 @@ impl ModuleBuilder<'_> {
             hir_module.items.push(item);
             self.module_variables.insert(name.to_owned(), ModuleVariable { item, reached: false, bound_in_a_block });
         }
+    }
+
+    /// The type of each name that the module's own code binds in an unpacking
+    /// (`low, high = limits()`), where every one gives it the same type. A name that
+    /// it binds once is a variable of the module, as in `low = limit()`; one that it
+    /// binds again stays a local unless a function or a class reads it.
+    fn unpacked_variable_types<'a>(&mut self, stores: &ModuleStores<'a>, body: &[Stmt]) -> std::collections::BTreeMap<&'a str, TypeId> {
+        use ruff_python_ast::visitor::Visitor as _;
+        let mut inner = FreeNames::default();
+        body.iter().filter(|stmt| matches!(stmt, Stmt::FunctionDef(_) | Stmt::ClassDef(_))).for_each(|stmt| inner.visit_stmt(stmt));
+        let mut types = std::collections::BTreeMap::new();
+        for (&name, ranges) in &stores.unpacked {
+            if stores.other.contains(name) || !inner.read.contains(name) && (ranges.len() > 1 || stores.plain.contains_key(name)) {
+                continue;
+            }
+            let mut given = ranges.iter().map(|range| self.recorded_item_type(range.start()));
+            if let Some(Some(ty)) = given.next()
+                && given.all(|other| other == Some(ty))
+            {
+                types.insert(name, ty);
+            }
+        }
+        types
     }
 
     /// Whether `assign` is `NAME = Class(...)` for a class of this module or
@@ -245,7 +328,7 @@ impl ModuleBuilder<'_> {
     /// declares `global` and may bind at any call.
     fn rebound_names(stores: &ModuleStores<'_>, body: &[Stmt]) -> HashSet<String> {
         let (_, declared) = Self::name_stores(body);
-        let bound_again = stores.plain.iter().filter(|(name, bindings)| bindings.len() > 1 || stores.other.contains(*name)).map(|(name, _)| *name);
+        let bound_again = stores.plain.iter().filter(|(name, bindings)| bindings.len() > 1 || stores.other.contains(*name) || stores.unpacked.contains_key(*name)).map(|(name, _)| *name);
         bound_again.chain(declared).map(str::to_owned).collect()
     }
 
@@ -287,7 +370,10 @@ impl ModuleBuilder<'_> {
         {
             return None;
         }
-        let spelling = self.resolved_types.module_binding_type_at(stmt.start())?.to_owned();
+        let Some(spelling) = self.resolved_types.module_binding_type_at(stmt.start()).map(str::to_owned) else {
+            // One of the names of `a, b = value, other`.
+            return self.recorded_item_type(stmt.start());
+        };
         self.resolved_spelling_to_hir(&with_callables_written(&spelling).unwrap_or(spelling))
     }
 
@@ -349,7 +435,13 @@ impl ModuleBuilder<'_> {
         if item.is_none_literal_expr() {
             return Some(self.intern_type(Type::UNDEFINED));
         }
-        let spelling = self.resolved_types.display_item_type_at(item.start())?.to_owned();
+        self.recorded_item_type(item.start())
+    }
+
+    /// The type that `ty` found for the item of a display, or the name given a part of
+    /// a value, that starts at `offset`.
+    fn recorded_item_type(&mut self, offset: ruff_text_size::TextSize) -> Option<TypeId> {
+        let spelling = self.resolved_types.display_item_type_at(offset)?.to_owned();
         self.resolved_spelling_to_hir(&with_callables_written(&spelling).unwrap_or(spelling))
     }
 

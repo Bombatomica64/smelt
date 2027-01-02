@@ -216,7 +216,7 @@ impl ModuleBuilder<'_> {
                 self.scope.locals.contains_key(name.id.as_str())
                     || (self.written_module_variable(name.id.as_str()).is_some()
                         && !(self.scope.kind == FnKind::Module
-                            && self.module_variables.get(name.id.as_str()).is_some_and(|variable| !variable.reached)))
+                            && self.module_variables.get(name.id.as_str()).is_some_and(|variable| !variable.reached && !variable.bound_in_a_block)))
             }
             // A starred name takes a new list, which no pattern makes.
             Expr::Attribute(_) | Expr::Subscript(_) | Expr::Starred(_) => true,
@@ -531,6 +531,12 @@ impl ModuleBuilder<'_> {
                     return Err(SmeltError::unsupported(span, "internal error: a module variable is not a global"));
                 };
                 let ty = declared.ty;
+                if self.scope.kind == FnKind::Module
+                    && let Some(variable) = self.module_variables.get_mut(name.id.as_str())
+                    && !std::mem::replace(&mut variable.reached, true)
+                {
+                    self.unbound_initializer(name.id.as_str(), global, ty, name.range)?;
+                }
                 let value = self.at_dynamic_slot(item, ty, body)?;
                 let set = body.push_expr(HirExpr { kind: ExprKind::GlobalSet { item: global, value }, ty, span });
                 body.push_stmt_to_block(block, HirStmt::Expr(set));

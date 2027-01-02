@@ -104,6 +104,7 @@ mod union_equality;
 mod union_operands;
 mod union_type_arguments;
 mod unset_attributes;
+mod untyped_arguments;
 mod untyped_instances;
 mod untyped_items;
 mod untyped_keys;

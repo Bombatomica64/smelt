@@ -276,16 +276,19 @@ parts: list[str] = word.split(",")
 
 #[test]
 fn tuple_destructuring_assignment_lowers_to_pattern() -> TestResult {
+    // One of the module's own is two assignments (`paired_assignments.rs`).
     let source = py!(r#"
-left, right = (1, "two")
+def pair() -> int:
+    left, right = (1, "two")
+    return left
 "#);
     let mut ctx = HirCtx::new();
     let module_id = lower_module(source, &mut ctx)?;
-    let module = module(&ctx, module_id)?;
-    let body_id = module
-        .body
-        .ok_or_else(|| "expected module body".to_owned())?;
-    let body = body(&ctx, body_id)?;
+    let first = module(&ctx, module_id)?.items.first().copied();
+    let Item::Function(pair) = item(&ctx, first.ok_or("expected an item")?)? else {
+        return Err("expected the function".to_owned());
+    };
+    let body = body(&ctx, pair.body.ok_or_else(|| "expected a body".to_owned())?)?;
 
     let stmt = body
         .stmts

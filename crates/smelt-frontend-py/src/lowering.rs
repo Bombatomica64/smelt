@@ -395,6 +395,9 @@ struct FnScope {
     /// The default of each parameter of a nested function, by the function's
     /// name: a literal, or the name of the local that holds its value.
     default_sources: HashMap<String, Vec<Option<Expr>>>,
+    /// The locals that will hold the defaults of a nested function that an
+    /// earlier one calls, by its name, until its `def` is reached.
+    forward_defaults: HashMap<String, Vec<Option<smelt_hir::LocalId>>>,
     /// Module variables this function declared `global`: its writes of them
     /// store the module globals.
     globals: HashSet<String>,
@@ -408,6 +411,9 @@ struct FnScope {
     own_names: HashSet<String>,
     /// What its statements put in each container.
     puts: Puts,
+    /// The values that statements of the module itself, in no block, give a name: one of
+    /// a type that the name's variable does not hold makes another variable.
+    straight_stores: HashSet<TextRange>,
     /// The facts that held at the end of the block lowered last, for the
     /// statements after an `if` to join (`ModuleBuilder::join_branches`).
     block_end: Facts,
@@ -806,7 +812,9 @@ impl<'ctx> ModuleBuilder<'ctx> {
         // `@lru_cache` / `@cache` functions are rewritten before anything is
         // declared (`lowering/functools.rs`).
         let running = without_checker_blocks(parsed);
-        let imported = running.as_ref().unwrap_or(parsed);
+        let run_by_python = running.as_ref().unwrap_or(parsed);
+        let paired = with_paired_assignments_split(run_by_python);
+        let imported = paired.as_ref().unwrap_or(run_by_python);
         let structured = self.with_typed_dicts_written(imported);
         let checked = structured.as_ref().unwrap_or(imported);
         let aliased = with_methods_written(checked, &self.ctx.program_classes.dataclass_fields);
@@ -1071,6 +1079,7 @@ impl ModuleBuilder<'_> {
 include!("lowering/module_imports.rs");
 // Top-level bindings as module globals.
 include!("lowering/module_variables.rs");
+include!("lowering/paired_assignments.rs");
 // Default parameter values, applied by the callee.
 include!("lowering/default_params.rs");
 // Host-runtime specialization manifest consumption.

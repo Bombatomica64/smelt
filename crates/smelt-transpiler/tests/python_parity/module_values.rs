@@ -29,3 +29,10 @@ fn a_module_variable_takes_another_instance() -> TestResult {
 fn a_module_variable_assigned_in_a_block_first() -> TestResult {
     verify_python_parity("assigned_in_a_block_first")
 }
+
+/// Behaviour, against `CPython`: names that a module or a class binds several at once are
+/// read from functions and written by `global`.
+#[test]
+fn module_names_from_an_unpacking() -> TestResult {
+    verify_python_parity("module_names_from_an_unpacking")
+}
