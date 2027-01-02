@@ -14,3 +14,10 @@ number 26|NaN 27|true 28|t1
 concat 29|xt 30|3
 math 31|NaN 32|NaN
 search 33|ttt 34|t
+nested 35|{"deep":["j"]}
+descriptor 36|1
+structured 37|1
+request 38|PUT
+response 39|201
+search 40|a=1
+headers 41|1

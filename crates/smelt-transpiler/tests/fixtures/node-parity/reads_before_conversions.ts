@@ -27,4 +27,16 @@ console.log("number", pair(o.n, Number(any)), pair(o.list[0], any == "t"), pair(
 console.log("concat", pair(o.n, "x".concat(any)), pair(o.list[0], "tat".split(any).length));
 console.log("math", pair(o.n, Math.max(any, 1)), pair(o.list[0], Number(any)));
 console.log("search", pair(o.n, "t".padStart(3, any)), pair(o.n, new RegExp(any).source));
+const named: any = { toString(): string { o.n++; return "k"; } };
+const getting: any = { get a(): string { o.n++; return "1"; } };
+console.log("nested", pair(o.n, JSON.stringify({ deep: [new Jsoned()] })));
+console.log("descriptor", pair(o.n, Object.getOwnPropertyDescriptor({ k: 1 }, named)?.value));
+console.log("structured", pair(o.n, structuredClone(getting).a));
+const init: RequestInit = { get method(): string { o.n++; return "PUT"; } };
+const answer: ResponseInit = { get status(): number { o.n++; return 201; } };
+const params: Record<string, string> = { get a(): string { o.n++; return "1"; } };
+console.log("request", pair(o.n, new Request("http://a.b/", init).method));
+console.log("response", pair(o.n, new Response("x", answer).status));
+console.log("search", pair(o.n, new URLSearchParams(params).toString()));
+console.log("headers", pair(o.n, new Headers(params).get("a")));
 export {};

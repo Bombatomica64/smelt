@@ -1642,14 +1642,16 @@ impl FunctionEmitter<'_> {
                 "dict copy destination must match the receiver dict type",
             ));
         }
+        // A `SmeltJsMap` copies its store as it is, which hashes and compares no key.
+        let copied_store = || Ok(self.operand_borrow_expr(dict)?.postfix(".fresh_copy()"));
+        if matches!(self.mir.types.get(dict_ty), Some(Type::JsMap(..))) {
+            return copied_store();
+        }
         // A shared dict's `clone` is another handle on the same container, so
-        // a copy collects its entries into a new one. That holds for the
-        // object-keyed backings too (`SmeltJsMap`, a property-key record): an
+        // a copy collects its entries into a new one. That holds for a
+        // property-key record too: an
         // object rest `const { [k]: v, ...rest } = record` that cloned the
         // handle then deleted `k` from the source it was destructured from.
-        if matches!(self.mir.types.get(dict_ty), Some(Type::JsMap(..))) {
-            return Ok(self.operand_borrow_expr(dict)?.postfix(".fresh_copy()"));
-        }
         if let Some(Type::Dict(key_ty, _)) = self.mir.types.get(dict_ty) {
             if self.may_mix_entries(dict_ty) {
                 return Ok(self.operand_borrow_expr(dict)?.postfix(".smelt_copy()"));
@@ -1673,10 +1675,13 @@ impl FunctionEmitter<'_> {
                 }
                 return Ok(receiver.postfix(".iter().collect::<SmeltRecord<_, _>>()"));
             }
-            if self.dict_uses_js_key_map(*key_ty) {
+            if self.is_prop_key_record_key(*key_ty) {
                 let receiver = self.operand_borrow_expr(dict)?;
                 let container = self.rendered_type(dict_ty)?;
                 return Ok(receiver.postfix(format!(".iter().collect::<{container}>()")));
+            }
+            if self.dict_uses_js_key_map(*key_ty) {
+                return copied_store();
             }
         }
         // The copy itself is the clone; reading by borrow keeps it at one.

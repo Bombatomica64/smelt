@@ -56,6 +56,39 @@ pair(box.n, d[y])
 pair(box.items[0], d.get(y))
 pair(box.n, not x)
 pair(box.n, 1 if x else 2)
+# How often a set or a dict compares is its own affair, so each line starts anew.
+def anew(change: int = 1) -> int:
+    box.n = change
+    return change
+
+
+anew()
+pair(box.n, len([min([x, y]), max([x, y])]))
+anew()
+pair(box.n, y in d)
+anew()
+pair(box.n, len(dict(d)))
+pair(box.n, len(d.copy()) + len(list(d)) + len(list(d.items())))
+s = {x}
+anew()
+pair(box.n, len(s.copy()) + len(set(s)) + len(list(s)))
+anew()
+pair(box.n, len(set([x, y])))
+anew()
+pair(box.n, len(dict([(x, 1), (y, 2)])))
+anew()
+pair(box.n, x in (y,))
+anew()
+pair(box.n, len(set((x, y))))
+anew()
+pair(box.n, {x} <= {y})
+anew()
+pair(box.n, {x} == {y})
+anew()
+pair(box.n, {x}.isdisjoint({y}))
+anew()
+pair(box.n, len({x} | {y}))
+anew()
 # Last, since an exception converts its arguments when it is made, and CPython when it
 # is printed: only the value read before is the same.
 pair(box.n, type(ValueError(x)).__name__)
