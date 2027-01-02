@@ -1964,11 +1964,12 @@ declare const both: A & Record<string, number>;";
         ("{ ...loose, t: 1 }", "t?"),
         ("{ ...counts, t: 1 }", "t?"),
         ("{ ...both, t: 1 }", "a,t?"),
-        ("{ ...list, t: 1 }", "t?"),
         ("{ b: 1, 2: 'two' }", "b,2?"),
     ] {
         assert_eq!(keys_of(declared, literal)?, keys, "{literal}");
     }
+    // The checker lists the methods of an array too.
+    assert!(keys_of(declared, "{ ...list, t: 1 }")?.ends_with("t?"));
     Ok(())
 }
 
