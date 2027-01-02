@@ -152,6 +152,9 @@ pub struct Mir {
     /// [`smelt_hir::Crate::keyed_record_reads`].
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub keyed_record_reads: Vec<(TypeId, TypeId)>,
+    /// [`smelt_hir::Crate::open_keyed_records`].
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub open_keyed_records: Vec<Symbol>,
     /// Whether an object of the program may convert itself to a primitive: some
     /// class, interface or object literal declares a `toString`, a `valueOf` or
     /// a `[Symbol.toPrimitive]`. Where none does, every object converts by the
@@ -295,6 +298,7 @@ impl Mir {
             accessor_names: crate::GetterNames::default(),
             setter_names: crate::GetterNames::default(),
             keyed_record_reads: Vec::new(),
+            open_keyed_records: Vec::new(),
             objects_convert_themselves: false,
             presence_fields: Vec::new(),
             json_extras_records: Vec::new(),
@@ -396,6 +400,8 @@ pub struct MirClosure {
     pub id: ClosureId,
     /// The expression that makes it, which [`Mir::literal_texts`] may say more of.
     pub span: Span,
+    /// The HIR body it was lowered from.
+    pub body: BodyId,
     /// Parameter local IDs.
     pub params: Vec<LocalId>,
     /// Index of the packed rest parameter, if this closure came from `...args`.
@@ -929,6 +935,19 @@ pub enum HirOrigin {
         /// The method body.
         body: BodyId,
     },
+}
+
+impl HirOrigin {
+    /// The body the function was lowered from.
+    #[must_use]
+    pub const fn body(self) -> BodyId {
+        match self {
+            Self::Body(body)
+            | Self::ClassConstructor { body, .. }
+            | Self::ClassMethod { body, .. }
+            | Self::ClassStaticMethod { body, .. } => body,
+        }
+    }
 }
 
 /// Declaration of a local variable.

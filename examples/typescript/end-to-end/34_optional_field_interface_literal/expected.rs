@@ -841,14 +841,14 @@ pub(crate) fn label_of(config: Config) -> JsString {
 
 pub(crate) fn count_plus_one(config: &Config) -> f64 {
     let mut _smelt_tmp_3: f64;
-    let _smelt_tmp_5: f64;
+    let _smelt_tmp_4: f64;
     let count: Option<f64> = config.count;
     let _smelt_tmp_2: bool = count.is_none();
     if _smelt_tmp_2 {
     _smelt_tmp_3 = -1.0;
     } else {
-    _smelt_tmp_5 = count.expect("optional value was absent after narrowing");
-    _smelt_tmp_3 = _smelt_tmp_5 + 1.0;
+    _smelt_tmp_4 = count.expect("optional value was absent after narrowing");
+    _smelt_tmp_3 = _smelt_tmp_4 + 1.0;
     }
     return _smelt_tmp_3;
 }
@@ -860,8 +860,8 @@ pub(crate) fn inner_count(outer: Outer) -> f64 {
     if _smelt_tmp_2 {
     _smelt_tmp_3 = -2.0;
     } else {
-    let _smelt_tmp_5: f64 = count_plus_one(inner.as_ref().expect("optional value was absent after narrowing"));
-    _smelt_tmp_3 = _smelt_tmp_5;
+    let _smelt_tmp_4: f64 = count_plus_one(inner.as_ref().expect("optional value was absent after narrowing"));
+    _smelt_tmp_3 = _smelt_tmp_4;
     }
     return _smelt_tmp_3;
 }

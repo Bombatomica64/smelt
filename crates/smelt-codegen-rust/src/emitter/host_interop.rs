@@ -219,6 +219,11 @@ impl FunctionEmitter<'_> {
     /// Copy primitives read through `Cell::get`; strings clone the borrowed
     /// `RefCell<String>` contents.
     pub(super) fn global_get_expr(&self, global: u32) -> Result<RustExpr, EmitError> {
+        if self.context.constant_tables().get(global).is_some() {
+            return Ok(RustExpr::path(crate::constant_tables::type_name(
+                self.mir, global,
+            )));
+        }
         let name = crate::globals::global_static_name(self.mir, global);
         let ty = self.global_ty(global)?;
         if Self::global_uses_copy_cell(self.mir.types.get(ty)) {

@@ -35,6 +35,8 @@ mod erased_receivers;
 mod expr;
 /// Interface field flattening and generic type-parameter substitution.
 mod generics;
+/// Writes at a computed key that may name an accessor.
+mod keyed_accessors;
 /// Optional-chained method calls lowered with an unwind edge inside `try`.
 mod late_check;
 mod object_conversion;
@@ -303,6 +305,9 @@ struct HelperTypes {
     loop_range_ty: TypeId,
     /// The bool type used for generated loop conditions.
     loop_bool_ty: TypeId,
+    /// The type of the absent value whose use is the refusal of a write
+    /// (`keyed_accessors`), where a class has a property with only a getter.
+    refused_ty: Option<TypeId>,
     /// The erased type a `finally`'s exceptional exit holds the thrown value
     /// at, and the name of the local holding it (`smelt_pending_thrown`).
     ///
@@ -368,6 +373,7 @@ pub fn lower_hir(source: &smelt_hir::Crate) -> Result<Mir, Vec<LowerError>> {
     mir.accessor_names = crate::GetterNames::accessors(krate);
     mir.setter_names = crate::GetterNames::setters(krate);
     mir.keyed_record_reads.clone_from(&krate.keyed_record_reads);
+    mir.open_keyed_records.clone_from(&krate.open_keyed_records);
     mir.objects_convert_themselves = object_conversion::objects_convert_themselves(krate);
     mir.constructible_function_items = krate
         .constructible_functions
@@ -400,6 +406,11 @@ pub fn lower_hir(source: &smelt_hir::Crate) -> Result<Mir, Vec<LowerError>> {
             args: Vec::new(),
         }),
         loop_bool_ty: mir.types.intern(Type::Bool),
+        refused_ty: keyed_accessors::has_getter_alone(krate, &languages).then(|| {
+            let held = mir.types.intern(Type::Bool);
+            let absent = Type::Optional(held, smelt_hir::Absence::Undefined);
+            mir.types.intern(absent)
+        }),
         thrown_ty: krate
             .bodies
             .iter()
@@ -505,9 +516,10 @@ pub fn lower_hir(source: &smelt_hir::Crate) -> Result<Mir, Vec<LowerError>> {
         return Err(errors);
     }
     mir.functions = slots.finish()?;
+    let declared = passes::tested_keys::declarations(krate, &item_functions);
     tried_records::drop_unmentioned(krate, &mut mir);
     name_own_params_alike(krate, &mut mir);
-    run_finalization_passes(&mut mir, &mut facts).map_err(|error| vec![error])?;
+    run_finalization_passes(&mut mir, &mut facts, &declared).map_err(|error| vec![error])?;
     mir.presence_fields = crate::presence::observed_fields(&mir);
     mir.json_extras_records = crate::json_extras::extras_records(&mir);
     Ok(mir)
@@ -590,18 +602,17 @@ fn declared_answers(
     if krate.literal_texts.is_empty() {
         return std::collections::BTreeMap::new();
     }
-    let noted: HashMap<_, _> = krate
-        .literal_texts
-        .iter()
-        .map(|(at, own)| (at, own))
-        .collect();
+    let noted = smelt_hir::literal_texts::Notes::of(&krate.literal_texts);
     let items = krate.items.iter().zip(0_u32..);
     items
         .filter_map(|(item, index)| {
             let smelt_hir::Item::Function(function) = item else {
                 return None;
             };
-            let texts = noted.get(&function.span)?;
+            let texts = function.body.map_or_else(
+                || noted.declared(function.span),
+                |body| noted.at(body, function.span),
+            )?;
             let answer = if function.is_async {
                 let (_, settled) = texts.inside.iter().find(|(part, _)| *part == 0)?;
                 settled
@@ -1076,6 +1087,7 @@ fn lower_item_functions(
             loop_usize_ty: helpers.loop_usize_ty,
             loop_range_ty: helpers.loop_range_ty,
             loop_bool_ty: helpers.loop_bool_ty,
+            refused_ty: helpers.refused_ty,
             thrown_ty: helpers.thrown_ty,
             py_thrown_ty: helpers.py_thrown_ty,
             closure_base: mir.closures.len(),
@@ -1180,6 +1192,7 @@ fn lower_module_bodies(
             loop_usize_ty: helpers.loop_usize_ty,
             loop_range_ty: helpers.loop_range_ty,
             loop_bool_ty: helpers.loop_bool_ty,
+            refused_ty: helpers.refused_ty,
             thrown_ty: helpers.thrown_ty,
             py_thrown_ty: helpers.py_thrown_ty,
             closure_base: mir.closures.len(),
@@ -1267,7 +1280,11 @@ fn name_own_params_alike(krate: &smelt_hir::Crate, mir: &mut Mir) {
 /// # Errors
 ///
 /// The throwing fixpoint did not converge within its round cap.
-fn run_finalization_passes(mir: &mut Mir, facts: &mut LoweringFacts) -> Result<(), LowerError> {
+fn run_finalization_passes(
+    mir: &mut Mir,
+    facts: &mut LoweringFacts,
+    declared: &HashMap<FuncId, passes::tested_keys::Declared>,
+) -> Result<(), LowerError> {
     // Requires: nothing. Establishes: no branch is on a literal, except the
     // exit test of an infinite loop, so no analysis below follows an arm that
     // never runs. Block ids and statement positions stay as `facts` hold them.
@@ -1324,6 +1341,11 @@ fn run_finalization_passes(mir: &mut Mir, facts: &mut LoweringFacts) -> Result<(
     // this one shifts. Establishes: a literal that spreads a record takes from it
     // what it held where the spread stands.
     passes::spread_reads::read_spreads_in_order(mir)?;
+    // Requires: no later pass reads the statement positions or the handlers `facts`
+    // hold, which the blocks this one adds have none of. Establishes: a body made for
+    // the names of some properties is called with one of them. Before the throwing
+    // fixpoint, because the other body it calls may throw.
+    passes::tested_keys::test_keys(mir, declared)?;
     // Requires: nothing. Establishes: every block is reachable from its body's
     // entry, so the validator checks every block it is given.
     crate::reachability::remove_unreachable_blocks(mir);
