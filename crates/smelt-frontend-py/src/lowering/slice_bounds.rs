@@ -34,9 +34,10 @@ impl ModuleBuilder<'_> {
         }
         let [start, end, step] = given;
         let by = step.map(|value| self.bound_or(value, [1, 1], None, body));
-        let start = start.map(|value| self.bound_or(value, [0, i64::MAX], by.filter(|_| is_backwards != Some(false)), body));
-        let end = end.map(|value| self.bound_or(value, [i64::MAX, i64::MIN], by.filter(|_| is_backwards != Some(false)), body));
-        Ok(SliceBounds { bounds: [start, end, by].map(|bound| bound.map(|value| self.py_int_as_clamped_bound(value, body))), held })
+        let asked = by.filter(|_| is_backwards != Some(false));
+        let from = start.map(|value| self.bound_or(value, [0, i64::MAX], asked, body));
+        let to = end.map(|value| self.bound_or(value, [i64::MAX, i64::MIN], asked, body));
+        Ok(SliceBounds { bounds: [from, to, by].map(|bound| bound.map(|value| self.py_int_as_clamped_bound(value, body))), held })
     }
 
     /// Whether the slice bound `bound` may be `None`.
@@ -53,14 +54,11 @@ impl ModuleBuilder<'_> {
         let (int, span) = (self.intern_type(Type::PyInt), Self::expr_span(body, bound));
         let number = |value, arena: &mut Body| arena.push_expr(HirExpr { kind: ExprKind::Literal(Literal::Int(value)), ty: int, span });
         let [forwards, backwards] = ends.map(|end| number(end, body));
-        let fallback = match by {
-            None => forwards,
-            Some(step) => {
-                let (rhs, ty) = (number(0, body), self.intern_type(Type::Bool));
-                let cond = body.push_expr(HirExpr { kind: ExprKind::BinOp { op: BinOp::Lt, lhs: step, rhs }, ty, span });
-                body.push_expr(HirExpr { kind: ExprKind::Conditional { cond, then_expr: backwards, else_expr: forwards }, ty: int, span })
-            }
-        };
+        let fallback = by.map_or(forwards, |step| {
+            let (rhs, ty) = (number(0, body), self.intern_type(Type::Bool));
+            let cond = body.push_expr(HirExpr { kind: ExprKind::BinOp { op: BinOp::Lt, lhs: step, rhs }, ty, span });
+            body.push_expr(HirExpr { kind: ExprKind::Conditional { cond, then_expr: backwards, else_expr: forwards }, ty: int, span })
+        });
         body.push_expr(HirExpr { kind: ExprKind::OptionalCoalesce { optional: bound, fallback }, ty: int, span })
     }
 

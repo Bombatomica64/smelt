@@ -77,6 +77,9 @@ impl ModuleBuilder<'_> {
             && !matches!(self.ctx.krate.types.get(given_ty), Some(&Type::DECLINED | Type::Optional(_, smelt_hir::Absence::Declined)))
         {
             let value = self.at_dynamic_slot(given, payload, body)?;
+            if Self::expr_ty(body, value) == payload {
+                return Ok(value);
+            }
             let span = Self::expr_span(body, value);
             return Ok(body.push_expr(HirExpr { kind: ExprKind::TypeAssert { value }, ty: slot, span }));
         }

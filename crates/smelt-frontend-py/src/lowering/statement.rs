@@ -388,8 +388,8 @@ impl ModuleBuilder<'_> {
             ty: none_ty,
             span,
         });
-        let assign = Self::block_result(held, assign, body)?;
-        body.push_stmt_to_block(block, HirStmt::Expr(assign));
+        let whole = Self::block_result(held, assign, body)?;
+        body.push_stmt_to_block(block, HirStmt::Expr(whole));
         Ok(())
     }
 
@@ -434,8 +434,8 @@ impl ModuleBuilder<'_> {
                     ty: none_ty,
                     span: self.span(sub.range),
                 });
-                let delete = Self::block_result(held, delete, body)?;
-                body.push_stmt_to_block(block, HirStmt::Expr(delete));
+                let whole = Self::block_result(held, delete, body)?;
+                body.push_stmt_to_block(block, HirStmt::Expr(whole));
                 continue;
             }
             let dict = self.expression(&sub.value, body)?;

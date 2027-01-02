@@ -169,8 +169,8 @@ impl ModuleBuilder<'_> {
                 ));
             }
         }
-        if let Some(step) = step {
-            let kind = ExprKind::PythonStepSlice { sequence: receiver, start: lower, end: upper, step };
+        if let Some(by) = step {
+            let kind = ExprKind::PythonStepSlice { sequence: receiver, start: lower, end: upper, step: by };
             let taken = body.push_expr(HirExpr { kind, ty: receiver_ty, span: self.span(sub.range) });
             return Self::block_result(held, taken, body).map(Some);
         }

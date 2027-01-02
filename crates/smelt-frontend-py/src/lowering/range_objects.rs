@@ -56,9 +56,9 @@ impl ModuleBuilder<'_> {
         };
         let none = self.intern_type(Type::UNDEFINED);
         let SliceBounds { bounds, held } = self.slice_bounds(slice, body)?;
-        let bounds = bounds.map(|bound| bound.unwrap_or_else(|| body.push_expr(HirExpr { kind: ExprKind::Literal(Literal::None), ty: none, span })));
+        let given = bounds.map(|bound| bound.unwrap_or_else(|| body.push_expr(HirExpr { kind: ExprKind::Literal(Literal::None), ty: none, span })));
         let ty = self.range_type();
-        let taken = Self::py_collection_op(smelt_hir::PyCollectionMethod::Slice, range, bounds.to_vec(), ty, span, body);
+        let taken = Self::py_collection_op(smelt_hir::PyCollectionMethod::Slice, range, given.to_vec(), ty, span, body);
         Self::block_result(held, taken, body).map(Some)
     }
 

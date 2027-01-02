@@ -1037,7 +1037,7 @@ impl ModuleBuilder<'_> {
                     "callback parameter types do not match the values it receives",
                 ));
             }
-            let ty = self.intern_type(Type::Function(smelt_hir::FunctionType { params: expected_param_tys.to_vec(), ..function.clone() }));
+            let ty = self.intern_type(Type::Function(FunctionType { params: expected_param_tys.to_vec(), ..function.clone() }));
             expr = body.push_expr(HirExpr { kind: ExprKind::TypeAssert { value: expr }, ty, span: self.span(arg.range()) });
         }
         Ok(ClosureCallback {
