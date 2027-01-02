@@ -51,6 +51,11 @@ on:
     # outside this repository (crates.io resolutions of generated crates).
     - cron: '23 2 * * *'
   workflow_dispatch:
+    inputs:
+      compile-everything:
+        description: Compile every generated program of the test shards, as the nightly run does, and reuse none of main's.
+        type: boolean
+        default: false
 
 # A newer push to a pull request (or the label's FULL dispatch for that branch)
 # supersedes the run in flight. Runs on main are never cancelled and never
@@ -298,11 +303,18 @@ jobs:
         run: cargo test --doc ${{ steps.plan.outputs.args }}
 
   # PR test gate, sharded. Every shard unpacks build's archive (no compile) and
-  # runs a `slice:K/N` partition of every test binary under nextest, one process
+  # runs a `hash:K/N` partition of every test binary under nextest, one process
   # per test, so the slowest binaries (node_parity_tests, the end-to-end
   # examples) spread over all shards instead of running one after the other.
   # Generated crates compile through sccache, so their registry dependencies
   # are built once per job instead of once per test.
+  #
+  # A generated program that main compiled from the same input is not compiled
+  # again (scripts/kept_programs.py): it runs and is compared like every other.
+  # Only a push to main stores programs, each shard its own; `hash:` keeps a test
+  # in its shard when others are added. The nightly run reuses none. The runner image
+  # is part of a program's key and of the artifact's name: for days GitHub serves the
+  # old and the new image side by side, and a shard finds what its own last left.
   test:
     needs: build
     if: ${{ !cancelled() && needs.build.outputs.archived == 'true' }}
@@ -312,8 +324,14 @@ jobs:
       matrix:
         shard: [ 1, 2, 3, 4 ]
     name: test (${{ matrix.shard }}/4)
+    permissions:
+      contents: read
+      actions: read
     env:
       SMELT_REQUIRE_SANDBOX: "1"
+      SMELT_KEPT_PROGRAMS: ${{ github.workspace }}/target/kept-programs
+      # As many build folders as tests run at once: with fewer, tests wait.
+      SMELT_GENERATED_TARGETS: "4"
     steps:
       - name: Checkout
         uses: actions/checkout@v6
@@ -335,6 +353,12 @@ jobs:
 
       - name: Install test tools
         uses: ./.github/actions/setup-test-tools
+
+      - name: Programs main has compiled
+        if: ${{ github.event_name != 'schedule' && !inputs.compile-everything }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/kept_programs.py fetch "kept-programs-${{ matrix.shard }}-$ImageVersion"
 
       # Parity checks whose generated crate, inputs, expected output and
       # compiler are byte for byte what main's last FULL run built, ran and
@@ -360,18 +384,22 @@ jobs:
 
       - name: Record this run's parity passes
         if: ${{ github.event_name != 'pull_request' }}
-        run: |
-          echo "SMELT_PARITY_MANIFEST_WRITE=$GITHUB_WORKSPACE/target/parity/keys-${{ matrix.shard }}.txt" >> "$GITHUB_ENV"
-          echo "SMELT_PARITY_RECORDS=$GITHUB_WORKSPACE/target/parity/keys-${{ matrix.shard }}.records" >> "$GITHUB_ENV"
+        run: echo "SMELT_PARITY_MANIFEST_WRITE=$GITHUB_WORKSPACE/target/parity/keys-${{ matrix.shard }}.txt" >> "$GITHUB_ENV"
+
+      # What each program used of the runtime. Only main's records are read.
+      - name: Record the runtime each program used
+        if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+        run: echo "SMELT_PARITY_RECORDS=$GITHUB_WORKSPACE/target/parity/keys-${{ matrix.shard }}.records" >> "$GITHUB_ENV"
 
       - name: Tests (nextest partition)
         env:
           SMELT_PARITY_CACHE_STATS_FILE: ${{ github.workspace }}/target/parity/stats.txt
         run: |
           status=0
-          cargo nextest run $NEXTEST_META --partition slice:${{ matrix.shard }}/4 \
+          cargo nextest run $NEXTEST_META --partition hash:${{ matrix.shard }}/4 \
             --no-fail-fast --no-tests=warn || status=$?
           df -h / | tail -1
+          python3 scripts/kept_programs.py report
           cat "$SMELT_PARITY_CACHE_STATS_FILE" || echo "no parity check used a manifest"
           exit "$status"
 
@@ -380,6 +408,24 @@ jobs:
         uses: ./.github/actions/sccache-save
         with:
           save: ${{ github.ref == 'refs/heads/main' && matrix.shard == 1 }}
+
+      - name: Pack the programs this shard used
+        id: kept
+        if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+        run: |
+          python3 scripts/kept_programs.py pack programs.tar.zst
+          echo "ImageVersion=$ImageVersion" >> "$GITHUB_OUTPUT"
+
+      # About 0.5 GB, so an artifact: the repository's 10 GB of cache are full.
+      - name: Store them for the next runs
+        if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: kept-programs-${{ matrix.shard }}-${{ steps.kept.outputs.ImageVersion }}
+          path: programs.tar.zst
+          compression-level: 0
+          retention-days: 7
+          overwrite: true
 
       - name: Upload this shard's parity passes
         if: ${{ github.event_name != 'pull_request' }}
