@@ -2583,7 +2583,7 @@ mod tests {
     fn a_negative_number_is_a_constant() {
         let numbers = listed("export function f(): number[] { return [4, -4, -0.5, -0]; }\n");
         let bits: Vec<u64> = numbers.iter().map(|number| number.to_bits()).collect();
-        let expected = [4.0_f64, -4.0, -0.5, -0.0].map(f64::to_bits);
+        let expected = [4.0_f64, -4.0_f64, -0.5_f64, -0.0_f64].map(f64::to_bits);
         assert_eq!(bits, expected, "{numbers:?}");
     }
 
