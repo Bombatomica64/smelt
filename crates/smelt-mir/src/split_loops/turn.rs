@@ -2,7 +2,7 @@
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 
-use smelt_hir::{HirOrigin, ListCallbackOp, Span, Symbol, Type, TypeId};
+use smelt_hir::{ListCallbackOp, Span, Symbol, Type, TypeId};
 use smelt_stdlib::{StdlibClass, typescript_stdlib_class};
 
 use super::shape::{Act, Endless, Region, Step, naturals, steps};
@@ -12,8 +12,8 @@ use crate::columns::fields_of;
 use crate::format::op_name;
 use crate::int_bools::{declared_field, place_ty};
 use crate::{
-    BasicBlock, BodyOwner, BuiltinFn, Callee, Constant, FuncId, LocalId, LocalKind, Mir, MirBody,
-    MirClosure, MirFunction, Operand, Place, ReadOnlyArguments, Rvalue, Terminator,
+    BasicBlock, BodyOwner, BuiltinFn, Callee, Constant, FuncId, HirOrigin, LocalId, LocalKind, Mir,
+    MirBody, MirClosure, MirFunction, Operand, Place, ReadOnlyArguments, Rvalue, Terminator,
 };
 
 /// What a type is for a turn.
