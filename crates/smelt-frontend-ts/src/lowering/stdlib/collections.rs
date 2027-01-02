@@ -1544,46 +1544,29 @@ impl ModuleBuilder<'_> {
                 (Vec::new(), ty)
             }
             [Argument::ArrayExpression(array)] => {
-                // Explicit `new Map<K, V>([..])` type arguments state the entry
-                // types the way an annotation does; inference from the entries
-                // is only the fallback.
-                // `any` opts out rather than declares (see the `Set` arm).
-                let explicit = match new_expr
-                    .type_arguments
-                    .as_ref()
-                    .map(|args| args.params.as_slice())
-                {
-                    Some([key, value])
-                        if ![key, value]
-                            .iter()
-                            .any(|arg| matches!(arg, oxc::ast::ast::TSType::TSAnyKeyword(_))) =>
-                    {
-                        let key_ty = self.ts_type_to_hir(key)?;
-                        let value_ty = self.ts_type_to_hir(value)?;
-                        Some(self.ctx.krate.types.intern(Type::JsMap(key_ty, value_ty)))
-                    }
-                    _ => None,
-                };
-                // A hint that is no map (the `unknown` or type-parameter
-                // parameter the map is passed to) says nothing about its
-                // entries: the map is built from them, as with no hint, and
-                // the slot takes it as it takes any value. Refusing it
-                // rejected `match(new Map([..]))`.
-                let type_hint = type_hint
-                    .map(|hint| self.map_arm_of_hint(hint))
-                    .filter(|hint| {
-                        matches!(
-                            self.ctx.krate.types.get(*hint),
-                            Some(Type::Dict(..) | Type::JsMap(..))
-                        )
-                    })
-                    .or(explicit);
-                let declared = type_hint.and_then(|hint| match self.ctx.krate.types.get(hint) {
-                    Some(Type::Dict(key_ty, value_ty) | Type::JsMap(key_ty, value_ty)) => {
-                        Some((*key_ty, *value_ty))
-                    }
-                    _ => None,
-                });
+                let declared = self.declared_map_entry(new_expr, type_hint)?;
+                // An array that is not written as pairs alone (`[...map, [k, v]]`,
+                // `[first, second]`) is a list of entries like any other, whose
+                // elements take the entry type as their slot.
+                if !Self::is_written_as_pairs(array) {
+                    let entry = declared.or_else(|| {
+                        let span = new_expr.span;
+                        let map = self.checker_binding_type(span.start, span.end)?;
+                        match self.ctx.krate.types.get(map) {
+                            Some(Type::JsMap(key_ty, value_ty)) => Some((*key_ty, *value_ty)),
+                            _ => None,
+                        }
+                    });
+                    let slot = entry.map(|(key_ty, value_ty)| {
+                        let pair = Type::Tuple(vec![key_ty, value_ty]);
+                        let pair = self.ctx.krate.types.intern(pair);
+                        self.ctx.krate.types.intern(Type::List(pair))
+                    });
+                    let list = self.array_expression(array, body, slot)?;
+                    return self
+                        .map_from_iterable(list, array.span, new_expr.span, body)
+                        .map(Some);
+                }
                 let mut entries = self.map_constructor_entries(array, body, declared)?;
                 let ty = if let Some((key_ty, value_ty)) = declared {
                     // The declared `Map<K, V>` annotation states the intended
@@ -1647,6 +1630,66 @@ impl ModuleBuilder<'_> {
             ty,
             span: self.span(new_expr.span.start, new_expr.span.end),
         })))
+    }
+
+    /// The key and value type the map of `new_expr` is declared to hold, by its type
+    /// arguments or by the slot it goes to.
+    fn declared_map_entry(
+        &mut self,
+        new_expr: &oxc::ast::ast::NewExpression<'_>,
+        type_hint: Option<smelt_hir::TypeId>,
+    ) -> Result<Option<(smelt_hir::TypeId, smelt_hir::TypeId)>, SmeltError> {
+        // Explicit `new Map<K, V>([..])` type arguments state the entry
+        // types the way an annotation does; inference from the entries
+        // is only the fallback.
+        // `any` opts out rather than declares (see the `Set` arm).
+        let explicit = match new_expr
+            .type_arguments
+            .as_ref()
+            .map(|args| args.params.as_slice())
+        {
+            Some([key, value])
+                if ![key, value]
+                    .iter()
+                    .any(|arg| matches!(arg, oxc::ast::ast::TSType::TSAnyKeyword(_))) =>
+            {
+                let key_ty = self.ts_type_to_hir(key)?;
+                let value_ty = self.ts_type_to_hir(value)?;
+                Some(self.ctx.krate.types.intern(Type::JsMap(key_ty, value_ty)))
+            }
+            _ => None,
+        };
+        // A hint that is no map (the `unknown` or type-parameter
+        // parameter the map is passed to) says nothing about its
+        // entries: the map is built from them, as with no hint, and
+        // the slot takes it as it takes any value. Refusing it
+        // rejected `match(new Map([..]))`.
+        let type_hint = type_hint
+            .map(|hint| self.map_arm_of_hint(hint))
+            .filter(|hint| {
+                matches!(
+                    self.ctx.krate.types.get(*hint),
+                    Some(Type::Dict(..) | Type::JsMap(..))
+                )
+            })
+            .or(explicit);
+        Ok(
+            type_hint.and_then(|hint| match self.ctx.krate.types.get(hint) {
+                Some(Type::Dict(key_ty, value_ty) | Type::JsMap(key_ty, value_ty)) => {
+                    Some((*key_ty, *value_ty))
+                }
+                _ => None,
+            }),
+        )
+    }
+
+    /// Whether every element of `array` is a written `[key, value]`.
+    fn is_written_as_pairs(array: &oxc::ast::ast::ArrayExpression<'_>) -> bool {
+        array.elements.iter().all(|element| {
+            matches!(element, ArrayExpressionElement::ArrayExpression(pair)
+                if matches!(pair.elements.as_slice(), [key, value]
+                    if ![key, value].iter().any(|part| part.is_spread() || part.is_elision())))
+        })
     }
 
     /// `new Map(iterable)`: a NEW map holding the iterable's `[key, value]`
