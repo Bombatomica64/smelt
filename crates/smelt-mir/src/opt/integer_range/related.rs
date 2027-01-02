@@ -24,7 +24,7 @@ use smelt_hir::TypeInterner;
 use super::super::index_bounds::{Assumed, Facts, Relations};
 use super::{
     Analysis, BodyMut, Forms, Hulls, Interval, LocalSet, MAX_LENGTH, Prepared, State, Value,
-    accepted_locals,
+    Values, accepted_locals,
 };
 use crate::{LocalId, Statement};
 
@@ -42,14 +42,14 @@ pub(super) struct Related {
 /// What is known at a point: the range of each candidate, and how they differ.
 pub(super) struct Known {
     /// The ranges, as [`Analysis`] gives them.
-    pub(super) values: Vec<Option<Value>>,
+    pub(super) values: Values,
     /// The differences, if any run gets here.
     facts: Option<Facts>,
 }
 
 impl Known {
     /// What is known on entry to `block`, where the candidates hold `values`.
-    pub(super) fn at(block: usize, values: Vec<Option<Value>>, related: Option<&Related>) -> Self {
+    pub(super) fn at(block: usize, values: Values, related: Option<&Related>) -> Self {
         Self {
             values,
             facts: related.and_then(|found| found.relations.on_entry(block)),
@@ -79,14 +79,20 @@ impl Related {
             .and_then(|facts| self.relations.after(statement, facts));
     }
 
-    /// The ranges at `known`, each narrowed by what the differences say of it.
-    pub(super) fn narrowed(&self, analysis: &Analysis<'_>, known: &Known) -> Vec<Option<Value>> {
+    /// The ranges at `known` of the candidates at `positions`, each narrowed by what
+    /// the differences say of it.
+    pub(super) fn narrowed(
+        &self,
+        analysis: &Analysis<'_>,
+        known: &Known,
+        positions: &[usize],
+    ) -> Values {
         let candidates = analysis.candidates;
         let ends_of = |local: LocalId| {
             candidates
                 .index
                 .get(&local)
-                .and_then(|position| known.values.get(*position).copied()?)
+                .and_then(|position| known.values.get(*position))
                 .filter(|value| value.whole)
                 .map_or((None, None), |value| {
                     let bound = |end: Option<i128>| end.and_then(|most| i64::try_from(most).ok());
@@ -101,29 +107,32 @@ impl Related {
             .facts
             .clone()
             .and_then(|facts| self.relations.confined(facts, longest, ends_of));
-        candidates
-            .locals
+        let narrowed = |position: usize| {
+            let value = known.values.get(position)?;
+            let Some(local) = candidates
+                .locals
+                .get(position)
+                .filter(|local| self.integers.contains(local))
+            else {
+                return Some(value);
+            };
+            let (least, most) = facts
+                .as_ref()
+                .map_or((None, None), |found| self.relations.ends(found, *local));
+            let range = if value.whole {
+                value.range
+            } else {
+                Interval { lo: None, hi: None }
+            };
+            Some(Value::number(
+                range
+                    .at_least(least.and_then(|bound| i128::from(bound).checked_neg()))
+                    .at_most(most.map(i128::from)),
+            ))
+        };
+        positions
             .iter()
-            .zip(&known.values)
-            .map(|(local, held)| {
-                let value = (*held)?;
-                if !self.integers.contains(local) {
-                    return Some(value);
-                }
-                let (least, most) = facts
-                    .as_ref()
-                    .map_or((None, None), |found| self.relations.ends(found, *local));
-                let range = if value.whole {
-                    value.range
-                } else {
-                    Interval { lo: None, hi: None }
-                };
-                Some(Value::number(
-                    range
-                        .at_least(least.and_then(|bound| i128::from(bound).checked_neg()))
-                        .at_most(most.map(i128::from)),
-                ))
-            })
+            .map(|position| (*position, narrowed(*position)))
             .collect()
     }
 }

@@ -126,10 +126,9 @@ impl Claims<'_> {
                 for earlier in statements.get(..site.statement)? {
                     analysis.advance(earlier, &mut known, self.related);
                 }
-                let mut state = analysis.values_at(&known, self.related);
-                if let Some(statement) = statements.get(site.statement) {
-                    analysis.before(statement, &mut state);
-                }
+                let statement = statements.get(site.statement)?;
+                let mut state = analysis.operands_at(statement, &known, self.related);
+                analysis.before(statement, &mut state);
                 let Some(value) = defined_value(analysis.blocks, *site) else {
                     return Some(Defect::Value(*site));
                 };
@@ -208,11 +207,7 @@ fn covers(outer: &State, inner: &State) -> bool {
     match (outer, inner) {
         (_, None) => true,
         (None, Some(_)) => false,
-        (Some(claimed), Some(given)) => claimed.iter().zip(given).all(|pair| match pair {
-            (_, None) => true,
-            (None, Some(_)) => false,
-            (Some(all), Some(some)) => all.contains(*some),
-        }),
+        (Some(claimed), Some(given)) => claimed.cover(given),
     }
 }
 
