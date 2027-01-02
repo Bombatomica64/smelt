@@ -1327,7 +1327,12 @@ impl Uses<'_> {
             Rvalue::Binary {
                 op: BinOp::Eq | BinOp::NotEq,
                 lhs: value,
-                rhs: Operand::Const(crate::Constant::None | crate::Constant::Undefined),
+                rhs:
+                    Operand::Const(
+                        crate::Constant::None
+                        | crate::Constant::Undefined
+                        | crate::Constant::Declined,
+                    ),
             } if self.is_held(value) => vec![(value, Slot::Any)],
             Rvalue::Binary {
                 op:

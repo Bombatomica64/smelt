@@ -47,7 +47,7 @@ pub fn optional_of(types: &mut TypeInterner, inner: TypeId) -> TypeId {
 /// `number | null | undefined`.
 pub fn optional_with(types: &mut TypeInterner, inner: TypeId, absence: Absence) -> TypeId {
     // A Python value of no static type can already be `None`.
-    if matches!(types.get(inner), Some(Type::PyValue)) {
+    if absence != Absence::Declined && matches!(types.get(inner), Some(Type::PyValue)) {
         return inner;
     }
     let normalized_inner = normalize_type(types, inner, NormalizeOptions::default());
@@ -238,7 +238,7 @@ fn normalize_optional_type(
     absence: Absence,
     options: NormalizeOptions,
 ) -> TypeId {
-    if matches!(types.get(inner), Some(Type::PyValue)) {
+    if absence != Absence::Declined && matches!(types.get(inner), Some(Type::PyValue)) {
         return inner;
     }
     let normalized_inner = normalize_type(types, inner, options);
@@ -312,15 +312,15 @@ fn normalize_union_type(
     items: Vec<TypeId>,
     options: NormalizeOptions,
 ) -> TypeId {
+    if let Some(declinable) = declinable_union(types, &items, options) {
+        return declinable;
+    }
     // A union with a member of no static type has none either.
     if let Some(dynamic) = items
         .iter()
         .find(|item| matches!(types.get(**item), Some(Type::PyValue)))
     {
         return *dynamic;
-    }
-    if let Some(declinable) = declinable_union(types, &items, options) {
-        return declinable;
     }
     let none_ty = types.intern(Type::UNDEFINED);
     let mut normalized = Vec::new();

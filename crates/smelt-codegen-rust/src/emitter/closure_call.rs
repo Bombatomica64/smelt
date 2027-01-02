@@ -1386,7 +1386,9 @@ impl FunctionEmitter<'_> {
         // An absent constant is the slot's bare `None`, or the `Some(..)` an
         // inner layer holds it as (`Some(None)` for `null` in a
         // `T | null | undefined`).
-        if let Operand::Const(constant @ (Constant::Undefined | Constant::None)) = arg
+        if let Operand::Const(
+            constant @ (Constant::Undefined | Constant::None | Constant::Declined),
+        ) = arg
             && matches!(self.mir.types.get(param), Some(Type::Optional(..)))
         {
             let absence = constant

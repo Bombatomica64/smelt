@@ -26,7 +26,7 @@ impl FunctionEmitter<'_> {
         let layers = self.absence_layers(ty);
         let settled = matches!(
             layers.as_slice(),
-            [] | [_] | [Absence::Undefined, Absence::Null]
+            [] | [_] | [Absence::Undefined, Absence::Null] | [Absence::Declined, ..]
         );
         if settled {
             return None;

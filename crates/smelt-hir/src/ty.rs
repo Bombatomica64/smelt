@@ -500,6 +500,9 @@ pub enum Absence {
     /// not take. Only the type of such an answer carries it, around whatever else
     /// the method answers (`Optional(Optional(Money, Undefined), Declined)`).
     /// Where it leaves that type it is what `null` is.
+    ///
+    /// An argument that a call of a Python function leaves out is it too, where the
+    /// parameter takes `None` and has another default (`size: int | None = 2`).
     Declined,
 }
 

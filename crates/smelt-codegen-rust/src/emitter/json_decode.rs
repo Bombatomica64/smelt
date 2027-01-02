@@ -107,7 +107,8 @@ fn literal_condition(value_text: &RustExpr, literal: &smelt_hir::Literal) -> Opt
         )),
         smelt_hir::Literal::Symbol(_)
         | smelt_hir::Literal::Undefined
-        | smelt_hir::Literal::None => None,
+        | smelt_hir::Literal::None
+        | smelt_hir::Literal::Declined => None,
     }
 }
 
@@ -130,7 +131,7 @@ fn literal_type_text(literal: &smelt_hir::Literal) -> String {
         smelt_hir::Literal::Bool(flag) => flag.to_string(),
         smelt_hir::Literal::Symbol(_) => "symbol".to_owned(),
         smelt_hir::Literal::Undefined => "undefined".to_owned(),
-        smelt_hir::Literal::None => "null".to_owned(),
+        smelt_hir::Literal::None | smelt_hir::Literal::Declined => "null".to_owned(),
     }
 }
 

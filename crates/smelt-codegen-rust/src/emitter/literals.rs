@@ -51,7 +51,7 @@ pub(crate) fn constant_expr(
         }
         Constant::Undefined => RustExpr::unit(),
         Constant::None if js_text => RustExpr::js_null(),
-        Constant::None => RustExpr::unit(),
+        Constant::None | Constant::Declined => RustExpr::unit(),
     })
 }
 

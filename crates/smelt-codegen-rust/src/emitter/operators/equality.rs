@@ -246,6 +246,7 @@ const fn constant_absence(operand: &Operand) -> Option<Absence> {
     match operand {
         Operand::Const(Constant::None) => Some(Absence::Null),
         Operand::Const(Constant::Undefined) => Some(Absence::Undefined),
+        Operand::Const(Constant::Declined) => Some(Absence::Declined),
         Operand::Const(_) | Operand::Copy(_) | Operand::Move(_) => None,
     }
 }
@@ -260,6 +261,9 @@ impl FunctionEmitter<'_> {
         dest_ty: TypeId,
     ) -> Result<Operation, EmitError> {
         let (left, right) = (self.operand_ty(lhs)?, self.operand_ty(rhs)?);
+        if let Some(rule) = self.declined_rule((lhs, left), (rhs, right)) {
+            return Ok(Operation::Equality(rule));
+        }
         if let Some(rule) = self.python_equality_rule(op, lhs, rhs)? {
             return Ok(Operation::Equality(rule));
         }
@@ -292,6 +296,28 @@ impl FunctionEmitter<'_> {
             self.numeric_comparison_infix(op, left, right, dest_ty)?
                 .unwrap_or(super::Infix::OWN),
         ))
+    }
+
+    /// Whether a value is [`Absence::Declined`]: its layer is outside every other, so
+    /// the optional itself says, whatever it holds.
+    fn declined_rule(
+        &self,
+        (lhs, left): (&Operand, TypeId),
+        (rhs, right): (&Operand, TypeId),
+    ) -> Option<EqualityRule> {
+        let (optional, asked) = match (constant_absence(lhs), constant_absence(rhs)) {
+            (_, Some(Absence::Declined)) => (Side::Left, left),
+            (Some(Absence::Declined), _) => (Side::Right, right),
+            _ => return None,
+        };
+        matches!(
+            self.mir.types.get(asked),
+            Some(Type::Optional(_, Absence::Declined))
+        )
+        .then_some(EqualityRule::Absence {
+            optional,
+            test: AbsenceTest::Missing,
+        })
     }
 
     /// Python's equality of a pair that has a rule of its own.

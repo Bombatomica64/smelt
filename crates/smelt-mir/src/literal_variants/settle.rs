@@ -275,7 +275,7 @@ fn name_text(
             *constant = Constant::Variant(union, std::mem::take(text));
             true
         }
-        Constant::None | Constant::Undefined => true,
+        Constant::None | Constant::Undefined | Constant::Declined => true,
         _ => false,
     }
 }

@@ -770,7 +770,7 @@ fn literal_is_truthy(literal: &Literal) -> bool {
         Literal::String(text) => !text.is_empty(),
         Literal::StringUnits(units) => !units.is_empty(),
         Literal::Symbol(_) => true,
-        Literal::Undefined | Literal::None => false,
+        Literal::Undefined | Literal::None | Literal::Declined => false,
     }
 }
 

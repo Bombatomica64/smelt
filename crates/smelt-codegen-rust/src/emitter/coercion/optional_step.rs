@@ -84,6 +84,19 @@ impl FunctionEmitter<'_> {
         if let Some(step) = self.layer_step(source, target, scope) {
             return Ok(Some(step));
         }
+        // A `None` is a value beside `NotImplemented` or an argument left out.
+        if let Some(&Type::Optional(inner, Absence::Declined)) = types.get(target)
+            && !matches!(
+                types.get(source),
+                Some(Type::Optional(_, Absence::Declined) | &Type::DECLINED)
+            )
+        {
+            return Ok(Some(if source == inner {
+                OptionalStep::Present
+            } else {
+                OptionalStep::PresentConverted
+            }));
+        }
         if let (Some(held), Some(wanted)) = (from, into) {
             return Ok(Some(
                 if types.get(held) == Some(&Type::Optional(wanted, Absence::Undefined)) {

@@ -1248,6 +1248,8 @@ pub enum Constant {
     Undefined,
     /// JavaScript's `null` literal, Python's `None`.
     None,
+    /// The absent value of Python beside `None` ([`smelt_hir::Absence::Declined`]).
+    Declined,
 }
 
 impl Constant {
@@ -1264,7 +1266,7 @@ impl Constant {
             Self::String(_) if language == Language::Python => Type::PyStr,
             Self::String(_) | Self::StringUnits(_) => Type::String,
             Self::Variant(union, _) => Type::Variants(*union),
-            Self::None | Self::Undefined => Type::None(self.absence(language)?),
+            Self::None | Self::Undefined | Self::Declined => Type::None(self.absence(language)?),
             Self::Symbol(_) => Type::Symbol,
         };
         types.lookup(&own)
@@ -1281,6 +1283,7 @@ impl Constant {
             (Self::None, Language::Python) | (Self::Undefined, _) => {
                 Some(smelt_hir::Absence::Undefined)
             }
+            (Self::Declined, _) => Some(smelt_hir::Absence::Declined),
             _ => None,
         }
     }

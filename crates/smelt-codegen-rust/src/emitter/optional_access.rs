@@ -470,13 +470,15 @@ impl FunctionEmitter<'_> {
             ));
             return self.rendered_at_type(&chosen, optional_ty, dest_ty, &self.render_scope());
         }
-        let Some(Type::Optional(inner, _)) = self.mir.types.get(optional_ty) else {
+        let Some(Type::Optional(inner, absence)) = self.mir.types.get(optional_ty) else {
             return Err(EmitError::new("a parameter default reads an optional"));
         };
         let optional_text = self.operand_expr(optional)?;
         // `Some` of an erased value, or of a type parameter's, can hold
         // `undefined` itself: an argument or an element that is there.
-        let present = if self.holds_erased(*inner) {
+        let present = if *absence == smelt_hir::Absence::Declined {
+            optional_text
+        } else if self.holds_erased(*inner) {
             optional_text.postfix(".filter(|smelt_value| !smelt_unknown_is_undefined(smelt_value))")
         } else if self.may_hold_absent(*inner) {
             let erased =

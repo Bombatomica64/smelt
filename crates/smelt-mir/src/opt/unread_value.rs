@@ -474,7 +474,8 @@ impl Effects<'_> {
                 | Constant::StringUnits(_)
                 | Constant::Variant(..)
                 | Constant::Undefined
-                | Constant::None => true,
+                | Constant::None
+                | Constant::Declined => true,
                 Constant::BigInt(_) | Constant::PyInt(_) | Constant::Symbol(_) => false,
             };
         }
@@ -514,7 +515,7 @@ impl Effects<'_> {
         let is_absent = |operand: &Operand| {
             matches!(
                 operand,
-                Operand::Const(Constant::Undefined | Constant::None)
+                Operand::Const(Constant::Undefined | Constant::None | Constant::Declined)
             )
         };
         read_already

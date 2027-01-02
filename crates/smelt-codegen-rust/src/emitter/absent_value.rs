@@ -309,6 +309,7 @@ impl FunctionEmitter<'_> {
     pub(super) fn admits_absence(&self, ty: TypeId, absence: smelt_hir::Absence) -> bool {
         match self.mir.types.get(ty) {
             Some(Type::Unknown) => true,
+            Some(Type::PyValue) => absence == smelt_hir::Absence::Undefined,
             Some(Type::None(own)) => *own == absence,
             Some(&Type::Optional(inner, outer)) => {
                 outer == absence || self.admits_absence(inner, absence)
