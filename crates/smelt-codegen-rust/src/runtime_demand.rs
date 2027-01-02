@@ -3785,18 +3785,21 @@ fn logs_a_value_where(
     })
 }
 
-/// Whether `place` is a property of a declared object at a text key that no set of texts
-/// bounds.
+/// Whether `place` is a property of a declared object at a key that may be any text: it is
+/// written nowhere in the program, and is neither one of a set of texts nor a number.
 pub(crate) fn class_with_a_text_key(mir: &Mir, locals: &[LocalDecl], place: &Place) -> bool {
     let Place::Index { base, index, .. } = place else {
         return false;
     };
-    let held = |local: LocalId| local_type(locals, local).and_then(|ty| mir.types.get(ty));
-    let key = index.local().and_then(held);
-    matches!(held(*base), Some(Type::Class { .. } | Type::Union(_)))
-        && matches!(
-            key,
-            Some(Type::String | Type::PropKey | Type::TypeParam { .. })
+    if index.place().is_none() {
+        return false;
+    }
+    let held = local_type(locals, *base).and_then(|ty| mir.types.get(ty));
+    let key = crate::place_types::operand_ty(mir, locals, index);
+    matches!(held, Some(Type::Class { .. } | Type::Union(_)))
+        && !matches!(
+            key.and_then(|ty| mir.types.get(ty)),
+            Some(Type::Variants(_) | Type::Int | Type::Float)
         )
 }
 

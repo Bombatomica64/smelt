@@ -360,7 +360,8 @@ pub struct OpenRecords {
 /// * when it was built with it, from a value without a type or a literal;
 /// * when it is of a wider record, seen as this one;
 /// * when code without its type adds it, or, for a list of what it owns, a write at a key
-///   that may be any text (`crate::added_properties`).
+///   that may be any text (`crate::added_properties`). A key that can be an enum of names
+///   of the record is none ([`with_variants`]).
 ///
 /// What is read at such a key may be anything, although it goes on as what the declared
 /// properties hold, so the records those hold are named too.
@@ -378,9 +379,14 @@ pub fn open_records(mir: &Mir) -> OpenRecords {
     let added = crate::added_properties::records(mir);
     open.extend(added.untyped);
     // A list of what an object owns has the properties kept for a text key too.
-    let mut keeping = added.at_text_keys;
-    keeping.extend(&open);
-    // The plans of a whole program, made only for a record that nothing above names.
+    let at_text_keys = added.at_text_keys;
+    // These are made of the whole program, and only for a record that nothing above names.
+    let at_other_keys = LazyCell::new(|| {
+        if mir.literal_texts.is_empty() {
+            return at_text_keys.clone();
+        }
+        crate::added_properties::records(&with_variants(Cow::Borrowed(mir))).at_text_keys
+    });
     let views = LazyCell::new(|| StructuralViews::plan(mir));
     let strays = LazyCell::new(|| StrayPlan::of(mir, &views));
     let may_own_more = |known: &HashSet<Symbol>, record: Symbol| {
@@ -400,7 +406,11 @@ pub fn open_records(mir: &Mir) -> OpenRecords {
         .listed_records
         .iter()
         .copied()
-        .filter(|own| may_own_more(&keeping, *own) || owns_otherwise(mir, &views, &strays, *own))
+        .filter(|own| {
+            may_own_more(&open, *own)
+                || may_own_more(&at_text_keys, *own) && may_own_more(&at_other_keys, *own)
+                || owns_otherwise(mir, &views, &strays, *own)
+        })
         .filter_map(named)
         .collect();
     let is_open = |record: Symbol| may_own_more(&open, record);
