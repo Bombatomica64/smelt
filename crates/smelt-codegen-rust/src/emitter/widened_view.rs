@@ -17,7 +17,6 @@ use crate::class_widening::{
     handle_may_be_view, overrides, proto_method_key, read_accessor, write_accessor,
 };
 use crate::rust::RustExpr;
-use smelt_mir::stray_properties::mentions_param;
 
 impl FunctionEmitter<'_> {
     /// Whether this function is a method of a widened class that forwards a
@@ -58,7 +57,7 @@ impl FunctionEmitter<'_> {
         let HirOrigin::ClassMethod { method, .. } = function.origin else {
             return false;
         };
-        let of_params = |ty: TypeId| mentions_param(&self.mir.types, ty);
+        let of_params = |ty: TypeId| self.mir.types.mentions_type_param(ty);
         let given = || {
             function.params.iter().skip(1).any(|param| {
                 function
@@ -136,7 +135,7 @@ impl FunctionEmitter<'_> {
         if self.field_goes_through_accessors(base, base_ty) {
             format!(".{}()", read_accessor(&field_name))
         } else {
-            format!(".0.borrow().{field_name}")
+            self.stored_field_read(base_ty, ".0", field)
         }
     }
 

@@ -1233,7 +1233,9 @@ impl<E: Clone + Default + 'static> ::std::fmt::Debug for Options<E> {
 }
 
 #[allow(dead_code)]
-struct ListRouter<T>(::std::rc::Rc<::std::cell::RefCell<ListRouterInner<T>>>);
+struct ListRouter<T>(::std::rc::Rc<ListRouterShared<T>>);
+#[allow(dead_code)]
+type ListRouterShared<T> = ::std::cell::RefCell<ListRouterInner<T>>;
 #[allow(dead_code)]
 struct ListRouterInner<T> {
     name: JsString,
@@ -1266,7 +1268,7 @@ impl<T: Clone + Default + 'static> PartialEq for ListRouter<T> {
 }
 impl<T: Clone + Default + 'static> Default for ListRouter<T> {
     fn default() -> Self {
-        ListRouter(::std::rc::Rc::new(::std::cell::RefCell::new(ListRouterInner::default())))
+        ListRouter(::std::rc::Rc::new(ListRouterShared::default()))
     }
 }
 impl<T: Clone + Default + 'static> ::std::fmt::Debug for ListRouter<T> {

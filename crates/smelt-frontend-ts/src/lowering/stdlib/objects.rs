@@ -1220,7 +1220,8 @@ impl ModuleBuilder<'_> {
     }
 
     /// Lower `Object.getOwnPropertyDescriptor(obj, key)`: a record of what the own
-    /// property holds and allows, or `undefined`.
+    /// property holds and allows, or `undefined`. `Object.getOwnPropertyDescriptors(obj)`
+    /// has one for each own property.
     ///
     /// The object is asked through its erased view, since the `PropertyDescriptor` of
     /// TypeScript's own lib types `value` as `any` whatever the object's type is.
@@ -1235,18 +1236,20 @@ impl ModuleBuilder<'_> {
         let Expression::Identifier(object) = &member.object else {
             return Ok(None);
         };
-        if !self.names_host(object.name.as_str(), "Object")
-            || member.property.name != "getOwnPropertyDescriptor"
-            || self.classes.contains("Object")
-        {
+        if !self.names_host(object.name.as_str(), "Object") || self.classes.contains("Object") {
             return Ok(None);
         }
-        let [asked, name] = call.arguments.as_slice() else {
-            return Ok(None);
+        let (asked, name) = match (member.property.name.as_str(), call.arguments.as_slice()) {
+            ("getOwnPropertyDescriptor", [asked, name]) => (asked, Some(name)),
+            ("getOwnPropertyDescriptors", [asked]) => (asked, None),
+            _ => return Ok(None),
         };
         let span = self.span(call.span.start, call.span.end);
         let read = self.argument(asked, body)?;
-        let target = self.reflected_object(read, "getOwnPropertyDescriptor", span, body);
+        let target = self.reflected_object(read, member.property.name.as_str(), span, body);
+        let Some(name) = name else {
+            return Ok(Some(self.property_descriptors(target, span, body)));
+        };
         let key = self.argument(name, body)?;
         Ok(Some(self.property_descriptor([target, key], span, body)))
     }
@@ -1267,7 +1270,26 @@ impl ModuleBuilder<'_> {
             .types
             .intern(Type::Optional(record_ty, smelt_hir::Absence::Undefined));
         body.push_expr(Expr {
-            kind: ExprKind::PropertyDescriptor { target, key },
+            kind: ExprKind::PropertyDescriptor {
+                target,
+                key: Some(key),
+            },
+            ty,
+            span,
+        })
+    }
+
+    /// The descriptors of every own property of the erased `target`.
+    pub(in crate::lowering) fn property_descriptors(
+        &mut self,
+        target: smelt_hir::ExprId,
+        span: Span,
+        body: &mut Body,
+    ) -> smelt_hir::ExprId {
+        // Each `value` is `any`, and so are the properties `target` has.
+        let ty = self.erase_with(ErasureReason::ExternalType, "PropertyDescriptor.value");
+        body.push_expr(Expr {
+            kind: ExprKind::PropertyDescriptor { target, key: None },
             ty,
             span,
         })

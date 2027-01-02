@@ -156,42 +156,13 @@ export function orDefault<TDefault = unknown>(value: any, defaultValue?: TDefaul
 /// behind another flag (the inspect core's string entries) never showed.
 #[test]
 fn every_need_closes_to_a_self_contained_runtime() {
-    use crate::runtime_prelude::{ProgramFacts, flag_for, rendered_entries, rendered_text};
-    let all_facts = ProgramFacts {
-        reference_classes: true,
-        erased_view_write_through: true,
-        reads_this: true,
-        callback_containers: true,
-        live_records: true,
-        keyed_records: true,
-        widened_classes: true,
-        converted_views: true,
-        function_tokens: true,
-        cycle_collection: true,
-        erased_cycles: true,
-        self_holding_records: true,
-        stand_ins: true,
-        shared_class_names: true,
-        python: true,
-    };
-    let mut failures = Vec::new();
-    for need in Need::ALL {
-        for facts in [ProgramFacts::default(), all_facts] {
-            let demand = RuntimeDemand::closed_over(&[*need]);
-            let flags = |name: &str| flag_for(&demand, facts, name).unwrap_or(false);
-            // The `util.inspect` items are spliced in by any `console.log` of
-            // a typed value, whatever else the program demands.
-            let mut text = rendered_text(&flags);
-            text.push_str(&rendered_entries(
-                smelt_runtime::order::CONSOLE_INSPECT,
-                &flags,
-            ));
+    let failures: Vec<String> = crate::runtimes_by_need()
+        .iter()
+        .filter_map(|(need, text)| {
             let undefined = runtime_symbols_check::undefined_runtime_symbols([text.as_str()]);
-            if !undefined.is_empty() {
-                failures.push(format!("{need:?} with {facts:?}: {}", undefined.join(", ")));
-            }
-        }
-    }
+            (!undefined.is_empty()).then(|| format!("{need}: {}", undefined.join(", ")))
+        })
+        .collect();
     assert!(
         failures.is_empty(),
         "needs whose closure names undefined runtime symbols:\n{}",
@@ -297,6 +268,24 @@ console.log(box.get() + first([1, 2]));
     );
 }
 
+/// An error the runtime raises itself (`"a".repeat(-1)`), caught without looking
+/// at it, does not pull the erased carrier in: only a program that holds an error
+/// value carries what stores one.
+#[test]
+fn an_error_nobody_holds_carries_no_carrier() {
+    let caught = |binding: &str, body: &str| {
+        source_for(&format!(
+            "function pad(s: string, n: number): string {{ return s.repeat(n); }}\n\
+             try {{ console.log(pad(\"a\", -1)); }} catch {binding} {{ {body} }}\n"
+        ))
+    };
+    let unseen = caught("", "console.log(\"caught\");");
+    assert!(!unseen.contains("enum SmeltUnknown"), "{unseen}");
+    assert!(!unseen.contains("struct SmeltError"), "{unseen}");
+    let held = caught("(e)", "if (e instanceof Error) console.log(e.message);");
+    assert!(held.contains("struct SmeltError"), "{held}");
+}
+
 /// A generic body that does convert a `T` (`console.log` of it), or asks an
 /// erased copy of it a question (`typeof`), needs the carrier, and its
 /// parameters have the full set of bounds.
@@ -398,4 +387,37 @@ console.log(shown, rows[0]);
         let source = source_for(&format!("const rows: number[][] = [[1], [2]];\n{erased}\n"));
         assert!(source.contains("struct SmeltErasure"), "{erased}");
     }
+}
+
+/// A `Map` and a `Set` that keep their own type carry nothing for another one, in a
+/// program that has the erased carrier for other reasons.
+#[test]
+fn only_a_container_seen_at_another_type_carries_its_views() {
+    // The class of `examples/typescript/end-to-end/208_promise_stored_then_returned`.
+    let example = r"
+class Memo {
+  private readonly entries: Map<string, Promise<number>> = new Map();
+  get(key: string): Promise<number> {
+    const known = this.entries.get(key);
+    if (known !== undefined) { return known; }
+    const fresh = Promise.resolve(key.length);
+    this.entries.set(key, fresh);
+    return fresh;
+  }
+}
+const memo = new Memo();
+const seen = new Set<number>([1, 2]);
+console.log(memo.get('abc') === memo.get('abc'), seen.size);
+";
+    let demand = demand_of(example);
+    assert!(demand.has(Need::Unknown), "the program has the carrier");
+    assert!(!demand.has(Need::LiveContainers), "nothing views its `Map`");
+    let source = source_for(example);
+    assert!(source.contains("struct SmeltJsMap<"), "it has a `Map`");
+    for view in ["seen_dict", "seen_set", "smelt_live_container"] {
+        assert!(!source.contains(view), "it carries `{view}`");
+    }
+
+    let viewed = format!("{example}\nconst wider: Set<unknown> = seen;\nwider.clear();\n");
+    assert!(demand_of(&viewed).has(Need::LiveContainers));
 }

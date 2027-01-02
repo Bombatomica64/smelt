@@ -118,8 +118,11 @@ impl ModuleBuilder<'_> {
 
     /// Whether a value of type `ty` is, or holds, a dictionary of a `TypedDict`.
     fn holds_typed_dict(&self, ty: TypeId) -> bool {
-        self.typed_dict_at(ty).is_some()
-            || matches!(self.ctx.krate.types.get(ty), Some(kind @ (Type::Optional(..) | Type::Union(_) | Type::List(_) | Type::Set(_) | Type::Tuple(_) | Type::Dict(..))) if kind.children().any(|child| self.holds_typed_dict(child)))
+        self.ctx.krate.types.search(ty, |part, kind| match kind {
+            _ if self.typed_dict_at(part).is_some() => Step::Found,
+            Type::Optional(..) | Type::Union(_) | Type::List(_) | Type::Set(_) | Type::Tuple(_) | Type::Dict(..) => Step::Into,
+            _ => Step::Past,
+        })
     }
 
     /// The `TypedDict`s that `receiver` is a dictionary of one of, where its type is

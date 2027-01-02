@@ -315,10 +315,22 @@ impl FunctionEmitter<'_> {
         set: &Operand,
         item: &Operand,
     ) -> Result<RenderedCall, EmitError> {
+        let item_ty = self.operand_ty(item)?;
+        // A function is handed on as its handle, so it is held for both reads.
+        if self.holds_function(item_ty)
+            && let Operand::Copy(place) | Operand::Move(place) = set
+        {
+            return Ok(RenderedCall::propagating(RustExpr::atom(format!(
+                "{{ let smelt_key: {} = {}; if {}.remove(&smelt_key) {{ Ok(()) }} else {{ Err(smelt_py_key_error(&smelt_key)) }} }}",
+                self.rendered_type(item_ty)?,
+                self.value_at_type(item, item_ty)?.delimited(),
+                self.assignment_place_expr(place)?.tight(),
+            ))));
+        }
         let removed = self.set_removal(set, item)?;
         let raised = self.raised_key_text(
             &RustExpr::loose(format!("&{}", self.operand_expr(item)?.tight())),
-            self.operand_ty(item)?,
+            item_ty,
         )?;
         Ok(RenderedCall::propagating(RustExpr::atom(format!(
             "if {removed} {{ Ok(()) }} else {{ Err(smelt_py_key_error({raised})) }}",

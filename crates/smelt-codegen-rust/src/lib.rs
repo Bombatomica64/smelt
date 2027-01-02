@@ -105,7 +105,6 @@ pub(crate) mod dict_adoption;
 mod emitter;
 mod enum_writer;
 mod erased_list_alias;
-mod erased_literals;
 mod error;
 mod function_arguments;
 pub(crate) mod function_identity;
@@ -144,6 +143,7 @@ pub(crate) mod protocol_objects;
 mod py_int;
 mod python_callables;
 pub(crate) mod reachable_types;
+mod record_cell;
 pub(crate) mod record_identity;
 pub(crate) mod record_keys;
 mod record_storage;
@@ -221,6 +221,7 @@ pub use options::{
 
 pub use parted_containers::parted_classes;
 pub use prepared::{PlannedMir, PreparedProgram, SettledProgram, open_records, with_facts_of};
+pub use runtime_prelude::runtimes_by_need;
 
 /// Measure how much of optimized MIR reaches Rust typed.
 ///

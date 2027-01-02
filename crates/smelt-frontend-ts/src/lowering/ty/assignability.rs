@@ -1,6 +1,8 @@
 //! Type assignability: the parts of TypeScript assignability that survive Smelt's
 //! erased HIR types, with the function, map and numeric compatibility rules.
 
+use smelt_hir::Relation;
+
 use crate::lowering::{FunctionType, ModuleBuilder, Type};
 
 impl ModuleBuilder<'_> {
@@ -14,19 +16,29 @@ impl ModuleBuilder<'_> {
         actual: smelt_hir::TypeId,
         expected: smelt_hir::TypeId,
     ) -> bool {
-        self.type_assignable_to_inner(actual, expected, 0)
+        self.assignable_within(actual, expected, &mut Relation::default())
     }
 
-    /// Recursive implementation for `type_assignable_to` with a depth guard.
-    pub(in crate::lowering) fn type_assignable_to_inner(
+    /// [`Self::type_assignable_to`] inside the question `asked`.
+    fn assignable_within(
         &self,
         actual: smelt_hir::TypeId,
         expected: smelt_hir::TypeId,
-        depth: usize,
+        asked: &mut Relation,
     ) -> bool {
-        if depth > 32 {
-            return actual == expected;
-        }
+        actual == expected
+            || asked.ask(&self.ctx.krate.types, (actual, expected), |asked| {
+                self.assignable_by_shape(actual, expected, asked)
+            })
+    }
+
+    /// The rule of [`Self::type_assignable_to`] for two different types.
+    fn assignable_by_shape(
+        &self,
+        actual: smelt_hir::TypeId,
+        expected: smelt_hir::TypeId,
+        asked: &mut Relation,
+    ) -> bool {
         let actual = self.type_param_constraint_or_self(actual);
         let expected = self.type_param_constraint_or_self(expected);
         if actual == expected {
@@ -51,33 +63,31 @@ impl ModuleBuilder<'_> {
             | (_, Type::TypeParam { .. } | Type::Mapped(_)) => true,
             (Type::Union(actual_items), _) => actual_items
                 .iter()
-                .all(|item| self.type_assignable_to_inner(*item, expected, depth + 1)),
+                .all(|item| self.assignable_within(*item, expected, asked)),
             (_, Type::Union(expected_items)) => expected_items
                 .iter()
-                .any(|item| self.type_assignable_to_inner(actual, *item, depth + 1)),
+                .any(|item| self.assignable_within(actual, *item, asked)),
             (Type::Optional(actual_item, _), Type::Optional(expected_item, _))
             | (Type::List(actual_item), Type::List(expected_item))
             | (Type::Set(actual_item), Type::Set(expected_item))
             | (Type::Future(actual_item), Type::Future(expected_item)) => {
-                self.type_assignable_to_inner(actual_item, expected_item, depth + 1)
+                self.assignable_within(actual_item, expected_item, asked)
             }
             (Type::Optional(..), _) => false,
             (_, Type::Optional(expected_item, _)) => {
-                self.type_assignable_to_inner(actual, expected_item, depth + 1)
+                self.assignable_within(actual, expected_item, asked)
             }
             (Type::Tuple(actual_items), Type::Tuple(expected_items)) => {
                 actual_items.len() == expected_items.len()
                     && actual_items.iter().zip(expected_items.iter()).all(
                         |(actual_item, expected_item)| {
-                            self.type_assignable_to_inner(*actual_item, *expected_item, depth + 1)
+                            self.assignable_within(*actual_item, *expected_item, asked)
                         },
                     )
             }
-            (Type::Tuple(actual_items), Type::List(expected_item)) => {
-                actual_items.iter().all(|actual_item| {
-                    self.type_assignable_to_inner(*actual_item, expected_item, depth + 1)
-                })
-            }
+            (Type::Tuple(actual_items), Type::List(expected_item)) => actual_items
+                .iter()
+                .all(|actual_item| self.assignable_within(*actual_item, expected_item, asked)),
             // `Dict` and `JsMap` are structurally identical and share the same
             // internal machinery: `JsMap` exists only to preserve the `Map`
             // spelling through interning so erasure can stamp the `__smelt_map`
@@ -89,12 +99,12 @@ impl ModuleBuilder<'_> {
                 Type::Dict(expected_key, expected_value)
                 | Type::JsMap(expected_key, expected_value),
             ) => {
-                self.type_assignable_to_inner(actual_key, expected_key, depth + 1)
-                    && self.type_assignable_to_inner(actual_value, expected_value, depth + 1)
+                self.assignable_within(actual_key, expected_key, asked)
+                    && self.assignable_within(actual_value, expected_value, asked)
             }
             (Type::Function(actual_fn), Type::Function(expected_fn)) => {
                 Self::function_arity_assignable(&actual_fn, &expected_fn)
-                    && self.function_async_assignable(&actual_fn, &expected_fn, depth)
+                    && self.function_async_assignable(&actual_fn, &expected_fn, asked)
                     && actual_fn
                         .params
                         .iter()
@@ -112,18 +122,10 @@ impl ModuleBuilder<'_> {
                                 self.contextual_param_type_at(&expected_fn, index)
                             };
                             expected_param.is_none_or(|expected_param| {
-                                self.type_assignable_to_inner(
-                                    expected_param,
-                                    *actual_param,
-                                    depth + 1,
-                                )
+                                self.assignable_within(expected_param, *actual_param, asked)
                             })
                         })
-                    && self.type_assignable_to_inner(
-                        actual_fn.return_ty,
-                        expected_fn.return_ty,
-                        depth + 1,
-                    )
+                    && self.assignable_within(actual_fn.return_ty, expected_fn.return_ty, asked)
             }
             (
                 Type::Class {
@@ -139,7 +141,7 @@ impl ModuleBuilder<'_> {
                     && actual_args.len() == expected_args.len()
                     && actual_args.iter().zip(expected_args.iter()).all(
                         |(actual_arg, expected_arg)| {
-                            self.type_assignable_to_inner(*actual_arg, *expected_arg, depth + 1)
+                            self.assignable_within(*actual_arg, *expected_arg, asked)
                         },
                     )
             }
@@ -275,14 +277,14 @@ impl ModuleBuilder<'_> {
     /// returns a `Promise<T>`-compatible union, such as `T | Promise<T>`. Smelt
     /// keeps both the async bit and the return surface, so the async bit can be
     /// relaxed when the actual return type already satisfies the expected one.
-    pub(in crate::lowering) fn function_async_assignable(
+    fn function_async_assignable(
         &self,
         actual: &FunctionType,
         expected: &FunctionType,
-        depth: usize,
+        asked: &mut Relation,
     ) -> bool {
         actual.is_async == expected.is_async
-            || self.type_assignable_to_inner(actual.return_ty, expected.return_ty, depth + 1)
+            || self.assignable_within(actual.return_ty, expected.return_ty, asked)
     }
 
     /// Return whether a key argument can be used with a lowered map key type.

@@ -3,20 +3,18 @@ async fn work (FuncId(0)) -> String throws
     %0 param kind: String
     %1 temp: Bool
     %2 temp: String
-    %3 temp: Dict<String, Unknown>
-    %4 temp: Unknown
-    %5 temp: String
+    %3 temp: Error
+    %4 temp: String
   bb0:
     %1 = copy %0 == "bad"
     switch move %1 ? bb1 : bb2
   bb1:
     %2 = "failed:" + move %0
-    %3 = {"__smelt_error": "Error", "message": move %2, "stack": undefined, "cause": undefined}
-    %4 = unknown_cast move %3 as t5
-    throw move %4
+    %3 = error_new Error move %2
+    throw move %3
   bb2:
-    %5 = "ok:" + move %0
-    return move %5
+    %4 = "ok:" + move %0
+    return move %4
 
 async fn run (FuncId(1)) -> String
   locals

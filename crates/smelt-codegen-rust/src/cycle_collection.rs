@@ -675,21 +675,28 @@ pub(crate) fn record_trace_impls(
     type_args: &str,
     declared: Symbol,
     fields: &[smelt_mir::MirField],
-) -> String {
+) -> Result<String, crate::EmitError> {
     let (name, inner) = names;
     let plan = context.cycle_plan();
     let mut edges = String::new();
-    for field in fields.iter().filter(|field| {
-        plan.traces(field.ty)
-            && !crate::presence_storage::is_presence_field(mir, declared, field.name)
-    }) {
+    for field in fields.iter().filter(|field| plan.traces(field.ty)) {
         let field_name = context.names().field(mir, field.name).into_string();
-        let _ = write!(edges, " self.{field_name}.smelt_cc_edges(smelt_cc);");
+        let value = if crate::presence_storage::is_presence_field(mir, declared, field.name) {
+            ".value()"
+        } else {
+            ""
+        };
+        let _ = write!(edges, " self.{field_name}{value}.smelt_cc_edges(smelt_cc);");
     }
-    format!(
-        "impl{impl_generics} SmeltCcTrace for {name}{type_args} {{ fn smelt_cc_edges(&self, smelt_cc: &mut SmeltCcEdges) {{ smelt_cc.cell(&self.0); }} }}\n\
+    let split = if context.cell_fields().splits(declared) {
+        crate::record_cell::trace_impl(context, declared, name, impl_generics, type_args)?
+    } else {
+        String::new()
+    };
+    Ok(format!(
+        "{split}impl{impl_generics} SmeltCcTrace for {name}{type_args} {{ fn smelt_cc_edges(&self, smelt_cc: &mut SmeltCcEdges) {{ smelt_cc.cell(&self.0); }} }}\n\
          impl{impl_generics} SmeltCcTrace for {inner}{type_args} {{ fn smelt_cc_edges(&self, smelt_cc: &mut SmeltCcEdges) {{{edges} }} fn smelt_cc_clear(&mut self, smelt_sink: &mut SmeltCcSink) {{ smelt_sink.keep(::std::mem::take(self)); }} }}"
-    )
+    ))
 }
 
 /// The statement a root record's handle `Drop` runs: a handle dropped while

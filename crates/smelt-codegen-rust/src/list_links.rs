@@ -92,11 +92,11 @@
 
 use std::collections::HashSet;
 
-use smelt_hir::{Symbol, Type, TypeId};
+use smelt_hir::{Step, Symbol, Type, TypeId};
 use smelt_mir::{LocalDecl, Mir, MirFunction};
 
 use crate::EmitError;
-use crate::classify::SlotOwner;
+use crate::classify::{Crossing, SlotOwner};
 use crate::emitter::{CallDecisions, EmitContext, FunctionEmitter};
 use crate::reachable_types::ReachableTypes;
 use crate::runtime_demand::Need;
@@ -414,27 +414,8 @@ pub(crate) fn elements_crossing_from(
         elements: HashSet::new(),
         seen: HashSet::new(),
     };
-    crate::classify::for_each_erased_flow(mir, erased, |source, slot| {
-        match (source.is_none_or(erased), erased(slot)) {
-            (true, false) => crossings.visit(slot, Crossing::In),
-            (false, true) => {
-                if let Some(typed) = source {
-                    crossings.visit(typed, Crossing::Out);
-                }
-            }
-            _ => {}
-        }
-    });
+    crate::classify::for_each_erased_crossing(mir, erased, |ty, way| crossings.visit(ty, way));
     crossings.elements
-}
-
-/// Which way a value crosses the erased boundary.
-#[derive(Clone, Copy, PartialEq, Eq, Hash)]
-enum Crossing {
-    /// An erased value read at a type.
-    In,
-    /// A typed value handed to an erased slot.
-    Out,
 }
 
 impl Crossing {
@@ -465,8 +446,14 @@ impl Crossings<'_> {
         }
         match self.mir.types.get(ty) {
             Some(Type::Function(function)) => {
-                for param in &function.params {
-                    self.visit(*param, way.turned());
+                for (index, param) in function.params.iter().enumerate() {
+                    // The array of a rest parameter is new at each call, so nobody
+                    // else holds it: only its items cross.
+                    let items = match self.mir.types.get(*param) {
+                        Some(Type::List(item)) if function.rest == Some(index) => *item,
+                        _ => *param,
+                    };
+                    self.visit(items, way.turned());
                 }
                 self.visit(function.return_ty, way);
             }
@@ -710,18 +697,19 @@ pub(crate) fn function_types(mir: &Mir, ty: TypeId) -> HashSet<TypeId> {
 /// The function types a value of type `ty` holds in its own representation: a
 /// tuple's items, a nested list's elements, a union's arms. A class converts by
 /// its own impl, and a function's parameters by its adapter.
+#[expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "a walk names the types it is about"
+)]
 fn collect_function_types(mir: &Mir, ty: TypeId, functions: &mut HashSet<TypeId>) {
-    match mir.types.get(ty) {
-        Some(Type::Function(_)) => {
-            functions.insert(ty);
+    mir.types.search(ty, |part, kind| match kind {
+        Type::Function(_) => {
+            functions.insert(part);
+            Step::Past
         }
-        Some(Type::Class { .. }) | None => {}
-        Some(other) => {
-            for child in other.children() {
-                collect_function_types(mir, child, functions);
-            }
-        }
-    }
+        Type::Class { .. } => Step::Past,
+        _ => Step::Into,
+    });
 }
 
 /// Whether converting a value of type `ty` converts every list inside it now, so

@@ -230,3 +230,10 @@ fn int_and_float_of_any() -> TestResult {
 fn containers_of_any_given() -> TestResult {
     verified_program("containers_of_any_given").map(drop)
 }
+
+/// Behaviour, against `CPython`: `json.dumps` writes a named tuple held in an `Any` as the
+/// tuple it is.
+#[test]
+fn json_of_dynamic_named_tuples() -> TestResult {
+    verified_program("json_of_dynamic_named_tuples").map(drop)
+}

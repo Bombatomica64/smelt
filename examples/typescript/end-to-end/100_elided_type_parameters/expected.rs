@@ -850,7 +850,9 @@ struct Route {
 }
 
 #[allow(dead_code)]
-struct Session(::std::rc::Rc<::std::cell::RefCell<SessionInner>>);
+struct Session(::std::rc::Rc<SessionShared>);
+#[allow(dead_code)]
+type SessionShared = ::std::cell::RefCell<SessionInner>;
 #[allow(dead_code)]
 struct SessionInner {
     name: JsString,
@@ -881,7 +883,7 @@ impl PartialEq for Session {
 }
 impl Default for Session {
     fn default() -> Self {
-        Session(::std::rc::Rc::new(::std::cell::RefCell::new(SessionInner::default())))
+        Session(::std::rc::Rc::new(SessionShared::default()))
     }
 }
 impl ::std::fmt::Debug for Session {
@@ -1010,7 +1012,7 @@ impl Route {
 
 impl Session {
     fn new(name: JsString) -> Self {
-    let mut this: Self = Session(::std::rc::Rc::new(::std::cell::RefCell::new(SessionInner { name: JsString::new(), renew: None::<::std::rc::Rc<dyn Fn(Session) -> JsString>> })));
+    let mut this: Self = Session(::std::rc::Rc::new(::std::cell::RefCell::new(SessionInner { name: JsString::new(), renew: None })));
     this.0.borrow_mut().name = name;
     this.0.borrow_mut().renew = None::<::std::rc::Rc<dyn Fn(Session) -> JsString>>;
     return this;

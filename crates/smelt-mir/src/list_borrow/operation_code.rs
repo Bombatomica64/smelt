@@ -62,7 +62,6 @@ impl<'v> Runs<'v> {
             | Rvalue::ExternalClassInstance { .. }
             | Rvalue::Await(_)
             | Rvalue::GeneratorYield { .. }
-            | Rvalue::GeneratorDelegate { .. }
             | Rvalue::AccessorSet { .. }
             | Rvalue::KeyedAccessorSet { .. }
             | Rvalue::Construct { .. }
@@ -256,9 +255,10 @@ impl<'v> Runs<'v> {
             | Rvalue::TypedArrayNew { .. }
             | Rvalue::ByteArrayOp { .. }
             | Rvalue::UrlSearchParamsOp { .. }
-            | Rvalue::AbortSignalOp { .. }
+            | Rvalue::AbortOp { .. }
             | Rvalue::CryptoOp { .. }
             | Rvalue::FormDataNew
+            | Rvalue::ErrorNew { .. }
             | Rvalue::FormDataOp { .. }
             | Rvalue::EventEmitterNew
             | Rvalue::ProcessEnvRead { .. }
@@ -493,7 +493,7 @@ pub(super) const fn rvalue_property_key(value: &Rvalue) -> Option<(&Operand, &Op
         }
         | Rvalue::PropertyDescriptor {
             target: object,
-            key,
+            key: Some(key),
             ..
         } => Some((object, key)),
         _ => None,

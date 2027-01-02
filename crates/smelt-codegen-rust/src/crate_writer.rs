@@ -97,7 +97,7 @@ impl PreparedProgram<'_> {
         let src_dir = output_dir.join("src");
         fs::create_dir_all(&src_dir)?;
         let allocator = options.effective_allocator();
-        let mut mapped = emit_mapped_sources(self, krate, modules, allocator)?;
+        let mut mapped = emit_mapped_sources(self, krate, modules, options)?;
         assert_runtime_symbols_defined(
             std::iter::once(mapped.root.as_str())
                 .chain(mapped.modules.iter().map(|module| module.source.as_str())),

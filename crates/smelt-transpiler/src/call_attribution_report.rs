@@ -51,7 +51,7 @@ use crate::{
     package_sources::{ResolvedPackage, resolve_packages},
     pipeline::codegen_crate_kind,
     report::{ReportFormat, Schema, SchemaVersion, bump, escape_cell, push_fmt},
-    source_files::{exclusion_base, manifest_relative_path},
+    source_files::exclusion_base,
     typedness_report::{self, Input, ProgramKey},
 };
 
@@ -423,8 +423,8 @@ impl Files {
                     .components()
                     .any(|component| component.as_os_str() == "node_modules");
                 let foreign = shown_inside.is_some() || installed;
-                let shown = shown_inside
-                    .unwrap_or_else(|| display_relative(&manifest_relative_path(path, base)));
+                let shown =
+                    shown_inside.unwrap_or_else(|| smelt_frontend_ts::project_relative(base, path));
                 let kind = lowered.sources.kind(module.source.file);
                 (&module.source.path, shown, kind, foreign)
             })

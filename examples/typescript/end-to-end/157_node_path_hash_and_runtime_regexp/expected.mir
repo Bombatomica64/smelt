@@ -1,4 +1,4 @@
-class UnsupportedPathError fields [Public name: String, Public message: String, Public stack: Optional<String>, Public cause: Unknown] constructor Some(FuncId(6)) methods []
+class UnsupportedPathError fields [Public name: String, Public message: String, Public stack: Optional<String>, Public cause: Optional<Unknown>] constructor Some(FuncId(6)) methods []
 
 fn own_join (FuncId(0)) -> String
   locals

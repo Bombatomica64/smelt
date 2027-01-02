@@ -1,6 +1,7 @@
 //! Assignment statements: a value written to a place, per place shape.
 
 use super::*;
+use crate::emitter::local_binding::PlaceTarget;
 use smelt_hir::AccessorHalf;
 
 impl FunctionEmitter<'_> {
@@ -158,7 +159,6 @@ impl FunctionEmitter<'_> {
             return Ok(());
         }
         let target = self.assignment_place_target(place)?;
-        let assignment = target.text();
         // The target's guard is taken after the value is evaluated, so a value
         // that holds its own guard on the same cell has to finish first. A
         // value that reads the very local it is stored into, also through a
@@ -202,21 +202,20 @@ impl FunctionEmitter<'_> {
             }
             Place::Index { .. } | Place::Global { .. } => false,
         };
-        if reads_target
+        let has_own_cell = matches!(target, PlaceTarget::OwnCell { .. });
+        if reads_target && !has_own_cell
             || target
                 .guarded_cell()
                 .is_some_and(|cell| value_mut_borrows.contains(&cell.cell))
         {
             out.push_str(&format!(
-                "    {{ let smelt_next_value = {rendered_value}; {assignment} = smelt_next_value; }}\n", rendered_value = rendered_value.delimited(), assignment = assignment.delimited()
+                "    {{ let smelt_next_value = {rendered_value}; {}; }}\n",
+                target.assign(&RustExpr::path("smelt_next_value")),
+                rendered_value = rendered_value.delimited()
             ));
             return Ok(());
         }
-        out.push_str(&format!(
-            "    {assignment} = {rendered_value};\n",
-            assignment = assignment.delimited(),
-            rendered_value = rendered_value.delimited()
-        ));
+        out.push_str(&format!("    {};\n", target.assign(&rendered_value)));
         Ok(())
     }
 
@@ -449,10 +448,23 @@ impl FunctionEmitter<'_> {
             let stored_value = self.own_value_at_stored_type(&rendered_value, narrow, stored)?;
             let target = self.assignment_place_target(&place)?;
             out.push_str(&format!(
-                "    {{ let smelt_next_value = {stored_value}; {assignment} = smelt_next_value; }}\n",
-                stored_value = stored_value.delimited(),
-                assignment = target.text().delimited()
+                "    {{ let smelt_next_value = {stored_value}; {}; }}\n",
+                target.assign(&RustExpr::path("smelt_next_value")),
+                stored_value = stored_value.delimited()
             ));
+            return Ok(true);
+        }
+        if self.is_object_handle_type(base_ty) {
+            let erased = self.rvalue_expr_for_dest(value, self.type_id(Type::Unknown)?)?;
+            let object = self.local_value(base)?;
+            let written = erased.delimited();
+            out.push_str(&match self.symbol_source_name(field)? {
+                "onabort" => format!("    {}.set_onabort({written});\n", object.tight()),
+                name => format!(
+                    "    {}.set_property({name:?}, {written});\n",
+                    object.tight()
+                ),
+            });
             return Ok(true);
         }
         // A JavaScript `RegExp.lastIndex` write stores into a
@@ -899,6 +911,27 @@ impl FunctionEmitter<'_> {
                 out.push_str("    ");
                 out.push_str(statement.as_str());
                 out.push('\n');
+            }
+            // An erased value that may be missing: the handle it holds is the
+            // object written to, and a missing one throws as `undefined` does.
+            Some(Type::Optional(..))
+                if self
+                    .mir
+                    .types
+                    .get(smelt_hir::type_normalize::peel_optional(&self.mir.types, base_ty).0)
+                    == Some(&Type::Unknown) =>
+            {
+                let rendered_value =
+                    self.rvalue_expr_for_dest(value, self.type_id(Type::Unknown)?)?;
+                let key_text = self.property_key_to_string_expr(
+                    &self.operand_expr(index)?,
+                    self.operand_ty(index)?,
+                )?;
+                let held = self.erase_rendered(&self.local_value(base)?.cloned_value(), base_ty)?;
+                out.push_str(&format!(
+                    "    {{ let smelt_key = {}; let smelt_value = {}; smelt_index_assign(&mut {}, smelt_key, smelt_value); }}\n",
+                    key_text.delimited(), rendered_value.delimited(), held.tight()
+                ));
             }
             _ => {
                 let rendered_value = self.rvalue_expr(value)?;

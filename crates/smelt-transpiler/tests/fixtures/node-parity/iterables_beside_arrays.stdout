@@ -1,0 +1,41 @@
+?: generator true
+[ 7, 8 ]
+?: generator first false
+start
+[ 1 ]
+?? generator true
+[ 5 ]
+|| generator true
+[ 5 ]
+?: instance true
+[ 7 ]
+?? instance true
+[ 5 ]
+nested true
+5
+?: generator false
+start
+[ 1 ]
+?: generator first true
+[ 7, 8 ]
+?? generator false
+start
+[ 1 ]
+|| generator false
+start
+[ 1 ]
+?: instance false
+iterating
+[ 2, 1 ]
+?? instance false
+iterating
+[ 2, 1 ]
+nested false
+start
+1
+done undefined
+start
+done r
+[ 5 ] [ 1 ]
+start
+1 5

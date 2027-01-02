@@ -46,8 +46,7 @@ use indexmap::{IndexMap, map::Entry};
 use smelt_hir::{Symbol, Type, TypeId};
 use smelt_mir::{
     BodyOwner, Callee, ClosureId, Constant, FuncId, GlobalProjection, HirOrigin, LocalId, Mir,
-    MirBody, Operand, Place, Rvalue, Statement, Terminator,
-    stray_properties::{OpenKeys, mentions_param},
+    MirBody, Operand, Place, Rvalue, Statement, Terminator, stray_properties::OpenKeys,
 };
 
 use crate::classify::{
@@ -55,6 +54,7 @@ use crate::classify::{
 };
 use crate::untyped_records::{Taken, Temporaries, literal_records, only_prints, place_type, taken};
 
+mod containers;
 #[cfg(test)]
 mod tests;
 
@@ -71,21 +71,40 @@ pub(crate) struct OtherNames {
     /// The properties that a write through a name without a type may leave without a
     /// value of their type, of each record whose objects can have such a name.
     pub(crate) written: Properties,
+    /// Whether a `Map` or a `Set` may be seen at another type than its own
+    /// ([`containers`]).
+    pub(crate) sees_containers_wider: bool,
 }
 
 impl OtherNames {
-    /// Those of `mir`.
+    /// Those of `mir`. Which names meet is the costly question: it is only asked about a
+    /// program whose writes may change a property, or that has a container.
     pub(crate) fn of(mir: &Mir) -> Self {
+        let store_wider = smelt_mir::seen_at::stores_through_a_wider_name(mir);
+        let mut written = open_properties(mir);
+        // A container of Python has the runtime for its other names besides this one.
+        let is_python = crate::stdlib::is_python(mir);
+        let has_containers = containers::has_any(mir);
+        let mut sees_containers_wider = has_containers && is_python;
+        if !written.is_empty() || (has_containers && !is_python) {
+            let mut names = of(mir);
+            if !written.is_empty() {
+                let elsewhere = names.records(false);
+                written.retain(|record, _| elsewhere.contains(record));
+            }
+            sees_containers_wider |= has_containers && names.sees_containers_wider();
+        }
         Self {
-            store_wider: smelt_mir::seen_at::stores_through_a_wider_name(mir),
-            written: written_properties(mir),
+            store_wider,
+            written,
+            sees_containers_wider,
         }
     }
 }
 
-/// See [`OtherNames::written`]. Which records have such a name is the costly question:
-/// it is only asked about a program whose writes may change a property.
-fn written_properties(mir: &Mir) -> Properties {
+/// The properties of each record of `mir` that a write through a name without a type may
+/// leave without a value of their type, if the record's objects have such a name.
+fn open_properties(mir: &Mir) -> Properties {
     let keys = OpenKeys::of(mir);
     if !keys.has_untyped_writes() {
         return Properties::new();
@@ -103,17 +122,11 @@ fn written_properties(mir: &Mir) -> Properties {
     };
     let classes = mir.classes.iter().map(|class| class.name);
     let interfaces = mir.interfaces.iter().map(|shape| shape.name);
-    let mut found: Properties = classes.chain(interfaces).filter_map(written).collect();
-    if !found.is_empty() {
-        let named = of(mir);
-        found.retain(|record, _| named.contains(record));
-    }
-    found
+    classes.chain(interfaces).filter_map(written).collect()
 }
 
-/// The record types of `mir` whose objects may have a name without a type; see the
-/// module docs.
-fn of(mir: &Mir) -> HashSet<Symbol> {
+/// The names of `mir`, in groups; see the module docs.
+fn of(mir: &Mir) -> Names<'_> {
     let mut names = Names::of(mir);
     names.classes();
     let owners = mir.closure_owners();
@@ -139,7 +152,7 @@ fn of(mir: &Mir) -> HashSet<Symbol> {
         .run();
     }
     names.settle();
-    names.records()
+    names
 }
 
 /// What `owner` answers.
@@ -192,6 +205,10 @@ struct Named {
     names: HashSet<Name>,
     /// Whether the type holds a value without a type.
     untyped: bool,
+    /// Whether it holds one that is stored without its type.
+    erased: bool,
+    /// Whether it holds a `Map` or a `Set`.
+    container: bool,
 }
 
 /// By property, one of the types that the names of a group give it, and for none, that
@@ -206,6 +223,8 @@ enum Meeting {
     Value,
     /// One place has both, written at either and read at either.
     Place,
+    /// One operation has a value of each, which may be the one inside the other.
+    Beside,
 }
 
 /// The names of a program in groups.
@@ -218,6 +237,10 @@ struct Names<'mir> {
     held: HashMap<Name, Held>,
     /// The names that met a value without a type.
     untyped: HashSet<Name>,
+    /// The names of what is stored without its type.
+    erased: HashSet<Name>,
+    /// Whether a container met another type than its own.
+    container_differs: bool,
     /// The pairs of types still to be compared.
     pending: Vec<(At, At, Meeting)>,
     /// All pairs of types ever put there.
@@ -234,6 +257,8 @@ impl<'mir> Names<'mir> {
             above: HashMap::new(),
             held: HashMap::new(),
             untyped: HashSet::new(),
+            erased: HashSet::new(),
+            container_differs: false,
             pending: Vec::new(),
             met: HashSet::new(),
             named: HashMap::new(),
@@ -265,6 +290,23 @@ impl<'mir> Names<'mir> {
     fn lose_type(&mut self, at: At) {
         let named = self.named(at);
         self.untyped.extend(&named.names);
+        self.container_differs |= named.container;
+    }
+
+    /// A value of the type `at` goes where its type is not kept, by an operation that
+    /// writes none of its properties.
+    fn erase(&mut self, at: At) {
+        let named = self.named(at);
+        self.erased.extend(&named.names);
+        self.container_differs |= named.container;
+    }
+
+    /// Notes whether a container has another type in `one` than in `other`, which name
+    /// one value.
+    fn see(&mut self, one: At, other: At) {
+        if !self.container_differs {
+            self.container_differs = containers::differs(self, one, other);
+        }
     }
 
     /// The names in the type `at`, those of its parts included, but not those of the
@@ -286,6 +328,7 @@ impl<'mir> Names<'mir> {
             };
             match kind {
                 Type::Unknown => found.untyped = true,
+                Type::JsMap(..) | Type::Set(_) => found.container = true,
                 Type::TypeParam { name } => {
                     let owner = at.owner.filter(|id| {
                         self.mir.function(*id).is_some_and(|function| {
@@ -303,6 +346,7 @@ impl<'mir> Names<'mir> {
                 }
                 _ => {}
             }
+            found.erased |= containers::is_stored_erased(self.mir, next, kind);
             pending.extend(kind.children());
         }
         let shared = Rc::new(found);
@@ -323,6 +367,12 @@ impl<'mir> Names<'mir> {
                             .filter(|name| !(side.untyped && facing.names.contains(name))),
                     );
                 }
+                if facing.erased && how != Meeting::Beside {
+                    self.erased.extend(&side.names);
+                }
+            }
+            if how != Meeting::Beside {
+                self.see(one, other);
             }
             let one_place = how == Meeting::Place && left.names != right.names;
             for name in &left.names {
@@ -401,7 +451,8 @@ impl<'mir> Names<'mir> {
     }
 
     /// The properties of the group `root` stands for, taken out: those of the name
-    /// itself where nothing met it yet. One whose type names no object is left out.
+    /// itself where nothing met it yet. One whose type names no object and holds no
+    /// container is left out.
     fn take_held(&mut self, root: Name) -> Held {
         if let Some(found) = self.held.remove(&root) {
             return found;
@@ -421,7 +472,7 @@ impl<'mir> Names<'mir> {
         let mut found = Held::new();
         for (name, slot) in own {
             let named = self.named(slot);
-            if named.untyped || !named.names.is_empty() {
+            if named.untyped || named.container || !named.names.is_empty() {
                 // A method has several: each is in use with those of the other records.
                 match found.entry(name) {
                     Entry::Occupied(same) => self.meet_as(*same.get(), slot, Meeting::Place),
@@ -500,20 +551,40 @@ impl<'mir> Names<'mir> {
         }
     }
 
-    /// The records of the groups with an untyped name, and of what those lead to.
-    fn records(&mut self) -> HashSet<Symbol> {
+    /// Whether a container may be seen at another type than its own: it met one, or what
+    /// holds it did.
+    fn sees_containers_wider(&mut self) -> bool {
+        if self.container_differs {
+            return true;
+        }
+        self.records(true).into_iter().any(|record| {
+            let mut members = self.members(record).into_iter();
+            members.any(|(_, slot)| self.named(slot).container)
+        })
+    }
+
+    /// The records of the groups with an untyped name, and of what those lead to. With
+    /// `erased`, of those as well whose objects are only stored without their type.
+    fn records(&mut self, erased: bool) -> HashSet<Symbol> {
         let mut groups: HashMap<Name, Vec<Name>> = HashMap::new();
         for name in self.above.keys().chain(self.held.keys()) {
             groups.entry(self.root(*name)).or_default().push(*name);
         }
         let mut reached = HashSet::new();
-        let mut pending: Vec<Name> = self.untyped.iter().copied().collect();
+        let stored = self.erased.iter().filter(|_| erased);
+        let mut pending: Vec<Name> = self.untyped.iter().chain(stored).copied().collect();
         while let Some(name) = pending.pop() {
             if !reached.insert(name) {
                 continue;
             }
             pending.extend(groups.remove(&self.root(name)).into_iter().flatten());
             match name {
+                // A method of what is stored without its type is called without it.
+                Name::Record(record) if erased => {
+                    for (_, slot) in self.members(record) {
+                        pending.extend(&self.named(slot).names);
+                    }
+                }
                 Name::Record(record) => {
                     for field in record_fields(self.mir, record) {
                         let slot = At {
@@ -614,7 +685,7 @@ impl<'mir> Walk<'mir, '_> {
         );
         let mut found = Vec::new();
         for ty in place_type(self.mir, locals, place) {
-            if in_record && mentions_param(&self.mir.types, ty) {
+            if in_record && self.mir.types.mentions_type_param(ty) {
                 found.push(At { owner: None, ty });
                 found.extend(holder.into_iter().flat_map(|own| self.arguments(own)));
             } else {
@@ -658,13 +729,13 @@ impl<'mir> Walk<'mir, '_> {
         }
     }
 
-    /// Every type of `types` meets every other.
-    fn all_meet(&mut self, types: &[Vec<At>]) {
+    /// Every type of `types` meets every other, as `how` says.
+    fn all_meet(&mut self, types: &[Vec<At>], how: Meeting) {
         for (index, one) in types.iter().enumerate() {
             for other in types.iter().skip(index.saturating_add(1)) {
                 for left in one {
                     for right in other {
-                        self.names.meet(*left, *right);
+                        self.names.meet_as(*left, *right, how);
                     }
                 }
             }
@@ -679,10 +750,12 @@ impl<'mir> Walk<'mir, '_> {
                 let slots = self.place(place);
                 self.value(value, &slots);
             }
-            Statement::DictEntryUpdate { .. } => {
+            Statement::DictEntryUpdate { current, value, .. } => {
+                let slots = self.place(&Place::Local(*current));
+                self.containers(value, &slots);
                 let mut types = Vec::new();
                 statement.read_locals(|local| types.push(self.place(&Place::Local(local))));
-                self.all_meet(&types);
+                self.all_meet(&types, Meeting::Beside);
             }
             Statement::StorageLive(_) => {}
         }
@@ -708,6 +781,16 @@ impl<'mir> Walk<'mir, '_> {
             if let Some(Place::Local(local)) = operand.place()
                 && self.literals.contains_key(local)
             {
+                // A container is made at its own.
+                let own = declared_local_type(self.body.locals, *local);
+                for ty in own
+                    .into_iter()
+                    .filter(|ty| containers::holds_one(self.mir, *ty))
+                {
+                    for slot in self.place(&Place::Local(dest)) {
+                        self.names.see(self.own(ty), slot);
+                    }
+                }
                 return;
             }
         }
@@ -812,7 +895,7 @@ impl<'mir> Walk<'mir, '_> {
             return;
         };
         let mut into = vec![At { owner: None, ty }];
-        if mentions_param(&self.mir.types, ty) {
+        if self.mir.types.mentions_type_param(ty) {
             into.extend(slots.iter().flat_map(|slot| self.arguments(slot.ty)));
         }
         self.hand(item, &into);
@@ -834,7 +917,20 @@ impl<'mir> Walk<'mir, '_> {
                 None => self.operand(operand),
             });
         });
-        self.all_meet(&types);
+        let moves_whole = matches!(
+            value,
+            Rvalue::Use(_)
+                | Rvalue::StoreBack(_)
+                | Rvalue::UnknownCast { .. }
+                | Rvalue::GlobalGet { .. }
+                | Rvalue::GlobalSet { .. }
+        );
+        if moves_whole {
+            self.all_meet(&types, Meeting::Value);
+        } else {
+            self.all_meet(&types, Meeting::Beside);
+            self.containers(value, slots);
+        }
     }
 
     /// The closure `id` goes to a slot of a type of `slots`: what calls it through that

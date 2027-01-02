@@ -30,6 +30,7 @@
 //! that union named. Private (`#name`) fields are not reachable by a computed
 //! key and are never candidates.
 
+use crate::emitter::local_binding::PlaceTarget;
 use crate::rust::RustExpr;
 use smelt_hir::{Symbol, Type, TypeId};
 use smelt_mir::{LocalId, Operand, Rvalue};
@@ -54,8 +55,7 @@ impl FunctionEmitter<'_> {
             return Ok(None);
         };
         let Some(write) = self.keyed_field_write_match(base_ty, value_operand, |field| {
-            let place = self.assignment_place_expr(&Place::Field { base, field })?;
-            Ok(place.delimited().to_owned())
+            self.assignment_place_target(&Place::Field { base, field })
         })?
         else {
             return Ok(None);
@@ -74,7 +74,7 @@ impl FunctionEmitter<'_> {
         &self,
         record_ty: TypeId,
         value_operand: &Operand,
-        place: impl Fn(Symbol) -> Result<String, EmitError>,
+        place: impl Fn(Symbol) -> Result<PlaceTarget, EmitError>,
     ) -> Result<Option<String>, EmitError> {
         let Some(fields) = self.structural_record_fields(record_ty) else {
             return Ok(None);
@@ -90,17 +90,14 @@ impl FunctionEmitter<'_> {
             if !self.slot_takes(value_ty, field.ty) {
                 continue;
             }
-            let lvalue = place(field.name)?;
+            let target = place(field.name)?;
             let converted = self.rendered_at_type(
                 &RustExpr::path("smelt_keyed_value").given_up(),
                 value_ty,
                 field.ty,
                 &scope,
             )?;
-            arms.push(format!(
-                "{key:?} => {{ {lvalue} = {converted}; }}",
-                converted = converted.delimited()
-            ));
+            arms.push(format!("{key:?} => {{ {}; }}", target.assign(&converted)));
         }
         if arms.is_empty() {
             return Ok(None);

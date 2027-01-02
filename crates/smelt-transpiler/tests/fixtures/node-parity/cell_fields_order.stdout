@@ -1,0 +1,22 @@
+5 0 b
+6 0 c3
+7 0 d
+10 0 y
+false z
+1 0 turned
+12
+2 0,0,2
+s1 7 t3 4
+abcd 4 abcdd 6
+true 6
+label
+at
+tail
+last
+{"label":"l","at":2,"tail":"t","last":2}
+first
+thrown
+before after
+{"label":"l","at":11,"tail":"t","last":112} 111
+[{"label":"n","at":2,"tail":"n+","last":1},{"label":"x","at":3,"tail":"x","last":3}] n+3
+{"label":"n+*","at":9,"tail":"n+*","last":8} n+*8

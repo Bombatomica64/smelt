@@ -84,17 +84,26 @@ fn an_unrelated_record_is_left_alone() {
     ));
 }
 
-/// A generic write counts at the types calls state, not at every type.
+/// A generic write counts at the types calls state and at the erased value, which the
+/// function writes where it keeps no Rust generic: here, only at the record's own shape.
 #[test]
 fn a_generic_write_counts_at_its_type_arguments() {
-    for (stated, expected) in [("number", false), ("number | string", true)] {
+    for (own, stated, expected) in [
+        ("v: number", "number", true),
+        ("v: number", "number | string", true),
+        // The caller's object is no `Slot` of any type: it has another property.
+        ("w: number", "number", false),
+        // A property of any type holds whatever is written.
+        ("v: unknown", "number | string", false),
+    ] {
+        let read = own.split(':').next().unwrap_or_default();
         let source = format!(
-            "interface Own {{ v: number }}\ninterface Slot<T> {{ v: T }}\n\
+            "interface Own {{ {own} }}\ninterface Slot<T> {{ v: T }}\n\
              function set<T>(o: Slot<T>, next: T): void {{ o.v = next; }}\n\
-             function read(o: Own) {{ return o.v; }}\n\
-             const own: Own = {{ v: 1 }};\nset<{stated}>(own, 2);\n"
+             function read(o: Own) {{ return o.{read}; }}\n\
+             const slot: Slot<{stated}> = {{ v: 1 }};\nset<{stated}>(slot, 2);\n"
         );
-        assert_eq!(read_can_throw(&source), expected, "{stated}");
+        assert_eq!(read_can_throw(&source), expected, "{own} {stated}");
     }
 }
 
@@ -233,5 +242,19 @@ fn a_named_property_of_an_open_record_is_checked() {
             "{}",
             case.name
         );
+    }
+}
+
+/// A generic function may erase its type parameter, and then what it writes in a record
+/// over it is of any type.
+#[test]
+fn a_write_at_a_type_parameter_reaches_the_reads_of_the_object() {
+    let types = "interface Own<T> { v: T; w: string }\n\
+        function set<T>(o: Own<T>, v: T): void { o.v = v; }\n";
+    let other = "interface Own<T> { v: T; w: string }\n\
+        function set<T>(o: Own<T>): void { o.w = 'a'; }\n";
+    for (program, expected) in [(types, true), (other, false)] {
+        let source = format!("{program}function read(o: Own<number>) {{ return o.v; }}\n");
+        assert_eq!(read_can_throw(&source), expected, "{program}");
     }
 }

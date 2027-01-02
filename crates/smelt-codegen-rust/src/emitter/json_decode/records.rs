@@ -108,7 +108,7 @@ impl FunctionEmitter<'_> {
         if crate::json_extras::storage(self.mir, self.context, interface.name)
             == Some(crate::json_extras::ExtrasStorage::Field)
         {
-            fields.push(crate::json_extras::empty_field_init());
+            fields.push(crate::json_extras::empty_field_init().to_string());
         }
         Some(format!(
             "{} {{ {} }}",

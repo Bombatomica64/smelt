@@ -291,7 +291,9 @@ impl SmeltPyJson for SmeltPyValue {
             (Self::Int(int), _) => int.py_json(out),
             (Self::Float(float), _) => float.py_json(out),
             (Self::Str(text), _) => text.py_json(out),
-            (_, Some(SmeltPyParts::List(items) | SmeltPyParts::Tuple(items))) if matches!(self.type_name(), "list" | "tuple") => items.py_json(out),
+            //~ A named tuple is the tuple it also is.
+            (_, Some(SmeltPyParts::Tuple(items))) => items.py_json(out),
+            (_, Some(SmeltPyParts::List(items))) if self.type_name() == "list" => items.py_json(out),
             (_, Some(SmeltPyParts::Dict(entries))) => smelt_py_json_entries(entries.iter().map(|(key, value)| (key, value)), out),
             _ => match (smelt_py_member_number(self), smelt_py_member_text(self)) {
                 (Some(number), _) => number.py_json(out),

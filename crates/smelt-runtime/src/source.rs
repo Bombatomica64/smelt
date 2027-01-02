@@ -592,6 +592,14 @@ static EMBEDDED_MODULES: &[RuntimeModule] = &[
         source: include_str!("runtime/uri.rs"),
     },
     RuntimeModule {
+        name: "object_handle",
+        source: include_str!("runtime/object_handle.rs"),
+    },
+    RuntimeModule {
+        name: "error",
+        source: include_str!("runtime/error.rs"),
+    },
+    RuntimeModule {
         name: "url",
         source: include_str!("runtime/url.rs"),
     },
@@ -952,6 +960,8 @@ fn check_region(name: &'static str, text: &str) -> Result<(), MarkupError> {
             }
         } else if trimmed.starts_with(DIRECTIVE) && !trimmed.starts_with(SLOT) {
             return Err(unbalanced("an unknown `@smelt:` directive"));
+        } else if trimmed.starts_with(ALTERNATE) && !line.text.starts_with(ALTERNATE) {
+            return Err(unbalanced("an indented `//= ` is emitted as a comment"));
         }
         check_spans(line.text).map_err(unbalanced)?;
     }

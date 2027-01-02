@@ -111,7 +111,7 @@ pub fn read_kept_values(
 /// What the locals of a body are, as far as the way a property is read depends on it.
 struct Known {
     /// Those that hold an object of one type, or an absence: it can be asked
-    /// whether it keeps something.
+    /// whether it keeps something beside its fields.
     objects: HashSet<LocalId>,
     /// Those of a scalar type, or an absence: such a value has nothing of the
     /// property it was computed from.
@@ -130,8 +130,12 @@ impl Known {
                 continue;
             };
             let present = peel_optional(&mir.types, decl.ty).0;
-            if matches!(mir.types.get(present), Some(Type::Class { .. })) {
-                known.objects.insert(local);
+            if let Some(Type::Class { name, .. }) = mir.types.get(present) {
+                // An error is the object its erased view is: there is nothing to ask.
+                let class = mir.symbols.get(*name);
+                if !class.is_some_and(smelt_stdlib::is_error_class_name) || mir.has_class(*name) {
+                    known.objects.insert(local);
+                }
             } else if matches!(
                 mir.types.get(present),
                 Some(

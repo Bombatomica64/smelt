@@ -31,8 +31,12 @@
 use crate::SmeltError;
 use crate::lowering::DeclaredParams;
 use crate::lowering::ModuleBuilder;
+use crate::lowering::body_arena::BodyArena;
 use oxc::ast::ast::{Expression, Statement};
-use smelt_hir::{Body, ErasureReason, Expr, ExprKind, Field, Literal, Span, Stmt, Type};
+use smelt_hir::{
+    Body, ErasureReason, Expr, ExprKind, Field, Literal, PropertyLookup, Span, Stmt, Type, UnaryOp,
+    UnknownKind,
+};
 
 /// The instance slots every JavaScript `Error` subclass inherits from its base,
 /// paired with the HIR type each one carries.
@@ -100,10 +104,19 @@ pub(in crate::lowering) struct ErrorMarkerField {
 pub(in crate::lowering) enum ErrorSpecDefault {
     /// The base constructor's own name (`Error.prototype.name`).
     BaseName,
-    /// The empty string (`message`, `stack`).
+    /// The empty string (`message`, and a `stack` whose text is not made yet).
     EmptyText,
     /// No default: an absent argument leaves the slot unwritten (`cause`).
     None,
+}
+
+/// The `cause` some error options hold.
+#[derive(Clone, Copy)]
+struct OptionsCause {
+    /// Its value.
+    value: smelt_hir::ExprId,
+    /// Where it is read and written, the block that runs when they hold one.
+    block: Option<smelt_hir::BlockId>,
 }
 
 /// The HIR shape an inherited `Error` slot carries.
@@ -116,7 +129,8 @@ pub(in crate::lowering) enum ErrorMarkerShape {
     Text,
     /// A `string | undefined` slot (`stack`).
     OptionalText,
-    /// A genuinely dynamic slot carrying any thrown value (`cause`).
+    /// A genuinely dynamic slot carrying any thrown value, which an error may lack
+    /// (`cause`).
     Dynamic,
 }
 
@@ -134,6 +148,21 @@ pub(in crate::lowering) enum ErrorMarkerShape {
 /// instead of recognizing particular subclass names.
 pub(in crate::lowering) fn is_error_like_base(name: &str) -> bool {
     smelt_stdlib::is_error_class_name(name) || name == "DOMException"
+}
+
+/// Whether `value` is an object literal that writes the property `key`.
+fn writes_key(value: smelt_hir::ExprId, key: &str, body: &Body) -> bool {
+    let is_key = |id| {
+        matches!(body.expr_at(id).map(|node| &node.kind),
+            Some(ExprKind::Literal(Literal::String(text))) if text == key)
+    };
+    match body.expr_at(value).map(|node| &node.kind) {
+        Some(ExprKind::DictLit(entries)) => entries.iter().any(|(name, _)| is_key(*name)),
+        Some(ExprKind::UnknownCast { value, .. } | ExprKind::TypeAssert { value }) => {
+            writes_key(*value, key, body)
+        }
+        _ => false,
+    }
 }
 
 impl ModuleBuilder<'_> {
@@ -264,7 +293,8 @@ impl ModuleBuilder<'_> {
     /// `cause` from the ES2022 options argument's `cause` property, `name` is the
     /// base constructor's own name — exactly what `Error.prototype.name` /
     /// `DOMException.prototype.name` yield for a subclass that does not override
-    /// it — and `stack` is set to the empty string when the constructor supplies nothing.
+    /// it. `stack` is a text from here on; what it says is written once the outermost
+    /// constructor is done (`fill_error_stack` in the emitter), from the name it left.
     ///
     /// A slot the subclass redeclares keeps its declared type; otherwise the slot
     /// keeps the shape [`ERROR_MARKER_FIELDS`] declares for it. `name`, `message`,
@@ -285,19 +315,12 @@ impl ModuleBuilder<'_> {
         span: Span,
         body: &mut Body,
     ) {
-        let cause_value = arguments.get(1).copied().map(|options| {
-            let field = self.ctx.krate.symbols.intern("cause");
-            // ES2022 declares `ErrorOptions.cause` as `unknown`.
-            let cause_ty = self.erase_with(ErasureReason::SourceUnknown, "Error.cause");
-            body.push_expr(Expr {
-                kind: ExprKind::Field {
-                    receiver: options,
-                    field,
-                },
-                ty: cause_ty,
-                span,
-            })
-        });
+        let cause_value = arguments
+            .get(1)
+            .copied()
+            .map(|options| self.cause_of_options(options, span, body));
+        let block = cause_value.and_then(|cause| cause.block);
+        let cause_value = cause_value.map(|cause| cause.value);
         // Positionally paired with `ERROR_MARKER_FIELDS`, so the slot an
         // argument is written to and the type that slot was declared with
         // cannot drift. `None` means the constructor supplied nothing for the
@@ -334,7 +357,108 @@ impl ModuleBuilder<'_> {
                 ty: field_ty,
                 span,
             });
-            body.push_stmt(Stmt::Assign { target, value });
+            let write = Stmt::Assign { target, value };
+            match block.filter(|_| marker.name == "cause") {
+                Some(block) => body.push_stmt_to_block(block, write),
+                None => body.push_stmt(write),
+            };
+        }
+    }
+
+    /// The `cause` of the `options` given to an error's base constructor.
+    ///
+    /// Options written in place say whether they hold one. Others are asked when the
+    /// program runs: first whether they are an object, which a caller that knows the
+    /// class by a wider constructor type need not give.
+    fn cause_of_options(
+        &mut self,
+        options: smelt_hir::ExprId,
+        span: Span,
+        body: &mut Body,
+    ) -> OptionsCause {
+        let field = self.ctx.krate.symbols.intern("cause");
+        // ES2022 declares `ErrorOptions.cause` as `unknown`.
+        let ty = self.erase_with(ErasureReason::SourceUnknown, "Error.cause");
+        let is_written = writes_key(options, "cause", body);
+        let read = |receiver, into: &mut Body| {
+            into.push_expr(Expr {
+                kind: ExprKind::Field { receiver, field },
+                ty,
+                span,
+            })
+        };
+        if is_written {
+            return OptionsCause {
+                value: read(options, body),
+                block: None,
+            };
+        }
+        let given_ty = self.erase_with(ErasureReason::SourceUnknown, "ErrorOptions");
+        let given = body.push_expr(Expr {
+            kind: ExprKind::UnknownCast {
+                value: options,
+                target: given_ty,
+            },
+            ty: given_ty,
+            span,
+        });
+        let outside = body.root;
+        let given = Self::bind_in_block(outside, given, given_ty, span, body);
+        let given = body.push_expr(Expr {
+            kind: ExprKind::Local(given),
+            ty: given_ty,
+            span,
+        });
+        let string_ty = self.ctx.krate.types.intern(Type::String);
+        let bool_ty = self.ctx.krate.types.intern(Type::Bool);
+        let key = body.push_expr(Expr {
+            kind: ExprKind::Literal(Literal::String("cause".to_owned())),
+            ty: string_ty,
+            span,
+        });
+        let holds_cause = body.push_expr(Expr {
+            kind: ExprKind::DictContainsKey {
+                dict: given,
+                key,
+                lookup: PropertyLookup::PrototypeChain,
+            },
+            ty: bool_ty,
+            span,
+        });
+        let mut is_kind = |kind| {
+            body.push_expr(Expr {
+                kind: ExprKind::UnknownIs { value: given, kind },
+                ty: bool_ty,
+                span,
+            })
+        };
+        // `null` passes the first test, as it does in `typeof`.
+        let is_object = is_kind(UnknownKind::Object);
+        let is_null = is_kind(UnknownKind::Null);
+        let is_held = body.push_expr(Expr {
+            kind: ExprKind::UnaryOp {
+                op: UnaryOp::Not,
+                operand: is_null,
+            },
+            ty: bool_ty,
+            span,
+        });
+        let mut block = outside;
+        for cond in [is_object, is_held, holds_cause] {
+            let then_block = body.push_block(span);
+            body.push_stmt_to_block(
+                block,
+                Stmt::If {
+                    cond,
+                    then_block,
+                    else_block: None,
+                },
+            );
+            block = then_block;
+        }
+        OptionsCause {
+            value: read(given, body),
+            block: Some(block),
         }
     }
 
@@ -422,7 +546,11 @@ impl ModuleBuilder<'_> {
             }
             // ES2022 declares `Error.cause` as `unknown`.
             ErrorMarkerShape::Dynamic => {
-                self.erase_with(ErasureReason::SourceUnknown, "Error.cause")
+                let held = self.erase_with(ErasureReason::SourceUnknown, "Error.cause");
+                self.ctx
+                    .krate
+                    .types
+                    .intern(Type::Optional(held, smelt_hir::Absence::Undefined))
             }
         }
     }

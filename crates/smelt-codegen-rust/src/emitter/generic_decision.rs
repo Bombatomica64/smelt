@@ -62,6 +62,18 @@ impl GenericDecision {
         self.lifted.len()
     }
 
+    /// The type parameters that the functions of `mir` do not declare as Rust generics.
+    pub(crate) fn erased_params(&self, mir: &Mir) -> HashSet<Symbol> {
+        let declared = mir.functions.iter().flat_map(|function| {
+            let own = function.type_params.iter().map(|param| param.name);
+            own.map(move |name| (function, name))
+        });
+        declared
+            .filter(|(function, name)| self.erases(function, *name))
+            .map(|(_, name)| name)
+            .collect()
+    }
+
     /// Whether `function` declares its type parameter `name`, and not as a Rust generic.
     pub(crate) fn erases(&self, function: &MirFunction, name: Symbol) -> bool {
         function.type_params.iter().any(|param| param.name == name)

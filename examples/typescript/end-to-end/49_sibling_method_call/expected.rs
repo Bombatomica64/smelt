@@ -808,7 +808,9 @@ fn smelt_output_written(written: ::std::io::Result<()>, stderr: bool, console: b
 // @smelt:prelude-end — generated program below
 
 #[allow(dead_code)]
-struct Registry(::std::rc::Rc<::std::cell::RefCell<RegistryInner>>);
+struct Registry(::std::rc::Rc<RegistryShared>);
+#[allow(dead_code)]
+type RegistryShared = ::std::cell::RefCell<RegistryInner>;
 #[derive(Debug, Default)]
 #[allow(dead_code)]
 struct RegistryInner {
@@ -827,7 +829,7 @@ impl PartialEq for Registry {
 }
 impl Default for Registry {
     fn default() -> Self {
-        Registry(::std::rc::Rc::new(::std::cell::RefCell::new(RegistryInner::default())))
+        Registry(::std::rc::Rc::new(RegistryShared::default()))
     }
 }
 impl ::std::fmt::Debug for Registry {

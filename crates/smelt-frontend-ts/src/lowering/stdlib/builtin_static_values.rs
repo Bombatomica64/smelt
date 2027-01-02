@@ -234,6 +234,17 @@ impl ModuleBuilder<'_> {
                     },
                 ))
             }
+            ("Object", "getOwnPropertyDescriptors") => {
+                let target_ty = erased(self, "Object function value");
+                Some(self.builtin_value_closure(
+                    [("o", target_ty)],
+                    (None, 1),
+                    target_ty,
+                    span,
+                    outer_body,
+                    |this, body, [target]| this.property_descriptors(target, span, body),
+                ))
+            }
             ("Reflect", "ownKeys") => {
                 Some(self.own_keys_function_value(DictProjectionOp::OwnKeys, span, outer_body))
             }

@@ -1,0 +1,14 @@
+(1, None) (2, 'q')
+((1, 'a'), 2) (('z', 'a'), 2)
+(1, 2, 3)
+('a', 2)
+3 2
+True False
+True False
+False True
+False True
+True False
+True False True False
+w1 w2 cat 3 no no
+w1 w2 a no no
+2

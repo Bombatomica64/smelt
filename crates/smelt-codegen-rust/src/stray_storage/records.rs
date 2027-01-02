@@ -30,7 +30,6 @@
 use std::collections::{BTreeSet, HashSet};
 
 use smelt_hir::{Symbol, Type, TypeId};
-use smelt_mir::stray_properties::mentions_param;
 use smelt_mir::{Mir, MirField};
 
 use super::{Crossing, ERASED, Side, StrayPlan, absent_text, hierarchy, key_text};
@@ -331,7 +330,7 @@ impl StrayPlan {
             if let Some(own) = declared(Symbol(*owner)) {
                 types.push(own);
                 // `value: T` holds what `T` is in an instance.
-                if mentions_param(&mir.types, own) {
+                if mir.types.mentions_type_param(own) {
                     types.extend(instance_args(mir, Symbol(*owner)));
                 }
             } else {
