@@ -20,7 +20,7 @@ use oxc::ast::ast::{
     ArrowFunctionExpression, BindingPattern, Expression, FormalParameter, FormalParameters,
     Function, MethodDefinition, MethodDefinitionKind, MethodDefinitionType, Program,
     PropertyDefinition, TSMethodSignature, TSPropertySignature, TSTypeAnnotation,
-    VariableDeclarator,
+    VariableDeclaration, VariableDeclarationKind, VariableDeclarator,
 };
 use oxc::ast_visit::{Visit, walk};
 use oxc::span::{GetSpan, Span};
@@ -219,32 +219,47 @@ impl Declared {
             self.add(name.span, annotation);
         }
     }
+
+    /// Adds the list or object that the constant `declarator` starts as. One that the
+    /// program shares is where it is written (`module_init/identity_slots.rs`), and has
+    /// what its variable states.
+    fn add_shared(&mut self, declarator: &VariableDeclarator<'_>) {
+        let Some(init) = &declarator.init else { return };
+        let written = init.get_inner_expression();
+        if !matches!(
+            written,
+            Expression::ArrayExpression(_) | Expression::ObjectExpression(_)
+        ) {
+            return;
+        }
+        if let Some(annotation) = declarator.type_annotation.as_deref() {
+            self.add(init.span(), Some(annotation));
+            if written.span() != init.span() {
+                self.add(written.span(), Some(annotation));
+            }
+        } else if let Expression::TSAsExpression(constant) = init
+            && matches!(constant.expression, Expression::ArrayExpression(_))
+            && ModuleBuilder::is_const_type_assertion(&constant.type_annotation)
+        {
+            let places = [declarator.id.span(), init.span()];
+            self.constants
+                .extend(places.map(|place| (place, written.span())));
+        }
+    }
 }
 
 impl<'a> Visit<'a> for Declared {
-    fn visit_variable_declarator(&mut self, declarator: &VariableDeclarator<'a>) {
-        let annotation = declarator.type_annotation.as_deref();
-        self.add_binding(&declarator.id, annotation);
-        // A list or an object that the program shares is where it is written
-        // (`module_init/identity_slots.rs`), and has what its variable states.
-        if let Some(init) = &declarator.init
-            && let written = init.get_inner_expression()
-            && let Expression::ArrayExpression(_) | Expression::ObjectExpression(_) = written
-        {
-            let shared = [init.span(), written.span()];
-            if annotation.is_some() {
-                for place in shared {
-                    self.add(place, annotation);
-                }
-            } else if let Expression::TSAsExpression(constant) = init
-                && matches!(constant.expression, Expression::ArrayExpression(_))
-                && ModuleBuilder::is_const_type_assertion(&constant.type_annotation)
-            {
-                let places = [declarator.id.span(), init.span()];
-                self.constants
-                    .extend(places.map(|place| (place, written.span())));
+    fn visit_variable_declaration(&mut self, declaration: &VariableDeclaration<'a>) {
+        if declaration.kind == VariableDeclarationKind::Const {
+            for declarator in &declaration.declarations {
+                self.add_shared(declarator);
             }
         }
+        walk::walk_variable_declaration(self, declaration);
+    }
+
+    fn visit_variable_declarator(&mut self, declarator: &VariableDeclarator<'a>) {
+        self.add_binding(&declarator.id, declarator.type_annotation.as_deref());
         walk::walk_variable_declarator(self, declarator);
     }
 

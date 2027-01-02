@@ -70,6 +70,25 @@ let later: Promise<Mode> | null = null;
     )
 }
 
+/// A shared list is stored where it is written, so that place states the same.
+#[test]
+fn a_constant_list_states_its_items() -> Result<(), String> {
+    check(
+        "type Mode = 'slow' | 'fast';
+const verbs = ['get', 'post', 'get'] as const;
+const modes: readonly Mode[] = ['fast'];
+const mixed = ['get', 1] as const;
+const plain = ['get', 'post'];
+",
+        &[
+            "['fast'] = 0: Mode(fast|slow)",
+            "['get', 'post', 'get'] as const = 0: (get|post)",
+            "modes = 0: Mode(fast|slow)",
+            "verbs = 0: (get|post)",
+        ],
+    )
+}
+
 #[test]
 fn a_type_inside_itself_is_looked_into_once() -> Result<(), String> {
     check(
