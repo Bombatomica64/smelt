@@ -385,7 +385,7 @@ impl FunctionEmitter<'_> {
     }
 
     /// Renders [`Rvalue::KeyedAccessorSet`]: the write itself, where it may run an
-    /// accessor.
+    /// accessor or throw.
     pub(in crate::emitter) fn keyed_accessor_set_expr(
         &self,
         receiver: &Operand,
@@ -397,7 +397,19 @@ impl FunctionEmitter<'_> {
         };
         let base_ty = self.local_decl(base)?.ty;
         let object = self.local_value(base)?;
+        let mut write = String::new();
+        self.emit_index_write(
+            base,
+            key,
+            NegativeIndex::OutOfRange,
+            &Rvalue::Use(value.clone()),
+            &mut write,
+        )?;
         let runs = match self.mir.types.get(base_ty) {
+            // The key may name no field, which throws or makes a property.
+            Some(Type::Class { .. } | Type::Union(_)) => {
+                return Ok(RustExpr::atom(format!("{{ {} false }}", write.trim())));
+            }
             Some(Type::Dict(..)) if !self.dict_holds_erased_values(base_ty) => {
                 format!("{}.smelt_is_view()", object.tight())
             }
@@ -414,14 +426,6 @@ impl FunctionEmitter<'_> {
                 )
             }
         };
-        let mut write = String::new();
-        self.emit_index_write(
-            base,
-            key,
-            NegativeIndex::OutOfRange,
-            &Rvalue::Use(value.clone()),
-            &mut write,
-        )?;
         Ok(RustExpr::atom(format!(
             "{{ let smelt_runs = {runs}; if smelt_runs {{ {} }} !smelt_runs }}",
             write.trim()

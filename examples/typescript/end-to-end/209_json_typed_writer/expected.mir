@@ -131,73 +131,67 @@ fn main (FuncId(5)) -> None
     %40 temp: Float
     %41 temp: Float
     %42 temp: Float
-    %43 temp: Float
-    %44 temp: Float
-    %45 temp: Float
-    %46 temp: Float
-    %47 temp: List<Float>
-    %48 temp: String
-    %49 temp: None
-    %50 temp: List<Tag>
-    %51 temp: usize
-    %52 temp: usize
-    %53 temp: Bool
-    %54 temp: Float
-    %55 temp: String
-    %56 temp: Tag
-    %57 temp: Float
-    %58 temp: String
-    %59 temp: None
-    %60 temp: List<Tag>
-    %61 temp: String
-    %62 temp: None
-    %63 temp: List<Float>
-    %64 temp: List<Float>
-    %65 temp: List<Float>
-    %66 temp: List<List<Float>>
-    %67 temp: String
-    %68 temp: None
-    %69 temp: List<Optional<String>>
-    %70 temp: String
-    %71 temp: None
-    %72 temp: List<Nullable<Float>>
-    %73 temp: String
-    %74 temp: None
-    %75 temp: Todo
-    %76 temp: Todo
-    %77 temp: Todo
-    %78 temp: List<Todo>
+    %43 temp: List<Float>
+    %44 temp: String
+    %45 temp: None
+    %46 temp: List<Tag>
+    %47 temp: usize
+    %48 temp: usize
+    %49 temp: Bool
+    %50 temp: Float
+    %51 temp: String
+    %52 temp: Tag
+    %53 temp: Float
+    %54 temp: String
+    %55 temp: None
+    %56 temp: List<Tag>
+    %57 temp: String
+    %58 temp: None
+    %59 temp: List<Float>
+    %60 temp: List<Float>
+    %61 temp: List<Float>
+    %62 temp: List<List<Float>>
+    %63 temp: String
+    %64 temp: None
+    %65 temp: List<Optional<String>>
+    %66 temp: String
+    %67 temp: None
+    %68 temp: List<Nullable<Float>>
+    %69 temp: String
+    %70 temp: None
+    %71 temp: Todo
+    %72 temp: Todo
+    %73 temp: Todo
+    %74 temp: List<Todo>
+    %75 temp: String
+    %76 temp: None
+    %77 temp: String
+    %78 temp: None
     %79 temp: String
     %80 temp: None
-    %81 temp: String
+    %81 temp: Optional<String>
     %82 temp: None
     %83 temp: String
     %84 temp: None
-    %85 temp: Optional<String>
-    %86 temp: None
-    %87 temp: String
-    %88 temp: None
-    %89 temp: Row
-    %90 temp: Row
-    %91 temp: Float
-    %92 temp: Row
-    %93 temp: List<Row>
-    %94 temp: String
-    %95 temp: None
-    %96 temp: String
+    %85 temp: Row
+    %86 temp: Row
+    %87 temp: Row
+    %88 temp: List<Row>
+    %89 temp: String
+    %90 temp: None
+    %91 temp: String
+    %92 temp: None
+    %93 temp: Optional<String>
+    %94 temp: None
+    %95 temp: Todo
+    %96 temp: Optional<String>
     %97 temp: None
     %98 temp: Optional<String>
     %99 temp: None
-    %100 temp: Todo
-    %101 temp: Optional<String>
-    %102 temp: None
-    %103 temp: Optional<String>
-    %104 temp: None
-    %105 temp: Float
-    %106 temp: Optional<String>
-    %107 temp: None
-    %108 temp: Optional<String>
-    %109 temp: None
+    %100 temp: Optional<String>
+    %101 temp: None
+    %102 temp: Optional<String>
+    %103 temp: None
   bb0:
     %18 = global_get #0
     %19 = global_get #0
@@ -226,117 +220,111 @@ fn main (FuncId(5)) -> None
     %36 = json_stringify move %4
     %37 = call @console_log(move %36) -> bb4
   bb4:
-    %38 = -0.0
-    %39 = -1.0
-    %40 = 0.1 + 0.2
-    %41 = 1.0 / 3.0
-    %42 = -inf
-    %43 = numeric_pow 2.0, 53.0
-    %44 = numeric_pow 2.0, 53.0
-    %45 = move %44 + 2.0
-    %46 = -0.0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000025
-    %5 = [0.0, move %38, 1.0, move %39, 1.5, move %40, move %41, NaN, inf, move %42, 1000000000000000000000.0, 0.0000001, 0.000001, 123456789012345683968.0, move %43, move %45, 9007199254740992.0, 1500000000000000078757140382806630373056702871662238732373781173267703686983362293679557062620671796065556665749325817265413784853040645863467188277180060474272580801389863705606745350692182135089053429852456199917621678558451461320111979114170213741868888183230085264257173504208294580298189100810240.0, move %46, 0.000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000005]
-    %48 = json_stringify copy %5
-    %49 = call @console_log(move %48) -> bb5
+    %38 = 0.1 + 0.2
+    %39 = 1.0 / 3.0
+    %40 = numeric_pow 2.0, 53.0
+    %41 = numeric_pow 2.0, 53.0
+    %42 = move %41 + 2.0
+    %5 = [0.0, -0.0, 1.0, -1.0, 1.5, move %38, move %39, NaN, inf, -inf, 1000000000000000000000.0, 0.0000001, 0.000001, 123456789012345683968.0, move %40, move %42, 9007199254740992.0, 1500000000000000078757140382806630373056702871662238732373781173267703686983362293679557062620671796065556665749325817265413784853040645863467188277180060474272580801389863705606745350692182135089053429852456199917621678558451461320111979114170213741868888183230085264257173504208294580298189100810240.0, -0.0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000025, 0.000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000005]
+    %44 = json_stringify copy %5
+    %45 = call @console_log(move %44) -> bb5
   bb5:
     %6 = []
-    %51 = 0
+    %47 = 0
     goto bb6
   bb6:
-    %52 = len copy %5
-    %53 = copy %51 < move %52
-    switch move %53 ? bb7 : bb9
+    %48 = len copy %5
+    %49 = copy %47 < move %48
+    switch move %49 ? bb7 : bb9
   bb7:
-    %7 = copy %5[copy %51]!inb
-    %54 = len copy %6
-    %55 = "n" + move %54
-    %56 = {"name": move %55, "weight": move %7}
-    %57 = list_push copy %6, move %56
+    %7 = copy %5[copy %47]!inb
+    %50 = len copy %6
+    %51 = "n" + move %50
+    %52 = {"name": move %51, "weight": move %7}
+    %53 = list_push copy %6, move %52
     goto bb8
   bb8:
-    %51 = copy %51 + 1
+    %47 = copy %47 + 1
     goto bb6
   bb9:
-    %58 = json_stringify move %6
-    %59 = call @console_log(move %58) -> bb10
+    %54 = json_stringify move %6
+    %55 = call @console_log(move %54) -> bb10
   bb10:
     %8 = []
-    %61 = json_stringify move %8
-    %62 = call @console_log(move %61) -> bb11
+    %57 = json_stringify move %8
+    %58 = call @console_log(move %57) -> bb11
   bb11:
-    %63 = [1.0, 2.0]
-    %64 = []
-    %65 = [3.0]
-    %9 = [move %63, move %64, move %65]
-    %67 = json_stringify move %9
-    %68 = call @console_log(move %67) -> bb12
+    %59 = [1.0, 2.0]
+    %60 = []
+    %61 = [3.0]
+    %9 = [move %59, move %60, move %61]
+    %63 = json_stringify move %9
+    %64 = call @console_log(move %63) -> bb12
   bb12:
     %10 = ["a", undefined, "c"]
-    %70 = json_stringify move %10
-    %71 = call @console_log(move %70) -> bb13
+    %66 = json_stringify move %10
+    %67 = call @console_log(move %66) -> bb13
   bb13:
     %11 = [1.0, none, 3.0]
-    %73 = json_stringify move %11
-    %74 = call @console_log(move %73) -> bb14
+    %69 = json_stringify move %11
+    %70 = call @console_log(move %69) -> bb14
   bb14:
-    %75 = global_get #0
-    %76 = global_get #1
-    %77 = global_get #2
-    %12 = [move %75, move %76, move %77]
-    %79 = json_stringify copy %12
-    %80 = call @console_log(move %79) -> bb15
+    %71 = global_get #0
+    %72 = global_get #1
+    %73 = global_get #2
+    %12 = [move %71, move %72, move %73]
+    %75 = json_stringify copy %12
+    %76 = call @console_log(move %75) -> bb15
   bb15:
     %13 = true
-    %81 = json_stringify move %13
-    %82 = call @console_log(move %81) -> bb16
+    %77 = json_stringify move %13
+    %78 = call @console_log(move %77) -> bb16
   bb16:
     %14 = "plain"
-    %83 = json_stringify move %14
-    %84 = call @console_log(move %83) -> bb17
+    %79 = json_stringify move %14
+    %80 = call @console_log(move %79) -> bb17
   bb17:
     %15 = undefined
-    %85 = json_stringify move %15
-    %86 = call @console_log(move %85) -> bb18
+    %81 = json_stringify move %15
+    %82 = call @console_log(move %81) -> bb18
   bb18:
     %16 = none
-    %87 = json_stringify move %16
-    %88 = call @console_log(move %87) -> bb19
+    %83 = json_stringify move %16
+    %84 = call @console_log(move %83) -> bb19
   bb19:
-    %89 = call fn0(1, "first", none, undefined) -> bb20
+    %85 = call fn0(1, "first", none, undefined) -> bb20
   bb20:
-    %90 = call fn0(2, "second 😀 \uD800", "me", 7.0) -> bb21
+    %86 = call fn0(2, "second 😀 \uD800", "me", 7.0) -> bb21
   bb21:
-    %91 = -0.0
-    %92 = call fn0(3, "", "", move %91) -> bb22
+    %87 = call fn0(3, "", "", -0.0) -> bb22
   bb22:
-    %17 = [move %89, move %90, move %92]
-    %94 = json_stringify copy %17[0.0]!inb
-    %95 = call @console_log(move %94) -> bb23
+    %17 = [move %85, move %86, move %87]
+    %89 = json_stringify copy %17[0.0]!inb
+    %90 = call @console_log(move %89) -> bb23
   bb23:
-    %96 = json_stringify copy %17
-    %97 = call @console_log(move %96) -> bb24
+    %91 = json_stringify copy %17
+    %92 = call @console_log(move %91) -> bb24
   bb24:
-    %98 = call fn1<#18 = type 25>(move %17) -> bb25
+    %93 = call fn1<#18 = type 25>(move %17) -> bb25
   bb25:
-    %99 = call @console_log(move %98) -> bb26
+    %94 = call @console_log(move %93) -> bb26
   bb26:
-    %100 = global_get #0
-    %101 = call fn1<#18 = type 10>(move %100) -> bb27
+    %95 = global_get #0
+    %96 = call fn1<#18 = type 10>(move %95) -> bb27
   bb27:
-    %102 = call @console_log(move %101) -> bb28
+    %97 = call @console_log(move %96) -> bb28
   bb28:
-    %103 = call fn1<#18 = type 22>(move %12) -> bb29
+    %98 = call fn1<#18 = type 22>(move %12) -> bb29
   bb29:
-    %104 = call @console_log(move %103) -> bb30
+    %99 = call @console_log(move %98) -> bb30
   bb30:
-    %105 = -0.0
-    %106 = call fn1<#18 = type 1>(move %105) -> bb31
+    %100 = call fn1<#18 = type 1>(-0.0) -> bb31
   bb31:
-    %107 = call @console_log(move %106) -> bb32
+    %101 = call @console_log(move %100) -> bb32
   bb32:
-    %108 = call fn1<#18 = type 0>("\uD83D") -> bb33
+    %102 = call fn1<#18 = type 0>("\uD83D") -> bb33
   bb33:
-    %109 = call @console_log(move %108) -> bb34
+    %103 = call @console_log(move %102) -> bb34
   bb34:
     return undefined
 

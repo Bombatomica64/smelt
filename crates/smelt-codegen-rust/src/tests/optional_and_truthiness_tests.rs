@@ -61,7 +61,6 @@ export function keepFunction(b?: (count: number) => number): number {
         r#"fn keep_number(b: Option<f64>) -> f64 {
 let _smelt_tmp_4: f64;
 let _smelt_tmp_5: f64;
-let _smelt_tmp_6: f64;
 let d: Option<f64> = b;
 let _smelt_tmp_3: bool = d.as_ref().is_some_and(|smelt_value| *smelt_value != 0.0 && !smelt_value.is_nan());
 if _smelt_tmp_3 {
@@ -69,15 +68,13 @@ _smelt_tmp_4 = d.expect("optional value was absent after narrowing");
 _smelt_tmp_5 = _smelt_tmp_4 + 1.0;
 return _smelt_tmp_5;
 } else {
-_smelt_tmp_6 = -1.0;
-return _smelt_tmp_6;
+return -1.0;
 }
 }
 
 fn keep_function(b: Option<::std::rc::Rc<dyn Fn(f64) -> f64>>) -> f64 {
 let _smelt_tmp_4: ::std::rc::Rc<dyn Fn(f64) -> f64>;
 let _smelt_tmp_5: f64;
-let _smelt_tmp_6: f64;
 let backoff: Option<::std::rc::Rc<dyn Fn(f64) -> f64>> = b;
 let _smelt_tmp_3: bool = !(backoff.is_none());
 if _smelt_tmp_3 {
@@ -85,8 +82,7 @@ _smelt_tmp_4 = backoff.expect("optional value was absent after narrowing");
 _smelt_tmp_5 = (_smelt_tmp_4)(2.0);
 return _smelt_tmp_5;
 } else {
-_smelt_tmp_6 = -1.0;
-return _smelt_tmp_6;
+return -1.0;
 }
 }"#
     );
@@ -115,7 +111,6 @@ export function callIt(b?: (count: number) => number): number {
         r#"fn call_it(b: Option<::std::rc::Rc<dyn Fn(f64) -> f64>>) -> f64 {
 let _smelt_tmp_4: ::std::rc::Rc<dyn Fn(f64) -> f64>;
 let _smelt_tmp_5: f64;
-let _smelt_tmp_6: f64;
 let backoff: Option<::std::rc::Rc<dyn Fn(f64) -> f64>> = b;
 let _smelt_tmp_3: bool = !(backoff.is_none());
 if _smelt_tmp_3 {
@@ -123,8 +118,7 @@ _smelt_tmp_4 = backoff.expect("optional value was absent after narrowing");
 _smelt_tmp_5 = (_smelt_tmp_4)(2.0);
 return _smelt_tmp_5;
 } else {
-_smelt_tmp_6 = -1.0;
-return _smelt_tmp_6;
+return -1.0;
 }
 }"#
     );
@@ -228,26 +222,24 @@ export function itemCount(items: number[]): number {
     assert_eq!(
         [rust_fn(&source, "size2"), rust_fn(&source, "item_count")].join("\n\n"),
         r#"fn size2(obj: Option<SmeltRecord<JsString, f64>>) -> f64 {
-let _smelt_tmp_2: f64;
-let _smelt_tmp_3: SmeltRecord<JsString, f64>;
-let _smelt_tmp_4: Vec<JsString>;
-let _smelt_tmp_5: f64;
+let _smelt_tmp_2: SmeltRecord<JsString, f64>;
+let _smelt_tmp_3: Vec<JsString>;
+let _smelt_tmp_4: f64;
 let _smelt_tmp_1: bool = !(obj.is_some());
 if _smelt_tmp_1 {
-_smelt_tmp_2 = -1.0;
-return _smelt_tmp_2;
+return -1.0;
 } else {
-_smelt_tmp_3 = obj.expect("optional value was absent after narrowing");
-_smelt_tmp_4 = Into::<Vec<_>>::into(_smelt_tmp_3.keys().filter(|smelt_key| smelt_is_for_in_record_key(&_smelt_tmp_3, smelt_key)).collect::<Vec<_>>());
-_smelt_tmp_5 = _smelt_tmp_4.len() as f64;
-return _smelt_tmp_5;
+_smelt_tmp_2 = obj.expect("optional value was absent after narrowing");
+_smelt_tmp_3 = Into::<Vec<_>>::into(_smelt_tmp_2.keys().filter(|smelt_key| smelt_is_for_in_record_key(&_smelt_tmp_2, smelt_key)).collect::<Vec<_>>());
+_smelt_tmp_4 = _smelt_tmp_3.len() as f64;
+return _smelt_tmp_4;
 }
 }
 
 fn item_count(items: SmeltList<f64>) -> f64 {
-let _smelt_tmp_3: f64;
-_smelt_tmp_3 = items.len() as f64;
-return _smelt_tmp_3;
+let _smelt_tmp_2: f64;
+_smelt_tmp_2 = items.len() as f64;
+return _smelt_tmp_2;
 }"#
     );
 }

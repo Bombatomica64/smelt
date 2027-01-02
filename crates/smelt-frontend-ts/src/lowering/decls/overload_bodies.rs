@@ -59,6 +59,7 @@
 use std::collections::{HashMap, HashSet};
 
 use crate::lowering::ModuleBuilder;
+use crate::lowering::ty::bound_access::NamedAccess;
 use crate::{CloserResults, OverloadSignature, SmeltError};
 use oxc::ast::ast::{BindingPattern, Declaration as Declared, Program, Statement};
 use smelt_hir::instances::{
@@ -341,6 +342,9 @@ impl ModuleBuilder<'_> {
                 let Some(signature) = self.overload_at_call(declared, call, instance) else {
                     continue;
                 };
+                if self.may_read_a_missing_field(&signature, instance) {
+                    continue;
+                }
                 let name = format!("{name_text}_at_{}", requested.len());
                 requested.extend(self.request_body(item, (name_text, name), &signature));
             }
@@ -372,6 +376,9 @@ impl ModuleBuilder<'_> {
         let signature = self.overload_at_call(&declared, resolved, instance);
         self.note_tried_records(items);
         let mut signature = signature?;
+        if self.may_read_a_missing_field(&signature, instance) {
+            return None;
+        }
         // Called at its own type parameters, it is the declaration. One that
         // binds none is asked for at other types where a type parameter is its
         // bound (`words<S extends string>(text: S): Words<S>`), but for a
@@ -797,6 +804,7 @@ impl ModuleBuilder<'_> {
     ) -> Option<(Function, Wanted)> {
         let (name, signature) = (&body.name, &body.signature);
         let erasures = self.ctx.krate.erasures.len();
+        let bodies = self.ctx.krate.bodies.len();
         self.push_instance_scope(function, signature);
         self.kept_return = body.kept;
         let outer = self.instance_wants.replace(Vec::new());
@@ -805,7 +813,10 @@ impl ModuleBuilder<'_> {
         self.lowered = LoweredBody::Declaration;
         let mut wants = std::mem::replace(&mut self.instance_wants, outer).unwrap_or_default();
         self.kept_return = None;
-        self.pop_type_parameter_scope();
+        if let Ok(made) = &lowered {
+            self.note_instance_texts(function, &made.function, bodies);
+        }
+        self.pop_instance_scope();
         // A kept body holds no erased value, so what lowering it recorded
         // erased is not in the program.
         self.ctx.krate.erasures.truncate(erasures);
@@ -823,19 +834,21 @@ impl ModuleBuilder<'_> {
     /// Put each type parameter `function` declares in scope as what
     /// `signature` binds it to, for its body to read; a carried array
     /// parameter (`ty/element_params.rs`) as the list of its bound element.
-    /// Pop it with [`Self::pop_type_parameter_scope`].
+    /// Pop it with [`Self::pop_instance_scope`].
     fn push_instance_scope(
         &mut self,
         function: &oxc::ast::ast::Function<'_>,
         signature: &OverloadSignature,
     ) {
         let mut scope = HashMap::new();
+        let mut names = HashMap::new();
         for param in function
             .type_parameters
             .iter()
             .flat_map(|declared| &declared.params)
         {
             let name = self.intern_declared_type_param(param);
+            names.insert(name, param.name.name.to_string());
             let Some(&(_, bound)) = signature.bindings.iter().find(|(own, _)| *own == name) else {
                 continue;
             };
@@ -846,6 +859,15 @@ impl ModuleBuilder<'_> {
             };
             scope.insert(param.name.name.to_string(), bound);
         }
+        let accesses = signature.accesses.iter().filter_map(|own| {
+            Some(NamedAccess {
+                object: names.get(&own.object)?.clone(),
+                key: names.get(&own.key)?.clone(),
+                ty: own.ty,
+            })
+        });
+        self.named_accesses = accesses.collect();
+        self.key_parameters = self.keys_among_parameters(function);
         // The caller's own, which no name of the declaration means.
         for param in &signature.type_params {
             let ty = self
@@ -861,6 +883,13 @@ impl ModuleBuilder<'_> {
             open.filter_map(|param| Some((param.name, param.constraint?)))
                 .collect(),
         );
+    }
+
+    /// Takes back what [`Self::push_instance_scope`] put in scope.
+    fn pop_instance_scope(&mut self) {
+        self.named_accesses.clear();
+        self.key_parameters.clear();
+        self.pop_type_parameter_scope();
     }
 
     /// The return `instance` keeps where the signature claims less than it
