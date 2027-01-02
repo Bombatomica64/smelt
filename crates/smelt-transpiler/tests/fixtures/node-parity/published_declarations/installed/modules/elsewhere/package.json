@@ -1,0 +1,1 @@
+{ "name": "elsewhere", "version": "1.0.0", "type": "module", "main": "out/index.js", "types": "out/types/index.d.ts" }

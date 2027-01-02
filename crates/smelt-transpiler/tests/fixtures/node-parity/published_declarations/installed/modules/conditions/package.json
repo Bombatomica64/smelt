@@ -1,0 +1,12 @@
+{
+  "name": "conditions",
+  "version": "1.0.0",
+  "type": "module",
+  "exports": {
+    ".": { "types": "./build/types/main.d.ts", "default": "./build/esm/main.js" },
+    "./plain": "./build/plain.js",
+    "./left": { "types": "./build/types/side.d.ts", "default": "./build/esm/left.js" },
+    "./right": { "types": "./build/types/side.d.ts", "default": "./build/esm/right.js" },
+    "./parts/*": { "import": { "types": "./build/types/parts/*.d.ts", "default": "./build/esm/parts/*.js" } }
+  }
+}

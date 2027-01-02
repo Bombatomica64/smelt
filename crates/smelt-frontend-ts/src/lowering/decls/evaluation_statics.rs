@@ -393,19 +393,29 @@ impl ModuleBuilder<'_> {
         let made = (self.ctx.class_copies)
             .kept(&self.module_key, start)?
             .clone();
+        Some(self.made_frame(&made, name).1)
+    }
+
+    /// The statics of the class `made`, and their type, whether it is lowered yet or not;
+    /// one that is not is named after `name`.
+    pub(in crate::lowering) fn made_frame(
+        &mut self,
+        made: &crate::class_copies::MadeBase,
+        name: &str,
+    ) -> (smelt_hir::Symbol, smelt_hir::TypeId) {
         let known = self.ctx.evaluation_statics.values().find(|evaluation| {
             evaluation.declared_in == made.module && evaluation.declared_at == made.place
         });
         if let Some(evaluation) = known {
-            return Some(evaluation.frame_ty);
+            return (evaluation.frame, evaluation.frame_ty);
         }
-        if let Some((_, ty)) = self.ctx.reserved_frames.get(&made) {
-            return Some(*ty);
+        if let Some(reserved) = self.ctx.reserved_frames.get(made) {
+            return *reserved;
         }
         let index = self.ctx.reserved_frames.len();
         let reserved = self.statics_type(&format!("{name}_{index}"));
-        self.ctx.reserved_frames.insert(made, reserved);
-        Some(reserved.1)
+        self.ctx.reserved_frames.insert(made.clone(), reserved);
+        reserved
     }
 
     /// Whether `class`, evaluated once, has a static member that a class evaluated
@@ -2203,6 +2213,47 @@ impl ModuleBuilder<'_> {
         })))
     }
 
+    /// The statics frame `value` as the class read as an object.
+    fn frame_class_value(
+        &mut self,
+        value: smelt_hir::ExprId,
+        span: Span,
+        body: &mut Body,
+    ) -> smelt_hir::ExprId {
+        let ty = self.erase_at(ErasureReason::DynamicOperator, span, "class value");
+        body.push_expr(Expr {
+            kind: ExprKind::UnknownCast { value, target: ty },
+            ty,
+            span,
+        })
+    }
+
+    /// `value`, which is compared with `other`: a statics frame beside a function is its
+    /// class value, which a function of a constructor type may be.
+    pub(in crate::lowering) fn compared_with_function(
+        &mut self,
+        value: smelt_hir::ExprId,
+        other: smelt_hir::ExprId,
+        body: &mut Body,
+    ) -> smelt_hir::ExprId {
+        let types = &self.ctx.krate.types;
+        let held = types
+            .get(Self::expr_ty(body, other))
+            .and_then(|ty| match ty {
+                Type::Optional(held, _) => types.get(*held),
+                held => Some(held),
+            });
+        if !matches!(held, Some(Type::Function(_)))
+            || self
+                .statics_frame_owner(Self::expr_ty(body, value))
+                .is_none()
+        {
+            return value;
+        }
+        let span = Self::body_expr_span(body, value);
+        self.frame_class_value(value, span, body)
+    }
+
     /// `value` in a slot of a constructor type (`new (side: number) => Shape`)
     /// when it is a statics frame: the function that constructs an instance of
     /// that evaluation's class, which holds the frame. A constructor type is
@@ -2227,12 +2278,7 @@ impl ModuleBuilder<'_> {
         };
         let span = Self::body_expr_span(body, value);
         if self.class_symbol_is_abstract(owner) {
-            let ty = self.erase_at(ErasureReason::DynamicOperator, span, "class value");
-            return Ok(body.push_expr(Expr {
-                kind: ExprKind::UnknownCast { value, target: ty },
-                ty,
-                span,
-            }));
+            return Ok(self.frame_class_value(value, span, body));
         }
         let frame_name = self.intern_synthesized_name(STATICS_FRAME_FIELD);
         // The slot takes the class the expression holds now.
@@ -2387,7 +2433,7 @@ impl ModuleBuilder<'_> {
             });
         let hints = match &constructor_params {
             Some(params) => params.iter().copied().map(Some).collect::<Vec<_>>(),
-            None => self.pending_constructor_hints(owner, new_expr)?.0,
+            None => self.pending_constructor_hints(owner, new_expr, None)?.0,
         };
         let params = self.constructor_params(owner, 1);
         let mut source_args =

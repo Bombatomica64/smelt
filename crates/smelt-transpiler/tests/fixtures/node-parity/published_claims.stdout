@@ -1,0 +1,23 @@
+any use 3 w object none ten
+count right 4
+count true TypeError: expected number, got a string
+names right 2
+names true TypeError: Smelt union cast: expected array, got string
+maybe right 4
+maybe true TypeError: expected string, got null
+limit NaN
+rows right 2
+rows true TypeError: expected array, got a string
+wide right 4
+wide true TypeError: expected number, got a string
+made right 1
+made true TypeError: expected string, got 5
+width right 4
+width w1
+text true TypeError: expected number, got a string
+[ 1, 2, 3 ]
+2 two1 2 x1
+true {"left":7,"right":"two","items":[1,"x",3,9]}
+4 3
+true TypeError: expected number, got a string
+true TypeError: expected array, got a string

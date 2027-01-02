@@ -157,6 +157,20 @@ impl ModuleBuilder<'_> {
             Some(argument) => Some(self.argument(argument, body)?),
             None => None,
         };
+        let span = self.span(new_expr.span.start, new_expr.span.end);
+        // An untyped value is read as the init it is given for.
+        let init = init.map(|value| {
+            if !self.type_contains_unknown(Self::expr_ty(body, value)) {
+                return value;
+            }
+            let init_ty = self.headers_init_type();
+            let ty = smelt_hir::type_normalize::optional_of(&mut self.ctx.krate.types, init_ty);
+            body.push_expr(Expr {
+                kind: ExprKind::TypeAssert { value },
+                ty,
+                span,
+            })
+        });
         let ty = self.headers_type();
         Ok(body.push_expr(Expr {
             kind: ExprKind::HeadersNew { init },
@@ -1330,7 +1344,8 @@ impl ModuleBuilder<'_> {
                                 format!("{type_name} init key `{key}` is not modeled yet"),
                             ));
                         }
-                        let value = self.expression(&property.value, body)?;
+                        let given = self.expression(&property.value, body)?;
+                        let value = self.at_init_key(given, &key, type_name, span, body);
                         fields.set(&key, value);
                     }
                     oxc::ast::ast::ObjectPropertyKind::SpreadProperty(spread) => {
@@ -1346,6 +1361,38 @@ impl ModuleBuilder<'_> {
         }
         let source = self.expression(init, body)?;
         self.spread_init_fields(source, keys, type_name, span, fields, body)
+    }
+
+    /// `value` at the type the library declares for `key` of a `type_name` init, when it
+    /// has none of its own.
+    fn at_init_key(
+        &mut self,
+        value: smelt_hir::ExprId,
+        key: &str,
+        type_name: &str,
+        span: smelt_hir::Span,
+        body: &mut Body,
+    ) -> smelt_hir::ExprId {
+        let has_type = !matches!(
+            self.ctx.krate.types.get(Self::expr_ty(body, value)),
+            Some(Type::Unknown)
+        );
+        let ambient = format!("globalThis.{type_name}Init");
+        if has_type {
+            return value;
+        }
+        let Some(init_ty) = self.ambient_init_interface_type(&ambient) else {
+            return value;
+        };
+        let field = self.intern_source_name(key);
+        let Ok(ty) = self.class_field_type(init_ty, field) else {
+            return value;
+        };
+        body.push_expr(Expr {
+            kind: ExprKind::TypeAssert { value },
+            ty,
+            span,
+        })
     }
 
     /// Read every modeled key off a typed init value as a typed field read.
@@ -1377,13 +1424,21 @@ impl ModuleBuilder<'_> {
         if self.is_modeled_class(source_ty, smelt_stdlib::StdlibClass::Response) {
             return self.response_init_fields(source, keys, span, fields, body);
         }
-        if matches!(self.ctx.krate.types.get(source_ty), Some(Type::Unknown)) {
-            return Err(SmeltError::unsupported(
+        let init_ty = self.optional_receiver_inner_type(source_ty);
+        let may_be_absent = init_ty != source_ty;
+        let is_init = matches!(self.ctx.krate.types.get(init_ty), Some(Type::Class { .. }))
+            && !self.is_modeled_class(init_ty, smelt_stdlib::StdlibClass::Request)
+            && !self.is_modeled_class(init_ty, smelt_stdlib::StdlibClass::Response);
+        // An untyped value is read as the init it is given for: the library's own, as a
+        // module may declare another of that name.
+        let library_init = format!("globalThis.{type_name}Init");
+        if !is_init && let Some(ambient_ty) = self.ambient_init_interface_type(&library_init) {
+            let asserted = body.push_expr(Expr {
+                kind: ExprKind::TypeAssert { value: source },
+                ty: self.optional_chain_result_type(ambient_ty),
                 span,
-                format!(
-                    "{type_name} init is an erased value, so its keys cannot be read with their types"
-                ),
-            ));
+            });
+            return self.spread_init_fields(asserted, keys, type_name, span, fields, body);
         }
         // An ambient init interface (`ResponseInit`/`RequestInit`) has no
         // runtime representation, so the value arrives as an erased record and
@@ -1396,12 +1451,21 @@ impl ModuleBuilder<'_> {
         // (`RequiredRequestInit = Required<Omit<RequestInit, ..>>`) do not, so a
         // value of either arrives as an erased record and a typed read of it
         // would claim a shape the runtime value does not have.
-        let ambient = matches!(self.ctx.krate.types.get(source_ty), Some(Type::Class { name, .. })
+        let ambient = matches!(self.ctx.krate.types.get(init_ty), Some(Type::Class { name, .. })
             if self.erased_init_receiver(*name));
+        // An init that is absent is one without keys.
+        let member = |field| {
+            let receiver = source;
+            if may_be_absent {
+                ExprKind::OptionalField { receiver, field }
+            } else {
+                ExprKind::Field { receiver, field }
+            }
+        };
         let mut read_any = false;
         for key in keys {
             let field = self.intern_source_name(key);
-            let Ok(field_ty) = self.class_field_type(source_ty, field) else {
+            let Ok(field_ty) = self.class_field_type(init_ty, field) else {
                 continue;
             };
             // An init interface may declare a key generically -- Hono's own
@@ -1429,6 +1493,11 @@ impl ModuleBuilder<'_> {
                 continue;
             }
             read_any = true;
+            let field_ty = if may_be_absent {
+                self.optional_chain_result_type(field_ty)
+            } else {
+                field_ty
+            };
             let read = if ambient {
                 // **Dynamic boundary.** The receiver is an erased record, so
                 // the key read yields an erased value and the cast is what
@@ -1439,10 +1508,7 @@ impl ModuleBuilder<'_> {
                 // not a new erasure: the ambient receiver is already an erased record
                 let unknown_ty = self.unknown_type(NotNewErasure::ErasedUpstream);
                 let erased = body.push_expr(Expr {
-                    kind: ExprKind::Field {
-                        receiver: source,
-                        field,
-                    },
+                    kind: member(field),
                     ty: unknown_ty,
                     span,
                 });
@@ -1456,10 +1522,7 @@ impl ModuleBuilder<'_> {
                 })
             } else {
                 body.push_expr(Expr {
-                    kind: ExprKind::Field {
-                        receiver: source,
-                        field,
-                    },
+                    kind: member(field),
                     ty: field_ty,
                     span,
                 })

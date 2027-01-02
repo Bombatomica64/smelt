@@ -919,7 +919,7 @@ impl FunctionEmitter<'_> {
             });
         }
         for target_ty in params.iter().skip(rest.len()) {
-            rendered_args.push(self.default_value(*target_ty)?);
+            rendered_args.push(self.missing_argument_value(*target_ty)?);
         }
         Ok(RenderedCall::propagating_if(
             RustExpr::atom(format!(
@@ -1223,7 +1223,7 @@ impl FunctionEmitter<'_> {
                 continue;
             }
             let target_ty = self.omitted_argument_type(call, pinned.as_ref(), declared_ty)?;
-            rendered_args.push(self.default_value(target_ty)?);
+            rendered_args.push(self.missing_argument_value(target_ty)?);
         }
         self.widen_copied_call_arguments(function, args, &mut rendered_args)?;
         if !is_padded {

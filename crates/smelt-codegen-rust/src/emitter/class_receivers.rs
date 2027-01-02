@@ -175,7 +175,9 @@ fn takes_receiver(mir: &Mir, owner: BodyOwner) -> bool {
     };
     match binding {
         ClosureThis::Lexical => false,
-        ClosureThis::Own | ClosureThis::Constructor => blocks_read_frame_this(mir, body.blocks),
+        ClosureThis::Own | ClosureThis::Constructor | ClosureThis::MadeClass => {
+            blocks_read_frame_this(mir, body.blocks)
+        }
         ClosureThis::Forwarded => body.blocks.iter().any(|block| match &block.terminator {
             Some(Terminator::Call {
                 callee: Callee::Static(item, _),

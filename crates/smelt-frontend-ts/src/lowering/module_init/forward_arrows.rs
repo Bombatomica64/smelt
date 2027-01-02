@@ -4,13 +4,16 @@
 
 use super::super::ModuleBuilder;
 use super::generic_functions::GenericFunctions;
+use super::import_cycles::declares_class;
 use super::phases::SignaturesDeclared;
 use crate::SmeltError;
 use oxc::ast::ast::{
     ArrowFunctionExpression, BindingPattern, Declaration, Expression, Function as FunctionNode,
     ObjectPropertyKind, Program, Statement,
 };
+use oxc::ast_visit::Visit;
 use oxc::span::GetSpan;
+use oxc::syntax::scope::ScopeFlags;
 use smelt_hir::Module;
 use std::collections::HashSet;
 
@@ -53,6 +56,14 @@ impl<'e, 'src> ConstFunction<'e, 'src> {
                 .as_ref()
                 .map_or(function.span, |body| body.span),
         }
+    }
+
+    /// Whether the function's body declares a class.
+    pub(super) fn makes_class(self) -> bool {
+        declares_class(|walk| match self {
+            Self::Arrow(arrow) => walk.visit_arrow_function_expression(arrow),
+            Self::Expression(function) => walk.visit_function(function, ScopeFlags::Function),
+        })
     }
 
     /// Whether the function's own return type is written.

@@ -661,7 +661,17 @@ impl FunctionEmitter<'_> {
             arg_texts.join(", "),
             callback_text = callback_text.delimited()
         );
-        let replacement_expr = self.regex_replacement_as_js_string(call_expr, callback)?;
+        // What the callback throws leaves the replacement.
+        let fallible = matches!(
+            self.mir.types.get(self.operand_ty(callback)?),
+            Some(Type::Function(function)) if self.function_value_call_is_fallible(function)
+        );
+        let replaced = if fallible {
+            format!("{call_expr}.unwrap_or_else(|smelt_error| smelt_panic_throw(smelt_error))")
+        } else {
+            call_expr
+        };
+        let replacement_expr = self.regex_replacement_as_js_string(replaced, callback)?;
         if by_text {
             let all = matches!(op, smelt_hir::StringReplaceOp::All);
             let pattern_text = self.string_like_operand_expr(pattern, "string replace callback")?;
@@ -1483,13 +1493,14 @@ impl FunctionEmitter<'_> {
         )))
     }
 
-    /// The string form of the boolean or number `value` of type `ty`: a number
+    /// The string form of the primitive `value` of type `ty`: a number
     /// takes JavaScript's rule (`1e+21`, `0` for `-0`), not Rust's `Display`.
     pub(super) fn primitive_string_text(&self, value: &str, ty: TypeId) -> String {
         let number_to_string = smelt_stdlib::runtime_symbols::number_text::NUMBER_TO_STRING_FN;
         match self.mir.types.get(ty) {
             Some(Type::Float) => format!("{number_to_string}({value})"),
             Some(Type::Int) => format!("{number_to_string}({value} as f64)"),
+            Some(Type::Symbol) => format!("{value}.to_js_string().to_string()"),
             _ => format!("{value}.to_string()"),
         }
     }
@@ -1671,7 +1682,18 @@ impl FunctionEmitter<'_> {
             Some(Type::Optional(inner, _))
                 if matches!(
                     self.mir.types.get(*inner),
-                    Some(Type::Bool | Type::Int | Type::FixedInt(_) | Type::Float)
+                    Some(
+                        Type::Bool
+                            | Type::Int
+                            | Type::FixedInt(_)
+                            | Type::Float
+                            | Type::BigInt
+                            | Type::PyInt
+                            | Type::PyValue
+                            | Type::Variants(_)
+                            | Type::PropKey
+                            | Type::Symbol
+                    )
                 ) =>
             {
                 Ok({

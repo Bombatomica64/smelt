@@ -77,6 +77,7 @@ impl<'v> Runs<'v> {
             | Rvalue::ErasedIterate { .. }
             | Rvalue::ErasedIterableTake { .. }
             | Rvalue::ErasedArrayLike { .. }
+            | Rvalue::RequireList { .. }
             | Rvalue::EventEmitterOp { .. }
             | Rvalue::HttpServerOp { .. }
             | Rvalue::FastCheckRun { .. }

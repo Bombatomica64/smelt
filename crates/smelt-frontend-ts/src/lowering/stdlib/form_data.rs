@@ -185,7 +185,7 @@ impl ModuleBuilder<'_> {
     }
 
     /// Return the exact source result type of a form operation.
-    pub(super) fn form_data_op_result_type(
+    pub(in crate::lowering) fn form_data_op_result_type(
         &mut self,
         op: smelt_hir::FormDataOp,
     ) -> smelt_hir::TypeId {

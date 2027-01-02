@@ -17,13 +17,12 @@ use crate::verified_program;
 /// The manifest of each project here.
 const MANIFEST: &str = "[project]\nname = \"node-parity\"\nversion = \"0.1.0\"\n\n[sources]\nentries = [\"src/main.ts\"]\n\n[output]\ntarget = \"./dist\"\ncrate-name = \"node_parity\"\nbuild = false\n";
 
-/// What the values of `importer_resolution` are declared as. A parameter typed
-/// outside the crate is erased, and what is made of it has the type the checker
-/// gives it.
+/// What the values of `importer_resolution` are declared as. A parameter typed by
+/// the declarations of an installed package has that type.
 const TYPED: [&str; 4] = [
     "let versions: SmeltList<f64>;",
     "let text: JsString;",
-    "fn doubled(shape: &SmeltUnknown) -> f64",
+    "fn doubled(shape: &Shape) -> f64",
     "fn imported__module_common() -> Result<JsString,",
 ];
 
@@ -46,7 +45,7 @@ fn copy_directory(from: &Path, to: &Path) -> io::Result<()> {
 /// workspace by a link, as a package manager does (`linked`: where, and the
 /// directory in `packages`), and the one that is not, from `installed`, where
 /// `typed` says.
-fn installed_project(
+pub(super) fn installed_project(
     name: &str,
     linked: &[(&str, &str)],
     typed: (&str, &str),
@@ -69,17 +68,24 @@ fn installed_project(
 }
 
 /// The Rust the project at `root` was made into.
-fn generated(root: &Path) -> TestResult<String> {
+pub(super) fn generated(root: &Path) -> TestResult<String> {
     Ok(fs::read_dir(root.join("dist/src"))?
         .map(|entry| fs::read_to_string(entry?.path()))
         .collect::<Result<String, _>>()?)
 }
 
 /// Runs `src/main.ts` of the project at `root` in Node, with `options`, builds
-/// and runs it with Smelt, and compares both with the golden output of `name`.
-fn agrees_with_node(root: &Path, name: &str, options: &[&str]) -> TestResult {
+/// and runs it with Smelt, and compares both with the golden output of `name`. Where Node
+/// prints something else on purpose, its own is in `<name>.node.stdout`.
+pub(super) fn agrees_with_node(root: &Path, name: &str, options: &[&str]) -> TestResult {
     let fixtures = workspace_root()?.join("crates/smelt-transpiler/tests/fixtures/node-parity");
     let expected = fs::read_to_string(fixtures.join(format!("{name}.stdout")))?;
+    let of_node = fixtures.join(format!("{name}.node.stdout"));
+    let node = if of_node.exists() {
+        fs::read_to_string(of_node)?
+    } else {
+        expected.clone()
+    };
     if node_runs_typescript() {
         let output = Command::new("node")
             .current_dir(root)
@@ -89,7 +95,7 @@ fn agrees_with_node(root: &Path, name: &str, options: &[&str]) -> TestResult {
             .output()?;
         ensure_eq(
             &String::from_utf8_lossy(&output.stdout).as_ref(),
-            &expected.as_str(),
+            &node.as_str(),
             format!("Node: {}", String::from_utf8_lossy(&output.stderr)),
         )?;
     } else {

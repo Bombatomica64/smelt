@@ -451,8 +451,9 @@ impl ModuleBuilder<'_> {
         let iter_ty = Self::expr_ty(body, iter);
         // An untyped value has the `forEach` of whatever it holds: the method
         // call asks it.
-        if self.ctx.krate.types.get(iter_ty) == Some(&Type::Unknown)
-            || self.receiver_declares_method(self.optional_receiver_inner_type(iter_ty), method)
+        let present_ty = self.optional_receiver_inner_type(iter_ty);
+        if self.ctx.krate.types.get(present_ty) == Some(&Type::Unknown)
+            || self.receiver_declares_method(present_ty, method)
         {
             return Ok(false);
         }

@@ -172,7 +172,10 @@ use smelt_hir::record_views::{
 use smelt_hir::{Symbol, Type, TypeId};
 use smelt_mir::{Mir, MirField, MirInterface};
 
+use crate::emitter::record_coercion::type_round_trips_unknown;
+use crate::generic_bindings::visit_type_params;
 use crate::generic_lifting::holds_bare_function;
+use crate::runtime_demand::Need;
 use crate::rust::RustExpr;
 use crate::stray_storage::Crossing;
 use crate::union_arm_fit::RecordFacts;
@@ -3438,8 +3441,28 @@ fn widened_value_text(
         Some(Type::Class { .. }) => nested::view_text(mir, context, value, (held, wanted))?,
         // `unknown`, or a union the generated crate stores erased.
         _ if holds_bare_function(mir, held) => crossing.erased(held, value)?,
+        _ if erases_live(crossing, held) => format!("{value}.into_live_smelt_unknown()"),
         _ => format!("IntoSmeltUnknown::into_smelt_unknown({value})"),
     })
+}
+
+/// Whether an erased `ty` is a live view of the list, map or set it was: a `push` through
+/// the erased one is seen in the object that holds it.
+fn erases_live(crossing: &Crossing<'_>, ty: TypeId) -> bool {
+    let Crossing { mir, context, .. } = *crossing;
+    let (need, held) = match mir.types.get(ty) {
+        Some(Type::List(item)) => (Need::LiveArrays, vec![*item]),
+        Some(Type::Set(item)) => (Need::LiveContainers, vec![*item]),
+        Some(Type::JsMap(key, item)) => (Need::LiveContainers, vec![*key, *item]),
+        _ => return false,
+    };
+    let demand = context.demand();
+    demand.has(need)
+        && demand.has(Need::Unknown)
+        && held.into_iter().all(|part| {
+            !visit_type_params(mir, part, &mut |_| true)
+                && type_round_trips_unknown(mir, context, part)
+        })
 }
 
 /// `value`, an owned value of the wider type `wanted`, stored back at the

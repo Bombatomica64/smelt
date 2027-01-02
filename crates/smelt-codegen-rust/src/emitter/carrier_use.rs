@@ -643,6 +643,7 @@ impl FunctionEmitter<'_> {
             | Rvalue::ReflectGet { .. }
             | Rvalue::ReflectSet { .. }
             | Rvalue::ErasedArrayLike { .. }
+            | Rvalue::RequireList { .. }
             | Rvalue::ErasedFunctionMethodCall { .. }
             | Rvalue::ErasedIterableTake { .. }
             | Rvalue::ErasedIterate { .. }

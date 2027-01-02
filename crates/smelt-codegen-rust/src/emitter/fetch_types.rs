@@ -847,7 +847,7 @@ impl FunctionEmitter<'_> {
         // `new Response(other.body, init)` does. Checked before the payload
         // conversions below because a handle needs none of them.
         if self.is_readable_stream_class_type(body_ty)? {
-            return Ok(body_text.to_owned());
+            return Ok(body_text.postfix(".handed_on()"));
         }
         // A `Blob` at the body position contributes its BYTES, and its `type`
         // becomes the body's content type — which is what makes
@@ -944,10 +944,9 @@ impl FunctionEmitter<'_> {
             // **Dynamic boundary.** The arms the spec allows are distinguishable
             // at run time by tag, and only there: the static type says nothing
             // beyond "some runtime value". A string is text and a nullish value
-            // is the empty body, which covers every arm Smelt models; anything
-            // else is an unmodeled arm and panics, naming itself, rather than
-            // putting wrong bytes in the body. A concrete type cannot stand in
-            // here — the erasure is the parameter's own declared type.
+            // is the empty body, a body handle is itself, and anything that is no arm of
+            // the union is its text, as WebIDL converts it. A concrete type cannot
+            // stand in here — the erasure is the parameter's own declared type.
             Some(Type::Unknown | Type::Union(_) | Type::TypeParam { .. }) => {
                 // A byte-backed record is a `BufferSource` arm that crossed the
                 // boundary — a view or its storage — and a blob record is the
@@ -981,11 +980,16 @@ impl FunctionEmitter<'_> {
                 } else {
                     ""
                 };
+                let text = self.js_string_coercion_match_expr(
+                    &RustExpr::path("smelt_value"),
+                    self.absent_spelling(),
+                    false,
+                )?;
                 Ok(RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
                     "match {body_text} {{ SmeltUnknown::String(smelt_value) => SmeltBody::from_text(&smelt_value.to_string()), \
                      SmeltUnknown::Null | SmeltUnknown::Undefined => SmeltBody::empty(), \
                      {byte_arm}{blob_arm}{search_params_arm}{form_data_arm}\
-                     smelt_value => panic!(\"body arm is not modeled yet: {{smelt_value:?}}\") }}", body_text = body_text.delimited()
+                     smelt_value => match smelt_restore_host_origin::<SmeltBody>(&smelt_value) {{ Some(smelt_body) => smelt_body.handed_on(), None => SmeltBody::from_text(&{text}) }} }}", body_text = body_text.delimited(), text = text.delimited()
                 ))))
             }
             _ => Err(EmitError::new(format!(

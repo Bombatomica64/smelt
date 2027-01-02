@@ -8,10 +8,9 @@
 //! types) or as installed, and the program's behavior against `node` running
 //! the installed JavaScript.
 //!
-//! "As installed" is today's behavior for a JavaScript package: Smelt cannot
-//! lower JavaScript, so the import is the `unresolved package` blocker. The
-//! mismatch tests assert exactly that, so a typed version that does not fit
-//! never changes what the build does without one.
+//! "As installed" is the package's JavaScript under its own declarations
+//! (`docs/packages.md`). The mismatch tests assert exactly that, so a typed
+//! version that does not fit never changes what the build does without one.
 
 use crate::common;
 
@@ -75,10 +74,6 @@ console.log(sumTo(10));
 /// The note a fitting `.sound/geom` produces.
 const DOT_SOUND_NOTE: &str =
     "note: \"geom\" 1.0.0 is compiled from its typed version in .sound/geom";
-
-/// The blocker an import of a JavaScript package has always produced.
-const UNRESOLVED: &str =
-    "unresolved package `geom`: not a source file and not a modeled host module";
 
 /// Lowercase hex SHA-256, the form `sound.json` pins files with.
 fn sha256_hex(bytes: &[u8]) -> String {
@@ -269,10 +264,8 @@ fn ensure_package_rust_is_concrete(root: &Path) -> TestResult {
 
 /// Build the untyped code of the same package and measure it.
 ///
-/// This is the installed JavaScript as the frontend would see it if it
-/// accepted JavaScript: every parameter and result `any`. Smelt cannot lower
-/// the JavaScript itself (that build is the `unresolved package` blocker), so
-/// this is the closest untyped build of the same package.
+/// This is the installed JavaScript with every parameter and result `any`, as
+/// it is without declarations.
 fn untyped_counts() -> TestResult<UnknownCounts> {
     let project = TempProject::new()?;
     let root = project.path();
@@ -384,7 +377,7 @@ fn listed_sound_companion_is_used() -> TestResult {
 }
 
 /// An `@sound/<pkg>` that only a dependency depends on is ignored silently:
-/// the package is resolved as installed, which is today's blocker.
+/// the package is compiled as installed.
 #[test]
 fn transitive_sound_companion_is_ignored() -> TestResult {
     let project = TempProject::new()?;
@@ -398,24 +391,19 @@ fn transitive_sound_companion_is_ignored() -> TestResult {
         r#"{ "name": "other", "version": "1.0.0", "dependencies": { "@sound/geom": "1.0.0" } }"#,
     )?;
     let run = build(root, &[])?;
-    ensure(
-        !run.success,
-        "the untyped JavaScript package must still be unresolved",
-    )?;
-    ensure(
-        run.stderr.contains(UNRESOLVED),
-        format!("expected the blocker:\n{}", run.stderr),
-    )?;
+    ensure(run.success, format!("build failed:\n{}", run.stderr))?;
     ensure_eq(
         &sound_lines(&run.stderr),
         &Vec::<&str>::new(),
         "nothing is said",
-    )
+    )?;
+    ensure_package_rust_is_concrete(root)?;
+    ensure_generated_program_matches_node(root)
 }
 
 /// After the installed package is upgraded, the typed version is not used:
 /// one warning in Bun's wording, and the build does exactly what it does with
-/// no typed version — the JavaScript package's `unresolved package` blocker.
+/// no typed version: it compiles the package's JavaScript.
 #[test]
 fn version_mismatch_warns_and_resolves_the_package_as_installed() -> TestResult {
     let project = TempProject::new()?;
@@ -435,21 +423,18 @@ fn version_mismatch_warns_and_resolves_the_package_as_installed() -> TestResult 
         ],
         "one warning",
     )?;
-    ensure(
-        !run.success,
-        "the untyped JavaScript package is unresolved, as today",
-    )?;
-    ensure(
-        run.stderr.contains(UNRESOLVED),
-        format!("expected the blocker:\n{}", run.stderr),
-    )?;
+    ensure(run.success, format!("build failed:\n{}", run.stderr))?;
+    ensure_generated_program_matches_node(root)?;
+    let with_it = fs::read_to_string(root.join("dist/src/geom_index.rs"))?;
 
-    // Without the typed version the build fails the same way.
+    // Without the typed version the build gives the same.
     fs::remove_dir_all(root.join(".sound"))?;
     let bare = build(root, &[])?;
-    ensure(
-        !bare.success && bare.stderr.contains(UNRESOLVED),
-        "same failure without it",
+    ensure(bare.success, format!("build failed:\n{}", bare.stderr))?;
+    ensure_eq(
+        &fs::read_to_string(root.join("dist/src/geom_index.rs"))?,
+        &with_it,
+        "the package's Rust without the typed version",
     )
 }
 
@@ -631,4 +616,24 @@ fn rejected_typed_version_stops_the_build_naming_it() -> TestResult {
             .contains("Fix it, or remove it to compile 'geom' untyped."),
         format!("expected the typed-version error:\n{}", allowed.stderr),
     )
+}
+
+/// Rule: a package whose types are declared nowhere still works, and the build says
+/// which of its files have none.
+///
+/// Behavioral: the program prints what Node prints.
+#[test]
+fn a_package_without_declarations_is_named() -> TestResult {
+    let project = TempProject::new()?;
+    let root = project.path();
+    geom_project(root, "", PROJECT_PACKAGE_JSON)?;
+    fs::remove_file(root.join("node_modules/geom/index.d.ts"))?;
+    let run = build(root, &["--allow-type-errors"])?;
+    ensure(run.success, format!("build failed:\n{}", run.stderr))?;
+    ensure_eq(
+        &sound_lines(&run.stderr),
+        &vec!["note: \"geom\" declares no types for index.js: what it gives there is any"],
+        "the note",
+    )?;
+    ensure_generated_program_matches_node(root)
 }

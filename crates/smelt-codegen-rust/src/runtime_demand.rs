@@ -278,6 +278,8 @@ declare_needs! {
     Body,
     /// A read of a member of a body-holding host value.
     BodyHostMethod,
+    /// A read, off an untyped value, of a member that a body-holding host value has.
+    ErasedBodyMember,
     /// `FormData`.
     FormData,
     /// `Blob` and `File`.
@@ -1985,6 +1987,12 @@ impl RuntimeDemand {
         if demand.has(Need::InspectStyles) && demand.has(Need::Unknown) {
             demand.add(Need::ConsoleFormatObject);
         }
+        // Only a request or a response has a body to read.
+        if demand.has(Need::ErasedBodyMember)
+            && (demand.has(Need::Request) || demand.has(Need::Response))
+        {
+            demand.add(Need::BodyHostMethod);
+        }
         // `%j` of a bigint throws.
         if demand.has(Need::ConsoleFormat) && demand.has(Need::BigInt) {
             demand.add(Need::PanicRaise);
@@ -2247,6 +2255,10 @@ impl RuntimeDemand {
                 }
                 if operand_reads_erased_field(mir, locals, operand, "name") {
                     self.add(Need::FunctionNames);
+                }
+                let of_a_body = |name| operand_reads_erased_field(mir, locals, operand, name);
+                if ["text", "json", "bodyUsed"].into_iter().any(of_a_body) {
+                    self.add(Need::ErasedBodyMember);
                 }
                 match place {
                     Place::Index { base, index, .. } => {

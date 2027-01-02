@@ -29,11 +29,68 @@
 //~ second read fails with the spec's `TypeError`, as in Node. `text` and
 //~ `json` are the readers with an erased result representation; the others
 //~ keep the plain read's `undefined`.
-/// The `text`/`json` body readers of an erased `Request`/`Response` record.
-fn smelt_body_host_method(object: &SmeltObject, name: &str) -> Option<SmeltUnknown> { if !matches!(name, "text" | "json") { return None; } let body = /*@if request*/if object.contains_key("__smelt_request") { <SmeltRequest as SmeltFromUnknown>::smelt_from_unknown(SmeltUnknown::Object(object.clone())).body.clone() } else /*@end*//*@if response*/if object.contains_key("__smelt_response") { <SmeltResponse as SmeltFromUnknown>::smelt_from_unknown(SmeltUnknown::Object(object.clone())).body.clone() } else /*@end*/{ return None; }; let parse_json = name == "json"; Some(SmeltUnknown::Function(::std::rc::Rc::new(move |_args: Vec<SmeltUnknown>| { let result = body.take_bytes().and_then(|bytes| { let text = String::from_utf8_lossy(&bytes).into_owned(); if parse_json { smelt_json_parse(&text) } else { Ok(SmeltUnknown::String(text.into())) } }); Ok(SmeltUnknown::Promise(SmeltPromise::from_future(Box::pin(async move { result })))) }))) }
+/// The `text`/`json` body readers of an erased `Request`/`Response` record, and whether one
+/// has read its body.
+fn smelt_body_host_method(object: &SmeltObject, name: &str) -> Option<SmeltUnknown> { if !matches!(name, "text" | "json" | "bodyUsed") { return None; } let body = /*@if request*/if object.contains_key("__smelt_request") { <SmeltRequest as SmeltFromUnknown>::smelt_from_unknown(SmeltUnknown::Object(object.clone())).body } else /*@end*//*@if response*/if object.contains_key("__smelt_response") { <SmeltResponse as SmeltFromUnknown>::smelt_from_unknown(SmeltUnknown::Object(object.clone())).body } else /*@end*/{ return None; }; if name == "bodyUsed" { return Some(SmeltUnknown::Bool(body.body_used())); } let parse_json = name == "json"; Some(SmeltUnknown::Function(::std::rc::Rc::new(move |_args: Vec<SmeltUnknown>| { let result = body.take_bytes().and_then(|bytes| { let text = String::from_utf8_lossy(&bytes).into_owned(); if parse_json { smelt_json_parse(&text) } else { Ok(SmeltUnknown::String(text.into())) } }); Ok(SmeltUnknown::Promise(SmeltPromise::from_future(Box::pin(async move { result })))) }))) }
 
 // @smelt:end
-fn smelt_host_method(object: &SmeltObject, name: &str) -> Option<SmeltUnknown> { if !object.store.borrow().has_internal_keys() || object.contains_key(name) { return None; } /*@if timers*/if object.contains_key("__smelt_global_object") && matches!(name, "clearTimeout" | "clearInterval") { return Some(SmeltUnknown::Function(::std::rc::Rc::new(|args: Vec<SmeltUnknown>| { smelt_clear_timer_id(args.first().unwrap_or(&SmeltUnknown::Undefined)); Ok(SmeltUnknown::Undefined) }))); } /*@end*//*@if date_timezone_context*/if let Some(method) = smelt_zoned_date_method(object, name) { return Some(method); } /*@end*/ if (object.contains_key("__smelt_abortcontroller") || object.contains_key("__smelt_abortsignal")) && matches!(name, "abort" | "addEventListener" | "removeEventListener" | "dispatchEvent" | "throwIfAborted") { return Some(smelt_abort_method(object.clone(), name)); } /*@if dep_regress*/if object.contains_key("__smelt_regexp") && matches!(name, "test" | "exec" | "toString") { return Some(smelt_erased_regexp_method(object.clone(), name)); } /*@end*//*@if headers*/if let Some(found) = smelt_headers_host_method(object, name) { return Some(found); } /*@end*//*@if url_search_params*/if let Some(found) = smelt_url_search_params_host_method(object, name) { return Some(found); } /*@end*//*@if form_data*/if let Some(found) = smelt_form_data_host_method(object, name) { return Some(found); } /*@end*//*@if text_encoder*/if let Some(found) = smelt_text_encoder_host_method(object, name) { return Some(found); } /*@end*//*@if text_decoder*/if let Some(found) = smelt_text_decoder_host_method(object, name) { return Some(found); } /*@end*//*@if body_host_method*/if let Some(found) = smelt_body_host_method(object, name) { return Some(found); } /*@end*/None }
+fn smelt_host_method(object: &SmeltObject, name: &str) -> Option<SmeltUnknown> { if !object.store.borrow().has_internal_keys() || object.contains_key(name) && !(name == "entries" && smelt_holds_pairs(object)) { return None; } /*@if timers*/if object.contains_key("__smelt_global_object") && matches!(name, "clearTimeout" | "clearInterval") { return Some(SmeltUnknown::Function(::std::rc::Rc::new(|args: Vec<SmeltUnknown>| { smelt_clear_timer_id(args.first().unwrap_or(&SmeltUnknown::Undefined)); Ok(SmeltUnknown::Undefined) }))); } /*@end*//*@if date_timezone_context*/if let Some(method) = smelt_zoned_date_method(object, name) { return Some(method); } /*@end*/ if (object.contains_key("__smelt_abortcontroller") || object.contains_key("__smelt_abortsignal")) && matches!(name, "abort" | "addEventListener" | "removeEventListener" | "dispatchEvent" | "throwIfAborted") { return Some(smelt_abort_method(object.clone(), name)); } /*@if dep_regress*/if object.contains_key("__smelt_regexp") && matches!(name, "test" | "exec" | "toString") { return Some(smelt_erased_regexp_method(object.clone(), name)); } /*@end*/if smelt_holds_pairs(object) && let Some(walk) = smelt_pairs_walk(object, name) { return Some(walk); } /*@if headers*/if let Some(found) = smelt_headers_host_method(object, name) { return Some(found); } /*@end*//*@if url_search_params*/if let Some(found) = smelt_url_search_params_host_method(object, name) { return Some(found); } /*@end*//*@if form_data*/if let Some(found) = smelt_form_data_host_method(object, name) { return Some(found); } /*@end*//*@if text_encoder*/if let Some(found) = smelt_text_encoder_host_method(object, name) { return Some(found); } /*@end*//*@if text_decoder*/if let Some(found) = smelt_text_decoder_host_method(object, name) { return Some(found); } /*@end*//*@if body_host_method*/if let Some(found) = smelt_body_host_method(object, name) { return Some(found); } /*@end*/None }
+
+/// Whether `object` is an erased `Headers`, `URLSearchParams` or `FormData`, which keeps its
+/// pairs in a field `entries` that is no member of it.
+fn smelt_holds_pairs(object: &SmeltObject) -> bool {
+    ["__smelt_headers", "__smelt_urlsearchparams", "__smelt_formdata"].into_iter().any(|marker| object.contains_key(marker)) && matches!(object.get("entries"), Some(SmeltUnknown::Array(_)))
+}
+
+/// What gives the name and the value of the pair at a position of the `Headers`,
+/// `URLSearchParams` or `FormData` that `object` is.
+//~ A walk reads one pair at a time: it sees what is added and deleted on the way.
+fn smelt_pair_reader(object: &SmeltObject) -> Option<::std::rc::Rc<dyn Fn(usize) -> Option<[SmeltUnknown; 2]>>> {
+// @smelt:if headers
+    if object.contains_key("__smelt_headers") {
+        let headers = <SmeltHeaders as SmeltFromUnknown>::smelt_from_unknown(SmeltUnknown::Object(object.clone()));
+        return Some(::std::rc::Rc::new(move |at| headers.pair_at(at).map(|(name, value)| [SmeltUnknown::String(name.into()), SmeltUnknown::String(value.into())])));
+    }
+// @smelt:end
+// @smelt:if url_search_params
+    if object.contains_key("__smelt_urlsearchparams") {
+        let params = <SmeltUrlSearchParams as SmeltFromUnknown>::smelt_from_unknown(SmeltUnknown::Object(object.clone()));
+        return Some(::std::rc::Rc::new(move |at| params.pair_at(at).map(|(name, value)| [SmeltUnknown::String(name.into()), SmeltUnknown::String(value.into())])));
+    }
+// @smelt:end
+// @smelt:if form_data
+    if object.contains_key("__smelt_formdata") {
+        let form = <SmeltFormData as SmeltFromUnknown>::smelt_from_unknown(SmeltUnknown::Object(object.clone()));
+        return Some(::std::rc::Rc::new(move |at| form.pair_at(at).map(|(name, value)| [SmeltUnknown::String(name.into()), value.into_smelt_unknown()])));
+    }
+// @smelt:end
+    None
+}
+/// The member `name` that walks the pairs of `object`, which [`smelt_holds_pairs`].
+fn smelt_pairs_walk(object: &SmeltObject, name: &str) -> Option<SmeltUnknown> {
+    let part = match name { "keys" => Some(0), "values" => Some(1), "entries" | "__smelt_symbol_iterator" | "forEach" => None, _ => return None };
+    let pair_at = smelt_pair_reader(object)?;
+    if name == "forEach" {
+        let object = object.clone();
+        return Some(SmeltUnknown::Function(::std::rc::Rc::new(move |args: Vec<SmeltUnknown>| {
+            let callback = smelt_erased_callback(args.first());
+            let mut at = 0;
+            while let Some([name, value]) = pair_at(at) {
+                callback(vec![value, name, SmeltUnknown::Object(object.clone())])?;
+                at += 1;
+            }
+            Ok(SmeltUnknown::Undefined)
+        })));
+    }
+    Some(SmeltUnknown::Function(::std::rc::Rc::new(move |_args: Vec<SmeltUnknown>| {
+        let pair_at = pair_at.clone();
+        let mut next = 0..;
+        Ok(smelt_erased_live_iterator(move || {
+            let pair = pair_at(next.next()?)?;
+            Some(match part { Some(index) => pair[index].clone(), None => SmeltUnknown::Array(Vec::from(pair).into()) })
+        }))
+    })))
+}
 
 //~ A `Map` or a `Set` is one object, so its walk sees what is added and removed on the
 //~ way. A live view asks the typed container, whose positions outlive a deletion. The

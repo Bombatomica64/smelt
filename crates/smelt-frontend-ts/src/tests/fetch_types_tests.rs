@@ -667,23 +667,21 @@ const response = new Response("hello", init);
     Ok(())
 }
 
-/// An init read off an *erased* value is still a blocker.
-///
-/// This is the case the literal-only rule was really protecting: an `unknown`
-/// value declares no keys, so nothing can be read with its type intact and
-/// inventing the keys at run time is the tagged-record path these types exist
-/// to avoid.
+/// An init read off an *erased* value is read key by key, as its declared type: what it
+/// makes is a typed `Response` all the same.
 #[test]
-fn response_init_from_an_erased_value_is_a_blocker() -> Result<(), String> {
+fn response_init_can_be_an_erased_value() -> Result<(), String> {
     let mut ctx = HirCtx::new();
-    let errors = lowering_errors(
+    lower_ok(
         ts!(r#"
 declare const init: unknown;
 const response = new Response("hello", init);
+const status: number = response.status;
 "#),
         &mut ctx,
     )?;
-    assert_unsupported_ts(&errors, "erased value")
+    ensure!(smelt_hir::validate(&ctx.krate).is_empty());
+    Ok(())
 }
 
 /// An init key Smelt does not model yet is named, not dropped.

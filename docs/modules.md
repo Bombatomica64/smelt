@@ -61,7 +61,7 @@ a value, because a field would not see the binding change.
 - `import(..)` of a module that Node would not find either gives a promise rejected with Node's error
   (`code: "ERR_MODULE_NOT_FOUND"`), so `try { await import("./optional") } catch {}` goes on without it. The paths in the
   message start at the manifest's directory and not at the root, and the error has no `url`.
-- `import(..)` of a module that exists and that Smelt does not have (an installed package that is no source, `node:fs`)
+- `import(..)` of a module that exists and that Smelt does not have (`node:fs`, a package of native code)
   is an error of the build: to go on without it would be wrong.
 - `import("node:path")`, and any other built-in module Smelt has, gives what a static import of it gives. Its namespace
   cannot go where a value of another type is wanted.

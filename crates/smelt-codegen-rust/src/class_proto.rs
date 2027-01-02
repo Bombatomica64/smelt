@@ -61,7 +61,8 @@ use crate::{
     EmitError,
     classes::effective_class_methods,
     emitter::record_coercion::{
-        record_field_unknown_expr, type_round_trips_with, type_supports_from_unknown,
+        record_field_unknown_expr, type_holds_function, type_round_trips_with,
+        type_supports_from_unknown,
     },
 };
 
@@ -92,9 +93,9 @@ pub(crate) const SETTER_PREFIX: &str = "__smelt_set_";
 
 /// Whether `ty` can be produced from an erased `SmeltUnknown` result.
 ///
-/// The outbound mirror of [`type_supports_from_unknown`]. `Never` and bare
-/// function handles have no faithful erased rendering, so a method returning
-/// one is not eligible. `None` (a `void` method) IS eligible: JavaScript answers
+/// The outbound mirror of [`type_supports_from_unknown`]. `Never` has no faithful
+/// erased rendering, so a method returning one is not eligible. `None` (a `void`
+/// method) IS eligible: JavaScript answers
 /// `undefined`, which the carrier spells exactly.
 fn return_type_is_erasable(mir: &Mir, ty: TypeId) -> bool {
     match mir.types.get(ty) {
@@ -107,7 +108,7 @@ fn return_type_is_erasable(mir: &Mir, ty: TypeId) -> bool {
             return_ty,
             ..
         }) => return_type_is_erasable(mir, *yield_ty) && return_type_is_erasable(mir, *return_ty),
-        Some(Type::Never | Type::GeneratorResult { .. } | Type::Function(_)) | None => false,
+        Some(Type::Never | Type::GeneratorResult { .. }) | None => false,
         Some(_) => true,
     }
 }
@@ -727,9 +728,10 @@ fn erased_callable_adapter(
     } else if matches!(
         mir.types.get(function.return_ty),
         Some(Type::Future(_) | Type::Generator { .. })
-    ) || (context.demand().has(Need::ArgumentAliases)
-        && spells_own_parameters(mir, owner, function)
-        && holds_copied_container(mir, function.return_ty, &mut HashSet::new()))
+    ) || type_holds_function(mir, function.return_ty)
+        || (context.demand().has(Need::ArgumentAliases)
+            && spells_own_parameters(mir, owner, function)
+            && holds_copied_container(mir, function.return_ty, &mut HashSet::new()))
         || matches!(
             mir.types.get(function.return_ty),
             Some(Type::Class { name: returned, args: returned_args }) if returned_args.is_empty()

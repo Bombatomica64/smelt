@@ -70,6 +70,11 @@ const NAMED_STEPS: usize = 4;
 /// ([`SharedTuples::gave_up`]).
 const MAX_NESTING: usize = 64;
 
+/// How deep two types are compared in a program with a pair that was deeper than
+/// [`MAX_NESTING`]. A type that grows has other types at every level, and when it grows
+/// through several members, every level has several times those of the one before.
+const NESTING_AFTER: usize = 4;
+
 /// The array methods that change their receiver.
 const MUTATORS: [&str; 9] = [
     "push",
@@ -791,14 +796,19 @@ impl SharedTuples {
         {
             self.link(from, to);
         }
-        if own == expected
-            || (own.ty == expected.ty && expected.place.is_none())
-            || !self.compared.insert((own, expected, walk.named))
-        {
+        if own == expected || (own.ty == expected.ty && expected.place.is_none()) {
             return;
         }
-        if walk.depth > MAX_NESTING {
+        let deepest = if self.gave_up {
+            NESTING_AFTER
+        } else {
+            MAX_NESTING
+        };
+        if walk.depth > deepest {
             self.gave_up = true;
+            return;
+        }
+        if !self.compared.insert((own, expected, walk.named)) {
             return;
         }
         self.count_flow(converter, own.ty, expected.ty);

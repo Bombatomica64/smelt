@@ -37,7 +37,7 @@ use smelt_hir::{
 use super::ModuleBuilder;
 use crate::SmeltError;
 use crate::context::QualifiedExport;
-use crate::module_graph::{DEFAULT_EXPORT, EarlyRead, Uninitialized};
+use crate::module_graph::{DEFAULT_EXPORT, EarlyRead, EarlyReads, ReadPlace, Uninitialized};
 use crate::prototype_members::{self, ObjectChange};
 
 impl ModuleBuilder<'_> {
@@ -47,7 +47,7 @@ impl ModuleBuilder<'_> {
         &self,
         span: oxc::span::Span,
         visit: impl FnOnce(&mut CertainReads<'_>),
-    ) -> Vec<u32> {
+    ) -> Vec<ReadPlace> {
         let Some(early) = self.ctx.early_reads.reads.get(&self.module_key) else {
             // Most modules have none.
             return Vec::new();
@@ -55,7 +55,8 @@ impl ModuleBuilder<'_> {
         // Only what contains an early read is walked, so lowering every
         // expression of a body walks each node once per enclosing expression
         // that contains a read, not once per enclosing expression.
-        if early.range(span.start..span.end).next().is_none() {
+        let inside = (span.start, String::new())..(span.end, String::new());
+        if early.range(inside).next().is_none() {
             return Vec::new();
         }
         let mut certain = CertainReads {
@@ -116,7 +117,7 @@ impl ModuleBuilder<'_> {
     /// `lower` made none for before what it lowered.
     fn check_unlowered_reads<R>(
         &mut self,
-        reads: &[u32],
+        reads: &[ReadPlace],
         span: Span,
         body: &mut Body,
         block: BlockId,
@@ -134,7 +135,7 @@ impl ModuleBuilder<'_> {
         let end = statements(body);
         for read in reads {
             if !self.checked_early_reads.contains(read) {
-                self.check_early_read(*read, span, body, block);
+                self.check_early_read(read, span, body, block);
             }
         }
         let checks = statements(body) - end;
@@ -165,7 +166,7 @@ impl ModuleBuilder<'_> {
         };
         let span = self.statement_span(statement);
         for read in self.certain_early_reads(class.span, |certain| certain.visit_class(class)) {
-            self.check_early_read(read, span, body, body.root);
+            self.check_early_read(&read, span, body, body.root);
         }
     }
 
@@ -173,7 +174,7 @@ impl ModuleBuilder<'_> {
     /// JavaScript throws, unless the binding is initialized by now.
     pub(in crate::lowering) fn check_early_read(
         &mut self,
-        read: u32,
+        read: &ReadPlace,
         span: Span,
         body: &mut Body,
         block: BlockId,
@@ -183,12 +184,12 @@ impl ModuleBuilder<'_> {
             .early_reads
             .reads
             .get(&self.module_key)
-            .and_then(|reads| reads.get(&read))
+            .and_then(|reads| reads.get(read))
             .cloned();
         let Some(early) = early else {
             return;
         };
-        self.checked_early_reads.insert(read);
+        self.checked_early_reads.insert(read.clone());
         let (error, message) = match (early.finds, &early.member) {
             (Uninitialized::Dead, _) => (
                 "ReferenceError",
@@ -203,7 +204,7 @@ impl ModuleBuilder<'_> {
             (Uninitialized::Uninstalled, _) => {
                 let uses = self.ctx.prototype_members.uses(&self.module_key);
                 // The built-in's own member answers.
-                let Some(missing) = uses.and_then(|uses| uses.missing(read)) else {
+                let Some(missing) = uses.and_then(|uses| uses.missing(read.0)) else {
                     return;
                 };
                 ("TypeError", missing.to_owned())
@@ -589,13 +590,15 @@ impl ModuleBuilder<'_> {
         };
         prototype_members::asks_installed(test).is_some()
             && matches!(&call.callee, Expression::Identifier(callee)
-                if prototype_members::is_member_function(&callee.name)
-                    && !self
-                        .ctx
-                        .early_reads
-                        .reads
-                        .get(&self.module_key)
-                        .is_some_and(|reads| reads.contains_key(&callee.span.start)))
+            if prototype_members::is_member_function(&callee.name)
+                && !self
+                    .ctx
+                    .early_reads
+                    .reads
+                    .get(&self.module_key)
+                    .is_some_and(|reads| {
+                        EarlyReads::named(reads, callee.span.start, &callee.name).is_some()
+                    }))
     }
 
     /// The slot that says whether the declaration of `binding` was evaluated.
@@ -738,16 +741,15 @@ impl ModuleBuilder<'_> {
 /// that is evaluated later, or only sometimes.
 struct CertainReads<'r> {
     /// The early reads of the module.
-    early: &'r BTreeMap<u32, EarlyRead>,
-    /// Where each one found starts.
-    found: Vec<u32>,
+    early: &'r BTreeMap<ReadPlace, EarlyRead>,
+    /// Where each one found stands.
+    found: Vec<ReadPlace>,
 }
 
 impl<'a> Visit<'a> for CertainReads<'_> {
     fn visit_identifier_reference(&mut self, reference: &IdentifierReference<'a>) {
-        if self.early.contains_key(&reference.span.start) {
-            self.found.push(reference.span.start);
-        }
+        let found = EarlyReads::named(self.early, reference.span.start, &reference.name);
+        self.found.extend(found.cloned());
     }
 
     fn visit_function(&mut self, _: &oxc::ast::ast::Function<'a>, _: ScopeFlags) {}

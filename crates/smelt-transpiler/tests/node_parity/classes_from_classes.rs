@@ -149,3 +149,78 @@ fn an_answered_function_extends_the_class_it_is_given() -> TestResult {
 fn a_function_extends_a_class_made_by_it() -> TestResult {
     verify_node_parity_with("classes_made_from_made_subclasses", &[])
 }
+
+/// How often `program` declares a function whose name starts with one of `names`.
+fn declared(program: &str, names: &[&str]) -> usize {
+    (names.iter())
+        .map(|name| program.matches(&format!("fn {name}")).count())
+        .sum()
+}
+
+/// Behaviour: a call that may give one of several classes extends the one it gives: an
+/// item of a list, what a condition, a variable or a parameter holds, a value nothing
+/// is known of. No class at all throws what Node throws, where the class is made.
+///
+/// Type preservation: a call that says its class still calls the copy for it, and each
+/// class has one copy.
+#[test]
+fn a_function_chooses_the_class_it_is_given() -> TestResult {
+    let program = verified_program("classes_chosen_when_it_runs", &["mixins.ts"])?;
+    let copies = declared(&program, &["tagged_", "loud_", "twice_", "maybe_"]);
+    ensure(
+        copies == 12 && generated_fn(&program, "tagged_a")?.contains("Tagged__smelt_statics"),
+        format!("{copies} copies, not one for each class, in:\n{program}"),
+    )
+}
+
+/// Behaviour: the class may be one that such a function made itself, from a list of
+/// them, and each is another class.
+///
+/// Each function has one copy for each class it can be given, and no more.
+#[test]
+fn a_function_chooses_among_made_classes() -> TestResult {
+    let program = verified_program("classes_chosen_among_made_classes", &[])?;
+    let copies = declared(&program, &["m_", "n_"]);
+    ensure(
+        copies == 7,
+        format!("{copies} copies, not one for each class, in:\n{program}"),
+    )
+}
+
+/// Behaviour: a function that another one answers chooses too, and that one runs once
+/// for all the classes its answer is given.
+#[test]
+fn an_answered_function_chooses_the_class_it_is_given() -> TestResult {
+    verify_node_parity_with("classes_chosen_by_answered_functions", &[])
+}
+
+/// Behaviour: each of the classes a function may choose has its statics, evaluated in
+/// the order of the calls, and its name.
+///
+/// Type preservation: the statics of each are fields of a type.
+#[test]
+fn each_chosen_class_has_its_statics() -> TestResult {
+    let program = verified_program("statics_of_chosen_classes", &[])?;
+    for copy in ["marked_a", "marked_b"] {
+        let made = generated_fn(&program, copy)?;
+        ensure(
+            made.contains("loud.set(true)") && made.contains("order.set("),
+            format!("`{copy}` evaluates no statics in:\n{made}"),
+        )?;
+    }
+    Ok(())
+}
+
+/// Behaviour: a class made at each evaluation is still that class in a variable, a list
+/// or a parameter of a constructor type, whatever arguments the type says.
+#[test]
+fn an_evaluated_class_is_itself_at_a_constructor_type() -> TestResult {
+    verify_node_parity_with("evaluated_classes_at_constructor_slots", &[])
+}
+
+/// Behaviour: an object may have a class that `Object.defineProperty` gave it, and the
+/// function still extends that one.
+#[test]
+fn a_function_chooses_a_class_of_a_defined_property() -> TestResult {
+    verify_node_parity_with("classes_chosen_from_defined_properties", &[])
+}

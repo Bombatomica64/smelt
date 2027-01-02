@@ -499,6 +499,8 @@ fn rebuilds_from_unknown(mir: &Mir, context: &EmitContext, ty: TypeId, mode: Rec
                 )
             }
         }
+        // A union without an enum is stored as the erased value it comes from.
+        Type::Union(_) if !context.is_stored_union(mir, part) => Step::Past,
         Type::Future(_)
         | Type::List(_)
         | Type::Set(_)
@@ -1178,11 +1180,21 @@ pub(crate) fn is_required_field(mir: &Mir, field: &str, ty: TypeId) -> bool {
 /// The `panic!` on a non-array matches the spelling the emitter's other
 /// tuple-extraction sites already use, rather than inventing a second answer for
 /// the same impossible input.
+///
+/// A `T | null | undefined` keeps its two absences apart, which the impl of `Option` can't.
 pub(crate) fn record_field_from_unknown_expr(
     mir: &Mir,
     value_text: &RustExpr,
     ty: TypeId,
 ) -> Result<RustExpr, EmitError> {
+    if let (base, true, true) = smelt_hir::type_normalize::peel_optional(&mir.types, ty) {
+        let held = record_field_from_unknown_expr(mir, &RustExpr::path("smelt_value"), base)?;
+        return Ok(RustExpr::atom(format!(
+            "match smelt_unknown_absences({value_text}) {{ None => None, Some(None) => Some(None), Some(Some(smelt_value)) => Some(Some({held})) }}",
+            value_text = value_text.delimited(),
+            held = held.delimited()
+        )));
+    }
     let Some(Type::Tuple(items)) = mir.types.get(ty) else {
         return Ok(RustExpr::atom(format!(
             "SmeltFromUnknown::smelt_from_unknown({value_text})",
@@ -1279,10 +1291,13 @@ pub(crate) fn erased_function_field_expr(
     if rendered.shape() != rust::RustShape::Callable {
         return None;
     }
+    // A record comes in as the object the caller holds, as it does to a method called
+    // through an erased value.
+    let no_functions = HashSet::new();
     if !function
         .params
         .iter()
-        .all(|param| type_supports_from_unknown(mir, context, *param))
+        .all(|param| type_round_trips_with(mir, context, *param, &no_functions))
     {
         return None;
     }
@@ -1394,7 +1409,7 @@ fn erased_function_container_expr(
 }
 
 /// Whether a value of `ty` holds a function anywhere inside it.
-fn type_holds_function(mir: &Mir, ty: TypeId) -> bool {
+pub(crate) fn type_holds_function(mir: &Mir, ty: TypeId) -> bool {
     let mut pending = vec![ty];
     let mut seen = HashSet::new();
     while let Some(current) = pending.pop() {
