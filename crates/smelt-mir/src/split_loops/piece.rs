@@ -7,9 +7,9 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use smelt_hir::{BinOp, IntWidth, Type, UnaryOp};
+use smelt_hir::{BinOp, IntWidth, Language, Type, UnaryOp};
 
-use super::folds::{Fold, is_seen_elsewhere};
+use super::folds::{Better, Fold, is_seen_elsewhere};
 use super::shape::{Act, Counting, Region, Step};
 use crate::flow_graph::liveness::Liveness;
 use crate::{
@@ -122,17 +122,26 @@ pub(super) fn of(
     };
     let (counter, turns) = turns_of(mir, region, counting, cond)?;
     let ty = |local: LocalId| mir.types.get(body.local_decl(local)?.ty);
-    if !matches!(body.owner, BodyOwner::Function(_))
-        || !region.inner().is_empty()
-        || region.leaves_early()
-    {
+    let BodyOwner::Function(owner) = body.owner else {
+        return None;
+    };
+    if !region.inner().is_empty() || region.leaves_early() {
         return None;
     }
+    let is_python = mir.function(owner)?.language == Language::Python;
     let results: BTreeSet<LocalId> = folds
         .iter()
         .map(|fold| match fold {
-            Fold::Sum(local) | Fold::Store(local) => Some(*local),
-            Fold::Flag(..) | Fold::Best(..) | Fold::Push(_) => None,
+            // Python's `max` of floats gives another answer in another order, where one is no number.
+            Fold::Best(local, Better::Max | Better::Min)
+                if is_python && ty(*local) == Some(&Type::Float) =>
+            {
+                None
+            }
+            Fold::Sum(local) | Fold::Store(local) | Fold::Flag(local, _) | Fold::Best(local, _) => {
+                Some(*local)
+            }
+            Fold::Push(_) => None,
         })
         .collect::<Option<_>>()?;
     let own: BTreeSet<LocalId> = region
@@ -140,9 +149,13 @@ pub(super) fn of(
         .into_iter()
         .filter(|local| *local != counter && !results.contains(local))
         .collect();
+    // A `range` gives the number in the turn itself.
+    let stepped = matches!(turns, Turns::Below(_)).then_some(counter);
     // A second counter goes from one turn to the next.
     let live = Liveness::of_terminators(body.blocks, body.locals.len());
-    if own.iter().any(|local| live.at_entry(head.id, *local)) {
+    if own.iter().any(|local| live.at_entry(head.id, *local))
+        || !is_left_out(region, &live, head.id, stepped)
+    {
         return None;
     }
     let (mut reads, mut long) = (BTreeSet::new(), BTreeSet::new());
@@ -190,7 +203,8 @@ pub(super) fn of(
     // A list that the turn itself takes from somewhere is not there before the loop.
     let fits = folds.iter().all(|fold| match fold {
         Fold::Store(local) => is_list(*local) && !is_read(*local) && !region.is_written(*local),
-        _ => true,
+        Fold::Best(local, _) => ty(*local).is_some_and(is_number),
+        Fold::Sum(_) | Fold::Flag(..) | Fold::Push(_) => true,
     }) && reads.iter().all(|local| {
         ty(*local).is_some_and(is_number)
             || (is_list(*local) && reads_as_slice(in_turn().copied(), *local))
@@ -216,6 +230,30 @@ pub(super) fn of(
         later: later.collect(),
         on_slices: BTreeSet::new(),
         nanoseconds: 0,
+    })
+}
+
+/// Whether a piece may leave out the head and the step of the counter `stepped`, as it does: the step before
+/// the loop runs the head once more, and a piece counts by itself. So the head only works out what
+/// neither a turn nor the next head reads, and a turn reads its number as the head had it.
+fn is_left_out(
+    region: &Region<'_>,
+    live: &Liveness,
+    head: BlockId,
+    stepped: Option<LocalId>,
+) -> bool {
+    region.steps.iter().enumerate().all(|(at, step)| {
+        let in_head = step.block == head.index();
+        match (step.dest, step.act) {
+            (Some(dest), Act::Value(value)) if in_head => {
+                value.mutated_receiver().is_none()
+                    && !live.at_entry(head, dest)
+                    && !region.reads_after(at, dest)
+            }
+            (_, Act::End(_)) => true,
+            (Some(dest), _) if Some(dest) == stepped => !in_head && !region.reads_after(at, dest),
+            _ => !in_head,
+        }
     })
 }
 

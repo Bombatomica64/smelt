@@ -1,8 +1,8 @@
 // A loop marked `@parallel`, whose turns run on several threads in pieces
 // (`docs/design/multi-core.md`, proved in `proofs/src/Split.antt`).
 //
-// The generated code keeps its loop. Before it stands a step that runs turns in
-// pieces and puts together what they give, and the loop goes on from there.
+// The generated code keeps its loop, for few turns. For many it runs them in pieces instead
+// and puts together what they give.
 
 // @smelt:item smelt_split when split_loops
 /// What a counted loop goes up by one from, and to.
@@ -21,6 +21,10 @@ impl SmeltCounter for f64 {
 #[inline]
 fn smelt_many_turns<T: SmeltCounter>(from: T, end: T, few: usize) -> Option<::std::ops::Range<usize>> { from.turns(end).filter(|turns| turns.len() > few) }
 // @smelt:if linked_lists
+//~ It rests on this: two lists of other item types are one list only through a link, and each end of a
+//~ link holds a weak handle on both (`smelt_list_steps`, and `SmeltPyCarry::new` in Python). Two lists of
+//~ one item type are asked for by `Rc::ptr_eq`. Should two types ever share one storage without a link,
+//~ this has to see it: `a_list_seen_at_another_type_is_linked`.
 /// Whether no other list shows the elements of `list` at another type: a write to one is a
 /// write to both, and the first read of one may throw.
 #[inline]
@@ -48,17 +52,17 @@ fn smelt_piece<W, S, P>(piece: &impl Fn(::std::ops::Range<usize>, W, Option<S>) 
 //~ a part says that the rest takes 200 us or more, the rest goes to other threads, in pieces
 //~ that start from nothing. Gives the sums after the turns here, the turn after those, and what
 //~ the pieces give, in order.
-//~ `cold` keeps the registers for the loop after the step, which is all that a short list runs.
+//~ `cold` keeps the registers for the loop beside the step, which is all that a short list runs.
 #[cold]
 #[inline(never)]
 #[allow(clippy::cast_possible_truncation, clippy::cast_precision_loss, clippy::cast_sign_loss, reason = "how long the turns take is an estimate")]
-fn smelt_split<W: SmeltCut, S: Send, Z: Send>(turns: ::std::ops::Range<usize>, few: usize, mut writes: W, mut sums: S, piece: impl Fn(::std::ops::Range<usize>, W, Option<S>) -> (S, Z) + Sync) -> (S, usize, Vec<(S, Z)>) {
+fn smelt_split<W: SmeltCut, S: Send, Z: Send>(turns: ::std::ops::Range<usize>, few: usize, mut writes: W, mut sums: S, piece: &(impl Fn(::std::ops::Range<usize>, W, Option<S>) -> (S, Z) + Sync)) -> (S, usize, Vec<(S, Z)>) {
     use ::rayon::iter::{IndexedParallelIterator, IntoParallelIterator, ParallelIterator};
     let (mut from, mut size) = (turns.start, (few / 64).max(1));
     while size < turns.end - from {
         let clock = ::std::time::Instant::now();
         let (own, later) = writes.cut(size);
-        sums = smelt_piece(&piece, from..from + size, own, Some(sums)).0;
+        sums = smelt_piece(piece, from..from + size, own, Some(sums)).0;
         from += size;
         writes = later;
         //~ Under 1 us the clock says little.
@@ -76,11 +80,11 @@ fn smelt_split<W: SmeltCut, S: Send, Z: Send>(turns: ::std::ops::Range<usize>, f
                 writes = later;
             }
             pieces.push((from..turns.end, writes));
-            return (sums, next, threads.install(|| pieces.into_par_iter().with_max_len(1).map(|(turns, writes)| smelt_piece(&piece, turns, writes, None)).collect()));
+            return (sums, next, threads.install(|| pieces.into_par_iter().with_max_len(1).map(|(turns, writes)| smelt_piece(piece, turns, writes, None)).collect()));
         }
         size = size.saturating_mul(if is_timed { 8 } else { 64 });
     }
-    (smelt_piece(&piece, from..turns.end, writes, Some(sums)).0, turns.end, Vec::new())
+    (smelt_piece(piece, from..turns.end, writes, Some(sums)).0, turns.end, Vec::new())
 }
 //~ The sum that the ordinary loop has after all pieces, each with the sum of its terms and
 //~ of their sizes. `None` where it could have rounded: below 2^53 a whole number is exact.
@@ -103,7 +107,7 @@ mod split_tests {
     fn pieces_keep_the_order_and_write_their_own_elements() {
         for turns in [1_usize, 63, 64, 5_000] {
             let mut out = vec![0_usize; turns];
-            let (sum, next, parts) = smelt_split(3..turns + 3, 64, ((), &mut out[..]), 100, |turns, ((), out), sum| {
+            let (sum, next, parts) = smelt_split(3..turns + 3, 64, ((), &mut out[..]), 100, &|turns: ::std::ops::Range<usize>, ((), out): ((), &mut [usize]), sum: Option<usize>| {
                 let mut count = sum.unwrap_or(0);
                 let begin = turns.start;
                 for (turn, slot) in turns.zip(out) {
@@ -123,6 +127,15 @@ mod split_tests {
             }
             assert_eq!(ahead, turns + 3, "no turn is missing");
         }
+    }
+
+    /// A list and its view as `unknown[]` are one, and neither may be in a piece.
+    #[test]
+    fn a_list_seen_at_another_type_is_linked() {
+        let list = SmeltList::new(vec![1.0]);
+        assert!(smelt_is_unlinked(&list), "a list of its own");
+        let other = list.clone().into_linked_unknown_list("number", SmeltUnknown::Number);
+        assert!(!smelt_is_unlinked(&list) && !smelt_is_unlinked(&other), "one list at two types");
     }
 
     /// A float counts turns as an integer does, from a whole number on.

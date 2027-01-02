@@ -307,6 +307,12 @@ fn a_loop_that_stays_on_one_core_says_why() {
             "a turn reads `out`, which another turn may write",
         ),
         (
+            "xs: number[], out: number[]",
+            "Object.freeze(out);",
+            "for (let i = 0; i < xs.length; i++) out[i] = xs[i] + 1;",
+            "`object_integrity_guard_Write` is not known to work on several threads",
+        ),
+        (
             "xs: number[]",
             "",
             "xs.map((x) => `${x}`);",
@@ -498,6 +504,50 @@ fn a_turn_may_call_functions() {
     // Nobody knows how long a loop takes, so the time of the first turn has to tell.
     assert_eq!(piece_of("if (slow(xs[i]) > 1) n++;"), Some((u32::MAX, 0)));
     assert_eq!(piece_of("if (checked(xs[i]) > 1) n++;"), None);
+}
+
+/// The step before the loop runs the head once more, a piece runs none of it, and a piece counts
+/// by itself: what a turn or the next head needs of it, or a number that was already raised, would
+/// be another.
+#[test]
+fn a_head_that_does_more_than_ask_has_no_piece() {
+    let piece = |turns: &str| {
+        let params = "xs: number[], out: number[]";
+        let before = "let n = 0; let i = 0; let len = 0;";
+        let found = answer(&function(params, before, turns, "return n;"), &[]);
+        found.split.iter().any(|one| one.piece.is_some())
+    };
+    assert!(piece("for (; len = xs.length, i < len; i++) out[i] = i;"));
+    assert!(piece("while (i < xs.length) { out[i] = xs[i]; i++; }"));
+    for turns in [
+        "while (++i < xs.length) n += i;",
+        "for (; n += 1, i < xs.length; i++) out[i] = i;",
+        "for (; len = xs.length, i < len; i++) out[i] = len;",
+        "while (i < xs.length) { i++; n += i; }",
+        "while (i < xs.length) { i++; if (xs[0] > 1) n += i; }",
+    ] {
+        assert!(!piece(turns), "{turns}");
+    }
+}
+
+/// How often a turn finds a better value than all before it is not known in a piece.
+#[test]
+fn only_the_best_value_hangs_on_its_comparison() {
+    assert!(piece_of("if (xs[i] > n) n = xs[i];").is_some());
+    assert!(piece_of("if (xs[i] > 3) n = 7;").is_some());
+    for turn in [
+        "if (xs[i] > n) { n = xs[i]; k++; }",
+        "if (xs[i] > n) n = xs[i]; else k++;",
+        "const more = xs[i] > n; if (more) n = xs[i]; if (more) k++;",
+    ] {
+        let turns = format!("for (let i = 0; i < xs.length; i++) {{ {turn} }}");
+        let body = function("xs: number[]", "let n = 0, k = 0;", &turns, "return n + k;");
+        assert_eq!(
+            reason(&body),
+            "`n` goes from one turn to the next",
+            "{turn}"
+        );
+    }
 }
 
 /// What a `try` around the loop catches can only come from a call that throws.

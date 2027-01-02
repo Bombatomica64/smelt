@@ -404,6 +404,30 @@ largest = record {
     no low (at y j) (at z k) h e f = grind_qf e
     no (at x i) (at y j) (at z k) h e f = lt_none x y z e f
 
+-- Whole numbers have no lowest one in Python. There a worker starts from the best one before the loop, and so do
+-- all others: the real value only grows, and the best of a piece is then found as from the real value.
+unfoldable pub larger : ℤ → ℤ → ℤ
+larger a x = cond (ltb a x) x a
+
+unfoldable pub most : ℤ → List ℤ → ℤ
+most a [] = a
+most a (x ∷ xs) = most (larger a x) xs
+
+larger_twice : (a s x : ℤ) → larger (larger a s) x ≡ larger a (larger s x)
+unfolding larger kept
+larger_twice a s x = kept_twice ups a s x (ltb a s) (ltb s x) (ltb a x) refl refl refl (lt_both a s x) (lt_none a s x)
+  where
+    ups : ℤ → ℤ → Bool
+    ups x a = ltb a x
+
+pub from_start : (s a : ℤ) (xs : List ℤ) → ltb a s ≡ false → larger a (most s xs) ≡ most a xs
+unfolding larger most
+from_start s a xs h = sym (go s xs) ∙ ap (λ b. most (cond b s a) xs) h
+  where
+    go : (s : ℤ) (xs : List ℤ) → most (larger a s) xs ≡ larger a (most s xs)
+    go s [] = refl
+    go s (x ∷ xs) = ap (λ b. most b xs) (larger_twice a s x) ∙ go (larger s x) xs
+
 -- ── Sums of whole numbers, as the program adds them
 -- A float holds every whole number below 2^53 and rounds the larger ones, and a term may be infinite or no
 -- number, here `none`. So each piece also adds up how large its terms are, and the sum is taken from the
@@ -725,6 +749,10 @@ pub record Loop (H V P A : Type 0) : Type 1 where
   Written : H → Type 0
   Long : H → Type 0
   apart : (h w : H) → (Written h → ⊥) → Written w → lead h ≢ lead w
+  -- what the head does to the variables before each turn, and once more before the pieces, which have no head:
+  -- it sets only what belongs to a turn, so no turn reads it that has not set it
+  head : ℤ → Vars V → Vars V
+  head_own : (n : ℤ) (e : Vars V) (x : ℤ) → (Own x → ⊥) → head n e x ≡ e x
 
 abbrev pub Real : Type 0 → Type 0 → Type 0
 Real V A = Elements V × (Vars V × A)
@@ -923,7 +951,7 @@ after_goes k h = ap (λ o. after o k) h
 -- the turns of the numbers `ns`, in the ordinary loop and on a worker
 unfoldable pub reals : {H V P A : Type 0} → Loop H V P A → (ℤ → Code' H V P) → List ℤ → List (Turn (Real V A))
 reals l t [] = []
-reals l t (n ∷ ns) = real l (t n) ∷ reals l t ns
+reals l t (n ∷ ns) = (λ s. real l (t n) (s.0, (l.head n s.1.0, s.1.1))) ∷ reals l t ns
 
 unfoldable pub owns : {H V P A : Type 0} → Loop H V P A → (ℤ → Code' H V P) → List ℤ → List (Turn (Worker V P))
 owns l t [] = []
@@ -943,17 +971,17 @@ piece_same l t all [] s within m a e e' ws p near fine places agree = record {
     ws = ws; sum = p; vars = e; vars' = e'; real_is = refl; own_is = refl; fine = fine; near = near;
     kept = λ x o. refl; kept' = agree; places = places }
 piece_same l t all (n ∷ ns) s within m a e e' ws p near fine places agree =
-    let one = turn_same l n all (λ x. ⊥) (t n) s.0 s.1.0 (within n (inl refl)) m a e e' ws p near fine places (λ x. outside x) in
+    let one = turn_same l n all (λ x. ⊥) (t n) s.0 s.1.0 (within n (inl refl)) m a (l.head n e) e' ws p near fine places (λ x. outside x) in
     let rest = piece_same l t all ns s.1.1 (λ i k. within i (inr k)) m a one.vars one.vars' one.ws one.sum one.near one.fine one.places one.kept' in
     record {
       ws = rest.ws; sum = rest.sum; vars = rest.vars; vars' = rest.vars';
       real_is = ap (λ o. after o (run (reals l t ns))) one.real_is ∙ rest.real_is;
       own_is = ap (λ o. after o (run (owns l t ns))) one.own_is ∙ rest.own_is;
       fine = rest.fine; near = rest.near; kept' = rest.kept'; places = rest.places;
-      kept = λ x o. rest.kept x o ∙ one.kept x o }
+      kept = λ x o. rest.kept x o ∙ one.kept x o ∙ l.head_own n e x o }
   where
-    outside : (x : ℤ) → (l.Own x → ⊥) ⊎ ⊥ → e x ≡ e' x
-    outside x (inl other) = agree x other
+    outside : (x : ℤ) → (l.Own x → ⊥) ⊎ ⊥ → l.head n e x ≡ e' x
+    outside x (inl other) = l.head_own n e x other ∙ agree x other
     outside x (inr k) = absurd k
 
 unfoldable pub joins : {E : Type 0} → List (List E) → List E
@@ -964,7 +992,7 @@ reals_both : {H V P A : Type 0} (l : Loop H V P A) (t : ℤ → Code' H V P) (p 
     → reals l t (p ++ q) ≡ reals l t p ++ reals l t q
 unfolding reals
 reals_both l t [] q = refl
-reals_both l t (n ∷ p) q = ap (λ ts. real l (t n) ∷ ts) (reals_both l t p q)
+reals_both l t (n ∷ p) q = ap (λ ts. (λ s. real l (t n) (s.0, (l.head n s.1.0, s.1.1))) ∷ ts) (reals_both l t p q)
 
 -- The pieces `ps`, each on a worker whose own variables hold anything, and what each came to: its writes and its sum.
 pub data Worked {H V P A : Type 0} (l : Loop H V P A) (t : ℤ → Code' H V P) (e : Vars V)
@@ -1200,7 +1228,8 @@ or_false (some b) = b
 pub reads_written_differs :
     let l : Loop Unit Bool ℤ ℤ = record {
       past = λ m w. none; lead = λ h. 𝟘; before = λ s i. some (eqb i 𝟘); fold = count; mix = λ p q. p + q;
-      Own = λ x. ⊥; Written = λ h. Unit; Long = λ h. ⊥; apart = λ h w k. absurd (k tt) } in
+      Own = λ x. ⊥; Written = λ h. Unit; Long = λ h. ⊥; apart = λ h w k. absurd (k tt);
+      head = λ n e. e; head_own = λ n e x o. refl } in
     let t : ℤ → Code' Unit Bool ℤ = λ n. reads_at tt (n - 𝟙) (λ o. stores_at tt n (or_false o) ends) in
     let ns : List ℤ = 𝟙 ∷ (𝟙 + 𝟙) ∷ [] in
     (e : Vars Bool) (m : Elements Bool) (ws : List (Write Bool)) (f g : Vars Bool) (a b : ℤ)

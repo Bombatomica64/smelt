@@ -270,6 +270,10 @@ impl OpenLoopScope<'_> {
     pub(crate) fn close(mut self, out: &mut String) -> Option<smelt_mir::BlockId> {
         self.closed = true;
         let open = self.state.open_loops.borrow_mut().pop()?;
+        if self.state.beside_step.get() == Some(open.header) {
+            self.state.beside_step.set(None);
+            out.push_str("    }\n");
+        }
         if open.labelled {
             let indent = out[self.opened_at..]
                 .bytes()
@@ -334,9 +338,17 @@ pub(crate) struct ControlFlowState {
     /// The list and the index of the item the loop header just written bound
     /// (`let Some(smelt_item) = ..`), until the statement after it reads it.
     walked_item: Cell<Option<(smelt_mir::LocalId, smelt_mir::LocalId)>>,
+    /// The header of the loop that is written next, if it stands in the `else` of the step that
+    /// runs its turns in pieces.
+    beside_step: Cell<Option<smelt_mir::BlockId>>,
 }
 
 impl ControlFlowState {
+    /// An `else` is open, for the loop that `header` heads: closing that loop closes it.
+    pub(crate) fn open_beside_step(&self, header: smelt_mir::BlockId) {
+        self.beside_step.set(Some(header));
+    }
+
     /// The loop header just written bound `list[index]`, or the statement that
     /// may read the bound item is over (`None`).
     pub(crate) fn walk_item(&self, item: Option<(smelt_mir::LocalId, smelt_mir::LocalId)>) {

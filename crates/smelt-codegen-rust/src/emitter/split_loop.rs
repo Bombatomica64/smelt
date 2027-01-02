@@ -1,28 +1,33 @@
 //! A loop marked `@parallel`, whose turns run in pieces on several threads.
 //!
-//! The loop itself stays as it is. Before it stands a step that runs its turns in pieces
-//! (`smelt_split`) where there are many, and leaves the variables as the loop would after them:
+//! The loop itself stays as it is, for few turns. Where there are many, a step runs them in pieces
+//! (`smelt_split`) instead, and leaves the variables as the loop would:
 //!
 //! ```text
 //! if let Some(smelt_turns) = smelt_many_turns(i, xs.len(), 8000) {
-//!     let smelt_end = smelt_turns.end;
-//!     let (smelt_sums, smelt_next, smelt_parts) = {
+//!     let (smelt_from, smelt_end) = (smelt_turns.start, smelt_turns.end);
+//!     let smelt_sums = {
 //!         let smelt_list_xs = xs.borrow();
 //!         let xs: &[f64] = &smelt_list_xs;
-//!         smelt_split(smelt_turns, 8000, (), (sum,), |smelt_turns, (), smelt_sums| {
+//!         let smelt_run = |smelt_turns: Range<usize>, (): (), smelt_sums: Option<(f64,)>| {
 //!             let smelt_apart = smelt_sums.is_none();
 //!             let (mut sum,) = smelt_sums.unwrap_or((-0.0,));
 //!             let mut smelt_size_sum = 0.0_f64;
 //!             for i in smelt_turns { sum += xs[i]; if smelt_apart { smelt_size_sum += xs[i].abs(); } }
 //!             ((sum,), (smelt_size_sum,))
-//!         })
+//!         };
+//!         let ((sum,), smelt_next, smelt_parts) = smelt_split(smelt_turns, 8000, (), (sum,), &smelt_run);
+//!         if let (Some(smelt_sum_0),) = (smelt_whole_sum(sum, ..),) { (smelt_sum_0,) }
+//!         else { smelt_piece(&smelt_run, smelt_next..smelt_end, (), Some((sum,))).0 }
 //!     };
 //!     (sum,) = smelt_sums;
-//!     i = smelt_next;
-//!     if let (Some(smelt_sum_0),) = (smelt_whole_sum(sum, ..),) { sum = smelt_sum_0; i = smelt_end; }
+//!     i = smelt_end;
+//! } else {
+//!     while i < xs.len() { .. }
 //! }
-//! while i < xs.len() { .. }
 //! ```
+//!
+//! The loop after the step, and not beside it, lost up to 90 %: `rustc` no longer knew where it starts.
 //!
 //! A piece has the turn of the source with variables of its own by the same names. What it
 //! reads is a slice or a copy, and the elements that it writes are its own part of the list.
@@ -36,7 +41,7 @@ use super::*;
 use crate::runtime_demand::Need;
 use smelt_hir::{BinOp, PyNumericOp};
 use smelt_mir::BodyOwner;
-use smelt_mir::split_loops::{Fold, Piece, SplitLoop, Turns};
+use smelt_mir::split_loops::{Better, Fold, Piece, SplitLoop, Turns};
 
 /// What the emitter knows while it writes a piece, or the second body of a function that the
 /// turns give lists to, which gets them as slices.
@@ -62,6 +67,8 @@ enum Adds {
     /// A float with one term, under a condition. The turn sets the term, and the next turn
     /// adds it: a choice between two sums would make each turn wait for the one before.
     Later,
+    /// No sum but a flag: whether a turn set it.
+    Sets,
 }
 
 impl FunctionEmitter<'_> {
@@ -155,11 +162,11 @@ impl FunctionEmitter<'_> {
         let (mut sums, mut stores) = (Vec::new(), Vec::new());
         for fold in &split.folds {
             match fold {
-                Fold::Sum(local) => sums.push(*local),
-                Fold::Store(local) => stores.push(*local),
-                Fold::Flag(..) | Fold::Best(..) | Fold::Push(_) => {
-                    return Err(EmitError::new("internal: a fold that no piece has yet"));
+                Fold::Sum(local) | Fold::Flag(local, _) | Fold::Best(local, _) => {
+                    sums.push((*local, fold));
                 }
+                Fold::Store(local) => stores.push(*local),
+                Fold::Push(_) => return Err(EmitError::new("internal: a fold without a piece")),
             }
         }
         // The head works out the end, and would do so next in any case.
@@ -180,10 +187,9 @@ impl FunctionEmitter<'_> {
             Turns::Range(range) => format!("{}.many_turns({few})", self.local_name(*range)?),
         };
         out.push_str(&format!(
-            "    if let Some(smelt_turns) = {many}{} {{\n    let smelt_end = smelt_turns.end;\n",
+            "    if let Some(smelt_turns) = {many}{} {{\n    let (smelt_from, smelt_end) = (smelt_turns.start, smelt_turns.end);\n    let smelt_sums = {{\n",
             self.stores_apart(piece, &stores)?,
         ));
-        out.push_str("    let (smelt_sums, smelt_next, smelt_parts) = {\n");
         let mut slices = HashSet::new();
         for list in piece
             .reads
@@ -193,55 +199,142 @@ impl FunctionEmitter<'_> {
             self.emit_slice(*list, false, out)?;
             slices.insert(*list);
         }
-        let (mut writes, mut parts) = ("()".to_owned(), "()".to_owned());
-        for list in &stores {
-            let name = self.local_name(*list)?;
-            writes = format!("({writes}, smelt_out_{name})");
-            parts = format!("({parts}, smelt_out_{name})");
-        }
+        // What a piece writes: for all turns, for those after `smelt_next`, as it takes them and their type.
+        let [mut writes, mut later, mut parts, mut kinds] = [(); 4].map(|()| "()".to_owned());
         for list in &stores {
             self.emit_slice(*list, true, out)?;
             let name = self.local_name(*list)?;
+            let item = self.list_item(*list).map(|own| self.rendered_type(own));
+            let item = item.ok_or_else(|| EmitError::new("internal: a slice of no list"))??;
             out.push_str(&format!(
                 "    let smelt_out_{name} = &mut {name}[smelt_turns.clone()];\n"
             ));
+            writes = format!("({writes}, &mut *smelt_out_{name})");
+            later = format!("({later}, &mut smelt_out_{name}[smelt_next - smelt_from..])");
+            parts = format!("({parts}, smelt_out_{name})");
+            kinds = format!("({kinds}, &mut [{item}])");
         }
-        let mut names = String::new();
-        for sum in &sums {
-            names.push_str(&format!("{}, ", self.local_name(*sum)?));
+        let (mut names, mut given, mut types) = (String::new(), String::new(), String::new());
+        for (sum, fold) in &sums {
+            let name = self.local_name(*sum)?;
+            let is_set = matches!(fold, Fold::Flag(..));
+            names.push_str(&format!("{name}, "));
+            given.push_str(&match fold {
+                Fold::Flag(..) => "false, ".to_owned(),
+                // A piece that looks for the best whole number starts from the one before the loop.
+                Fold::Best(..) if self.is_big(*sum)? => format!("{name}.clone(), "),
+                _ => format!("{name}, "),
+            });
+            let ty = self.rendered_type(self.local_decl(*sum)?.ty)?;
+            types.push_str(&format!("{}, ", if is_set { "bool" } else { &ty }));
         }
         out.push_str(&format!(
-            "    smelt_split(smelt_turns, {few}, {writes}, ({names}), |smelt_turns, {parts}, smelt_sums| {{\n"
+            "    let smelt_run = |smelt_turns: ::std::ops::Range<usize>, {parts}: {kinds}, smelt_sums: Option<({types})>| {{\n"
         ));
         self.emit_piece(piece, slices, &sums, &stores, out)?;
-        out.push_str("    })\n    };\n");
-        let (next, last) = (
-            self.go_to(piece, "smelt_next")?,
-            self.go_to(piece, "smelt_end")?,
-        );
-        if sums.is_empty() {
-            out.push_str(&format!("    {last}\n    }}\n"));
-            return Ok(());
-        }
-        let (mut wholes, mut given, mut sets) = (String::new(), String::new(), String::new());
-        let mut sizes = 0_usize;
-        for (position, sum) in sums.iter().enumerate() {
-            let name = self.local_name(*sum)?;
-            if self.is_float(*sum)? {
-                wholes.push_str(&format!("smelt_whole_sum({name}, smelt_parts.iter().map(|(sums, sizes)| (sums.{position}, sizes.{sizes}))), "));
-                sizes = sizes.saturating_add(1);
-            } else if self.is_big(*sum)? {
-                wholes.push_str(&format!("Some(smelt_parts.iter().fold({name}.clone(), |sum, part| &sum + &part.0.{position})), "));
-            } else {
-                wholes.push_str(&format!("Some(smelt_parts.iter().fold({name}, |sum, part| sum.wrapping_add(part.0.{position}))), "));
-            }
-            given.push_str(&format!("Some(smelt_sum_{position}), "));
-            sets.push_str(&format!("{name} = smelt_sum_{position}; "));
-        }
         out.push_str(&format!(
-            "    ({names}) = smelt_sums;\n    {next}\n    if let ({given}) = ({wholes}) {{ {sets}{last} }}\n    }}\n"
+            "    }};\n    let (({names}), smelt_next, smelt_parts) = smelt_split(smelt_turns, {few}, {writes}, ({given}), &smelt_run);\n"
         ));
+        self.emit_joined(&sums, &names, &later, out)?;
+        out.push_str("    };\n");
+        let mut targets = String::new();
+        for (position, (sum, fold)) in sums.iter().enumerate() {
+            let name = self.local_name(*sum)?;
+            if let Fold::Flag(_, constant) = fold {
+                let ty = self.local_decl(*sum)?.ty;
+                let value = self.value_at_type(&Operand::Const(constant.clone()), ty)?;
+                let value = value.delimited();
+                out.push_str(&format!(
+                    "    if smelt_sums.{position} {{ {name} = {value}; }}\n"
+                ));
+                targets.push_str("_, ");
+            } else {
+                targets.push_str(&format!("{name}, "));
+            }
+        }
+        if !targets.is_empty() {
+            out.push_str(&format!("    ({targets}) = smelt_sums;\n"));
+        }
+        out.push_str(&format!("    {}\n", self.go_to(piece, "smelt_end")?));
+        // The head has the last word in the loop too, and something after it may read that.
+        for statement in &block.statements {
+            self.emit_statement(statement, out)?;
+        }
+        out.push_str("    } else {\n");
+        self.flow.open_beside_step(block.id);
         Ok(())
+    }
+
+    /// Writes what the `sums`, which have the `names`, are after all pieces. Where a float could have
+    /// rounded, a piece here does the turns from `smelt_next` on once more, as the loop does.
+    fn emit_joined(
+        &self,
+        sums: &[(LocalId, &Fold)],
+        names: &str,
+        later: &str,
+        out: &mut String,
+    ) -> Result<(), EmitError> {
+        let (mut values, mut found, mut all) = (String::new(), String::new(), String::new());
+        let mut sizes = 0_usize;
+        for (position, (sum, fold)) in sums.iter().enumerate() {
+            let name = self.local_name(*sum)?;
+            let part = format!("part.0.{position}");
+            let parts = "smelt_parts.iter()";
+            let value = match fold {
+                Fold::Flag(..) => format!("{name} || {parts}.any(|part| {part})"),
+                Fold::Best(_, better) => self.best_of_parts(*sum, *better, &part)?,
+                _ if self.is_float(*sum)? => {
+                    found.push_str(&format!("Some(smelt_sum_{position}), "));
+                    all.push_str(&format!("smelt_whole_sum({name}, {parts}.map(|(sums, sizes)| (sums.{position}, sizes.{sizes}))), "));
+                    sizes = sizes.saturating_add(1);
+                    format!("smelt_sum_{position}")
+                }
+                _ if self.is_big(*sum)? => {
+                    format!("{parts}.fold({name}.clone(), |sum, part| &sum + &{part})")
+                }
+                _ => format!("{parts}.fold({name}, |sum, part| sum.wrapping_add({part}))"),
+            };
+            values.push_str(&format!("{value}, "));
+        }
+        out.push_str(&if sizes == 0 {
+            format!("    ({values})\n")
+        } else {
+            format!(
+                "    if let ({found}) = ({all}) {{ ({values}) }} else {{ smelt_piece(&smelt_run, smelt_next..smelt_end, {later}, Some(({names}))).0 }}\n"
+            )
+        });
+        Ok(())
+    }
+
+    /// The best of `local`, which has that of the turns here, and of `part` of each piece.
+    fn best_of_parts(
+        &self,
+        local: LocalId,
+        better: Better,
+        part: &str,
+    ) -> Result<String, EmitError> {
+        let name = self.local_name(local)?;
+        let own = if self.is_big(local)? { ".clone()" } else { "" };
+        let by = match better {
+            Better::FirstLargest => ">",
+            Better::LastLargest => ">=",
+            Better::FirstSmallest => "<",
+            Better::LastSmallest => "<=",
+            Better::Max | Better::Min => {
+                let method = if better == Better::Max { "max" } else { "min" };
+                let call = if self.is_float(local)? {
+                    "smelt_math_"
+                } else {
+                    "::std::cmp::Ord::"
+                };
+                return Ok(format!(
+                    "smelt_parts.iter().fold({name}{own}, |best, part| {call}{method}(best, {part}{own}))"
+                ));
+            }
+        };
+        Ok(format!(
+            "smelt_parts.iter().fold({name}{own}, |best, part| if {part} {by} best {{ {part}{own} }} else {{ best }})"
+        ))
     }
 
     /// Goes on with the loop of `piece` from the turn `turn`.
@@ -330,7 +423,7 @@ impl FunctionEmitter<'_> {
         &self,
         piece: &Piece,
         slices: HashSet<LocalId>,
-        sums: &[LocalId],
+        sums: &[(LocalId, &Fold)],
         stores: &[LocalId],
         out: &mut String,
     ) -> Result<(), EmitError> {
@@ -357,10 +450,28 @@ impl FunctionEmitter<'_> {
             String::new(),
         );
         let mut given_sizes = String::new();
-        for sum in sums {
+        for (sum, fold) in sums {
             let name = self.local_name(*sum)?;
             names.push_str(&format!("mut {name}, "));
             given.push_str(&format!("{name}, "));
+            if let Fold::Best(_, better) = fold {
+                let is_largest = matches!(
+                    better,
+                    Better::Max | Better::FirstLargest | Better::LastLargest
+                );
+                starts.push_str(&match (self.is_float(*sum)?, is_largest) {
+                    (true, true) => "f64::NEG_INFINITY, ".to_owned(),
+                    (true, false) => "f64::INFINITY, ".to_owned(),
+                    (false, _) if self.is_big(*sum)? => format!("{name}.clone(), "),
+                    (false, _) => format!("{name}, "),
+                });
+                continue;
+            }
+            if matches!(fold, Fold::Flag(..)) {
+                starts.push_str("false, ");
+                adds.insert(*sum, Adds::Sets);
+                continue;
+            }
             if self.is_big(*sum)? {
                 starts.push_str("SmeltPyInt::Small(0), ");
                 continue;
@@ -471,6 +582,14 @@ impl FunctionEmitter<'_> {
                 place: Place::Local(dest),
                 ..
             } if Some(*dest) == piece.counter => Ok(true),
+            Statement::Assign { dest, .. }
+            | Statement::AssignPlace {
+                place: Place::Local(dest),
+                ..
+            } if piece.sums.get(dest) == Some(&Adds::Sets) => {
+                out.push_str(&format!("    {} = true;\n", self.local_name(*dest)?));
+                Ok(true)
+            }
             Statement::Assign {
                 dest,
                 value: Rvalue::Binary { op, lhs, rhs },
@@ -491,7 +610,7 @@ impl FunctionEmitter<'_> {
                         term.delimited(),
                         term.tight()
                     ),
-                    Some(Adds::Whole) | None => format!(
+                    Some(Adds::Whole | Adds::Sets) | None => format!(
                         "    {name} = {name}.{}({});\n",
                         if is_less {
                             "wrapping_sub"

@@ -312,18 +312,33 @@ fn added(
 }
 
 /// Which value `local` keeps where `block` gives it `taken`, and the block is only reached
-/// if `taken` compares as better.
+/// if `taken` compares as better. Nothing else may hang on that comparison: how often a turn
+/// finds a better value depends on the turns before.
 fn compared(region: &Region<'_>, local: LocalId, block: usize, taken: &Operand) -> Option<Better> {
     let mut entering = region.steps.iter().filter(|step| {
         matches!(step.act, Act::End(end) if end.successors().iter().any(|next| next.index() == block))
     });
     let Act::End(Terminator::Switch {
-        cond, then_block, ..
+        cond,
+        then_block,
+        else_block,
     }) = entering.next()?.act
     else {
         return None;
     };
-    if entering.next().is_some() || then_block.index() != block {
+    let only_keeps = region
+        .steps
+        .iter()
+        .filter(|step| step.block == block)
+        .all(|step| match step.act {
+            Act::End(Terminator::Goto(next)) => next == else_block,
+            _ => step.dest == Some(local),
+        });
+    if entering.next().is_some()
+        || then_block.index() != block
+        || !only_keeps
+        || count_reads(&region.steps, cond.local()?) != 1
+    {
         return None;
     }
     let Some(Rvalue::Binary { op, lhs, rhs }) = region.only_write(cond.local()?)?.value() else {

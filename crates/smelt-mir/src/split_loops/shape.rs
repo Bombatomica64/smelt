@@ -313,6 +313,23 @@ impl<'mir> Region<'mir> {
                 && !self.reached(block, None).contains(&block))
     }
 
+    /// Whether a turn reads `local` after the step at `position`. The head belongs to no turn.
+    pub(super) fn reads_after(&self, position: usize, local: LocalId) -> bool {
+        let Some(from) = self.steps.get(position).map(|step| step.block) else {
+            return false;
+        };
+        let ahead = self.reached(from, None);
+        self.steps.iter().enumerate().any(|(at, step)| {
+            let mut is_read = false;
+            if step.block != self.natural.head
+                && (ahead.contains(&step.block) || (step.block == from && at > position))
+            {
+                step.read_locals(|read| is_read |= read == local);
+            }
+            is_read
+        })
+    }
+
     /// The blocks that a turn can come to after `from`, without `avoided`. The head of the
     /// next turn is one of them, and ends the walk.
     fn reached(&self, from: usize, avoided: Option<usize>) -> HashSet<usize> {

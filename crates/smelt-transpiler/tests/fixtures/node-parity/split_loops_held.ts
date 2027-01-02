@@ -1,5 +1,6 @@
 // Loops marked `@parallel` over lists that have other names: in an object, in a list of lists, in a variable of the
-// module, in a walk around the loop, and as a value of no type. None may stop with a list that is in use.
+// module, in a walk around the loop, and as a value of another type. None may stop with a list that is in use.
+// Then loops whose head or turn does more than count.
 class Box { xs: number[] = []; out: number[] = []; }
 const table: number[] = [1, 2, 3];
 let late: number[] = [0];
@@ -76,3 +77,50 @@ const loose: unknown = out;
 function change(v: unknown): void { if (Array.isArray(v)) v[0] = 77; }
 change(loose);
 console.log("loose", inner(out, xs, 3), sum(xs), inner(xs, loose as number[], 2), sum(out), (loose as number[])[0]);
+function copy(xs: number[], out: number[]): void {
+  // @parallel
+  for (let i = 0; i < xs.length - 1; i++) out[i] = xs[i + 1] * 2;
+}
+// Should a list and its view at a wider type ever share one storage, `smelt_is_unlinked` has to know it.
+const one = fill(n), wide: unknown[] = one;
+const again = wide as number[];
+copy(one, again); console.log("unknown", sum(one), sum(again));
+function before(xs: number[], n: number): number {
+  let i = -1, s = 0;
+  // @parallel
+  while (++i < n) s += Math.floor(xs[i]);
+  return s * 10 + i % 10;
+}
+function counted(xs: number[]): number {
+  let count = 0, s = 0;
+  // @parallel
+  for (let i = 0; count += 1, i < xs.length; i++) s += Math.floor(xs[i]);
+  return s * 7 + count;
+}
+function valued(xs: number[], out: number[]): void {
+  // @parallel
+  for (let i = 0, len = 0; len = xs.length, i < len; i++) out[i] = len;
+}
+function early(xs: number[]): number {
+  let i = 0, s = 0;
+  // @parallel
+  while (i < xs.length) { i++; s += i * 2; }
+  return s;
+}
+function shifted(xs: number[], out: number[]): void {
+  let i = 0;
+  // @parallel
+  while (i < xs.length - 1) { const own = xs[i]; i++; out[i] = own; }
+}
+function records(xs: number[]): number {
+  let best = -1, n = 0;
+  // @parallel
+  for (let i = 0; i < xs.length; i++) if (xs[i] > best) { best = xs[i]; n++; }
+  return n * 10000 + best;
+}
+for (const size of [3, n]) {
+  const xs = fill(size), out = fill(size);
+  console.log("head", before(xs, size), counted(xs), early(xs), records(xs));
+  valued(xs, out); console.log("valued", sum(out)); shifted(xs, out); console.log("shifted", sum(out));
+}
+export {};

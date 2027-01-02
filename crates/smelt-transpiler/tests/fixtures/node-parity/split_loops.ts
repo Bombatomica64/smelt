@@ -109,3 +109,24 @@ console.log("calls", calls(xs, out, 9), mixed(out), at(xs, 3));
 windows(xs, out); console.log("windows", mixed(out), out[n - 1]);
 console.log("guarded", guarded(xs, 1), guarded(xs, 1e10), guarded([50], 2));
 console.log("few", few(xs, [1, 2, 3]), few(xs, xs), few(xs, []));
+function most(xs: number[], start: number): number[] {
+  let max = start, min = start, first = start, last = start, low = start, under = start, found = false, code = 5, n = 0;
+  // @parallel
+  for (let i = 0; i < xs.length; i++) {
+    max = Math.max(max, xs[i]); min = Math.min(xs[i], min);
+    if (xs[i] > first) first = xs[i];
+    if (xs[i] >= last) last = xs[i];
+    if (low > xs[i]) low = xs[i];
+    if (under >= xs[i]) under = xs[i];
+    if (xs[i] === 100) found = true;
+    if (xs[i] > 2000) code = -1;
+    n += Math.floor(xs[i] * 0.5);
+  }
+  return [max, min, first, last, low, under, found ? 1 : 0, code, n];
+}
+const show = (xs: number[]): string => xs.map((x) => Object.is(x, -0) ? "-0" : String(x)).join(" ");
+const zero = xs.map((_, i) => i % 3 === 1 ? -0 : 0), odd = xs.map((x, i) => i === 250000 ? NaN : x - 50.5);
+console.log("most", show(most(xs, 0)), "|", show(most(xs, 5000)), "|", show(most(xs, NaN)));
+console.log("odd", show(most(odd, 3)), "|", show(most(xs.map(() => NaN), 1)), "|", show(most(xs.map(() => -Infinity), -Infinity)));
+console.log("zeros", show(most(zero, 0)), "|", show(most(zero, -0)), "|", show(most(zero.slice(1), -0)));
+console.log("rounded", show(most(xs.map((x) => x * 1e13 / 7), 4)));

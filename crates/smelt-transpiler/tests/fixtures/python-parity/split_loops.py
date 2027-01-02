@@ -52,6 +52,23 @@ def floats(ws: list[float], out: list[float]) -> None:
         out[i] = ws[i] * 0.1
 
 
+def extremes(xs: list[int], start: int) -> list[int]:
+    high, low, top = start, start, start
+    seen = False
+    n = 0
+    # @parallel
+    for x in xs:
+        if x > high:
+            high = x
+        if x <= low:
+            low = x
+        top = max(x, top)
+        if x == 7:
+            seen = True
+        n += x
+    return [high, low, top, int(seen), n]
+
+
 def attempt(xs: list[int], out: list[int], start: int, stop: int) -> str:
     try:
         return str(squares(xs, out, start, stop))
@@ -89,3 +106,4 @@ small(xs, flags, halves)
 print("small", sum(halves), sum(1 for flag in flags if flag))
 floats(ws, halves)
 print("floats", halves[n - 1], sum(halves))
+print("extremes", extremes(xs, 5), extremes(wide, 0), extremes(wide, 10**40), extremes([], 2**70))

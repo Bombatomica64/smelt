@@ -1,7 +1,7 @@
 # Large loops on several cores
 
 Status: decided by the project owner after the numbers below: only where the source has the mark `@parallel`, never by
-itself. A mark that does not hold is a warning and the ordinary loop. Built so far: counted loops with sums and with `out[i] = x`,
+itself. A mark that does not hold is a warning and the ordinary loop. Built so far: counted loops with every fold of the table below but `push`,
 over lists of numbers and booleans, whose turns may call functions ([Order of building](#order-of-building)). The
 other loops that fulfil the rule get the warning `such a loop cannot be split yet`.
 
@@ -38,15 +38,12 @@ Microseconds, one core and four:
 | | 1,000 | 30,000 | 1,000,000 |
 | --- | --- | --- | --- |
 | `map`, cheap (`x * 1.5 + 2`) | 0.8, 25 | 14, 51 | 530, 862 |
-| `map`, 0.6 us a turn | 637, 278 | 18,691, 4,841 | 619,791, 160,548 |
 | Count over records | 2.6, 19 | 163, 83 | 6,180, 1,548 |
 | Count over columns | 3.1, 21 | 116, 44 | 6,382, 428 |
 | `some`, no match | 0.8, 21 | 14, 38 | 419, 214 |
-| `find`, match at place 10 | 0.1, 18 | 0.1, 17 | 0.1, 36 |
 | Largest | 0.5, 18 | 15, 37 | 544, 234 |
 | `filter` with `%` | 54, 101 | 1,956, 1,129 | 61,977, 19,395 |
 | Sort numbers | 15, 32 | 830, 2,033 | 39,339, 35,326 |
-| Sort records by a number | 39, 48 | 4,501, 4,888 | 165,698, 115,767 |
 
 - **Waking the workers costs about 20 to 30 us of waiting and 200 to 300 us of processor time**, each time.
 - Break-even in elapsed time is a loop of about 50 us: 3,000 turns of 16 ns, 1,000 of 50 ns, 100 of 600 ns. For the
@@ -61,17 +58,8 @@ A short program pays for starting the pool, against one that does nothing (0.81 
 2 threads 0.95 and 1.01, 4 threads 1.06 and 1.41, 16 threads 1.57 and 3.48. `rayon` adds 141 KB to the program and 5.6 s
 to a clean build.
 
-### Where the cores are busy
-
-Microseconds for a request, elapsed and processor time, without a test of the size:
-
-| | `map`, 1,000 turns, 0.13 ms | cheap `map`, 30,000 | `map`, 30,000 turns, 4 ms |
-| --- | --- | --- | --- |
-| 1 process on 4 cores | 132, 132 to 56, 183 | 9, 9 to 29, 69 | 4,057, 4,056 to 1,138, 4,310 |
-| 4 processes on 4 cores | 140, 139 to 154, 159 | 9, 9 to 46, 43 | 4,495, 4,494 to 4,256, 4,577 |
-| 1 process on 1 core, 4 threads | 132, 132 to 146, 146 | 9, 9 to 40, 40 | 4,525, 4,525 to 4,450, 4,450 |
-
-A full server gains nothing and pays 2 % on large loops and 14 % on small ones.
+**Where the cores are busy** a split gains nothing: 4 processes on 4 cores, each with a `map` of 4 ms, took 4,495 us before and
+4,256 after, for 2 % more processor time, and 14 % more where the `map` takes 0.13 ms.
 
 ## The mark
 
@@ -107,20 +95,16 @@ warning[parallel]: src/main.ts:20:1: there is no loop below this mark
 
 A build passes either way, and a program whose marks all fail is, byte for byte, the program without marks.
 
-### How it is read
-
-`column_marks.rs` becomes `marks.rs`: `ends_with_mark(text, word)` is the one reader of both marks. A function is an item
-with a span, as a record type is, so it is found in the same way. A statement has no span in HIR: when a front end
-lowers one that holds a candidate, it asks the same reader about the text in front, and notes the loop in the body. MIR keeps that
-on the head of the loop, as it does `method_walk`. A callback needs no note: its closure has a span, and it is marked if
-that lies in a marked statement or function. A stray mark is found by looking at the comments the two parsers report,
-so that text in a string is not taken for one.
+`marks.rs` is the one reader of this mark and of `@columns`. A front end asks it about the text in front of a statement and notes the
+loop in the body; MIR keeps that on the head of the loop. A callback is marked if its span lies in a marked statement or function.
 
 ## The rule
 
 A marked loop is split when all of this holds. Each line is one reason in the warning.
 
-1. **It walks a list or counts** from a start to an end that the loop does not change.
+1. **It walks a list or counts** from a start to an end that the loop does not change. The step before the loop runs the head
+   once more, and a piece has no head and counts by itself. So the head (all that `for` or `while` does to ask for another turn) only
+   works out what neither a turn nor the next head reads, and no turn reads the counter after raising it: `while (++i < n)` and `i++; n += i` have no piece.
 2. **What it reads is plain**: numbers, booleans, and lists of them or of records stored without a handle; also
    columns and typed arrays. A list, or the buffer of a typed array, is borrowed once for the whole loop. Not text, not
    an object. A list that is also seen with a wider element type is found before the loop. A field of an object that holds a number or a boolean (`this.numTiles`) is
@@ -131,8 +115,8 @@ A marked loop is split when all of this holds. Each line is one reason in the wa
 | Fold | Where a piece starts | Condition |
 | --- | --- | --- |
 | `n++`, `n += whole` | -0 | the terms are whole numbers by how they are made; at run time the start is whole, and it and the sizes of all terms together stay below 2^53 |
-| `Math.max`, `Math.min` | -Infinity, Infinity | |
-| `if (x > best) best = x`, and `<`, `>=`, `<=` | -Infinity, Infinity | only the value, not its place beside it |
+| `Math.max`, `Math.min` | as below | not of Python's floats, where the order of the turns shows if one is not a number |
+| `if (x > best) best = x`, and `<`, `>=`, `<=` | -Infinity, Infinity; for an integer the value before the loop | only the value, not its place beside it, and nothing else under that condition: how often a better one is found depends on the turns before |
 | `found = constant` | not set | one constant |
 | `out.push(x)`, `map`, `filter` | an empty list | `x` is plain or a new plain object, and `out` is made in this body and has one name |
 | `out[i] = x`, `i` the turn | its part of the list | `x` is plain, and `out` is none of the lists that a turn reads (below). A list has room for every turn, asked at run time; past the end of a typed array a write does nothing, as in JavaScript |
@@ -161,13 +145,6 @@ are different storage. For each such pair, of lists or typed arrays alike, there
 
 Two lists that are written are compared with each other in the same way. Each piece writes into its own
 part of the list, as `split_at_mut` gives it.
-
-The two large loops of the count, in `ConnectedComponents.ts` of OpenFront, are test shapes, and both are split:
-
-| Loop | Why |
-| --- | --- |
-| `:318`, `newIds[i] = ids[i] === LAND_MARKER ? LAND_MARKER_WIDE : ids[i]` | `newIds` is made in the body, `ids` is only read, `this.numTiles` is read before the loop |
-| `:298`, `ids32[i] = b0 \| (b1 << 8) ..` from `terrain32[i]` | the buffers of `ids32` and `terrain32` are compared at run time |
 
 ### Functions that a turn calls
 
@@ -250,7 +227,7 @@ with ``it calls `score`, and there `` and the place is the one in that function.
 | 2h | A list is given to a function that cannot take a slice | ``a turn gives the list `xs` to `place`, which cannot be split yet`` |
 | 3a | A write to an object, a list or a `Map` from outside the turn | ``a turn writes `cart`, which others can see`` |
 | 3b | A write to a module variable | ``a turn writes `calls`, a variable of the module`` |
-| 3c | A variable that is no fold, a place kept beside the best value | `` `last` goes from one turn to the next `` |
+| 3c | A variable that is no fold, a place kept beside the best value, a count of the better ones | `` `last` goes from one turn to the next `` |
 | 4a | A sum with no proof that the terms are whole | `` `total` adds numbers that may not be whole, and such a sum depends on the order; a count or a largest value can be split `` |
 | 4b | The turn reads the fold | ``a turn reads `total`, which the turns add to`` |
 | 4c | Two kinds of fold on one variable, two constants | `` `state` is changed in more than one way `` |
@@ -368,31 +345,9 @@ Python's `int`, microseconds for one loop, the best of 7 runs with a load of 26 
 
 On one thread the numbers past 64 bits are 6 to 7 % slower in the program with the mark, which has the `Arc`.
 
-### The numbers that led here
+### The inner loop, with and without the mark
 
-They were measured on code changed by hand, with a limit of 2 ms in place of 200 us.
-
-Generated code changed by hand, processor time, the least of 34 to 53,000 runs in turns. Nanoseconds for the whole loop, today
-and with the above, and in brackets the percent, in a second run too from 1,000 turns on. The limit is 80,000 turns for the
-count, 133,000 for the largest, 100,000 for `map`, `push` and the bytes:
-
-| Turns | `map` | `push` | Count over records | Largest | Bytes into a wider array | Inner loop of 3 rounds | Call |
-| --- | --- | --- | --- | --- | --- | --- | --- |
-| 10 | 26, 28 (+8.1) | 84, 83 (-1.5) | 8, 9 (+10.8) | 5, 6 (+13.9) | 18, 18 (-2.8) | 30, 96 (+215.1) | 21, 90 (+338.4) |
-| 100 | 59, 62 (+5.2) | 275, 279 (+1.2) | 51, 50 (-0.7) | 36, 38 (+4.1) | 37, 37 (+0.2) | 308, 441 (+43.2) | 275, 390 (+41.9) |
-| 1,000 | 354, 357 (+0.8; +0.4) | 1,074, 1,071 (-0.3; +0.4) | 873, 808 (-7.4; -0.9) | 510, 510 (+0.1; +0.2) | 116, 117 (+0.2; -0.4) | 2,470, 2,613 (+5.8; +12.7) | 2,975, 3,097 (+4.1; +4.0) |
-| 3,000 | 1,025, 1,029 (+0.4; +0.2) | 2,920, 2,926 (+0.2; +0.3) | 2,886, 2,814 (-2.5; -2.0) | 1,664, 1,664 (+0.0; +0.1) | 277, 278 (+0.3; +0.6) | 7,295, 7,417 (+1.7; +11.4) | 8,372, 8,488 (+1.4; +1.3) |
-| 10,000 | 2,982, 2,985 (+0.1; +0.2) | 9,372, 9,410 (+0.4; +1.0) | 9,310, 9,242 (-0.7; -1.9) | 5,382, 5,385 (+0.0; +0.0) | 820, 825 (+0.6; +0.9) | 24,435, 24,838 (+1.6; +10.9) | 29,635, 29,895 (+0.9; +0.5) |
-| 100,000 | 39,080, 40,370 (+3.3; +2.5) | 106,730, 112,850 (+5.7; +1.5) | 600,049, 628,239 (+4.7; +6.2) | 54,340, 54,380 (+0.1; +0.2) | 6,880, 7,180 (+4.4; +4.5) | 240,990, 225,850 (-6.3; +11.1) | 298,840, 299,519 (+0.2; +0.2) |
-| 300,000 | 99,070, 98,950 (-0.1; -8.1) | 286,900, 291,979 (+1.8; +6.2) | 1,884,607, 1,975,338 (+4.8; +5.3) | 163,510, 164,100 (+0.4; +0.3) | 20,350, 21,309 (+4.7; -12.4) | 911,679, 997,329 (+9.4; +19.9) | 895,289, 899,509 (+0.5; +0.5) |
-| 1,000,000 | 502,050, 526,980 (+5.0; +8.6) | 1,132,488, 1,184,538 (+4.6; +1.7) | 6,522,934, 6,896,163 (+5.7; +7.2) | 549,019, 555,140 (+1.1; +0.5) | 81,970, 81,520 (-0.5; +5.4) | 3,236,116, 3,595,207 (+11.1; +13.9) | 3,049,717, 3,065,286 (+0.5; +0.4) |
-
-- **Below the limit** the first five lose at most 1.0 % from 1,000 turns on, and at most 4 ns below.
-- **Above it** they lose up to 8.6 %, and most often 2 to 6 %. The count is the steadiest, 5 to 7 %. In time that is at most 0.1 ms, since a loop over 2 ms is
-  split. (The count at 1,000,000 would be.)
-- **With an inner loop or a call** a short loop pays 65 to 70 ns once, which for 3 turns is 7 ns against 72, the worst in percent, and up to 200 ns at 300 turns. From
-  1,000 turns on the call pays 0 to 4 %. The inner loop swings from -6 to +20 % between two runs of the same
-  program, and today's own time moves by 20 % as well. Its machine code is the same in both but for registers, so this is not understood.
+SWING
 
 Found on the way, and the reason for the shape:
 
@@ -415,17 +370,8 @@ So such a loop has one number that all pieces see: the first piece that stopped.
 number is lower than its own. It looks between two turns, and in every loop inside the turn after each 1,024 rounds.
 Only workers look: the code for the main thread has no flag, so a loop that is not split pays nothing.
 
-What it costs in an inner loop, in percent of that loop without it, processor time:
-
-| Body, rounds | Every round, 32 | 1,000 | 100,000 | Each 1,024 rounds, 32 | 1,000 | 100,000 |
-| --- | --- | --- | --- | --- | --- | --- |
-| Sum | 59 | 1 | 0 | 1 | 0 | 0 |
-| Largest | 76 | 3 | 0 | 2 | 0 | 0 |
-| Count of bytes, as a float | 139 | 92 | 138 | 48 | 0 | 24 |
-| Count of bytes, as an integer | 45 | 57 | 58 | 0 | 0 | 0 |
-| `Math.sin` | 0 | 1 | not run | 0 | 0 | not run |
-
-Every round stops `rustc` from using the wide registers, so it is each 1,024 rounds. The 48 % are 3 ns.
+Looking in every round of an inner loop cost up to 139 %, since it stops `rustc` from using the wide registers. Each 1,024 rounds it is 0 to 2 %,
+and for a count of bytes as a float up to 48 %, which is 3 ns.
 
 A function that is called cannot see the number without a second copy of it, so a turn that calls one with a loop is refused (5c), in
 loops that can stop early only. A second copy for workers would lift that. Decided: no second copy for now, and the refusal is a
@@ -436,21 +382,8 @@ A marked loop reached inside a piece runs on its worker as an ordinary one.
 ### How many threads
 
 `rayon` takes what `std::thread::available_parallelism` says, once, when the pool starts. Tested with real limits
-(`systemd-run --user` and Docker, control groups v2, 16 processors):
-
-| Limit | Threads |
-| --- | --- |
-| None | 16 |
-| Quota of 0.5, 1 or 1.5 processors | 1 |
-| Quota of 2 or 2.5 | 2 |
-| Quota of 3, 10 or 30 | 3, 10, 16 |
-| Quota of 2 on the group above only | 2 |
-| Quota of 4, tied to 2 processors | 2 |
-| A share only (`--cpu-shares`, a request without a limit in Kubernetes) | 16 |
-| `RAYON_NUM_THREADS=3` with a quota of 2 | 3 |
-| Quota of 3, and no more threads allowed (`--pids-limit`) | `rayon`'s shared pool panics |
-
-So a quota is followed, rounded down, and a container below 2 processors never splits. Control groups v1 were not tested.
+(`systemd-run --user` and Docker, control groups v2, 16 processors): a quota is followed, rounded down, also one on the group above, and a
+container below 2 processors never splits. A share without a limit, as a request in Kubernetes, gives all 16. Control groups v1 were not tested.
 
 Decided:
 
@@ -466,6 +399,8 @@ Decided:
 A turn is code that reads elements, writes elements, reads and sets variables, adds terms and may leave the loop. What it does next
 may depend on all that it read, so the values are any that a program may have. Lists, lengths, starts, cuts and the number of pieces are variables too.
 
+- `Loop.head` is the head: it sets only what belongs to a turn, in the ordinary loop before each turn and in a piece never. A turn that
+  reads what the head set is not let through (`Lets`).
 - `Lets` is the rule: a turn does not leave the loop, reads by no name that the turns write by, writes only at its own
   number, and reads no variable that an earlier turn may have set. `Loop.apart` and `Ready` are the questions asked before the
   loop: the lists are different ones, and each has an element where Python or the write needs one.
@@ -476,54 +411,22 @@ may depend on all that it read, so the values are any that a program may have. L
   comes to the same.
 - `whole_sound`: where the sizes of all terms stay below 2^53, no step of the sum rounded. `rounds_apart`: without that
   question the sums can differ.
-- `split_sound` and the `*_fold`: the same for turns that can stop, and for each line of the table of folds. Most have no piece yet.
+- `split_sound` and the `*_fold`: the same for turns that can stop, and for each line of the table of folds. `push`, and turns that can stop, have no piece yet.
 - `slice_sound`: a function that gets a list as a slice answers what the one with the handle does, if it writes the list by no
   name.
 - `reads_written_differs`, `written_differs`: a turn or a function that the rule refuses, and that does give another result.
 
-Not in the model, and tested: how the names that a turn reads and writes are found in the source (`tests.rs` has a case for each
+`from_start`: a worker that looks for the best whole number may start from the one before the loop.
+
+Not in the model, and tested: that the counter has the turn's number wherever the turn reads it, how the names that a turn reads and writes are found in the source (`tests.rs` has a case for each
 refusal), that the generated piece is that turn, that the operations marked `any_thread` do what the model says, and `rayon`. The
 clock only chooses a cut. Nothing is said about time.
 
-## Where it goes
-
-| File | Change | Lines, about |
-| --- | --- | --- |
-| `smelt-hir/src/marks.rs` (was `column_marks.rs`), `krate.rs`, `body.rs` | both marks, notes on loops, stray marks | 120 |
-| `smelt-hir/src/op_table.rs` | the fact `any_thread` and its macro | 70 |
-| `smelt-frontend-ts`, `smelt-frontend-py`: lowering of statements | ask for the mark, hand over the comments | 80 |
-| `smelt-mir/src/split_loops.rs` and its tests; `types.rs`, `lower/stmt.rs`, `traversal.rs` | the rule and its reasons, the note on the head of a loop, the hand-written variants | 900 |
-| `smelt-codegen-rust`: `split_loops.rs`, `emitter/control_flow.rs`, `emitter/list_query.rs`, `emitter/plan.rs`, `runtime_demand.rs` | what holds no handle, the answer in `RepresentationPlan`, a piece, new objects, typed arrays, the demand | 600 |
-| `smelt-runtime/src/runtime/split.rs`, `source.rs`, `lib.rs`, `order.rs`; `Cargo.toml` | clock, pool, pieces | 200 |
-| `smelt-stdlib/src/deps.rs` | `rayon`, only with the demand | 10 |
-| `smelt-transpiler`: `lowering.rs`, `pipeline.rs` | read the marks, print the warnings | 50 |
-| Fixtures and tests for Node, Python and the command line | each fold, each way to stop, each reason | 550 |
-| `proofs/src/Split.antt`, `docs/antt-proofs.md` | | 1,200 |
-
-About 3,000 lines, which is also the limit. It stands on the branch of that mark (#1102). `integer_range*`, `cycle_collector.rs`, `cycle_collection.rs`
-and the `Drop` of handles are not touched; the range of a term is only asked for.
-
-Without a mark the pass returns at once, nothing else of the output depends on it, and `rayon` is not in `Cargo.toml`. The
-job `corpus-identity` in CI checks that on the corpora, and a test on the command line checks it for marks that fail.
-
 ## Order of building
 
-It starts after train 22 is in main, on one branch and in one pull request with all four steps: none that only warns.
-
-The condition was: a marked loop that is not split loses no more than about 5 % on any of the five bodies above from 1,000 turns
-on, and a body that cannot reach 2 ms at its length reads no clock. The second holds. The first holds up to the limit of 80,000 to
-133,000 turns; above it the worst was 8.6 %, and the project owner accepted that for marked loops.
-
-1. Mark, rule and warnings, nothing split.
-2. `Split.antt`.
-3. Counted loops and walks of lists, with counts, extremes, flags, `map`, `filter`, `push` and `out[i]`, on lists and typed arrays.
-4. New plain objects: 4f, 4g and `objects_sound`. Until then a turn that gives one is refused: `a turn gives a new object, which cannot be split yet`.
-
-Built: 1; 2; of 3, counted loops and Python's `range` with sums and `out[i]`, over lists, with calls. Python's `int` has an `Arc` in place of
+Built: the mark, the rule and its warnings, `Split.antt`, and counted loops and Python's `range` with sums, extremes, flags and `out[i]`, over lists, with calls. Python's `int` has an `Arc` in place of
 an `Rc` for what is past 64 bits, only in a program with a split loop. A mark on `map`, `filter` or a loop with `push` warns (N) and runs on one core. Next, in this order, once decided: `map`, `filter`, `push`.
-
-The swing of the inner loop is measured once more, on the generated code and not on code changed by hand, and the result goes into
-the pull request as it is.
+Then typed arrays, and new plain objects (4f, 4g).
 
 ## Open questions
 
