@@ -736,7 +736,7 @@ impl SmeltResponse {
 
 // @smelt:item-end
 
-// @smelt:item SmeltResponse_redirect when response & dep_url
+// @smelt:item impl_SmeltResponse_redirect when response & dep_url
 impl SmeltResponse {
     /// `Response.redirect(url, status)`.
     pub fn redirect(url: &(impl SmeltHostText + ?Sized), status: f64) -> Self {
@@ -750,7 +750,7 @@ impl SmeltResponse {
 }
 // @smelt:item-end
 
-// @smelt:item SmeltResponse_fetched when response & dep_reqwest
+// @smelt:item impl_SmeltResponse_fetched when response & dep_reqwest
 impl SmeltResponse {
     /// What a fetch of `asked` answers, or the `TypeError` it rejects with.
     pub async fn fetched(asked: &str, sent: Result<::reqwest::Response, ::reqwest::Error>) -> Self {
