@@ -1093,7 +1093,7 @@ impl ModuleBuilder<'_> {
         for (name, value) in &class.static_values {
             if static_fields
                 .iter()
-                .any(|field| self.ctx.krate.symbols.get(field.name) == Some(name))
+                .any(|field| source_spelling(&self.ctx.krate, field.name) == Some(name))
             {
                 continue;
             }

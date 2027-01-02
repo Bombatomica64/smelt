@@ -248,10 +248,14 @@ jobs:
         with:
           tool: cargo-nextest
 
+      # The small crate that notes what each program ran took a quarter of a shard's CPU
+      # time unoptimized. Optimizing all our crates saves a shard 50 to 90 seconds and
+      # takes 490 more here, which every shard waits for (the 6 crates of `smelt`: 334).
       - name: Build and archive the test binaries
         if: ${{ steps.plan.outputs.mode != 'none' }}
         run: |
-          cargo nextest archive ${{ steps.plan.outputs.args }} --archive-file tests.tar.zst
+          cargo nextest archive ${{ steps.plan.outputs.args }} --archive-file tests.tar.zst \
+            --config profile.dev.package.smelt-parity-tests.opt-level=2
           ls -la tests.tar.zst
           df -h / | tail -1
 
@@ -300,7 +304,9 @@ jobs:
       # and in `lint` they would cost a second full build.
       - name: Doctests of the selected packages
         if: ${{ !cancelled() && steps.plan.outputs.mode != 'none' }}
-        run: cargo test --doc ${{ steps.plan.outputs.args }}
+        run: >-
+          cargo test --doc ${{ steps.plan.outputs.args }}
+          --config profile.dev.package.smelt-parity-tests.opt-level=2
 
   # PR test gate, sharded. Every shard unpacks build's archive (no compile) and
   # runs a `hash:K/N` partition of every test binary under nextest, one process
@@ -339,6 +345,18 @@ jobs:
       - name: Unpack test archive
         uses: ./.github/actions/test-archive
 
+      # Half a minute, so it runs beside the tool setup; `Programs main has compiled` waits for it.
+      - name: Fetch the programs main has compiled
+        if: ${{ github.event_name != 'schedule' && !inputs.compile-everything }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          {
+            status=0
+            python3 scripts/kept_programs.py fetch "kept-programs-${{ matrix.shard }}-$ImageVersion" || status=$?
+            echo "$status" > "$RUNNER_TEMP/fetched"
+          } > "$RUNNER_TEMP/fetch.log" 2>&1 &
+
       # Tests spawn cargo on generated crates in temporary directories, so the
       # toolchain is needed; the workspace cache is not.
       - name: Set up Rust
@@ -356,9 +374,10 @@ jobs:
 
       - name: Programs main has compiled
         if: ${{ github.event_name != 'schedule' && !inputs.compile-everything }}
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: python3 scripts/kept_programs.py fetch "kept-programs-${{ matrix.shard }}-$ImageVersion"
+        run: |
+          timeout 600 bash -c 'until [ -s "$RUNNER_TEMP/fetched" ]; do sleep 0.2; done' || true
+          cat "$RUNNER_TEMP/fetch.log"
+          exit "$(cat "$RUNNER_TEMP/fetched")"
 
       # Parity checks whose generated crate, inputs, expected output and
       # compiler are byte for byte what main's last FULL run built, ran and

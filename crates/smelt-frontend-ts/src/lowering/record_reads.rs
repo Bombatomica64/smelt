@@ -1167,7 +1167,8 @@ impl ModuleBuilder<'_> {
         if !matches!(self.ctx.krate.types.get(expr.ty), Some(Type::Optional(..))) {
             return false;
         }
-        let (Some(facts), Some(name)) = (self.ts_facts, self.ctx.krate.symbols.get(*field)) else {
+        let (Some(facts), Some(name)) = (self.ts_facts, source_spelling(&self.ctx.krate, *field))
+        else {
             return false;
         };
         let holder = Self::body_expr_span(body, *receiver);

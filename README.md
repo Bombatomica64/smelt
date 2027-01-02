@@ -62,20 +62,30 @@ behind a pin or a baseline.
 | Library | Result | Gate | Source |
 | --- | --- | --- | --- |
 | remeda | exactly 1789 passed, 0 failed (pinned) | blocking pin | `.github/workflows/ci.yml` job `remeda-regression` |
-| es-toolkit | 1059 tests; at least 1054 passed; 5 named tests allowed to fail | blocking ratchet | [`blocker-logs/es-toolkit-ci-baseline.json`](blocker-logs/es-toolkit-ci-baseline.json), `.github/workflows/ci.yml` job `es-toolkit-regression` |
-| hono | 454 tests; at least 451 passed; 3 named tests allowed to fail; test target builds with 0 rustc errors | blocking ratchet | [`blocker-logs/hono-ci-baseline.json`](blocker-logs/hono-ci-baseline.json), `.github/workflows/ci.yml` job `hono` |
+| es-toolkit | 1382 tests; at least 1369 passed; 13 named tests allowed to fail | blocking ratchet | [`blocker-logs/es-toolkit-ci-baseline.json`](blocker-logs/es-toolkit-ci-baseline.json), `.github/workflows/ci.yml` job `es-toolkit-regression` |
+| hono | 545 tests; at least 527 passed; 18 named tests allowed to fail; test target builds with 0 rustc errors | blocking ratchet | [`blocker-logs/hono-ci-baseline.json`](blocker-logs/hono-ci-baseline.json), `.github/workflows/ci.yml` job `hono` |
 | radash | exactly 381 passed, 6 failed (pinned) | blocking pin | `.github/workflows/ci.yml` job `radash-regression` |
 | ts-pattern | exactly 437 passed, 1 failed (pinned) | blocking pin | `.github/workflows/ci.yml` job `ts-pattern-build` |
 | date-fns | exactly 330 passed, 0 failed (pinned) | blocking pin | `.github/workflows/ci.yml` job `date-fns-build` |
 <!-- results:suites:end -->
+
+**These totals leave cases out.** They count the tests Smelt generates. From the
+same spec files vitest runs more: 5,966 cases in all six libraries, of which
+1,095 are not generated, and the build does not say so yet. Measured on
+2 January 2027: hono 667 of 1,212, remeda 411 of 2,200, ts-pattern 15 of 453,
+es-toolkit 2 of 1,384, radash and date-fns none. They are cases registered by a
+helper function, from a table that is computed, in a loop, or through
+`test.fails` and `it.skipIf`. How many of them would pass is not known. Spec
+files that a manifest in [`.github/compat`](.github/compat) excludes are in
+neither number.
 
 Each library is checked out at the commit pinned in
 [`.github/compat/libraries.json`](.github/compat/libraries.json). These jobs
 always run on pushes to `main`; on a pull request they run only with the
 `run-regressions` label. For es-toolkit, CI also requires zero files with probe
 blockers and zero `cargo check` / `cargo test --no-run` errors in the generated
-crate. The hono failures pinned in the baseline are `mount` routing,
-pretty-json's indent argument and RegExpRouter parameter capture; the radash
+crate. The failures of each library, with their causes, are in
+[`docs/corpus-known-failures.md`](docs/corpus-known-failures.md); the radash
 failures are four type-violating test inputs (`as any`, `null as unknown as T[]`)
 and two assertions on V8 stack-trace text, see [`blocker-logs/globals-suite-failures.md`](blocker-logs/globals-suite-failures.md).
 

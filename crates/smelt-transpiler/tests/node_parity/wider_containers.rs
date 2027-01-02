@@ -1,6 +1,6 @@
 //! A container, or an object holding one, seen at wider types than it was built with.
 
-use crate::common::{TestResult, ensure, generated_fn};
+use crate::common::{TestResult, ensure, generated_fn, generated_method};
 use crate::{verified_program, verify_decided_difference};
 
 /// Behaviour, against Node: a `Map<string, number>` at a `Map<string, unknown>` slot is
@@ -129,6 +129,41 @@ fn a_constant_table_beside_a_foreign_entry() -> TestResult {
         ensure(
             !body.contains("SmeltUnknown") && !body.contains("elsewhere"),
             format!("`{table}` looks for another type in a constant table:\n{body}"),
+        )?;
+    }
+    Ok(())
+}
+
+/// Behaviour, against Node: each way a dictionary comes to hold an entry of another type.
+///
+/// On the same source: a record seen as a dictionary of texts, and printed without its
+/// type, holds texts only, so its reader has no second branch. It had one as soon as any
+/// object of the program lost its type. A new empty object without one puts nothing in a
+/// dictionary either, unless it has another name.
+#[test]
+fn only_a_dictionary_that_something_else_is_put_in_looks_for_it() -> TestResult {
+    let program = verified_program("dictionary_beside_one_with_a_foreign_entry", &[])?;
+    let looks = |name| {
+        let is_method = matches!(name, "leads" | "shows");
+        let find = if is_method {
+            generated_method
+        } else {
+            generated_fn
+        };
+        find(&program, name).map(|body| body.contains("elsewhere"))
+    };
+    for name in ["join", "leads"] {
+        ensure(
+            !looks(name)?,
+            format!("`{name}` looks for a value of another type:\n{program}"),
+        )?;
+    }
+    for name in [
+        "written", "untyped", "hidden", "cast", "added", "shows", "through", "other",
+    ] {
+        ensure(
+            looks(name)?,
+            format!("`{name}` looks for no value of another type:\n{program}"),
         )?;
     }
     Ok(())

@@ -8,12 +8,15 @@
 //!
 //! The constructor such a class has takes both, and the `cause` of the options may be
 //! anything. A program that never gives the options gets one that takes the message.
+//! Where code this does not read can import the class (a Python module, the users of a
+//! library), a class it can reach may be given them.
 
 use std::collections::{HashMap, HashSet};
 
 use oxc::allocator::Allocator;
 use oxc::ast::ast::{
-    Argument, CallExpression, Class, ClassElement, Expression, MethodDefinitionKind, NewExpression,
+    Argument, CallExpression, Class, ClassElement, Declaration, ExportDefaultDeclarationKind,
+    Expression, IdentifierReference, MethodDefinitionKind, NewExpression, Program, Statement,
     StaticMemberExpression,
 };
 use oxc::ast_visit::{Visit, walk};
@@ -34,12 +37,16 @@ pub enum ErrorOptions {
     MaybeGiven,
 }
 
-/// Decides [`ErrorOptions`] for the modules `sources` (path, text). Without checker facts
-/// it is not known which class a `new` makes one of.
+/// Decides [`ErrorOptions`] for the modules `sources` (path, text).
+///
+/// Without checker facts it is not known which class a `new` makes one of.
+/// `is_imported_elsewhere` tells that code which is not among `sources` can import what they
+/// export.
 #[must_use]
 pub fn analyze_error_options(
     sources: &[(&str, &str)],
     facts: Option<&TsTypeFacts>,
+    is_imported_elsewhere: bool,
 ) -> ErrorOptions {
     let Some(facts) = facts else {
         return ErrorOptions::MaybeGiven;
@@ -50,7 +57,7 @@ pub fn analyze_error_options(
         let allocator = Allocator::default();
         let source_type = SourceType::default().with_typescript(true);
         let parsed = Parser::new(&allocator, text, source_type).parse();
-        if !facts.has_file(path) {
+        if !parsed.diagnostics.is_empty() || !facts.has_file(path) {
             return ErrorOptions::MaybeGiven;
         }
         let mut module = Module {
@@ -58,16 +65,69 @@ pub fn analyze_error_options(
             path,
             classes: &mut classes,
             given: &mut given,
+            kept: kept_classes(&parsed.program),
             bases: Vec::new(),
         };
         module.visit_program(&parsed.program);
     }
     let errors = classes.errors_without_constructor();
     let is_of_program = |file: &str| sources.iter().any(|(path, _)| *path == file);
-    if errors.is_empty() || !given.may_reach(&classes, &errors, &is_of_program) {
-        ErrorOptions::Unused
-    } else {
+    let is_imported =
+        is_imported_elsewhere && errors.iter().any(|class| classes.exported.contains(*class));
+    if is_imported || !errors.is_empty() && given.may_reach(&classes, &errors, &is_of_program) {
         ErrorOptions::MaybeGiven
+    } else {
+        ErrorOptions::Unused
+    }
+}
+
+/// Where the classes of `program` start that no other module can get hold of: those it
+/// declares for itself, at its top, and names in no export.
+fn kept_classes(program: &Program<'_>) -> HashSet<u32> {
+    let mut named = Names::default();
+    for statement in &program.body {
+        match statement {
+            Statement::ExportNamedDeclaration(export) => {
+                let locals = export.specifiers.iter().map(|one| one.local.name());
+                named.0.extend(locals.map(|name| name.to_string()));
+            }
+            Statement::ExportDeclaration(export) => {
+                if let Declaration::VariableDeclaration(variables) = &export.declaration {
+                    let values = variables
+                        .declarations
+                        .iter()
+                        .filter_map(|one| one.init.as_ref());
+                    values
+                        .filter(|value| !value.is_function())
+                        .for_each(|value| named.visit_expression(value));
+                }
+            }
+            Statement::TSExportAssignment(export) => named.visit_expression(&export.expression),
+            Statement::ExportDefaultDeclaration(export) => {
+                if let ExportDefaultDeclarationKind::Identifier(name) = &export.declaration {
+                    named.visit_identifier_reference(name);
+                }
+            }
+            _ => {}
+        }
+    }
+    (program.body.iter())
+        .filter_map(|statement| match statement {
+            Statement::ClassDeclaration(class) => Some(class),
+            _ => None,
+        })
+        .filter(|class| (class.id.as_ref()).is_some_and(|id| !named.0.contains(id.name.as_str())))
+        .map(|class| class.span.start)
+        .collect()
+}
+
+/// The names an expression uses.
+#[derive(Default)]
+struct Names(HashSet<String>);
+
+impl<'a> Visit<'a> for Names {
+    fn visit_identifier_reference(&mut self, name: &IdentifierReference<'a>) {
+        self.0.insert(name.name.to_string());
     }
 }
 
@@ -79,6 +139,8 @@ struct Classes {
     /// Those that extend something and declare no constructor, with what the checker
     /// says they extend.
     without_constructor: HashMap<ClassKey, Option<ClassKey>>,
+    /// Those another module may get hold of ([`kept_classes`] are the rest).
+    exported: HashSet<ClassKey>,
 }
 
 impl Classes {
@@ -157,6 +219,8 @@ struct Module<'own> {
     classes: &'own mut Classes,
     /// Where the places it gives a second argument go.
     given: &'own mut Given,
+    /// Where its classes start that no other module can get hold of.
+    kept: HashSet<u32>,
     /// What each class around the current node extends, innermost last.
     bases: Vec<Called>,
 }
@@ -212,6 +276,9 @@ impl<'a> Visit<'a> for Module<'_> {
             && !has_constructor
         {
             (self.classes.without_constructor).insert(key.clone(), extended.class.clone());
+        }
+        if !self.kept.contains(&class.span.start) {
+            self.classes.exported.insert(key.clone());
         }
         self.classes.names.insert(key, name.unwrap_or_default());
         self.bases.push(base.unwrap_or_default());

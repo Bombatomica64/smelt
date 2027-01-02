@@ -407,7 +407,7 @@ server.close();
 #[ignore = "slow: emits, compiles and runs a generated server crate; run in CI via --ignored"]
 fn a_fetched_response_says_where_it_came_from() {
     assert_program_output(
-        r##"
+        r#"
 import { createServer } from "node:http";
 const server = createServer((request, response) => {
   if (request.url === "/r") { response.writeHead(302, { location: "/t?q=1#z" }); response.end(); }
@@ -427,7 +427,7 @@ server.listen(0, async () => {
   }
   server.close();
 });
-"##,
+"#,
         "smelt_node_http_origin",
         r"200 basic /x false /x false
 immutable
@@ -447,7 +447,7 @@ basic /n false
 #[ignore = "slow: emits, compiles and runs a generated server crate; run in CI via --ignored"]
 fn a_header_value_is_of_any_type() {
     assert_program_output(
-        r##"
+        r#"
 import { createServer } from "node:http";
 const size: number = 2;
 const server = createServer((request, response) => {
@@ -466,7 +466,7 @@ server.listen(0, async () => {
   }
   server.close();
 });
-"##,
+"#,
         "smelt_node_http_header_values",
         r"200 2 null [] null null hi
 200 2 b [] null null hi

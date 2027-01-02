@@ -383,6 +383,9 @@ impl ModuleBuilder<'_> {
         {
             return Ok(Some(expr));
         }
+        if let Some(listed) = self.record_listing(op, dict, call.span, body)? {
+            return Ok(Some(listed));
+        }
         // A dictionary lists every string key it has. Any other value is asked at
         // run time, where its kind says which more it owns.
         let is_dictionary = matches!(self.ctx.krate.types.get(dict_ty), Some(Type::Dict(..)));

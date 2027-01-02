@@ -80,6 +80,7 @@ use smelt_hir::{Body, ErasureReason, Expr, ExprKind, Symbol, Type, TypeId, TypeP
 
 use crate::lowering::ModuleBuilder;
 use crate::lowering::js_text::{has_lone_surrogate, js_str_text, number_text};
+use crate::lowering::support::source_spelling;
 
 /// What an annotation lowering does with an indexed access over a type
 /// parameter (`T[K]`).
@@ -392,10 +393,9 @@ impl ModuleBuilder<'_> {
                 let source = self.record_source(object, span).ok()??;
                 match literal {
                     Some(key) => {
-                        let field = source
-                            .fields
-                            .iter()
-                            .find(|field| self.ctx.krate.symbols.get(field.name) == Some(key))?;
+                        let field = source.fields.iter().find(|field| {
+                            source_spelling(&self.ctx.krate, field.name) == Some(key)
+                        })?;
                         self.field_read_type(field)
                     }
                     None if self.record_declares_methods(name) => return None,
@@ -619,7 +619,7 @@ impl ModuleBuilder<'_> {
 
     /// The type a read of `field` produces: optional when the property may be
     /// absent.
-    fn field_read_type(&mut self, field: &smelt_hir::Field) -> TypeId {
+    pub(in crate::lowering) fn field_read_type(&mut self, field: &smelt_hir::Field) -> TypeId {
         if field.optional {
             smelt_hir::type_normalize::optional_of(&mut self.ctx.krate.types, field.ty)
         } else {
@@ -630,7 +630,7 @@ impl ModuleBuilder<'_> {
     /// Whether the class or interface `name`, or one it extends, declares a
     /// method: a member `keyof` names whose type the property table of
     /// [`Self::record_source`] may not list.
-    fn record_declares_methods(&self, name: Symbol) -> bool {
+    pub(in crate::lowering) fn record_declares_methods(&self, name: Symbol) -> bool {
         if let Some(interface) = self.find_interface(name) {
             return !interface.methods.is_empty()
                 || interface
@@ -653,7 +653,7 @@ impl ModuleBuilder<'_> {
 
     /// Whether `ty` states a type: it is not `unknown`, and not a union with
     /// an `unknown` arm (which admits every value, so says no more).
-    fn says_something(&self, ty: TypeId) -> bool {
+    pub(in crate::lowering) fn says_something(&self, ty: TypeId) -> bool {
         match self.ctx.krate.types.get(ty) {
             Some(Type::Unknown) | None => false,
             Some(Type::Union(members)) => members

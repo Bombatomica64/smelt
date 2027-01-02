@@ -642,7 +642,7 @@ impl ModuleBuilder<'_> {
 
     /// `value` read once: itself when it is a literal or a local, else a new
     /// local that `statements` bind.
-    fn held_once(
+    pub(in crate::lowering) fn held_once(
         &mut self,
         value: ExprId,
         span: SourceSpan,

@@ -5,6 +5,7 @@ use crate::SmeltError;
 use crate::lowering::ModuleBuilder;
 use crate::lowering::erasure::NotNewErasure;
 use crate::lowering::js_text::{has_lone_surrogate, js_str_text};
+use crate::lowering::support::source_spelling;
 use indexmap::IndexMap;
 use oxc::ast::ast::{TSPropertySignature, TSSignature, TSType, TSTypeName};
 use oxc::span::GetSpan;
@@ -58,10 +59,7 @@ impl ModuleBuilder<'_> {
             let mut fields = self.type_fields_from_ts(base)?;
             if let Some(selected) = Self::static_pick_keys(keys) {
                 fields.retain(|field| {
-                    self.ctx
-                        .krate
-                        .symbols
-                        .get(field.name)
+                    source_spelling(&self.ctx.krate, field.name)
                         .is_some_and(|name| selected.iter().any(|key| key == name))
                 });
             }
@@ -79,11 +77,7 @@ impl ModuleBuilder<'_> {
             let mut fields = self.type_fields_from_ts(base)?;
             if let Some(removed) = Self::static_pick_keys(keys) {
                 fields.retain(|field| {
-                    !self
-                        .ctx
-                        .krate
-                        .symbols
-                        .get(field.name)
+                    !source_spelling(&self.ctx.krate, field.name)
                         .is_some_and(|name| removed.iter().any(|key| key == name))
                 });
             }

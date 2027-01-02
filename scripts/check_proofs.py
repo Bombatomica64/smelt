@@ -44,7 +44,7 @@ BUILD_PROFILE = {
 # The files of proofs/cases, in the order `render` takes them.
 CASE_FILES = ("zones", "intervals", "calls", "captures", "int32", "integers", "cycles", "defaults",
               "views", "handles", "tuples", "keys", "seen", "plain", "generics", "type_tests", "requests", "called",
-              "installed", "open", "turns", "presence", "loans", "names", "sharing", "variants", "endless", "receiver",
+              "installed", "open", "turns", "presence", "found", "loans", "names", "sharing", "variants", "endless", "receiver",
               "objects", "crossed", "chains", "counted", "constants", "relations")
 ANSWERS = ("proved", "unproved", "unreachable")
 COMPARISONS = {"<": "lt", "<=": "le", ">": "gt", ">=": "ge", "==": "eq", "!=": "ne"}
@@ -76,6 +76,9 @@ PRESENCE_TESTS = {
     "object": "(Presence.object 3)", "truth": "Presence.truth",
     "is_null": "(Presence.equals true Presence.null)", "loosely_null": "(Presence.equals false Presence.null)",
 }
+FOUND_ANSWERS = {"found": "true", "asserted": "false"}
+# The classes of found.json, whether an instance of each is an `Error`.
+FOUND_CLASSES = {"Object": "false", "Error": "true", "RangeError": "true"}
 SEEN_ANSWERS = ("viewed", "copied")
 VARIANT_ANSWERS = {"variants": "variants", "text": "stays_text"}
 # What an `__eq__` says of another object, in objects.json, and what the model makes of a pair of classes.
@@ -989,6 +992,24 @@ def render_presence(case):
             f"{str(case['outcome']).lower()} ≡ {PRESENCE_ANSWERS[case['answer']]}")
 
 
+def render_found(case):
+    """The AnTT type of one case of found.json: is the value known to be an `Error`?"""
+    only_keys(case, ("name", "steps", "answer"))
+    steps = []
+    for step in case["steps"]:
+        if step in ("written", "called"):
+            steps.append("Presence.written")
+            continue
+        tested, outcome = step
+        if type(outcome) is not bool:
+            raise CaseError("the outcome is unknown")
+        steps.append(f"Presence.tested {list(FOUND_CLASSES).index(tested)} {str(outcome).lower()}")
+    below = ", ".join(FOUND_CLASSES.values())
+    taken = f"[ {', '.join(steps)} ]" if steps else "[]"
+    return (f"Presence.found (λ c. get_or [ {below} ] c false) false {taken}"
+            f" ≡ {FOUND_ANSWERS[case['answer']]}")
+
+
 def render_tuple(case):
     """The AnTT type of one case of tuples.json."""
     only_keys(case, ("name", "places", "flows", "writes", "ask", "answer"))
@@ -1250,7 +1271,7 @@ mod _ where
 
 
 def render(zones, intervals, calls, captures, int32s, integers, cycles, defaults, views, handles, tuples, keys, seen_as, texts, generics,
-           type_tests, requests, called, installed, opened, turns, presence, loans, names, sharing, variants, endless, receivers,
+           type_tests, requests, called, installed, opened, turns, presence, found, loans, names, sharing, variants, endless, receivers,
            objects, crossed, chains, counted, constants, relations):
     """The text of the AnTT module `Cases`."""
     text = [HEADER]
@@ -1264,7 +1285,7 @@ def render(zones, intervals, calls, captures, int32s, integers, cycles, defaults
              ("request", requests, render_request), ("called", called, render_called),
              ("installed", installed, render_installed), ("open", opened, render_open),
              ("turns", turns, render_turns), ("chain", chains, render_chains),
-             ("presence", presence, render_presence),
+             ("presence", presence, render_presence), ("found", found, render_found),
              ("loan", loans, render_loan), ("names", names, render_names), ("sharing", sharing, sharing_cases.render),
              ("variants", variants, render_variants), ("endless", endless, render_endless),
              ("receiver", receivers, render_receiver),
@@ -1329,6 +1350,9 @@ def render(zones, intervals, calls, captures, int32s, integers, cycles, defaults
     missing = set(PRESENCE_ANSWERS) - {case["answer"] for case in presence}
     if missing:
         raise CaseError(f"no presence case expects {sorted(missing)}")
+    missing = set(FOUND_ANSWERS) - {case["answer"] for case in found}
+    if missing:
+        raise CaseError(f"no found case expects {sorted(missing)}")
     missing = set(LOAN_ANSWERS) - {case["answer"] for case in loans}
     if missing:
         raise CaseError(f"no loan case expects {sorted(missing)}")

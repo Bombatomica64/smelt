@@ -107,6 +107,7 @@ mod emitter;
 mod enum_writer;
 mod erased_list_alias;
 mod error;
+pub(crate) mod foreign_dictionaries;
 mod function_arguments;
 pub(crate) mod function_identity;
 mod gates;
@@ -131,6 +132,7 @@ pub(crate) mod missing_elements;
 pub(crate) mod missing_flow;
 mod module_map;
 pub(crate) mod names;
+pub(crate) mod new_objects;
 mod object_text;
 mod options;
 mod packed_calls;
@@ -223,7 +225,9 @@ pub use options::{
 };
 
 pub use parted_containers::parted_classes;
-pub use prepared::{PlannedMir, PreparedProgram, SettledProgram, open_records, with_facts_of};
+pub use prepared::{
+    OpenRecords, PlannedMir, PreparedProgram, SettledProgram, open_records, with_facts_of,
+};
 pub use runtime_prelude::runtimes_by_need;
 
 /// Measure how much of optimized MIR reaches Rust typed.

@@ -11,6 +11,7 @@
 use crate::lowering::decls::super_call::ERROR_MARKER_FIELDS;
 use crate::lowering::js_text::static_name_text;
 use crate::lowering::peel::{Wrappers, peel};
+use crate::lowering::support::source_spelling;
 use crate::lowering::ty::primitive_params::checker_primitive;
 use crate::lowering::{Body, Expr, ExprKind, Expression, ModuleBuilder, Type};
 use oxc::ast::ast::{LogicalExpression, ObjectExpression, ObjectPropertyKind};
@@ -1029,9 +1030,9 @@ impl ModuleBuilder<'_> {
             };
             property.key.static_name().is_none_or(|key| {
                 let key = static_name_text(key);
-                members
-                    .iter()
-                    .any(|member| self.ctx.krate.symbols.get(member.name) == Some(key.as_ref()))
+                members.iter().any(|member| {
+                    source_spelling(&self.ctx.krate, member.name) == Some(key.as_ref())
+                })
             })
         })
     }

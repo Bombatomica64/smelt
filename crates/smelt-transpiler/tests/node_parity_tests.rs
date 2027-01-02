@@ -54,6 +54,10 @@ fn verified_program(name: &str, modules: &[&str]) -> TestResult<String> {
 
 /// Check that no `console` call of a generated program writes Rust's `Debug` text of a
 /// value, which is nothing that a JavaScript console prints.
+#[expect(
+    clippy::literal_string_with_formatting_args,
+    reason = "the text looked for is a format string of the generated program"
+)]
 fn ensure_no_debug_prints(sources: &str, name: &str) -> TestResult {
     let printed = sources.lines().find(|line| {
         line.contains("smelt_console_") && line.replace("{{:?}}", "").contains("{:?}")

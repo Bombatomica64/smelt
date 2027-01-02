@@ -115,6 +115,8 @@ pub(super) struct SeededLowering {
     ts: smelt_frontend_ts::HirCtx,
     /// The Python classes that no container keeps the instances of.
     left_out: BTreeSet<String>,
+    /// [`super::ManifestLowering::is_imported_elsewhere`].
+    is_imported_elsewhere: bool,
 }
 
 impl SeededLowering {
@@ -134,12 +136,19 @@ impl SeededLowering {
         Self {
             ts,
             left_out: BTreeSet::new(),
+            is_imported_elsewhere: false,
         }
     }
 
     /// Tell which records own what they declare and no more, where that is known.
     pub(super) fn with_closed_records(mut self, records: Option<&BTreeSet<String>>) -> Self {
         self.ts.closed_records = records.map(|names| names.iter().cloned().collect());
+        self
+    }
+
+    /// Tell which records are asked what they own where their properties are listed.
+    pub(super) fn with_asked_records(mut self, records: &BTreeSet<String>) -> Self {
+        self.ts.asked_records.clone_from(records);
         self
     }
 
@@ -153,6 +162,12 @@ impl SeededLowering {
     /// Spell declaration-derived names from `directory`, the manifest's.
     pub(super) fn in_project(mut self, directory: &std::path::Path) -> Self {
         self.ts.project_dir = directory.to_path_buf();
+        self
+    }
+
+    /// Tell whether code that is not TypeScript of this run can import what it exports.
+    pub(super) const fn imported_elsewhere(mut self, is_imported_elsewhere: bool) -> Self {
+        self.is_imported_elsewhere = is_imported_elsewhere;
         self
     }
 
@@ -186,7 +201,8 @@ impl SeededLowering {
             .iter()
             .map(|(path, source)| (path.as_str(), *source))
             .collect();
-        self.ts.decide_own_method_fields(&typescript, ts_facts);
+        self.ts
+            .decide_own_method_fields(&typescript, ts_facts, self.is_imported_elsewhere);
         // So is whether a Python class attribute has one value.
         let python: Vec<&ManifestSource> = sources
             .iter()
