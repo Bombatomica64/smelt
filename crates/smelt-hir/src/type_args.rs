@@ -134,6 +134,16 @@ impl TypeArguments {
     /// The arguments of a use the frontend does not ask its checker about.
     pub const NOT_ASKED: Self = Self::Unresolved(UnresolvedTypeArgument::NotAsked);
 
+    /// The arguments of a use where each parameter has the type beside it.
+    #[must_use]
+    pub fn resolved(binding: &[(Symbol, TypeId)]) -> Self {
+        let argument = |&(param, ty): &(Symbol, TypeId)| TypeArgument {
+            param,
+            value: TypeArgumentValue::Resolved(ty),
+        };
+        Self::Each(binding.iter().map(argument).collect())
+    }
+
     /// What the parameter `param` is at this use; `None` when the item does not
     /// declare it.
     #[must_use]

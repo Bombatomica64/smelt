@@ -89,7 +89,7 @@ pub use replaced_classes::ReplacedClasses;
 pub use untyped_imports::untyped_callback_parameter_spans;
 
 pub use context::{
-    CloserResults, ExportTable, HirCtx, ModuleKey, ObjectConst, ObjectConstEntry,
+    BoundAccess, CloserResults, ExportTable, HirCtx, ModuleKey, ObjectConst, ObjectConstEntry,
     ObjectConstEntryValue, ObjectConstValue, OverloadSignature, QualifiedExport, project_relative,
 };
 pub use error::SmeltError;

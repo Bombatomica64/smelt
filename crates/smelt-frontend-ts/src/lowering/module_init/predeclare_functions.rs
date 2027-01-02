@@ -93,6 +93,10 @@ impl ModuleBuilder<'_> {
         }
         let result = (|| {
             let mut params = Vec::new();
+            let annotated = function.params.items.iter();
+            let deferred_params = annotated
+                .map(|param| self.deferred_return_type(param.type_annotation.as_deref()?))
+                .collect();
             for (index, param) in function.params.items.iter().enumerate() {
                 if param.type_annotation.is_none()
                     && let Some(found) = lowered.and_then(|lowered| lowered.params.get(index))
@@ -168,6 +172,8 @@ impl ModuleBuilder<'_> {
                 required_params: Some(Self::required_parameter_count(&function.params)),
                 return_ty,
                 deferred_return,
+                deferred_params,
+                accesses: Vec::new(),
                 is_async: function.r#async,
                 param_names: function
                     .params
