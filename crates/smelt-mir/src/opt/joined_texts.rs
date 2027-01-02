@@ -48,8 +48,7 @@ use super::Pass;
 use super::captured_operands::{FieldTypes, place_ty, plain_fields};
 use super::shared_locals::SharedLocals;
 use super::temp_copy_forwarding::writes;
-use crate::getters::Getters;
-use crate::list_borrow::Runs;
+use crate::program_code::{ProgramCode, Scope};
 use crate::{
     BasicBlock, BlockId, Body, Constant, LocalId, LocalInit, Mir, Operand, Place, Read, Rvalue,
     Statement, Terminator,
@@ -62,7 +61,7 @@ pub struct JoinedTexts;
 impl Pass for JoinedTexts {
     fn run(&self, mir: &mut Mir) -> bool {
         let shared = SharedLocals::of(mir);
-        let getters = Getters::of_mir(mir);
+        let code = ProgramCode::of(mir);
         let fields = plain_fields(mir);
         let none = HashSet::new();
         let found: Vec<Vec<Chain>> = mir
@@ -72,9 +71,9 @@ impl Pass for JoinedTexts {
                     body: body.view(),
                     entry: body.entry,
                     shared: shared.of_body(body.owner).unwrap_or(&none),
-                    getters: &getters,
+                    code: &code,
+                    at: body.scope(&mir.types),
                     fields: &fields,
-                    types: &mir.types,
                 };
                 facts.chains()
             })
@@ -115,12 +114,12 @@ struct Facts<'a> {
     entry: BlockId,
     /// The locals a closure can write.
     shared: &'a HashSet<LocalId>,
-    /// The members whose read runs a getter.
-    getters: &'a Getters,
+    /// What an operation can run without naming it.
+    code: &'a ProgramCode,
+    /// The types of the body.
+    at: Scope<'a>,
     /// The types of the fields.
     fields: &'a FieldTypes,
-    /// The program's types.
-    types: &'a TypeInterner,
 }
 
 impl Facts<'_> {
@@ -251,7 +250,7 @@ impl Facts<'_> {
     /// Whether `local` is a text.
     fn is_text(&self, local: LocalId) -> bool {
         let declared = self.body.local_decl(local);
-        declared.is_some_and(|decl| self.types.get(decl.ty).is_some_and(Type::is_text))
+        declared.is_some_and(|decl| self.at.types.get(decl.ty).is_some_and(Type::is_text))
     }
 
     /// Whether `local` is a number or a boolean: what moves it leaves it as it was.
@@ -259,7 +258,7 @@ impl Facts<'_> {
         let declared = self.body.local_decl(local);
         declared.is_some_and(|decl| {
             matches!(
-                self.types.get(decl.ty),
+                self.at.types.get(decl.ty),
                 Some(Type::Bool | Type::Int | Type::Float | Type::FixedInt(_))
             )
         })
@@ -275,12 +274,12 @@ impl Facts<'_> {
                 .body
                 .local_decl(*local)
                 .is_some_and(|decl| matches!(decl.init, LocalInit::Definite)),
-            Place::Field { .. } => !self.getters.operand_may_run(self.types, self.body, operand),
+            Place::Field { .. } => !self.code.getter_may_answer(self.at, place),
             Place::Index { .. } | Place::Global { .. } => false,
         };
         is_read
-            && place_ty(self.types, self.fields, self.body.locals, place)
-                .is_some_and(|ty| is_primitive(self.types, ty))
+            && place_ty(self.at.types, self.fields, self.body.locals, place)
+                .is_some_and(|ty| is_primitive(self.at.types, ty))
     }
 
     /// Whether `statement` may change what one of `pieces` reads.
@@ -320,7 +319,9 @@ impl Facts<'_> {
         };
         let mut is_plain = true;
         value.reads(|operand| is_plain &= self.is_plain(operand));
-        is_plain && value.mutated_receiver().is_none() && matches!(Runs::by(value), Runs::Nothing)
+        is_plain
+            && value.mutated_receiver().is_none()
+            && !self.code.statement_may_run(self.at, statement)
     }
 
     /// Whether one of `pieces` may read another value after `terminator`.
