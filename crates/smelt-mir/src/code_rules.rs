@@ -1,5 +1,10 @@
 //! Whether the types of a program let an operation run its code, for either IR.
 
+#![expect(
+    clippy::redundant_pub_crate,
+    reason = "the lowering and the MIR analyses share these items"
+)]
+
 use std::collections::HashSet;
 
 use smelt_hir::{Conversion, Crate, Item, Language, Runs, Symbol, Type, TypeId, TypeInterner};
