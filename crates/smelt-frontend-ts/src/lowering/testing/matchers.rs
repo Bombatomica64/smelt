@@ -2109,7 +2109,7 @@ impl ModuleBuilder<'_> {
     /// two differ. Two collections meet element by element already; `toEqual` alone
     /// walks them, as it skips the keys that hold `undefined`.
     fn deep_equality_operands(
-        &mut self,
+        &self,
         matcher: TestMatcher,
         actual: smelt_hir::ExprId,
         expected: smelt_hir::ExprId,
