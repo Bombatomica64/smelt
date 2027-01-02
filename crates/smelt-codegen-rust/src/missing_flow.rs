@@ -23,6 +23,16 @@
 //! operation joins every variable it mentions: a container or a function among
 //! them may hold what any other one holds, and the result may too. Reaching too
 //! much costs a function its type parameter and never a wrong answer.
+//!
+//! # Circles
+//!
+//! A call through any variable that a function made here is in calls it, so each of them
+//! passes what it holds back to the variable the function is made in. That one reaches
+//! them, so all of these reach each other: they are a circle. A program that puts many
+//! callbacks in one place has a circle around each, and each is around those before it.
+//! So the links back are not stored one by one: a [`Circle`] is the variable they lead to
+//! and the circle around it, and looking for the next one takes a finished circle in
+//! whole. Nothing but a link added later leads out of one.
 #![expect(
     clippy::redundant_pub_crate,
     reason = "the walk is shared with the search and the lifting"
@@ -72,6 +82,88 @@ pub(crate) struct MissingFlow {
     /// Each container a function made here is given, with the variable that function
     /// is made in, when only a caller of this one calls it.
     lent: HashSet<(Variable, Variable)>,
+    /// The circles, each after those it is around.
+    circles: Vec<Circle>,
+    /// From each circle to the outermost one around it.
+    outwards: Outwards,
+    /// The innermost circle each variable is in.
+    circle_of: HashMap<Variable, usize>,
+    /// How many links were followed.
+    #[cfg(test)]
+    followed: std::cell::Cell<usize>,
+}
+
+/// Variables that all pass their value to one that holds a function, and get its value.
+#[derive(Debug)]
+struct Circle {
+    /// The variable with the function.
+    made: Variable,
+    /// The circle around this one.
+    around: Option<usize>,
+    /// Whether an operation does more with one of them than hand it on
+    /// ([`MissingFlow::operated`]).
+    is_operated: bool,
+    /// What they pass their value to since the circle was found.
+    later: Vec<Variable>,
+}
+
+/// Numbers that each lead to a higher one, or to themselves, where a way ends.
+#[derive(Debug, Default)]
+struct Outwards(Vec<usize>);
+
+impl Outwards {
+    /// Where the way from `at` ends. What lies on it leads there at once from now on.
+    fn end(&mut self, at: usize) -> usize {
+        let mut end = at;
+        while let Some(&next) = self.0.get(end).filter(|next| **next != end) {
+            end = next;
+        }
+        let mut passed = at;
+        while passed != end
+            && let Some(next) = self.0.get_mut(passed)
+        {
+            passed = std::mem::replace(next, end);
+        }
+        end
+    }
+
+    /// Has the way that ends at `at` go on to `next`.
+    fn lead(&mut self, at: usize, next: usize) {
+        if let Some(own) = self.0.get_mut(at) {
+            *own = next;
+        }
+    }
+}
+
+/// The links back that a walk has still to follow: from each circle to the first one
+/// outwards, itself included, whose link is left.
+#[derive(Default)]
+struct LinksBack(Outwards);
+
+impl LinksBack {
+    /// The variables that the links back from `variable` lead to, without those that the
+    /// links from another one led to before.
+    fn follow(&mut self, flow: &MissingFlow, variable: Variable, by: LeftBy) -> Vec<Variable> {
+        let mut found = Vec::new();
+        let Some(&innermost) = flow.circle_of.get(&variable) else {
+            return found;
+        };
+        if self.0.0.is_empty() {
+            self.0 = Outwards((0..flow.circles.len()).collect());
+        }
+        let mut at = self.0.end(innermost);
+        while let Some(circle) = flow.circles.get(at) {
+            #[cfg(test)]
+            flow.count();
+            let around = circle.around.unwrap_or(flow.circles.len());
+            if flow.is_followed((variable, circle.made), by) {
+                found.push(circle.made);
+                self.0.lead(at, around);
+            }
+            at = self.0.end(around);
+        }
+        found
+    }
 }
 
 /// Who left a missing value in a variable.
@@ -116,16 +208,13 @@ impl MissingFlow {
     /// reaches the function.
     pub(crate) fn settle(&mut self) {
         self.close_ways();
-        let made_here = std::mem::take(&mut self.made);
-        for made in made_here {
-            let mut held_by =
-                self.walk([made], LeftBy::Program, |held| self.calling.contains(held));
-            held_by.retain(|variable| self.operated.contains(variable));
-            if !held_by.is_empty() {
-                self.lent.retain(|(_, held)| *held != made);
+        let mut operated = HashSet::new();
+        for made in std::mem::take(&mut self.made) {
+            if self.hold_function(made) {
+                operated.insert(made);
             }
-            self.hold_function(made);
         }
+        self.lent.retain(|(_, held)| !operated.contains(held));
         // The caller has the very container a function answers, and no function by it.
         for (held, container) in std::mem::take(&mut self.answered) {
             self.pass(held, container);
@@ -148,29 +237,71 @@ impl MissingFlow {
         &self.received
     }
 
-    /// Record that a function is in `first`, and so in all that one passes it to.
-    fn hold_function(&mut self, first: Variable) {
-        let held_by = self.walk([first], LeftBy::Program, |variable| {
-            self.calling.contains(variable)
-        });
-        for variable in held_by {
-            self.pass(variable, first);
+    /// Record that a function is in `first`, and so in all that one passes it to: a circle
+    /// around them. Answers whether an operation does more with one of these than hand it
+    /// on.
+    fn hold_function(&mut self, first: Variable) -> bool {
+        if !self.calling.contains(&first) {
+            return false;
+        }
+        let made = self.circles.len();
+        let mut is_operated = false;
+        let mut pending = vec![first];
+        while let Some(variable) = pending.pop() {
+            #[cfg(test)]
+            self.count();
+            if let Some(&innermost) = self.circle_of.get(&variable) {
+                let taken = self.outwards.end(innermost);
+                if let Some(own) = self.circles.get_mut(taken) {
+                    own.around = Some(made);
+                    is_operated |= own.is_operated;
+                    pending.append(&mut own.later);
+                    self.outwards.lead(taken, made);
+                }
+                continue;
+            }
+            if !self.calling.contains(&variable) {
+                continue;
+            }
+            is_operated |= self.operated.contains(&variable);
+            pending.extend(self.passed_to(&variable, LeftBy::Program));
+            self.circle_of.insert(variable, made);
             self.own_functions.insert(variable);
         }
+        self.outwards.0.push(made);
+        self.circles.push(Circle {
+            made: first,
+            around: None,
+            is_operated,
+            later: Vec::new(),
+        });
+        is_operated
+    }
+
+    /// Count a link followed.
+    #[cfg(test)]
+    fn count(&self) {
+        self.followed.set(self.followed.get().saturating_add(1));
     }
 
     /// The variables `variable` passes its value to. A new list has nothing in common
     /// with the list it took bare values of `T` from: nothing is put in a `T`. One that
     /// may become another type, by a bound (`T extends U[]`) or a cast, is an object
-    /// something can be put in, and both lists have it.
+    /// something can be put in, and both lists have it. The links back of its circles
+    /// are not among them ([`LinksBack`]).
     fn passed_to(&self, variable: &Variable, by: LeftBy) -> impl Iterator<Item = Variable> {
         let taken = self.taken.get(variable).into_iter().flatten();
         let shared = taken.filter(|(_, param)| self.is_seen_as_another(*param));
         let passes = self.passes.get(variable).into_iter().flatten().copied();
         let from_here = *variable;
         passes
-            .filter(move |to| by == LeftBy::Program || !self.lent.contains(&(from_here, *to)))
+            .filter(move |to| self.is_followed((from_here, *to), by))
             .chain(shared.map(|(from, _)| *from))
+    }
+
+    /// Whether a value left by `by` goes along `link`, from a variable to another.
+    fn is_followed(&self, link: (Variable, Variable), by: LeftBy) -> bool {
+        by == LeftBy::Program || !self.lent.contains(&link)
     }
 
     /// Whether a value of the parameter `param` may be seen as one of another type that
@@ -193,7 +324,7 @@ impl MissingFlow {
         through: Through,
     ) -> HashSet<Variable> {
         match through {
-            Through::All => self.walk(sources, by, |_| true),
+            Through::All => self.walk(sources, by),
             Through::Holding => self.holding(sources, by),
         }
     }
@@ -224,14 +355,19 @@ impl MissingFlow {
             pending.extend(of.into_iter().flatten().map(|kind| (source, *kind)));
         }
         let mut reached = HashSet::new();
+        // A link back is followed once for each kind.
+        let mut left: HashMap<Kind, LinksBack> = HashMap::new();
         while let Some((variable, kind)) = pending.pop() {
+            #[cfg(test)]
+            self.count();
             let stored = self.storing.get(&variable);
             let holds = stored.is_some_and(|kinds| kinds.contains(&kind))
                 || self.holds_own_function(&variable);
             if !holds || !reached.insert((variable, kind)) {
                 continue;
             }
-            for to in self.passed_to(&variable, by) {
+            let back = left.entry(kind).or_default().follow(self, variable, by);
+            for to in self.passed_to(&variable, by).chain(back) {
                 pending.push((to, kind));
                 let becomes = self.ways.get(&kind).into_iter().flatten();
                 pending.extend(becomes.map(|other| (to, *other)));
@@ -290,14 +426,42 @@ impl MissingFlow {
 
     /// Add `steps` to what a value may become; whether that is more than before.
     pub(crate) fn add_ways(&mut self, steps: Vec<(Kind, Kind)>) -> bool {
-        let mut grows = false;
+        let is_known = |(from, to): &(Kind, Kind)| {
+            let known = self.ways.get(from);
+            known.is_some_and(|others| others.contains(to))
+        };
+        if steps.iter().all(is_known) {
+            return false;
+        }
+        let shared = self.shared_lists();
         for (from, to) in steps {
-            grows |= self.ways.entry(from).or_default().insert(to);
+            self.ways.entry(from).or_default().insert(to);
         }
-        if grows {
-            self.close_ways();
+        self.close_ways();
+        for (made, list) in self.shared_lists().difference(&shared) {
+            self.add_later(*made, *list);
         }
-        grows
+        true
+    }
+
+    /// Each list that shares its values with the new list made from it
+    /// ([`Self::passed_to`]), after that one.
+    fn shared_lists(&self) -> HashSet<(Variable, Variable)> {
+        let taken =
+            (self.taken.iter()).flat_map(|(made, from)| from.iter().map(|own| (*made, *own)));
+        let shared = taken.filter(|(_, (_, param))| self.is_seen_as_another(*param));
+        shared.map(|(made, (list, _))| (made, list)).collect()
+    }
+
+    /// Have the circle around the one that `from` is in find that `from` passes its value
+    /// to `to`, which was not so when the circles were found.
+    fn add_later(&mut self, from: Variable, to: Variable) {
+        if let Some(&innermost) = self.circle_of.get(&from) {
+            let outermost = self.outwards.end(innermost);
+            if let Some(circle) = self.circles.get_mut(outermost) {
+                circle.later.push(to);
+            }
+        }
     }
 
     /// Close what a value may become over every step, once every body is added.
@@ -323,19 +487,17 @@ impl MissingFlow {
         }
     }
 
-    /// The variables that `sources` reach through those that `keep`, which each
-    /// one of them does.
-    fn walk(
-        &self,
-        sources: impl IntoIterator<Item = Variable>,
-        by: LeftBy,
-        keep: impl Fn(&Variable) -> bool,
-    ) -> HashSet<Variable> {
+    /// The variables that `sources` reach, each one of them included.
+    fn walk(&self, sources: impl IntoIterator<Item = Variable>, by: LeftBy) -> HashSet<Variable> {
         let mut pending: Vec<Variable> = sources.into_iter().collect();
         let mut reached = HashSet::new();
+        let mut left = LinksBack::default();
         while let Some(variable) = pending.pop() {
-            if keep(&variable) && reached.insert(variable) {
+            #[cfg(test)]
+            self.count();
+            if reached.insert(variable) {
                 pending.extend(self.passed_to(&variable, by));
+                pending.extend(left.follow(self, variable, by));
             }
         }
         reached
@@ -352,6 +514,7 @@ impl MissingFlow {
     fn pass(&mut self, from: Variable, to: Variable) {
         if from != to {
             self.passes.entry(from).or_default().push(to);
+            self.add_later(from, to);
         }
     }
 }
@@ -613,3 +776,6 @@ fn read_locals(operand: &Operand, found: &mut Vec<LocalId>) {
         place.read_locals(&mut |local| found.push(local));
     }
 }
+
+#[cfg(test)]
+mod tests;
