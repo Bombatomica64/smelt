@@ -186,28 +186,25 @@ impl FunctionEmitter<'_> {
             }
             let arm = self.key_arm(record_key.union, key)?;
             let taken = self.setter_ty(class, descriptor);
-            let write = match taken.filter(|slot| self.slot_takes(value_ty, *slot)) {
-                Some(slot) => {
-                    let converted = self.rendered_at_type(&given, value_ty, slot, &scope)?;
-                    self.descriptor_setter_on(
-                        (object, class),
-                        (owner, descriptor),
-                        &converted,
-                        self.function.can_throw,
-                    )?
-                }
-                None => {
-                    let refused = if taken.is_some() {
-                        format!("`{key}` cannot hold this value")
-                    } else {
-                        let made = match self.mir.types.get(class) {
-                            Some(Type::Class { name: of, .. }) => self.symbol_source_name(*of)?,
-                            _ => self.symbol_source_name(owner.name)?,
-                        };
-                        format!("Cannot set property {key} of #<{made}> which has only a getter")
+            let write = if let Some(slot) = taken.filter(|slot| self.slot_takes(value_ty, *slot)) {
+                let converted = self.rendered_at_type(&given, value_ty, slot, &scope)?;
+                self.descriptor_setter_on(
+                    (object, class),
+                    (owner, descriptor),
+                    &converted,
+                    self.function.can_throw,
+                )?
+            } else {
+                let refused = if taken.is_some() {
+                    format!("`{key}` cannot hold this value")
+                } else {
+                    let made = match self.mir.types.get(class) {
+                        Some(Type::Class { name: of, .. }) => self.symbol_source_name(*of)?,
+                        _ => self.symbol_source_name(owner.name)?,
                     };
-                    format!("smelt_throw_builtin_error(\"TypeError\", {refused:?}.to_owned())")
-                }
+                    format!("Cannot set property {key} of #<{made}> which has only a getter")
+                };
+                format!("smelt_throw_builtin_error(\"TypeError\", {refused:?}.to_owned())")
             };
             arms.push(format!("{arm} => {{ {write} }}"));
         }
