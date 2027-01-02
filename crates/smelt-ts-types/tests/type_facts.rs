@@ -1981,7 +1981,10 @@ fn the_keys_of_a_literal_are_in_the_order_of_the_proof() -> CaseResult {
         env!("CARGO_MANIFEST_DIR"),
         "/../../proofs/cases/key_orders.json"
     )))?;
-    let list = cases["cases"].as_array().ok_or("no cases")?;
+    let list = cases
+        .get("cases")
+        .and_then(serde_json::Value::as_array)
+        .ok_or("no cases")?;
     assert!(!list.is_empty(), "no cases");
     for case in list {
         let mut declared = String::new();
