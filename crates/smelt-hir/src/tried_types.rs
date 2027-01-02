@@ -32,11 +32,18 @@ impl Place {
     }
 }
 
+/// Types that were asked for, each with its place.
+type Asked = Vec<(TypeId, Place)>;
+
 /// What the tries of a program asked its type table for.
 #[derive(Debug, Default, Clone, Serialize, Deserialize)]
+#[expect(
+    clippy::redundant_pub_crate,
+    reason = "`unreachable_pub` asks for the visibility this lint calls redundant"
+)]
 pub(crate) struct TriedTypes {
     /// What each open try asked for that only tries have, the innermost last.
-    open: Vec<Vec<(TypeId, Place)>>,
+    open: Vec<Asked>,
     /// The ids of the types that only tries have asked for.
     only_tried: BTreeSet<u32>,
     /// The place of each type that a try asked for before the program did, by its id.
@@ -51,7 +58,7 @@ pub(crate) struct TriedTypes {
 
 impl TriedTypes {
     /// Whether there is nothing to keep count of: no try, and none left a type.
-    pub(crate) const fn is_idle(&self) -> bool {
+    pub(crate) fn is_idle(&self) -> bool {
         self.open.is_empty() && self.only_tried.is_empty()
     }
 
@@ -144,7 +151,12 @@ impl TypeInterner {
             .into_iter()
             .filter(|id| !Self::is_mentioned(*id))
             .collect();
-        order.sort_by_key(|id| places.get(&id.0).copied().unwrap_or(Place::made(*id)));
+        order.sort_by_key(|id| {
+            places
+                .get(&id.0)
+                .copied()
+                .unwrap_or_else(|| Place::made(*id))
+        });
         let mut numbers = vec![0; self.all().len()];
         for (number, id) in (0..).zip(order) {
             if let Some(slot) = numbers.get_mut(id.0 as usize) {
