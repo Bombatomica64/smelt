@@ -6842,19 +6842,19 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     _smelt_tmp_156 = SmeltList::from({ let smelt_list_items: Vec<::num_bigint::BigInt> = vec![huge.clone(), _smelt_tmp_155, two_53, ::num_bigint::BigInt::from(0_i64)]; smelt_list_items });
     ordered = Into::<SmeltList<_>>::into({ let mut smelt_comparator = ::std::rc::Rc::new(|closure_arg_0: ::num_bigint::BigInt, closure_arg_1: ::num_bigint::BigInt| {
     let mut _smelt_tmp_3: f64;
-    let _smelt_tmp_5: bool;
-    let mut _smelt_tmp_6: f64;
+    let _smelt_tmp_4: bool;
+    let mut _smelt_tmp_5: f64;
     let _smelt_tmp_2: bool = &closure_arg_0 < &closure_arg_1;
     if _smelt_tmp_2 {
     _smelt_tmp_3 = -1.0;
     } else {
-    _smelt_tmp_5 = &closure_arg_0 > &closure_arg_1;
-    if _smelt_tmp_5 {
-    _smelt_tmp_6 = 1.0;
+    _smelt_tmp_4 = &closure_arg_0 > &closure_arg_1;
+    if _smelt_tmp_4 {
+    _smelt_tmp_5 = 1.0;
     } else {
-    _smelt_tmp_6 = 0.0;
+    _smelt_tmp_5 = 0.0;
     }
-    _smelt_tmp_3 = _smelt_tmp_6;
+    _smelt_tmp_3 = _smelt_tmp_5;
     }
     _smelt_tmp_3
     }); _smelt_tmp_156.borrow_mut().sort_by(|smelt_left, smelt_right| { let smelt_ordering = (smelt_comparator)(smelt_left.clone(), smelt_right.clone()); if smelt_ordering < 0.0 { std::cmp::Ordering::Less } else if smelt_ordering > 0.0 { std::cmp::Ordering::Greater } else { std::cmp::Ordering::Equal } }); _smelt_tmp_156 });

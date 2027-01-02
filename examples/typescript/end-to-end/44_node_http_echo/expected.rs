@@ -8058,9 +8058,8 @@ smelt_local.block_on(&smelt_runtime, async move {
     let _smelt_tmp_34: JsString;
     let _smelt_tmp_36: SmeltHttpServer;
     let _smelt_tmp_37: Option<AddressInfo>;
-    let _smelt_tmp_38: f64;
-    let _smelt_tmp_39: SmeltUnion22;
-    let _smelt_tmp_42: ();
+    let _smelt_tmp_38: SmeltUnion22;
+    let _smelt_tmp_41: ();
     let _smelt_tmp_6 = ::std::rc::Rc::new(|closure_arg_0: SmeltIncomingMessage, closure_arg_1: SmeltServerResponse| {
     let smelt_capture_received: ::std::rc::Rc<::std::cell::RefCell<JsString>> = ::std::rc::Rc::new(::std::cell::RefCell::new(smelt_text!("").clone()));
     let _smelt_tmp_3 = ::std::rc::Rc::new({
@@ -8152,11 +8151,10 @@ smelt_local.block_on(&smelt_runtime, async move {
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_34)); };
     _smelt_tmp_36 = server.clone().close()?;
     _smelt_tmp_37 = server.address().map(|(smelt_address, smelt_family, smelt_port)| AddressInfo { address: JsString::from(smelt_address), family: JsString::from(smelt_family), port: smelt_port });
-    _smelt_tmp_38 = -1.0;
-    _smelt_tmp_39 = _smelt_tmp_37.map_or_else(|| SmeltUnion22::M0(_smelt_tmp_38), |smelt_value| SmeltUnion22::M1(smelt_value));
-    let _ = { smelt_console_log(format_args!("{}", SmeltInspect::smelt_console_text(&_smelt_tmp_39))); };
-    let _smelt_tmp_41: SmeltFuture<()> = SmeltFuture::from_future(Box::pin(async move { smelt_run_until_exit().await; Ok::<_, Box<dyn std::error::Error>>(()) }));
-    _smelt_tmp_42 = _smelt_tmp_41.await?;
+    _smelt_tmp_38 = _smelt_tmp_37.map_or_else(|| SmeltUnion22::M0(-1.0), |smelt_value| SmeltUnion22::M1(smelt_value));
+    let _ = { smelt_console_log(format_args!("{}", SmeltInspect::smelt_console_text(&_smelt_tmp_38))); };
+    let _smelt_tmp_40: SmeltFuture<()> = SmeltFuture::from_future(Box::pin(async move { smelt_run_until_exit().await; Ok::<_, Box<dyn std::error::Error>>(()) }));
+    _smelt_tmp_41 = _smelt_tmp_40.await?;
     return Ok(());
 })
 }

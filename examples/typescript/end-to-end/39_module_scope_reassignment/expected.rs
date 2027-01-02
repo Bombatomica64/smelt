@@ -171,22 +171,22 @@ impl<'a> JsStr<'a> {
         pieces
     }
 
-    fn replace_units(self, pattern: &[u16], all: bool, mut write: impl FnMut(usize, &mut Vec<u16>)) -> Option<JsString> {
-        let mut next = Some(self.index_of_units(pattern, 0)?);
+    fn replace_units(self, pattern: &[u16], all: bool, mut write: impl FnMut(usize, &mut Vec<u16>)) -> JsString {
         let mut out = Vec::with_capacity(self.0.len());
-        let mut start = 0;
-        while let Some(at) = next {
+        let (mut start, mut from) = (0, 0);
+        while from <= self.0.len() {
+            let Some(at) = self.index_of_units(pattern, from) else { break };
             out.extend_from_slice(&self.0[start..at]);
             write(at, &mut out);
             start = at + pattern.len();
-            let from = start.max(at + 1);
-            next = if all && from <= self.0.len() { self.index_of_units(pattern, from) } else { None };
+            from = start.max(at + 1);
+            if !all { break; }
         }
         out.extend_from_slice(&self.0[start..]);
-        Some(JsString::from(out))
+        JsString::from(out)
     }
 
-    fn replace_text(self, pattern: &[u16], all: bool, replacement: JsStr<'_>) -> Option<JsString> {
+    fn replace_text(self, pattern: &[u16], all: bool, replacement: JsStr<'_>) -> JsString {
         self.replace_units(pattern, all, |_, out| out.extend_from_slice(replacement.0))
     }
 
@@ -224,19 +224,10 @@ impl JsString {
         Self(::std::rc::Rc::new(units.to_vec()))
     }
 
-    fn concat(pieces: &[JsStr<'_>]) -> Self {
-        let mut out = Vec::with_capacity(pieces.iter().map(|piece| piece.0.len()).sum());
-        for piece in pieces { out.extend_from_slice(piece.0); }
-        Self::from(out)
-    }
-
     fn push_str(&mut self, other: impl SmeltJsText) {
         let other = other.as_js_str();
         if other.is_empty() { return; }
-        match ::std::rc::Rc::get_mut(&mut self.0) {
-            Some(units) => units.extend_from_slice(other.0),
-            None => *self = Self::concat(&[self.as_js_str(), other]),
-        }
+        ::std::rc::Rc::make_mut(&mut self.0).extend_from_slice(other.0);
     }
 
     fn push_unit(&mut self, unit: u16) {
@@ -324,15 +315,15 @@ pub trait SmeltJsText {
     }
 
     fn replace_first(&self, pattern: impl SmeltJsPattern, replacement: impl SmeltJsText) -> JsString {
-        pattern.with_units(|pattern| self.as_js_str().replace_text(pattern, false, replacement.as_js_str())).unwrap_or_else(|| self.to_js_string())
+        pattern.with_units(|pattern| self.as_js_str().replace_text(pattern, false, replacement.as_js_str()))
     }
 
     fn replace_all(&self, pattern: impl SmeltJsPattern, replacement: impl SmeltJsText) -> JsString {
-        pattern.with_units(|pattern| self.as_js_str().replace_text(pattern, true, replacement.as_js_str())).unwrap_or_else(|| self.to_js_string())
+        pattern.with_units(|pattern| self.as_js_str().replace_text(pattern, true, replacement.as_js_str()))
     }
 
     fn replace_by(&self, pattern: impl SmeltJsPattern, all: bool, mut replacer: impl FnMut(usize) -> JsString) -> JsString {
-        pattern.with_units(|pattern| self.as_js_str().replace_units(pattern, all, |at, out| out.extend_from_slice(replacer(at).units()))).unwrap_or_else(|| self.to_js_string())
+        pattern.with_units(|pattern| self.as_js_str().replace_units(pattern, all, |at, out| out.extend_from_slice(replacer(at).units())))
     }
 
     fn chars_lossless(&self) -> impl Iterator<Item = Result<char, u16>> + '_ { self.as_js_str().chars_lossless() }
@@ -796,14 +787,6 @@ macro_rules! smelt_text {
 #[allow(unused_imports)]
 pub(crate) use smelt_text;
 
-/// A template or a sum of several pieces, each a text, in a buffer of their size.
-#[allow(unused_macros)]
-macro_rules! smelt_concat {
-    ($($piece:expr),+) => { JsString::concat(&[$($piece.as_js_str()),+]) };
-}
-#[allow(unused_imports)]
-pub(crate) use smelt_concat;
-
 /// `console.log`: one line to standard output.
 #[allow(dead_code)]
 fn smelt_console_log(line: ::std::fmt::Arguments<'_>) { smelt_write_output(format_args!("{line}\n"), false, true); }
@@ -851,17 +834,17 @@ fn main() {
     let _smelt_tmp_18: ::std::rc::Rc<dyn Fn(JsString) -> f64>;
     let _smelt_tmp_20: bool;
     let mut _smelt_tmp_21: f64;
-    let _smelt_tmp_27: bool;
-    let mut _smelt_tmp_28: f64;
-    let _smelt_tmp_33: bool;
-    let mut _smelt_tmp_34: f64;
-    let _smelt_tmp_36: ::std::rc::Rc<dyn Fn(JsString) -> f64>;
-    let _smelt_tmp_39: bool;
-    let mut _smelt_tmp_40: f64;
-    let _smelt_tmp_42: ::std::rc::Rc<dyn Fn(JsString) -> f64>;
+    let _smelt_tmp_26: bool;
+    let mut _smelt_tmp_27: f64;
+    let _smelt_tmp_31: bool;
+    let mut _smelt_tmp_32: f64;
+    let _smelt_tmp_33: ::std::rc::Rc<dyn Fn(JsString) -> f64>;
+    let _smelt_tmp_36: bool;
+    let mut _smelt_tmp_37: f64;
+    let _smelt_tmp_38: ::std::rc::Rc<dyn Fn(JsString) -> f64>;
+    let _smelt_tmp_41: f64;
     let _smelt_tmp_45: f64;
-    let _smelt_tmp_49: f64;
-    let _smelt_tmp_50: ::std::rc::Rc<dyn Fn(JsString) -> f64>;
+    let _smelt_tmp_46: ::std::rc::Rc<dyn Fn(JsString) -> f64>;
     let annotated: Option<f64> = Some(5.0);
     let mut initialized: f64 = 1.0;
     initialized = 6.0;
@@ -909,7 +892,7 @@ fn main() {
     __smelt_logical_value_6 = _smelt_tmp_16;
     via_nullish_assign = Some(__smelt_logical_value_6);
     }
-    _smelt_tmp_49 = annotated.expect("optional value was absent after narrowing");
+    _smelt_tmp_45 = annotated.expect("optional value was absent after narrowing");
     _smelt_tmp_17 = ::std::rc::Rc::new(|| -> ::std::rc::Rc<dyn Fn(JsString) -> f64> {
     let offset: f64 = 40.0;
     let _smelt_tmp_1 = ::std::rc::Rc::new(move |closure_arg_0: JsString| {
@@ -921,34 +904,34 @@ fn main() {
     });
     _smelt_tmp_18 = (_smelt_tmp_17)();
     direct = _smelt_tmp_18;
-    _smelt_tmp_20 = smelt_is_number_hole(_smelt_tmp_49);
-    let _smelt_tmp_21: f64 = if _smelt_tmp_20 { -1.0 } else { _smelt_tmp_49 };
+    _smelt_tmp_20 = smelt_is_number_hole(_smelt_tmp_45);
+    let _smelt_tmp_21: f64 = if _smelt_tmp_20 { -1.0 } else { _smelt_tmp_45 };
     let _ = { smelt_console_log(format_args!("{}", smelt_console_number(_smelt_tmp_21))); };
     let _ = { smelt_console_log(format_args!("{}", smelt_console_number(initialized))); };
-    _smelt_tmp_50 = via_iife.expect("optional value was absent after narrowing");
-    _smelt_tmp_27 = false;
-    let _smelt_tmp_28: f64 = if _smelt_tmp_27 { -1.0 } else { (_smelt_tmp_50)(smelt_text!("ab").clone()) };
-    let _ = { smelt_console_log(format_args!("{}", smelt_console_number(_smelt_tmp_28))); };
-    _smelt_tmp_33 = via_or_assign.is_none();
-    if _smelt_tmp_33 {
-    _smelt_tmp_34 = -1.0;
+    _smelt_tmp_46 = via_iife.expect("optional value was absent after narrowing");
+    _smelt_tmp_26 = false;
+    let _smelt_tmp_27: f64 = if _smelt_tmp_26 { -1.0 } else { (_smelt_tmp_46)(smelt_text!("ab").clone()) };
+    let _ = { smelt_console_log(format_args!("{}", smelt_console_number(_smelt_tmp_27))); };
+    _smelt_tmp_31 = via_or_assign.is_none();
+    if _smelt_tmp_31 {
+    _smelt_tmp_32 = -1.0;
     } else {
-    _smelt_tmp_36 = via_or_assign.expect("optional value was absent after narrowing");
-    _smelt_tmp_34 = (_smelt_tmp_36)(smelt_text!("ab").clone());
+    _smelt_tmp_33 = via_or_assign.expect("optional value was absent after narrowing");
+    _smelt_tmp_32 = (_smelt_tmp_33)(smelt_text!("ab").clone());
     }
-    let _ = { smelt_console_log(format_args!("{}", smelt_console_number(_smelt_tmp_34))); };
-    _smelt_tmp_39 = via_nullish_assign.is_none();
-    if _smelt_tmp_39 {
-    _smelt_tmp_40 = -1.0;
+    let _ = { smelt_console_log(format_args!("{}", smelt_console_number(_smelt_tmp_32))); };
+    _smelt_tmp_36 = via_nullish_assign.is_none();
+    if _smelt_tmp_36 {
+    _smelt_tmp_37 = -1.0;
     } else {
-    _smelt_tmp_42 = via_nullish_assign.expect("optional value was absent after narrowing");
-    _smelt_tmp_40 = (_smelt_tmp_42)(smelt_text!("ab").clone());
+    _smelt_tmp_38 = via_nullish_assign.expect("optional value was absent after narrowing");
+    _smelt_tmp_37 = (_smelt_tmp_38)(smelt_text!("ab").clone());
     }
-    let _ = { smelt_console_log(format_args!("{}", smelt_console_number(_smelt_tmp_40))); };
-    _smelt_tmp_45 = (direct)(smelt_text!("ab").clone());
-    let _ = { smelt_console_log(format_args!("{}", smelt_console_number(_smelt_tmp_45))); };
-    let _smelt_tmp_47: JsString = inside_a_function();
-    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_47)); };
+    let _ = { smelt_console_log(format_args!("{}", smelt_console_number(_smelt_tmp_37))); };
+    _smelt_tmp_41 = (direct)(smelt_text!("ab").clone());
+    let _ = { smelt_console_log(format_args!("{}", smelt_console_number(_smelt_tmp_41))); };
+    let _smelt_tmp_43: JsString = inside_a_function();
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_43)); };
     return;
 }
 
@@ -961,13 +944,17 @@ use super::*;
 
 pub(crate) fn inside_a_function() -> JsString {
     let mut _smelt_tmp_4: f64;
-    let _smelt_tmp_9: JsString;
+    let _smelt_tmp_6: JsString;
+    let _smelt_tmp_7: JsString;
+    let _smelt_tmp_8: JsString;
     let local: Option<f64> = Some(7.0);
     let mut seeded: f64 = 2.0;
     seeded = 8.0;
     let _smelt_tmp_2: f64 = local.expect("optional value was absent after narrowing");
     let _smelt_tmp_3: bool = smelt_is_number_hole(_smelt_tmp_2);
     let _smelt_tmp_4: f64 = if _smelt_tmp_3 { -1.0 } else { local.expect("optional value was absent after narrowing") };
-    _smelt_tmp_9 = smelt_concat!(JsString::from(smelt_number_to_string(_smelt_tmp_4)), smelt_text!("/"), JsString::from(smelt_number_to_string(seeded)));
-    return _smelt_tmp_9;
+    _smelt_tmp_6 = smelt_text!("").clone() + &JsString::from(smelt_number_to_string(_smelt_tmp_4));
+    _smelt_tmp_7 = _smelt_tmp_6 + smelt_text!("/");
+    _smelt_tmp_8 = _smelt_tmp_7 + &JsString::from(smelt_number_to_string(seeded));
+    return _smelt_tmp_8;
 }

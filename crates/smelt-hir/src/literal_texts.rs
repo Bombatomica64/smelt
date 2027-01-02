@@ -8,14 +8,82 @@
 //!
 //! A note is what the source states, not what holds at run time: a cast or an
 //! untyped write can leave another text in the slot.
+//!
+//! One declaration can have several bodies: a generic function has one for each type it
+//! is called at (`crate::instances`), and `keyof T` is other texts in each. So a note
+//! says which body it is of, and who asks says which body it asks for ([`Notes::at`]).
+
+use std::collections::HashMap;
 
 use serde::{Deserialize, Serialize};
 
-use crate::Span;
+use crate::{BodyId, Span};
 
-/// The notes of a program: by the span of a binding's name, of a field's
-/// declaration, or of a whole function for what it returns.
-pub type LiteralTextNotes = Vec<(Span, LiteralTexts)>;
+/// What one declaration states.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LiteralTextNote {
+    /// The span of a binding's name, of a field's declaration, or of a whole function
+    /// for what it returns.
+    pub span: Span,
+    /// The body it is of.
+    pub body: NotedBody,
+    /// The texts.
+    pub texts: LiteralTexts,
+}
+
+/// The body a note is of.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum NotedBody {
+    /// Each that has the declaration, and a declaration that is in none: a field's.
+    Every,
+    /// This one alone, where the declaration names a type parameter that the body has a
+    /// type for.
+    One(BodyId),
+}
+
+/// The notes of a program.
+pub type LiteralTextNotes = Vec<LiteralTextNote>;
+
+/// What a note is found by: the body it is of, and its declaration.
+type NotedPlace = (NotedBody, Span);
+
+/// The notes of a program, to ask for one.
+#[derive(Debug, Default)]
+pub struct Notes<'krate>(HashMap<NotedPlace, &'krate LiteralTexts>);
+
+impl<'krate> Notes<'krate> {
+    /// Those of `notes`.
+    #[must_use]
+    pub fn of(notes: &'krate LiteralTextNotes) -> Self {
+        let by_place = |note: &'krate LiteralTextNote| ((note.body, note.span), &note.texts);
+        Self(notes.iter().map(by_place).collect())
+    }
+
+    /// Whether there are none.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+
+    /// What the declaration at `span` states in `body`: what it states there alone, and
+    /// what it states everywhere if there is no such note.
+    #[must_use]
+    pub fn at(&self, body: BodyId, span: Span) -> Option<&'krate LiteralTexts> {
+        self.only_in(body, span).or_else(|| self.declared(span))
+    }
+
+    /// What the declaration at `span` states in `body` and nowhere else.
+    #[must_use]
+    pub fn only_in(&self, body: BodyId, span: Span) -> Option<&'krate LiteralTexts> {
+        self.0.get(&(NotedBody::One(body), span)).copied()
+    }
+
+    /// What the declaration at `span`, which is in no body, states.
+    #[must_use]
+    pub fn declared(&self, span: Span) -> Option<&'krate LiteralTexts> {
+        self.0.get(&(NotedBody::Every, span)).copied()
+    }
+}
 
 /// The literal unions in one declared type, by where in it they stand.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]

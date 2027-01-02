@@ -311,6 +311,7 @@ impl<'a> CrateBuilder<'a, PreludeWritten> {
                     | HirOrigin::ClassMethod { .. }
                     | HirOrigin::ClassStaticMethod { .. }
             ) || crate::startup::is_left_out(mir, function)
+                || context.constant_tables().replaces(function.id)
             {
                 continue;
             }

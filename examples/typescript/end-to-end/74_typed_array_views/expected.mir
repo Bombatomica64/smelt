@@ -20,143 +20,141 @@ fn main (FuncId(0)) -> None throws
     %17 temp: ArrayBuffer
     %18 temp: Float64Array
     %19 temp: Uint8Array
-    %20 temp: Float
-    %21 temp: List<Float>
-    %22 temp: Int8Array
-    %23 temp: Uint8Array
+    %20 temp: List<Float>
+    %21 temp: Int8Array
+    %22 temp: Uint8Array
+    %23 temp: Float
     %24 temp: Float
     %25 temp: Float
-    %26 temp: Float
-    %27 temp: None
+    %26 temp: None
+    %27 temp: Float
     %28 temp: Float
-    %29 temp: Float
-    %30 temp: None
+    %29 temp: None
+    %30 temp: Float
     %31 temp: Float
     %32 temp: Float
-    %33 temp: Float
-    %34 temp: None
+    %33 temp: None
+    %34 temp: Float
     %35 temp: Float
-    %36 temp: Float
-    %37 temp: ArrayBuffer
-    %38 temp: Float
-    %39 temp: None
-    %40 temp: Float
-    %41 temp: None
-    %42 temp: List<Float>
-    %43 temp: Int8Array
-    %44 temp: List<Float>
-    %45 temp: Uint8Array
-    %46 temp: List<Float>
-    %47 temp: Uint8ClampedArray
-    %48 temp: None
-    %49 temp: List<Float>
-    %50 temp: Uint32Array
+    %36 temp: ArrayBuffer
+    %37 temp: Float
+    %38 temp: None
+    %39 temp: Float
+    %40 temp: None
+    %41 temp: List<Float>
+    %42 temp: Int8Array
+    %43 temp: List<Float>
+    %44 temp: Uint8Array
+    %45 temp: List<Float>
+    %46 temp: Uint8ClampedArray
+    %47 temp: None
+    %48 temp: List<Float>
+    %49 temp: Uint32Array
+    %50 temp: Float
     %51 temp: Float
-    %52 temp: Float
+    %52 temp: None
     %53 temp: None
-    %54 temp: None
-    %55 temp: Uint8Array
-    %56 temp: Float
-    %57 temp: None
-    %58 temp: Uint8Array
-    %59 temp: Float
-    %60 temp: None
+    %54 temp: Uint8Array
+    %55 temp: Float
+    %56 temp: None
+    %57 temp: Uint8Array
+    %58 temp: Float
+    %59 temp: None
+    %60 temp: Uint8Array
     %61 temp: Uint8Array
-    %62 temp: Uint8Array
+    %62 temp: None
     %63 temp: None
-    %64 temp: None
-    %65 temp: Uint8Array
-    %66 temp: None
+    %64 temp: Uint8Array
+    %65 temp: None
+    %66 temp: Bool
     %67 temp: Bool
-    %68 temp: Bool
-    %69 temp: None
-    %70 temp: Bool
+    %68 temp: None
+    %69 temp: Bool
+    %70 temp: None
     %71 temp: None
-    %72 temp: None
-    %73 temp: String
-    %74 temp: None
-    %75 temp: String
-    %76 temp: None
-    %77 temp: String
-    %78 temp: None
-    %79 temp: String
-    %80 temp: None
+    %72 temp: String
+    %73 temp: None
+    %74 temp: String
+    %75 temp: None
+    %76 temp: String
+    %77 temp: None
+    %78 temp: String
+    %79 temp: None
+    %80 temp: List<Float>
     %81 temp: List<Float>
-    %82 temp: List<Float>
+    %82 temp: usize
     %83 temp: usize
-    %84 temp: usize
-    %85 temp: Bool
-    %86 temp: Float
-    %87 temp: String
-    %88 temp: None
-    %89 temp: List<Float>
-    %90 temp: String
-    %91 temp: None
-    %92 temp: List<Float>
-    %93 temp: String
-    %94 temp: None
-    %95 temp: String
-    %96 temp: None
-    %97 temp: String
-    %98 temp: None
-    %99 temp: List<String>
-    %100 temp: String
-    %101 temp: None
-    %102 temp: List<Float>
-    %103 temp: String
-    %104 temp: None
-    %105 temp: List<(String, Float)>
-    %106 temp: fn((String, Float), Float, List<(String, Float)>) -> String
-    %107 temp: List<String>
-    %108 temp: String
-    %109 temp: None
-    %110 temp: List<String>
-    %111 temp: String
-    %112 temp: None
-    %113 temp: List<String>
-    %114 temp: String
-    %115 temp: None
-    %116 temp: List<Float>
-    %117 temp: String
-    %118 temp: None
-    %119 temp: List<(String, Float)>
-    %120 temp: String
-    %121 temp: None
-    %122 temp: List<String>
-    %123 temp: String
-    %124 temp: None
-    %125 temp: List<String>
-    %126 temp: String
-    %127 temp: None
-    %128 temp: List<Float>
-    %129 temp: String
-    %130 temp: None
-    %131 temp: Float
-    %132 temp: List<Float>
-    %133 temp: Int16Array
-    %134 temp: String
-    %135 temp: None
-    %136 temp: List<Float>
-    %137 temp: Uint8Array
-    %138 temp: Dict<String, Uint8Array>
-    %139 temp: String
-    %140 temp: None
-    %141 temp: TextEncoder
-    %142 temp: Uint8Array
-    %143 temp: Bool
-    %144 temp: Float
-    %145 temp: Float
+    %84 temp: Bool
+    %85 temp: Float
+    %86 temp: String
+    %87 temp: None
+    %88 temp: List<Float>
+    %89 temp: String
+    %90 temp: None
+    %91 temp: List<Float>
+    %92 temp: String
+    %93 temp: None
+    %94 temp: String
+    %95 temp: None
+    %96 temp: String
+    %97 temp: None
+    %98 temp: List<String>
+    %99 temp: String
+    %100 temp: None
+    %101 temp: List<Float>
+    %102 temp: String
+    %103 temp: None
+    %104 temp: List<(String, Float)>
+    %105 temp: fn((String, Float), Float, List<(String, Float)>) -> String
+    %106 temp: List<String>
+    %107 temp: String
+    %108 temp: None
+    %109 temp: List<String>
+    %110 temp: String
+    %111 temp: None
+    %112 temp: List<String>
+    %113 temp: String
+    %114 temp: None
+    %115 temp: List<Float>
+    %116 temp: String
+    %117 temp: None
+    %118 temp: List<(String, Float)>
+    %119 temp: String
+    %120 temp: None
+    %121 temp: List<String>
+    %122 temp: String
+    %123 temp: None
+    %124 temp: List<String>
+    %125 temp: String
+    %126 temp: None
+    %127 temp: List<Float>
+    %128 temp: String
+    %129 temp: None
+    %130 temp: List<Float>
+    %131 temp: Int16Array
+    %132 temp: String
+    %133 temp: None
+    %134 temp: List<Float>
+    %135 temp: Uint8Array
+    %136 temp: Dict<String, Uint8Array>
+    %137 temp: String
+    %138 temp: None
+    %139 temp: TextEncoder
+    %140 temp: Uint8Array
+    %141 temp: Bool
+    %142 temp: Float
+    %143 temp: Float
+    %144 temp: None
+    %145 temp: String
     %146 temp: None
     %147 temp: String
     %148 temp: None
-    %149 temp: String
-    %150 temp: None
-    %151 temp: TextDecoder
-    %152 temp: String
-    %153 temp: None
-    %154 temp: Uint8Array
-    %155 temp: Float
-    %156 temp: None
+    %149 temp: TextDecoder
+    %150 temp: String
+    %151 temp: None
+    %152 temp: Uint8Array
+    %153 temp: Float
+    %154 temp: None
   bb0:
     %14 = [1.0, 2.0, 3.0, 250.0]
     %0 = typed_array_new Uint8Array move %14
@@ -168,196 +166,194 @@ fn main (FuncId(0)) -> None throws
     %19 = call @typed_array_view(copy %2, 2.0, 4.0) -> bb2
   bb2:
     %4 = move %19
-    %20 = -1.0
-    %21 = [move %20]
-    %22 = typed_array_new Int8Array move %21
-    %5 = typed_array_new Uint8Array move %22
-    %24 = byte_array_length copy %0
-    %25 = byte_array_byte_length copy %0
-    %26 = byte_array_byte_offset copy %0
-    %27 = call @console_log(move %24, move %25, move %26) -> bb3
+    %20 = [-1.0]
+    %21 = typed_array_new Int8Array move %20
+    %5 = typed_array_new Uint8Array move %21
+    %23 = byte_array_length copy %0
+    %24 = byte_array_byte_length copy %0
+    %25 = byte_array_byte_offset copy %0
+    %26 = call @console_log(move %23, move %24, move %25) -> bb3
   bb3:
-    %28 = byte_array_length move %1
-    %29 = byte_array_byte_length copy %2
-    %30 = call @console_log(move %28, move %29) -> bb4
+    %27 = byte_array_length move %1
+    %28 = byte_array_byte_length copy %2
+    %29 = call @console_log(move %27, move %28) -> bb4
   bb4:
-    %31 = byte_array_length copy %3
-    %32 = byte_array_byte_length copy %3
-    %33 = byte_array_byte_offset move %3
-    %34 = call @console_log(move %31, move %32, move %33) -> bb5
+    %30 = byte_array_length copy %3
+    %31 = byte_array_byte_length copy %3
+    %32 = byte_array_byte_offset move %3
+    %33 = call @console_log(move %30, move %31, move %32) -> bb5
   bb5:
-    %35 = byte_array_length copy %4
-    %36 = byte_array_byte_offset copy %4
-    %37 = byte_array_buffer move %4
-    %38 = byte_array_byte_length move %37
-    %39 = call @console_log(move %35, move %36, move %38) -> bb6
+    %34 = byte_array_length copy %4
+    %35 = byte_array_byte_offset copy %4
+    %36 = byte_array_buffer move %4
+    %37 = byte_array_byte_length move %36
+    %38 = call @console_log(move %34, move %35, move %37) -> bb6
   bb6:
-    %40 = byte_array_length copy %5
-    %41 = call @console_log(move %40, copy %5[0.0]) -> bb7
+    %39 = byte_array_length copy %5
+    %40 = call @console_log(move %39, copy %5[0.0]) -> bb7
   bb7:
-    %42 = [200.0]
-    %43 = typed_array_new Int8Array move %42
-    %44 = [256.0]
-    %45 = typed_array_new Uint8Array move %44
-    %46 = [300.0]
-    %47 = typed_array_new Uint8ClampedArray move %46
-    %48 = call @console_log(copy %43[0.0], copy %45[0.0], copy %47[0.0]) -> bb8
+    %41 = [200.0]
+    %42 = typed_array_new Int8Array move %41
+    %43 = [256.0]
+    %44 = typed_array_new Uint8Array move %43
+    %45 = [300.0]
+    %46 = typed_array_new Uint8ClampedArray move %45
+    %47 = call @console_log(copy %42[0.0], copy %44[0.0], copy %46[0.0]) -> bb8
   bb8:
-    %49 = [1.0, 2.0]
-    %6 = typed_array_new Uint32Array move %49
-    %51 = byte_array_length copy %6
-    %52 = byte_array_byte_length copy %6
-    %53 = call @console_log(move %51, move %52, copy %6[1.0]) -> bb9
+    %48 = [1.0, 2.0]
+    %6 = typed_array_new Uint32Array move %48
+    %50 = byte_array_length copy %6
+    %51 = byte_array_byte_length copy %6
+    %52 = call @console_log(move %50, move %51, copy %6[1.0]) -> bb9
   bb9:
     %0[0.0] = 9.0
-    %54 = call @console_log(copy %0[0.0], copy %0[3.0]) -> bb10
+    %53 = call @console_log(copy %0[0.0], copy %0[3.0]) -> bb10
   bb10:
     %7 = byte_array_subarray copy %0 1.0
     %7[0.0] = 42.0
-    %56 = byte_array_byte_offset copy %7
-    %57 = call @console_log(copy %0[1.0], copy %7[0.0], move %56) -> bb11
+    %55 = byte_array_byte_offset copy %7
+    %56 = call @console_log(copy %0[1.0], copy %7[0.0], move %55) -> bb11
   bb11:
     %8 = byte_array_slice copy %0 0.0 2.0
     %8[0.0] = 0.0
-    %59 = byte_array_length copy %8
-    %60 = call @console_log(copy %0[0.0], copy %8[0.0], move %59) -> bb12
+    %58 = byte_array_length copy %8
+    %59 = call @console_log(copy %0[0.0], copy %8[0.0], move %58) -> bb12
   bb12:
     %9 = typed_array_new Uint8Array 4.0
-    %62 = byte_array_subarray copy %0 0.0 2.0
-    %63 = byte_array_set copy %9 move %62 1.0
-    %64 = call @console_log(copy %9[0.0], copy %9[1.0], copy %9[2.0]) -> bb13
+    %61 = byte_array_subarray copy %0 0.0 2.0
+    %62 = byte_array_set copy %9 move %61 1.0
+    %63 = call @console_log(copy %9[0.0], copy %9[1.0], copy %9[2.0]) -> bb13
   bb13:
-    %65 = byte_array_fill copy %9 7.0 2.0
-    %66 = call @console_log(copy %9[1.0], copy %9[2.0], copy %9[3.0]) -> bb14
+    %64 = byte_array_fill copy %9 7.0 2.0
+    %65 = call @console_log(copy %9[1.0], copy %9[2.0], copy %9[3.0]) -> bb14
   bb14:
-    %67 = instanceof copy %0, class0
-    %68 = instanceof copy %0, class2
-    %69 = call @console_log(move %67, move %68) -> bb15
+    %66 = instanceof copy %0, class0
+    %67 = instanceof copy %0, class2
+    %68 = call @console_log(move %66, move %67) -> bb15
   bb15:
-    %70 = instanceof copy %2, class1
-    %71 = call @console_log(move %70, false) -> bb16
+    %69 = instanceof copy %2, class1
+    %70 = call @console_log(move %69, false) -> bb16
   bb16:
-    %72 = call @console_log(true, true) -> bb17
+    %71 = call @console_log(true, true) -> bb17
   bb17:
-    %73 = object_to_string_tag copy %0
-    %74 = call @console_log(move %73) -> bb18
+    %72 = object_to_string_tag copy %0
+    %73 = call @console_log(move %72) -> bb18
   bb18:
-    %75 = object_to_string_tag copy %6
-    %76 = call @console_log(move %75) -> bb19
+    %74 = object_to_string_tag copy %6
+    %75 = call @console_log(move %74) -> bb19
   bb19:
-    %77 = primitive_cast_string copy %0
-    %78 = call @console_log(move %77) -> bb20
+    %76 = primitive_cast_string copy %0
+    %77 = call @console_log(move %76) -> bb20
   bb20:
-    %79 = "" + copy %6
-    %80 = call @console_log(move %79) -> bb21
+    %78 = "" + copy %6
+    %79 = call @console_log(move %78) -> bb21
   bb21:
     %10 = []
-    %82 = byte_array_elements copy %6
-    %83 = 0
+    %81 = byte_array_elements copy %6
+    %82 = 0
     goto bb22
   bb22:
-    %84 = len copy %82
-    %85 = copy %83 < move %84
-    switch move %85 ? bb23 : bb25
+    %83 = len copy %81
+    %84 = copy %82 < move %83
+    switch move %84 ? bb23 : bb25
   bb23:
-    %11 = copy %82[copy %83]!inb
-    %86 = list_push copy %10, move %11
+    %11 = copy %81[copy %82]!inb
+    %85 = list_push copy %10, move %11
     goto bb24
   bb24:
-    %83 = copy %83 + 1
+    %82 = copy %82 + 1
     goto bb22
   bb25:
-    %87 = string_join move %10, "-"
-    %88 = call @console_log(move %87) -> bb26
+    %86 = string_join move %10, "-"
+    %87 = call @console_log(move %86) -> bb26
   bb26:
-    %89 = byte_array_elements copy %6
-    %90 = string_join move %89, "-"
-    %91 = call @console_log(move %90) -> bb27
+    %88 = byte_array_elements copy %6
+    %89 = string_join move %88, "-"
+    %90 = call @console_log(move %89) -> bb27
   bb27:
-    %92 = byte_array_elements copy %6
-    %93 = string_join move %92, "-"
-    %94 = call @console_log(move %93) -> bb28
+    %91 = byte_array_elements copy %6
+    %92 = string_join move %91, "-"
+    %93 = call @console_log(move %92) -> bb28
   bb28:
-    %95 = json_stringify copy %0
-    %96 = call @console_log(move %95) -> bb29
+    %94 = json_stringify copy %0
+    %95 = call @console_log(move %94) -> bb29
   bb29:
-    %97 = json_stringify move %2
-    %98 = call @console_log(move %97) -> bb30
+    %96 = json_stringify move %2
+    %97 = call @console_log(move %96) -> bb30
   bb30:
-    %99 = byte_array_index_keys copy %0
-    %100 = string_join move %99, ","
-    %101 = call @console_log(move %100) -> bb31
+    %98 = byte_array_index_keys copy %0
+    %99 = string_join move %98, ","
+    %100 = call @console_log(move %99) -> bb31
   bb31:
-    %102 = byte_array_elements move %0
-    %103 = string_join move %102, ","
-    %104 = call @console_log(move %103) -> bb32
+    %101 = byte_array_elements move %0
+    %102 = string_join move %101, ","
+    %103 = call @console_log(move %102) -> bb32
   bb32:
-    %105 = byte_array_index_entries copy %6
-    %106 = closure ClosureId(0) []
-    %107 = list_map move %105, move %106
-    %108 = string_join move %107, ","
-    %109 = call @console_log(move %108) -> bb33
+    %104 = byte_array_index_entries copy %6
+    %105 = closure ClosureId(0) []
+    %106 = list_map move %104, move %105
+    %107 = string_join move %106, ","
+    %108 = call @console_log(move %107) -> bb33
   bb33:
-    %110 = byte_array_index_keys copy %6
-    %111 = string_join move %110, ","
-    %112 = call @console_log(move %111) -> bb34
+    %109 = byte_array_index_keys copy %6
+    %110 = string_join move %109, ","
+    %111 = call @console_log(move %110) -> bb34
   bb34:
-    %113 = []
-    %114 = json_stringify move %113
-    %115 = call @console_log(move %114) -> bb35
+    %112 = []
+    %113 = json_stringify move %112
+    %114 = call @console_log(move %113) -> bb35
   bb35:
-    %116 = []
-    %117 = json_stringify move %116
-    %118 = call @console_log(move %117) -> bb36
+    %115 = []
+    %116 = json_stringify move %115
+    %117 = call @console_log(move %116) -> bb36
   bb36:
-    %119 = []
-    %120 = json_stringify move %119
-    %121 = call @console_log(move %120) -> bb37
+    %118 = []
+    %119 = json_stringify move %118
+    %120 = call @console_log(move %119) -> bb37
   bb37:
-    %122 = []
-    %123 = json_stringify move %122
-    %124 = call @console_log(move %123) -> bb38
+    %121 = []
+    %122 = json_stringify move %121
+    %123 = call @console_log(move %122) -> bb38
   bb38:
-    %125 = byte_array_index_keys copy %6
-    %126 = json_stringify move %125
-    %127 = call @console_log(move %126) -> bb39
+    %124 = byte_array_index_keys copy %6
+    %125 = json_stringify move %124
+    %126 = call @console_log(move %125) -> bb39
   bb39:
-    %128 = byte_array_elements move %6
-    %129 = json_stringify move %128
-    %130 = call @console_log(move %129) -> bb40
+    %127 = byte_array_elements move %6
+    %128 = json_stringify move %127
+    %129 = call @console_log(move %128) -> bb40
   bb40:
-    %131 = -1.0
-    %132 = [move %131, 300.0]
-    %133 = typed_array_new Int16Array move %132
-    %134 = json_stringify move %133
-    %135 = call @console_log(move %134) -> bb41
+    %130 = [-1.0, 300.0]
+    %131 = typed_array_new Int16Array move %130
+    %132 = json_stringify move %131
+    %133 = call @console_log(move %132) -> bb41
   bb41:
-    %136 = [9.0]
-    %137 = typed_array_new Uint8Array move %136
-    %138 = {"payload": move %137}
-    %139 = json_stringify move %138
-    %140 = call @console_log(move %139) -> bb42
+    %134 = [9.0]
+    %135 = typed_array_new Uint8Array move %134
+    %136 = {"payload": move %135}
+    %137 = json_stringify move %136
+    %138 = call @console_log(move %137) -> bb42
   bb42:
     %12 = text_encoder_new
     %13 = text_encoder_encode move %12 "hi"
-    %143 = instanceof copy %13, class0
-    %144 = byte_array_length copy %13
-    %145 = byte_array_byte_length copy %13
-    %146 = call @console_log(move %143, move %144, move %145) -> bb43
+    %141 = instanceof copy %13, class0
+    %142 = byte_array_length copy %13
+    %143 = byte_array_byte_length copy %13
+    %144 = call @console_log(move %141, move %142, move %143) -> bb43
   bb43:
-    %147 = object_to_string_tag copy %13
-    %148 = call @console_log(move %147) -> bb44
+    %145 = object_to_string_tag copy %13
+    %146 = call @console_log(move %145) -> bb44
   bb44:
-    %149 = json_stringify copy %13
-    %150 = call @console_log(move %149) -> bb45
+    %147 = json_stringify copy %13
+    %148 = call @console_log(move %147) -> bb45
   bb45:
-    %151 = text_decoder_new
-    %152 = text_decoder_decode move %151 copy %13
-    %153 = call @console_log(move %152) -> bb46
+    %149 = text_decoder_new
+    %150 = text_decoder_decode move %149 copy %13
+    %151 = call @console_log(move %150) -> bb46
   bb46:
-    %154 = byte_array_subarray copy %13 1.0
-    %155 = byte_array_length move %154
-    %156 = call @console_log(move %155, copy %13[0.0]) -> bb47
+    %152 = byte_array_subarray copy %13 1.0
+    %153 = byte_array_length move %152
+    %154 = call @console_log(move %153, copy %13[0.0]) -> bb47
   bb47:
     return undefined
 

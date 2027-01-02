@@ -51,12 +51,12 @@ fn run (FuncId(4)) -> None throws
     %7 temp: None
     %8 temp: None
     %9 temp: None
-    %10 temp: Float
+    %10 temp: None
     %11 temp: None
-    %12 temp: None
+    %12 temp: PyStr
     %13 temp: PyStr
-    %14 temp: PyStr
-    %15 temp: None
+    %14 temp: None
+    %15 temp: PyStr
     %16 temp: PyStr
     %17 temp: PyStr
     %18 temp: PyStr
@@ -64,24 +64,23 @@ fn run (FuncId(4)) -> None throws
     %20 temp: PyStr
     %21 temp: PyStr
     %22 temp: PyStr
-    %23 temp: PyStr
-    %24 temp: None
-    %25 temp: Float
-    %26 temp: None
+    %23 temp: None
+    %24 temp: Float
+    %25 temp: None
+    %26 temp: Float
     %27 temp: Float
-    %28 temp: Float
-    %29 temp: None
-    %30 temp: PyInt
-    %31 temp: None
-    %32 temp: Counter
-    %33 temp: PyInt
-    %34 temp: Counter
-    %35 temp: PyInt
-    %36 temp: None
-    %37 temp: PyInt
-    %38 temp: None
-    %39 temp: Counter
-    %40 temp: None
+    %28 temp: None
+    %29 temp: PyInt
+    %30 temp: None
+    %31 temp: Counter
+    %32 temp: PyInt
+    %33 temp: Counter
+    %34 temp: PyInt
+    %35 temp: None
+    %36 temp: PyInt
+    %37 temp: None
+    %38 temp: Counter
+    %39 temp: None
   bb0:
     %0 = 12.0
     %3 = call @console_log(copy %0) -> bb1
@@ -96,49 +95,52 @@ fn run (FuncId(4)) -> None throws
   bb4:
     %9 = call @console_log(0.00001) -> bb5
   bb5:
-    %10 = -0.0
-    %11 = call @console_log(move %10) -> bb6
+    %10 = call @console_log(-0.0) -> bb6
   bb6:
     %1 = 9007199254740993py
-    %12 = call @console_log(copy %1) -> bb7
+    %11 = call @console_log(copy %1) -> bb7
   bb7:
-    %13 = primitive_cast_string copy %0
-    %14 = "v " + move %13
-    %15 = call @console_log(move %14) -> bb8
+    %12 = primitive_cast_string copy %0
+    %13 = "v " + move %12
+    %14 = call @console_log(move %13) -> bb8
   bb8:
-    %16 = primitive_cast_string move %0
-    %19 = primitive_cast_string move %1
-    %22 = primitive_cast_string true
-    %23 = text_concat "f ", move %16, " ", move %19, " ", move %22
-    %24 = call @console_log(move %23) -> bb9
+    %15 = primitive_cast_string move %0
+    %16 = "f " + move %15
+    %17 = move %16 + " "
+    %18 = primitive_cast_string move %1
+    %19 = move %17 + move %18
+    %20 = move %19 + " "
+    %21 = primitive_cast_string true
+    %22 = move %20 + move %21
+    %23 = call @console_log(move %22) -> bb9
   bb9:
-    %25 = call @int_true_div(7py, 2py) -> bb10
+    %24 = call @int_true_div(7py, 2py) -> bb10
   bb10:
-    %26 = call @console_log(move %25) -> bb11
+    %25 = call @console_log(move %24) -> bb11
   bb11:
     %2 = 3py
-    %27 = call @float_from_int(copy %2) -> bb12
+    %26 = call @float_from_int(copy %2) -> bb12
   bb12:
-    %28 = move %27 + 0.5
-    %29 = call @console_log(move %28) -> bb13
+    %27 = move %26 + 0.5
+    %28 = call @console_log(move %27) -> bb13
   bb13:
-    %30 = move %2 * 2py
-    %31 = call @console_log(move %30) -> bb14
+    %29 = move %2 * 2py
+    %30 = call @console_log(move %29) -> bb14
   bb14:
-    %32 = global_get #0
-    %33 = call fn0(move %32) -> bb15
+    %31 = global_get #0
+    %32 = call fn0(move %31) -> bb15
   bb15:
-    %34 = global_get #0
-    %35 = call fn0(move %34) -> bb16
+    %33 = global_get #0
+    %34 = call fn0(move %33) -> bb16
   bb16:
-    %36 = call @console_log(move %35) -> bb17
+    %35 = call @console_log(move %34) -> bb17
   bb17:
-    %37 = call fn3() -> bb18
+    %36 = call fn3() -> bb18
   bb18:
-    %38 = call @console_log(move %37) -> bb19
+    %37 = call @console_log(move %36) -> bb19
   bb19:
-    %39 = global_get #0
-    %40 = call @console_log(copy %39.field2) -> bb20
+    %38 = global_get #0
+    %39 = call @console_log(copy %38.field2) -> bb20
   bb20:
     return none
 
