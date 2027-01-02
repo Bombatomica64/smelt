@@ -5,7 +5,7 @@
 //!
 //! What an operation writes itself is [`Rvalue::mutated_receiver`]'s to say.
 
-use smelt_hir::{AbortOp, BinOp, Symbol};
+use smelt_hir::{BinOp, Symbol};
 
 use crate::list_escape::rvalue_called_operands;
 use crate::{Operand, Rvalue};
@@ -45,83 +45,41 @@ pub(crate) enum Runs<'v> {
 
 impl<'v> Runs<'v> {
     /// What `operation` may run; empty where it runs no program code.
+    pub(crate) fn by(operation: &'v Rvalue) -> Vec<Self> {
+        let mut runs = Self::named(operation);
+        let has_named = runs
+            .iter()
+            .any(|code| matches!(code, Self::Invokes(..) | Self::Calls(_) | Self::Anything));
+        if runs_code(operation) && !has_named {
+            runs.push(Self::Anything);
+        }
+        runs
+    }
+
+    /// The same without the code that only the op table knows of.
     #[expect(
         clippy::too_many_lines,
         reason = "one arm for each answer; every operation is named in one"
     )]
-    pub(crate) fn by(operation: &'v Rvalue) -> Vec<Self> {
+    fn named(operation: &'v Rvalue) -> Vec<Self> {
         match operation {
             Rvalue::ClosureCall { callee, args } => vec![Self::Invokes(callee, Some(args))],
             Rvalue::ClosureCallSpread { callee, .. } | Rvalue::ClosureCallRest { callee, .. } => {
                 vec![Self::Invokes(callee, None)]
             }
 
-            // A method or a constructor picked at run time, a setter, an iterator
-            // or a listener the program wrote, or other code while this one waits.
+            // A method picked at run time, or other code while this one waits.
             Rvalue::UnionMethod { .. }
             | Rvalue::BoundMethod { .. }
             | Rvalue::BoundField { .. }
             | Rvalue::ExternalClassInstance { .. }
             | Rvalue::Await(_)
-            | Rvalue::GeneratorYield { .. }
-            | Rvalue::AccessorSet { .. }
-            | Rvalue::KeyedAccessorSet { .. }
-            | Rvalue::Construct { .. }
-            | Rvalue::ConstructSpread { .. }
-            | Rvalue::ConstructLike { .. }
-            | Rvalue::OptionalMethod { .. }
-            | Rvalue::StaticDispatch { .. }
-            | Rvalue::CallableObjectAssign { .. }
-            | Rvalue::ObjectIntegritySet { .. }
-            | Rvalue::ErasedPatternCall { .. }
-            | Rvalue::ErasedIterate { .. }
-            | Rvalue::ErasedIterableTake { .. }
-            | Rvalue::ErasedArrayLike { .. }
-            | Rvalue::EventEmitterOp { .. }
-            | Rvalue::HttpServerOp { .. }
-            | Rvalue::FastCheckRun { .. }
-            | Rvalue::TestRuntimeCheck { .. }
-            | Rvalue::PyMemoContains { .. }
-            | Rvalue::PyMemoGet { .. }
-            | Rvalue::PyMemoStore { .. }
-            | Rvalue::PyCallBinding { .. }
-            | Rvalue::PyCollectionNew { .. }
-            | Rvalue::PyValueCall { .. }
-            | Rvalue::PyValueMeasured { .. }
-            | Rvalue::PyValueContains { .. }
-            | Rvalue::PyValueUnpack { .. }
-            | Rvalue::PyValueIterate { .. }
-            | Rvalue::PyValueMethod { .. } => vec![Self::Anything],
-            // An iterator of the language's own runs no program code.
-            Rvalue::GeneratorNext { builtin, .. }
-            | Rvalue::GeneratorCollect { builtin, .. }
-            | Rvalue::GeneratorTake { builtin, .. } => Self::anything_if(!*builtin),
-            Rvalue::PyCollectionOp {
-                method,
-                receiver,
-                args,
-                ..
-            } => {
-                let mut runs = Self::anything_if(method.has_effect());
-                runs.push(Self::Compares(
-                    std::iter::once(receiver).chain(args).collect(),
-                ));
-                runs
-            }
-            Rvalue::PyLibraryCall { function, .. } => Self::anything_if(function.has_effect()),
-            // The listeners of the signal run before it answers.
-            Rvalue::AbortOp { op, .. } => Self::anything_if(match op {
-                AbortOp::Fire | AbortOp::Dispatch => true,
-                AbortOp::Controller
-                | AbortOp::Aborted
-                | AbortOp::Timeout
-                | AbortOp::Any
-                | AbortOp::Listen
-                | AbortOp::Unlisten
-                | AbortOp::Check => false,
-            }),
-            Rvalue::AsyncOp { args, .. } if args.is_empty() => vec![Self::Anything],
+            | Rvalue::GeneratorYield { .. } => vec![Self::Anything],
+            Rvalue::PyCollectionOp { receiver, args, .. } => vec![Self::Compares(
+                std::iter::once(receiver).chain(args).collect(),
+            )],
 
+            Rvalue::AsyncOp { args, .. } if args.is_empty() => vec![Self::Anything],
             Rvalue::RegexReplaceCallback { callback, .. } => vec![Self::Calls(vec![callback])],
             Rvalue::HostModuleCall { args, .. }
             | Rvalue::SqliteOp { args, .. }
@@ -282,8 +240,42 @@ impl<'v> Runs<'v> {
                 receiver, index, ..
             } => vec![Self::Element(receiver, index)],
 
-            // It makes a value or reads what it is given.
+            // It makes a value or reads what it is given, and what code it runs has no
+            // name here: the op table says whether it runs any.
             Rvalue::Use(_)
+            | Rvalue::AccessorSet { .. }
+            | Rvalue::KeyedAccessorSet { .. }
+            | Rvalue::Construct { .. }
+            | Rvalue::ConstructSpread { .. }
+            | Rvalue::ConstructLike { .. }
+            | Rvalue::OptionalMethod { .. }
+            | Rvalue::StaticDispatch { .. }
+            | Rvalue::CallableObjectAssign { .. }
+            | Rvalue::ObjectIntegritySet { .. }
+            | Rvalue::ErasedPatternCall { .. }
+            | Rvalue::ErasedIterate { .. }
+            | Rvalue::ErasedIterableTake { .. }
+            | Rvalue::ErasedArrayLike { .. }
+            | Rvalue::EventEmitterOp { .. }
+            | Rvalue::HttpServerOp { .. }
+            | Rvalue::FastCheckRun { .. }
+            | Rvalue::TestRuntimeCheck { .. }
+            | Rvalue::PyMemoContains { .. }
+            | Rvalue::PyMemoGet { .. }
+            | Rvalue::PyMemoStore { .. }
+            | Rvalue::PyCallBinding { .. }
+            | Rvalue::PyCollectionNew { .. }
+            | Rvalue::PyValueCall { .. }
+            | Rvalue::PyValueMeasured { .. }
+            | Rvalue::PyValueContains { .. }
+            | Rvalue::PyValueUnpack { .. }
+            | Rvalue::PyValueIterate { .. }
+            | Rvalue::PyValueMethod { .. }
+            | Rvalue::GeneratorNext { .. }
+            | Rvalue::GeneratorCollect { .. }
+            | Rvalue::GeneratorTake { .. }
+            | Rvalue::PyLibraryCall { .. }
+            | Rvalue::AbortOp { .. }
             | Rvalue::StoreBack(_)
             | Rvalue::DictEntryPush { .. }
             | Rvalue::List(_)
@@ -540,13 +532,33 @@ impl<'v> Runs<'v> {
             | Rvalue::ListShift { .. } => Vec::new(),
         }
     }
-
-    /// [`Self::Anything`] where `runs`.
-    fn anything_if(runs: bool) -> Vec<Self> {
-        if runs {
-            vec![Self::Anything]
-        } else {
-            Vec::new()
-        }
-    }
 }
+
+/// Generates [`runs_code`] from the op table's `side_effect` facts.
+macro_rules! define_runs_code {
+    ($(
+        $name:ident $({ $($field:ident : $kind:tt $(@ $role:tt)?),* $(,)? })?
+        $($fact:ident $fact_value:tt)*
+        => $display:tt;
+    )*) => {
+        /// Whether `operation` runs source code that it is not handed as a function.
+        #[expect(
+            unused_variables,
+            clippy::wildcard_enum_match_arm,
+            reason = "each arm binds every field; `Runs::named` names the variants that are in no table"
+        )]
+        const fn runs_code(operation: &Rvalue) -> bool {
+            match operation {
+                $(
+                    Rvalue::$name $({ $($field,)* })? => {
+                        smelt_hir::op_side_effect!($($fact $fact_value)*)
+                    }
+                )*
+                // `Runs::named` names the others.
+                _ => false,
+            }
+        }
+    };
+}
+
+smelt_hir::for_each_op!(define_runs_code);

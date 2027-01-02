@@ -53,12 +53,17 @@
 //!   read of a value of that type observes. Unlike `mutates`, the operand is not
 //!   written in place, so it stays immutable to the MIR's own analyses.
 //! * `fresh(condition)`: the result is a newly allocated list no one else holds.
-//! * `side_effect(true)`: evaluating the op runs source code it is not handed
-//!   as a function-typed operand (a closure call, a constructor, an awaited
-//!   operation), or stores somewhere its `mutates` operand does not name.
-//!   `ExprKind::runs_code_or_stores` answers it, with `mutates`, for the
-//!   lowering's evaluation-order analysis (`volatile_locals`): a read before
-//!   such an op is taken where it is evaluated.
+//! * `side_effect(condition)`: evaluating the op runs source code it is not handed
+//!   as a function-typed operand: a constructor, a listener, the body of a
+//!   generator, the methods of a value whose type is not known.
+//! * `stores(condition)`: the op writes an object, or state of the program, that
+//!   `mutates` does not name: the bytes that a `DataView` shares, a date.
+//! * `changes(nothing)`: none of these four. An entry has to state one of them, so
+//!   that an op that is added does not pass for one that changes nothing.
+//!
+//!   `ExprKind::runs_code_or_stores` answers from these facts for the lowering's
+//!   evaluation order (`volatile_locals`): a read before an op that changes something
+//!   is taken where it is evaluated. MIR's `ProgramCode` reads `side_effect` here too.
 //! * `moves(line)`: how the op moves the values it is given, as the type of a
 //!   function says it ([`crate::moves`]). `None`, and no fact, is an op that may
 //!   do anything with them.
@@ -158,13 +163,37 @@ macro_rules! op_fresh {
     ($other:ident $value:tt $($rest:tt)*) => { $crate::op_fresh!($($rest)*) };
 }
 
-/// Expands to an entry's `side_effect` flag; by default an op runs no source
-/// code and stores only through its `mutates` operand.
+/// Expands to an entry's `side_effect` condition; by default an op runs no source
+/// code it is not handed.
 #[macro_export]
 macro_rules! op_side_effect {
     () => { false };
-    (side_effect ($flag:expr) $($rest:tt)*) => { $flag };
+    (side_effect ($condition:expr) $($rest:tt)*) => { $condition };
     ($other:ident $value:tt $($rest:tt)*) => { $crate::op_side_effect!($($rest)*) };
+}
+
+/// Expands to an entry's `stores` condition; by default an op writes only the
+/// object that `mutates` or `updates_state` names.
+#[macro_export]
+macro_rules! op_stores {
+    () => { false };
+    (stores ($condition:expr) $($rest:tt)*) => { $condition };
+    ($other:ident $value:tt $($rest:tt)*) => { $crate::op_stores!($($rest)*) };
+}
+
+/// Refuses an entry that does not say what the op changes: one of `mutates`,
+/// `updates_state`, `side_effect`, `stores` and `changes(nothing)`.
+#[macro_export]
+macro_rules! op_says_what_it_changes {
+    ($op:ident) => {
+        compile_error!(concat!(stringify!($op), " does not say what it changes; see `op_table.rs`"));
+    };
+    ($op:ident mutates $($rest:tt)*) => {};
+    ($op:ident updates_state $($rest:tt)*) => {};
+    ($op:ident side_effect $($rest:tt)*) => {};
+    ($op:ident stores $($rest:tt)*) => {};
+    ($op:ident changes (nothing) $($rest:tt)*) => {};
+    ($op:ident $other:ident $value:tt $($rest:tt)*) => { $crate::op_says_what_it_changes!($op $($rest)*); };
 }
 
 /// Hands `callback` every operation, the transcribed group then the custom one.
@@ -206,7 +235,7 @@ macro_rules! op_group_transcribed {
                 // Whether the iterator is one of the language's own, an array's,
                 // a `Map`'s or a `Set`'s, known where it is stepped.
                 builtin: [bool],
-            }
+            } side_effect(!*builtin)
                 moves(Some(Moves::new(&[Moved::Of(&[T, U, V]), V], MAP)))
                 // The generator's body may throw, and a `try` around the
                 // `.next()` that resumed it must see the throw. A built-in
@@ -228,7 +257,7 @@ macro_rules! op_group_transcribed {
                 generator: one,
                 // [`GeneratorNext`](Self::GeneratorNext)'s `builtin`.
                 builtin: [bool],
-            }
+            } side_effect(!*builtin)
                 moves(Some(Moves::new(&[Moved::Of(&[T, U, V])], LIST)))
                 fallible(!*builtin)
                 call("@generator_collect".to_owned())
@@ -246,7 +275,7 @@ macro_rules! op_group_transcribed {
                 count: [usize],
                 // [`GeneratorNext`](Self::GeneratorNext)'s `builtin`.
                 builtin: [bool],
-            }
+            } side_effect(!*builtin)
                 moves(Some(Moves::new(&[Moved::Of(&[T, U, V])], LIST)))
                 fallible(!*builtin)
                 call("@generator_take".to_owned())
@@ -272,7 +301,7 @@ macro_rules! op_group_transcribed {
                 close_with: opt,
                 // `(error: unknown) => it.throw(error)`, when the iterator has `throw`.
                 throw_with: opt,
-            }
+            } changes(nothing)
                 => (format!(
                     "generator_from_protocol {next} with={} return={} return_with={} throw={} source={}",
                     next_with.unwrap_or_default(),
@@ -285,7 +314,7 @@ macro_rules! op_group_transcribed {
             GeneratorDone {
                 // Resume result to inspect.
                 result: one,
-            }
+            } changes(nothing)
                 moves(Some(Moves::new(&[READ], READ)))
                 => (format!("done {result}"));
             // Whether a synchronous generator's body has been entered: false
@@ -294,14 +323,14 @@ macro_rules! op_group_transcribed {
             GeneratorStarted {
                 // Generator handle to inspect.
                 generator: one,
-            }
+            } changes(nothing)
                 moves(Some(Moves::new(&[READ], READ)))
                 => (format!("started {generator}"));
             // Extract the yielded or returned value from a generator resume result.
             GeneratorValue {
                 // Resume result whose payload is extracted.
                 result: one,
-            }
+            } changes(nothing)
                 moves(Some(Moves::new(&[Moved::Of(&[T, T])], T)))
                 => (format!("value {result}"));
             // Build the step `{ value, done: false }` of the iterator protocol:
@@ -309,7 +338,7 @@ macro_rules! op_group_transcribed {
             GeneratorYielded {
                 // The yielded value.
                 value: one,
-            }
+            } changes(nothing)
                 moves(Some(Moves::new(&[T], Moved::Of(&[T, READ]))))
                 => (format!("yielded {value}"));
             // Build the step `{ value, done: true }` of the iterator protocol:
@@ -319,7 +348,7 @@ macro_rules! op_group_transcribed {
             GeneratorCompleted {
                 // The completion value, when the step spells one.
                 value: opt,
-            }
+            } changes(nothing)
                 => (
                     value.map_or_else(
                         || "completed".to_owned(),
@@ -336,7 +365,7 @@ macro_rules! op_group_transcribed {
             // answering `undefined` for a plain (receiver-less) invocation. Arrow
             // functions never produce this expression: they capture the enclosing
             // function's `this` local lexically, exactly as the source does.
-            ThisRead
+            ThisRead changes(nothing)
                 => ("this".to_owned());
             // What a method field of an object literal holds until the
             // literal's own method is stored into it: the field type's
@@ -345,7 +374,7 @@ macro_rules! op_group_transcribed {
             // method closure, which captures the built record as its `this`,
             // stored right after (`docs/design/record-identity.md`, bound
             // methods). Nothing reads the placeholder.
-            MethodPlaceholder
+            MethodPlaceholder changes(nothing)
                 => ("method_placeholder".to_owned());
             // The getter or the setter of a property of an object literal: a
             // value of the record's accessor field
@@ -363,7 +392,7 @@ macro_rules! op_group_transcribed {
                 slot: (ty),
                 // The function.
                 function: one,
-            }
+            } changes(nothing)
                 => (format!("accessor_{half} {function} : {slot}"));
             // Run the accessor of a property about to be written.
             //
@@ -402,7 +431,7 @@ macro_rules! op_group_transcribed {
                 // The builtin's name in the `TypeError` message
                 // (`PromiseResolve`, `Promise.all`).
                 builtin: [String],
-            }
+            } changes(nothing)
                 => (format!("require_promise_receiver {builtin}"));
             // Bind a receiver to a callable, yielding `Function.prototype.bind`'s value.
             //
@@ -416,7 +445,7 @@ macro_rules! op_group_transcribed {
                 callee: one,
                 // The receiver value the callee's `this` resolves to.
                 receiver: one,
-            }
+            } changes(nothing)
                 => (format!("bind_this {callee}, {receiver}"));
             // [`ExprKind::BindThis`] with the CURRENT function's own `this` as the
             // receiver: `fn.apply(this, args)` / `fn.call(this, ..)` forwarding the
@@ -426,7 +455,7 @@ macro_rules! op_group_transcribed {
             BindOwnThis {
                 // The callable whose receiver is being bound.
                 callee: one,
-            }
+            } changes(nothing)
                 => (format!("bind_this {callee}, this"));
             // JavaScript `new callee(args)` where `callee` is a function VALUE — the
             // `[[Construct]]` operation, not a call.
@@ -494,7 +523,7 @@ macro_rules! op_group_transcribed {
                 receiver: one,
                 // Field name to read when the receiver is present.
                 field: (sym "field"),
-            }
+            } changes(nothing)
                 => (format!("{receiver}?.{field}"));
             // Read an index through a TypeScript optional-chain receiver.
             OptionalIndex {
@@ -505,13 +534,13 @@ macro_rules! op_group_transcribed {
                 // Whether a negative index counts from the end (`.at(-1)`, Python)
                 // or addresses no slot (`xs[-1]` in JavaScript).
                 from_end: [bool],
-            }
+            } changes(nothing)
                 => ({ let _ = from_end; format!("{receiver}?.[{index}]") });
             // Compute the length of a value.
             Len {
                 // The value measured.
                 operand: one @RECV,
-            }
+            } changes(nothing)
                 moves(Some(Moves::new(&[READ], READ)))
                 => (format!("len {operand}"));
             // Whether a string, list or set has no element. No frontend
@@ -522,14 +551,14 @@ macro_rules! op_group_transcribed {
                 operand: one @RECV,
                 // Whether the test is for at least one element instead.
                 negated: [bool],
-            }
+            } changes(nothing)
                 moves(Some(Moves::new(&[READ], READ)))
                 => (format!("{} {operand}", if *negated { "is_not_empty" } else { "is_empty" }));
             // Read JavaScript `Function.prototype.name` off a function value.
             FunctionName {
                 // The function whose name is read.
                 operand: one @RECV,
-            }
+            } changes(nothing)
                 => (format!("function_name {operand}"));
             // A function value that answers to another function's name:
             // Python's `functools.wraps(source)(function)`. The value is
@@ -539,13 +568,13 @@ macro_rules! op_group_transcribed {
                 function: one,
                 // The function whose name it takes.
                 source: one @RECV,
-            }
+            } changes(nothing)
                 => (format!("function_named_as {function}, {source}"));
             // Compute the absolute value of an integer or floating-point number.
             NumericAbs {
                 // The numeric value.
                 operand: one,
-            }
+            } changes(nothing)
                 => (format!("numeric_abs {operand}"));
             // Round a floating-point value with a standard numeric operation.
             NumericRound {
@@ -553,7 +582,7 @@ macro_rules! op_group_transcribed {
                 op: [$crate::NumericRoundOp],
                 // Numeric operand to round.
                 operand: one,
-            }
+            } changes(nothing)
                 => (format!("numeric_{op} {operand}"));
             // Compute the minimum or maximum of floating-point operands.
             NumericExtrema {
@@ -566,7 +595,7 @@ macro_rules! op_group_transcribed {
                 // (e.g. `Math.max(...values)`). The reduction folds every element of
                 // this list with the scalar `args` using the same extrema operation.
                 spread: opt @RECV,
-            }
+            } changes(nothing)
                 => (
                     format!(
                         "numeric_{op} {}{}",
@@ -578,7 +607,7 @@ macro_rules! op_group_transcribed {
             NumericHypot {
                 // Numeric operands to combine. A list is all its elements.
                 args: many,
-            }
+            } changes(nothing)
                 => (format!("numeric_hypot {}", args.join(", ")));
             // Test a numeric value with a numeric predicate.
             NumericPredicate {
@@ -586,7 +615,7 @@ macro_rules! op_group_transcribed {
                 op: [$crate::NumericPredicateOp],
                 // Numeric operand to test.
                 operand: one @READ,
-            }
+            } changes(nothing)
                 => (format!("numeric_{op} {operand}"));
             // Apply a direct unary numeric function.
             NumericUnaryFunc {
@@ -594,7 +623,7 @@ macro_rules! op_group_transcribed {
                 op: [$crate::NumericUnaryFuncOp],
                 // Numeric operand to transform.
                 operand: one,
-            }
+            } changes(nothing)
                 => (format!("numeric_{op} {operand}"));
             // Raise a floating-point base to a floating-point exponent.
             NumericPow {
@@ -602,7 +631,7 @@ macro_rules! op_group_transcribed {
                 base: one,
                 // Exponent operand.
                 exponent: one,
-            }
+            } changes(nothing)
                 => (format!("numeric_pow {base}, {exponent}"));
             // Compute the arctangent of two numeric coordinates.
             NumericAtan2 {
@@ -610,10 +639,10 @@ macro_rules! op_group_transcribed {
                 y: one,
                 // X coordinate.
                 x: one,
-            }
+            } changes(nothing)
                 => (format!("numeric_atan2 {y}, {x}"));
             // Generate a pseudo-random floating-point value in the half-open range `[0, 1)`.
-            NumericRandom
+            NumericRandom changes(nothing)
                 => ("numeric_random".to_owned());
             // Generate a pseudo-random integer in an inclusive range.
             NumericRandomInt {
@@ -621,7 +650,7 @@ macro_rules! op_group_transcribed {
                 start: one,
                 // Inclusive upper bound.
                 end: one,
-            }
+            } changes(nothing)
                 => (format!("numeric_random_int {start}, {end}"));
             // Convert a numeric value to a string with a numeric radix.
             NumericToStringRadix {
@@ -629,7 +658,7 @@ macro_rules! op_group_transcribed {
                 operand: one,
                 // Numeric radix operand.
                 radix: one,
-            }
+            } changes(nothing)
                 => (format!("numeric_to_string_radix {operand}, {radix}"));
             // Format a number with one of `Number.prototype`'s formatting
             // methods (`toFixed`, `toPrecision`, `toExponential`, `toString(radix)`).
@@ -646,7 +675,7 @@ macro_rules! op_group_transcribed {
                 digits: opt,
                 // Whether the argument can fall outside the method's range.
                 digits_checked: [bool],
-            }
+            } changes(nothing)
                 => (format!("numeric_format {} {operand}, {digits:?} checked={digits_checked:?}", method.js_name()));
             // Parse an integer from a string with a JavaScript-style numeric radix.
             ParseIntRadix {
@@ -654,7 +683,7 @@ macro_rules! op_group_transcribed {
                 operand: one,
                 // Numeric radix operand.
                 radix: one,
-            }
+            } changes(nothing)
                 => (format!("parse_int_radix {operand}, {radix}"));
             // Convert a primitive value to another primitive type.
             PrimitiveCast {
@@ -662,7 +691,7 @@ macro_rules! op_group_transcribed {
                 op: [$crate::PrimitiveCastOp],
                 // Primitive operand to convert.
                 operand: one,
-            }
+            } changes(nothing)
                 moves(Some(Moves::new(&[READ], READ)))
                 => (format!("primitive_cast_{op} {operand}"));
             // Change the case of a string value.
@@ -671,21 +700,21 @@ macro_rules! op_group_transcribed {
                 op: [$crate::StringCaseOp],
                 // String operand to transform.
                 operand: one,
-            }
+            } changes(nothing)
                 => (format!("string_{op} {operand}"));
             // `String.prototype.isWellFormed`: whether a JavaScript string
             // holds no lone surrogate.
             StringIsWellFormed {
                 // String operand to test.
                 operand: one,
-            }
+            } changes(nothing)
                 => (format!("string_is_well_formed {operand}"));
             // `String.prototype.toWellFormed`: a JavaScript string with each
             // lone surrogate replaced by U+FFFD.
             StringToWellFormed {
                 // String operand to repair.
                 operand: one,
-            }
+            } changes(nothing)
                 => (format!("string_to_well_formed {operand}"));
             // Normalize a Unicode string value.
             StringNormalize {
@@ -693,7 +722,7 @@ macro_rules! op_group_transcribed {
                 form: [$crate::StringNormalizeForm],
                 // String operand to normalize.
                 operand: one,
-            }
+            } changes(nothing)
                 => (format!("string_normalize_{form} {operand}"));
             // Normalize a string to a form only known at run time. A form that
             // is none of the four throws a `RangeError`; an absent one is NFC.
@@ -702,7 +731,7 @@ macro_rules! op_group_transcribed {
                 operand: one,
                 // The name of the form.
                 form: one,
-            }
+            } changes(nothing)
                 => (format!("string_normalize_to {operand}, {form}"));
             // JavaScript `Object.prototype.toString.call(operand)`: the classic
             // `"[object Tag]"` type probe. Resolves the tag from the erased value's
@@ -711,7 +740,7 @@ macro_rules! op_group_transcribed {
             ObjectToStringTag {
                 // Erased value operand to probe.
                 operand: one,
-            }
+            } changes(nothing)
                 => (format!("object_to_string_tag {operand}"));
             // `value`, used where JavaScript needs an object: the receiver of
             // a member read, a callee, the source of an iteration.
@@ -725,7 +754,7 @@ macro_rules! op_group_transcribed {
                 value: one,
                 // The messages of the `TypeError`.
                 message: [$crate::AbsentMessage],
-            }
+            } changes(nothing)
                 moves(Some(Moves::new(&[T], T)))
                 => (format!("present {value} else {message}"));
             // Evaluate a `Symbol(d)` call: a symbol no other evaluation returns.
@@ -738,14 +767,14 @@ macro_rules! op_group_transcribed {
             SymbolUnique {
                 // The call site's symbol constant.
                 base: one,
-            }
+            } changes(nothing)
                 => (format!("symbol_unique {base}"));
             // JavaScript `symbol.description`: the text a symbol was created
             // with, or `undefined` for a `Symbol()` made without one.
             SymbolDescription {
                 // Symbol operand to read.
                 operand: one,
-            }
+            } changes(nothing)
                 => (format!("symbol_description {operand}"));
             // JavaScript `Symbol.for(key)` with a key known only at run time:
             // the registry symbol for that key. Registry symbols are interned
@@ -754,7 +783,7 @@ macro_rules! op_group_transcribed {
             SymbolFor {
                 // String key to look up.
                 key: one,
-            }
+            } changes(nothing)
                 => (format!("symbol_for {key}"));
             // JavaScript `Symbol(description)` with a description known only
             // at run time: the symbol of the call site `site` (a `symbol`
@@ -765,14 +794,14 @@ macro_rules! op_group_transcribed {
                 description: one,
                 // The call site's symbol constant.
                 site: one,
-            }
+            } changes(nothing)
                 => (format!("symbol_described {description} {site}"));
             // JavaScript `Symbol.keyFor(symbol)`: the key a registry symbol
             // was made with, or `undefined` for any other symbol.
             SymbolKeyFor {
                 // Symbol operand to read.
                 operand: one,
-            }
+            } changes(nothing)
                 => (format!("symbol_key_for {operand}"));
             // Deep-copy a value graph with fresh identities (`structuredClone(x)`).
             // An erased operand is copied by the runtime `smelt_structured_clone`,
@@ -789,7 +818,7 @@ macro_rules! op_group_transcribed {
                 typed: [bool],
                 // The operand's type can hold a function.
                 can_throw: [bool],
-            }
+            } changes(nothing)
                 moves(typed.then_some(Moves::new(&[T], T)))
                 fallible(*can_throw)
                 call(format!("@structured_clone"))
@@ -802,7 +831,7 @@ macro_rules! op_group_transcribed {
                 operand: one,
                 // The locale tag, when written.
                 locale: opt,
-            }
+            } changes(nothing)
                 => (format!("number_to_locale_string {operand} {locale:?}"));
             // Trim whitespace from a string value.
             StringTrim {
@@ -810,7 +839,7 @@ macro_rules! op_group_transcribed {
                 side: [$crate::StringTrimSide],
                 // String operand to trim.
                 operand: one,
-            }
+            } changes(nothing)
                 => (format!("string_trim_{side} {operand}"));
             // JavaScript `left.localeCompare(right)` with no locale/option arguments:
             // collate two strings, answering a negative / zero / positive number. The
@@ -821,7 +850,7 @@ macro_rules! op_group_transcribed {
                 left: one,
                 // String compared against the receiver.
                 right: one,
-            }
+            } changes(nothing)
                 => (
                     hir: format!("string_locale_compare {left} {right}"),
                     mir: format!("string_locale_compare {left}, {right}"),
@@ -834,7 +863,7 @@ macro_rules! op_group_transcribed {
                 haystack: one,
                 // Affix to search for.
                 needle: one,
-            }
+            } changes(nothing)
                 => (format!("string_{op} {haystack}, {needle}"));
             // Find a substring index in a string, returning -1 when absent.
             StringSearch {
@@ -846,7 +875,7 @@ macro_rules! op_group_transcribed {
                 needle: one,
                 // Optional JavaScript `fromIndex` position.
                 from_index: opt,
-            }
+            } changes(nothing)
                 => (
                     {
                         let base = format!("string_{op} {haystack}, {needle}");
@@ -863,7 +892,7 @@ macro_rules! op_group_transcribed {
                 pattern: one,
                 // Literal replacement value.
                 replacement: one,
-            }
+            } changes(nothing)
                 => (format!("string_{op} {haystack}, {pattern}, {replacement}"));
             // Remove a literal string prefix or suffix when it is present.
             StringRemoveAffix {
@@ -873,7 +902,7 @@ macro_rules! op_group_transcribed {
                 haystack: one,
                 // Affix to remove.
                 affix: one,
-            }
+            } changes(nothing)
                 => (format!("string_{} {haystack}, {affix}", op.remove_text()));
             // Repeat a string a numeric number of times.
             //
@@ -887,7 +916,7 @@ macro_rules! op_group_transcribed {
                 count: one,
                 // Whether the count can be one JavaScript rejects.
                 count_checked: [bool],
-            }
+            } changes(nothing)
                 => (format!("string_repeat {operand}, {count}{}", if *count_checked { " checked" } else { "" }));
             // The string of the numbers `codes`, each one UTF-16 code unit or one code
             // point: `String.fromCharCode(a, b)` / `String.fromCodePoint(a, b)`.
@@ -899,7 +928,7 @@ macro_rules! op_group_transcribed {
                 kind: [$crate::TextCodeKind],
                 // The numbers, in order.
                 codes: many,
-            }
+            } changes(nothing)
                 => (format!("{kind} {}", codes.join(", ")));
             // Pad a string to a target length.
             StringPad {
@@ -911,7 +940,7 @@ macro_rules! op_group_transcribed {
                 target_len: one,
                 // Padding string.
                 pad: one,
-            }
+            } changes(nothing)
                 => (format!("string_{op} {operand}, {target_len}, {pad}"));
             // Test whether every character in a string satisfies a predicate.
             StringPredicate {
@@ -919,7 +948,7 @@ macro_rules! op_group_transcribed {
                 op: [$crate::StringPredicateOp],
                 // String value to test.
                 operand: one,
-            }
+            } changes(nothing)
                 => (format!("string_{op} {operand}"));
             // `receiver.match(pattern)` / `receiver.search(pattern)` on an
             // erased receiver, resolved by the receiver's run-time value (see
@@ -935,7 +964,7 @@ macro_rules! op_group_transcribed {
                 // The source spelling of the callee (`item.match`), which a
                 // receiver without the member names in its `TypeError`.
                 callee: [String],
-            }
+            } side_effect(true)
                 fallible(true)
                 call(format!("@erased_{method}"))
                 => (format!("erased_{method} {receiver}, {pattern} ({callee})"));
@@ -948,7 +977,7 @@ macro_rules! op_group_transcribed {
                 method: [$crate::GlobalPatternMethod],
                 // The pattern: a `RegExp`, or a value that may hold one.
                 pattern: one,
-            }
+            } changes(nothing)
                 fallible(true)
                 call(format!("@global_pattern_{method}"))
                 => (format!("global_pattern_{method} {pattern}"));
@@ -958,7 +987,7 @@ macro_rules! op_group_transcribed {
                 pattern: one,
                 // String value being matched.
                 haystack: one,
-            }
+            } changes(nothing)
                 => (format!("regex_search {pattern}, {haystack}"));
             // Replace regex matches with a replacement string.
             RegexReplace {
@@ -970,7 +999,7 @@ macro_rules! op_group_transcribed {
                 haystack: one,
                 // Replacement text.
                 replacement: one,
-            }
+            } changes(nothing)
                 => (
                     hir: format!("regex_{op} {pattern}, {haystack}, {replacement}"),
                     mir: format!("regex_{} {pattern}, {haystack}, {replacement}", op.mir_regex_text()),
@@ -990,7 +1019,7 @@ macro_rules! op_group_transcribed {
                 // Resolved in the frontend, where the pattern's capture-group count is
                 // known, so the emitter only has to render each role.
                 args: [Vec<$crate::RegexReplaceArg>],
-            }
+            } changes(nothing)
                 => (
                     hir: format!("regex_{} {pattern}, {haystack}, {callback} [{}]", op.callback_text(), regex_replace_args_text(args)),
                     mir: format!("regex_{} {pattern}, {haystack}, {callback} [{}]", op.mir_callback_text(), regex_replace_args_text(args)),
@@ -1001,7 +1030,7 @@ macro_rules! op_group_transcribed {
                 pattern: one,
                 // String value to split.
                 haystack: one,
-            }
+            } changes(nothing)
                 fresh(true)
                 => (format!("regex_split {pattern}, {haystack}"));
             // Return the first regex match as a JavaScript-like match array.
@@ -1044,7 +1073,7 @@ macro_rules! op_group_transcribed {
                 regex: one,
                 // String value to search.
                 haystack: one,
-            }
+            } changes(nothing)
                 => (format!("regex_match_all {regex}, {haystack}"));
             // Read a single character from a string as a string value.
             StringCharAt {
@@ -1052,7 +1081,7 @@ macro_rules! op_group_transcribed {
                 operand: one,
                 // Numeric character index.
                 index: one,
-            }
+            } changes(nothing)
                 => (format!("string_char_at {operand}, {index}"));
             // Read a single character code from a string as a numeric value.
             StringCharCodeAt {
@@ -1060,7 +1089,7 @@ macro_rules! op_group_transcribed {
                 operand: one,
                 // Numeric character index.
                 index: one,
-            }
+            } changes(nothing)
                 => (format!("string_char_code_at {operand}, {index}"));
             // Read the code point starting at a string index, or `undefined`
             // past the end (`String.prototype.codePointAt`).
@@ -1069,7 +1098,7 @@ macro_rules! op_group_transcribed {
                 operand: one,
                 // Numeric index.
                 index: one,
-            }
+            } changes(nothing)
                 => (format!("string_code_point_at {operand}, {index}"));
             // Test whether one string contains another string.
             StringContains {
@@ -1082,7 +1111,7 @@ macro_rules! op_group_transcribed {
                 // When present, the search starts at this position (truncated toward
                 // zero and clamped to the valid range). `None` means search from the start.
                 from_index: opt,
-            }
+            } changes(nothing)
                 => (
                     {
                         let base = format!("string_contains {haystack}, {needle}");
@@ -1100,7 +1129,7 @@ macro_rules! op_group_transcribed {
                 end: opt,
                 // The bound rule.
                 kind: [$crate::StringSliceKind],
-            }
+            } changes(nothing)
                 => (format!("{} {}, {}, {}", kind.text(), operand, opt(&start), opt(&end)));
             // Test whether a list contains an item.
             ListContains {
@@ -1108,7 +1137,7 @@ macro_rules! op_group_transcribed {
                 list: one @RECV,
                 // Item to search for.
                 item: one @READ,
-            }
+            } changes(nothing)
                 moves(Some(Moves::new(&[LIST, T], READ)))
                 => (format!("list_contains {list}, {item}"));
             // Test whether a set contains an item.
@@ -1117,7 +1146,7 @@ macro_rules! op_group_transcribed {
                 set: one,
                 // Item to search for.
                 item: one,
-            }
+            } changes(nothing)
                 moves(Some(Moves::new(&[LIST, T], READ)))
                 => (format!("set_contains {set}, {item}"));
             // Test whether two sets have no shared items.
@@ -1126,7 +1155,7 @@ macro_rules! op_group_transcribed {
                 left: one,
                 // Right set operand.
                 right: one,
-            }
+            } changes(nothing)
                 moves(Some(Moves::new(&[LIST, LIST], READ)))
                 => (format!("set_isdisjoint {left}, {right}"));
             // Test a relation between two sets.
@@ -1137,7 +1166,7 @@ macro_rules! op_group_transcribed {
                 left: one,
                 // Right set operand.
                 right: one,
-            }
+            } changes(nothing)
                 moves(Some(Moves::new(&[LIST, LIST], READ)))
                 => (format!("set_{op} {left}, {right}"));
             // Insert an item into a set.
@@ -1192,7 +1221,7 @@ macro_rules! op_group_transcribed {
             SetCopy {
                 // Set value to copy.
                 set: one,
-            }
+            } changes(nothing)
                 moves(Some(Moves::new(&[LIST], LIST)))
                 => (format!("set_copy {set}"));
             // Combine two sets into a new set.
@@ -1203,7 +1232,7 @@ macro_rules! op_group_transcribed {
                 left: one,
                 // Right set operand.
                 right: one,
-            }
+            } changes(nothing)
                 moves(Some(Moves::new(&[LIST, LIST], LIST)))
                 => (format!("set_{op} {left}, {right}"));
             // Project values or entries from a set.
@@ -1212,7 +1241,7 @@ macro_rules! op_group_transcribed {
                 op: [$crate::SetProjectionOp],
                 // Set value to project.
                 set: one,
-            }
+            } changes(nothing)
                 moves(Some(match op {
                     $crate::SetProjectionOp::Values => Moves::new(&[LIST], LIST),
                     $crate::SetProjectionOp::Entries => Moves::new(&[LIST], Moved::Of(&[Moved::Of(&[T, T])])),
@@ -1227,7 +1256,7 @@ macro_rules! op_group_transcribed {
             HeadersNew {
                 // Optional initializer expression.
                 init: opt,
-            }
+            } changes(nothing)
                 => (
                     init.map_or_else(
                         || "headers_new".to_owned(),
@@ -1242,7 +1271,7 @@ macro_rules! op_group_transcribed {
             UrlSearchParamsNew {
                 // Optional initializer expression.
                 init: opt,
-            }
+            } changes(nothing)
                 => (
                     init.map_or_else(
                         || "url_search_params_new".to_owned(),
@@ -1253,7 +1282,7 @@ macro_rules! op_group_transcribed {
             //
             // No initializer: the spec gives the constructor no arguments and fixes
             // the encoding at UTF-8.
-            TextEncoderNew
+            TextEncoderNew changes(nothing)
                 => ("text_encoder_new".to_owned());
             // `new TextDecoder(label?)`.
             //
@@ -1263,7 +1292,7 @@ macro_rules! op_group_transcribed {
             TextDecoderNew {
                 // The optional encoding-label expression.
                 label: opt,
-            }
+            } changes(nothing)
                 => (
                     label.map_or_else(
                         || "text_decoder_new".to_owned(),
@@ -1278,7 +1307,7 @@ macro_rules! op_group_transcribed {
                 encoder: one,
                 // Operation arguments (the string to encode, or none).
                 args: many,
-            }
+            } changes(nothing)
                 => (format!("text_encoder_{op} {}{}", encoder, tail(" ", ", ", &args)));
             // Apply a `TextDecoder` member to a concrete receiver.
             TextDecoderOp {
@@ -1288,7 +1317,7 @@ macro_rules! op_group_transcribed {
                 decoder: one,
                 // Operation arguments (the byte view to decode, or none).
                 args: many,
-            }
+            } changes(nothing)
                 => (format!("text_decoder_{op} {}{}", decoder, tail(" ", ", ", &args)));
             // The ambient global object (`globalThis`, `global`), as ONE shared value.
             //
@@ -1300,7 +1329,7 @@ macro_rules! op_group_transcribed {
             // therefore evaluates to the same erased object (a thread-local
             // `SmeltObject` carrying the `__smelt_global_object` marker), and a typed
             // read of a member goes through a checked cast at the read site.
-            GlobalObject
+            GlobalObject changes(nothing)
                 => ("global_object".to_owned());
             // Construct a value of the concrete typed-array family.
             //
@@ -1328,7 +1357,7 @@ macro_rules! op_group_transcribed {
                 // lone `ArrayBuffer` argument at an element size above one
                 // byte (a one-byte view of a whole buffer always fits).
                 checked: [bool],
-            }
+            } changes(nothing)
                 fallible(*checked)
                 call("@typed_array_view".to_owned())
                 => (format!(
@@ -1344,7 +1373,7 @@ macro_rules! op_group_transcribed {
                 bytes: one,
                 // Operation arguments (a range, a value, a source view, or none).
                 args: many,
-            }
+            } stores(matches!(op, $crate::ByteArrayOp::Set | $crate::ByteArrayOp::Fill))
                 => (format!("byte_array_{} {bytes}{}", op.name(), tail(" ", " ", &args)));
             // Apply a `URLSearchParams` operation to a concrete receiver.
             UrlSearchParamsOp {
@@ -1354,7 +1383,7 @@ macro_rules! op_group_transcribed {
                 params: one,
                 // Operation arguments (name, or name and value).
                 args: many,
-            }
+            } stores(matches!(op, $crate::UrlSearchParamsOp::Set | $crate::UrlSearchParamsOp::Append | $crate::UrlSearchParamsOp::Delete | $crate::UrlSearchParamsOp::Sort))
                 => (format!("url_search_params_{op} {}{}", params, tail(", ", ", ", &args)));
             // An operation of `AbortController` or `AbortSignal`; see [`AbortOp`].
             AbortOp {
@@ -1363,7 +1392,7 @@ macro_rules! op_group_transcribed {
                 // The instance a method is called on, then its arguments: a signal
                 // keeps its listeners, its reason and the signals it follows.
                 args: many @STORED,
-            }
+            } side_effect(matches!(op, $crate::AbortOp::Fire | $crate::AbortOp::Dispatch))
                 fallible(matches!(op, $crate::AbortOp::Check))
                 call(format!("@abort_{op}"))
                 => (format!("abort_{op}{}", tail(" ", ", ", &args)));
@@ -1376,7 +1405,7 @@ macro_rules! op_group_transcribed {
                 op: [$crate::CryptoOp],
                 // Operation arguments, in source order.
                 args: many,
-            }
+            } stores(matches!(op, $crate::CryptoOp::GetRandomValues))
                 => (format!("crypto_{op}{}", tail(" ", ", ", &args)));
             // `new Error(message, { cause })` and the other error classes of the
             // language: a value of the type `Error` with the own properties it was
@@ -1393,7 +1422,7 @@ macro_rules! op_group_transcribed {
                 // The options, where the program does not write them in place: what
                 // they hold is known when it runs.
                 options: opt,
-            }
+            } changes(nothing)
                 => (names.iter().map(String::as_str).zip(&values).chain(options.iter().map(|given| ("options", given))).fold(
                     format!("error_new {class_name} {message}"),
                     |text, (name, value)| format!("{text}, {name}: {value}"),
@@ -1403,7 +1432,7 @@ macro_rules! op_group_transcribed {
             // No initializer: the spec's constructor takes an optional `HTMLFormElement`
             // only, which is DOM and outside the profile, so a form is always built
             // empty and filled with `append`.
-            FormDataNew
+            FormDataNew changes(nothing)
                 => ("form_data_new".to_owned());
             // Apply a `FormData` operation to a concrete receiver.
             FormDataOp {
@@ -1413,7 +1442,7 @@ macro_rules! op_group_transcribed {
                 form: one,
                 // Operation arguments (name; name and value; or a callback).
                 args: many,
-            }
+            } stores(matches!(op, $crate::FormDataOp::Set | $crate::FormDataOp::Append | $crate::FormDataOp::Delete))
                 fresh(true)
                 => (format!("form_data_{op} {}{}", form, tail(", ", ", ", &args)));
             // `new Response(body?, init?)`.
@@ -1433,7 +1462,7 @@ macro_rules! op_group_transcribed {
                 status_text: opt,
                 // `init.headers`, when the init literal set it.
                 headers: opt,
-            }
+            } changes(nothing)
                 => (
                     {
                         let mut parts = Vec::new();
@@ -1462,39 +1491,39 @@ macro_rules! op_group_transcribed {
             // `{ captureRejections }`, which changes how a rejected promise returned
             // by a listener is reported and has no meaning until listeners can be
             // async here.
-            EventEmitterNew
+            EventEmitterNew changes(nothing)
                 => ("event_emitter_new".to_owned());
             // `process.env.NAME`: the variable from the process environment, or
             // `undefined` when it is not set. Typed `Optional<String>`.
             ProcessEnvRead {
                 // The variable's name.
                 name: [String],
-            }
+            } changes(nothing)
                 => (format!("process_env_read {name:?}"));
             // `process.env` read as a value: one dictionary for the whole run, which
             // `ProcessEnvRead` reads too in a program that has it. Typed
             // `Dict<String, Optional<String>>`.
-            ProcessEnv
+            ProcessEnv changes(nothing)
                 => ("process_env".to_owned());
             // `process.argv`: the executable path twice (it is both the
             // runtime Node would name first and the script it would name
             // second), then the arguments the program was started with, so
             // `process.argv.slice(2)` is the user's arguments as under Node.
             // Typed `List<String>`.
-            ProcessArgv
+            ProcessArgv changes(nothing)
                 fresh(true)
                 => ("process_argv".to_owned());
             // The global `console` read as a value (`.catch(console.error)`),
             // one erased object for the whole run. A call written
             // `console.log(..)` is the console builtin instead.
-            ConsoleValue
+            ConsoleValue changes(nothing)
                 => ("console_value".to_owned());
             // `process.stdout` or `process.stderr` read as a value, one erased
             // object each for the whole run.
             ProcessStream {
                 // Whether it is standard error.
                 stderr: [bool],
-            }
+            } changes(nothing)
                 => (format!("process_stream stderr {stderr}"));
             // `process.stdout.write(text)` of a string: write it as it is, at
             // once, and answer `true`.
@@ -1503,7 +1532,7 @@ macro_rules! op_group_transcribed {
                 text: one @READ,
                 // Whether it goes to standard error.
                 stderr: [bool],
-            }
+            } changes(nothing)
                 => (format!("stream_write {text}, stderr {stderr}"));
             // An `EventEmitter` member operation on a concrete emitter receiver.
             //
@@ -1518,7 +1547,7 @@ macro_rules! op_group_transcribed {
                 emitter: one,
                 // The event name, followed by the operation's own arguments.
                 args: many,
-            }
+            } side_effect(true)
                 => (format!("emitter_{op} {}{}", emitter, tail(" ", " ", &args)));
             // `createServer(handler)` from `node:http`.
             //
@@ -1528,13 +1557,13 @@ macro_rules! op_group_transcribed {
             HttpCreateServer {
                 // The request handler, called once per accepted request.
                 handler: one,
-            }
+            } changes(nothing)
                 => (format!("http_create_server {handler}"));
             // `new DatabaseSync(path)` (`smelt_hir::ExprKind::SqliteOpen`).
             SqliteOpen {
                 // The database file, or `":memory:"`.
                 path: one,
-            }
+            } changes(nothing)
                 => (format!("sqlite_open {path}"));
             // A `node:sqlite` operation (`smelt_hir::ExprKind::SqliteOp`).
             SqliteOp {
@@ -1545,7 +1574,7 @@ macro_rules! op_group_transcribed {
                 // The SQL text for `exec`/`prepare`; the bound parameters, erased,
                 // for `all`/`get`/`run`.
                 args: many,
-            }
+            } stores(true)
                 => (
                     {
                         let mut text = format!("sqlite_{op:?} {receiver}").to_lowercase();
@@ -1566,7 +1595,7 @@ macro_rules! op_group_transcribed {
             HttpCreateFetchServer {
                 // The fetch handler, called once per accepted request.
                 fetch: one,
-            }
+            } changes(nothing)
                 => (format!("http_create_fetch_server {fetch}"));
             // A `node:http` `Server` member operation.
             HttpServerOp {
@@ -1577,7 +1606,7 @@ macro_rules! op_group_transcribed {
                 // The operation's arguments: `listen` takes a port, an optional host,
                 // and an optional listening callback; the others take none.
                 args: many,
-            }
+            } side_effect(true)
                 => (format!("http_server_{op} {}{}", server, tail(" ", " ", &args)));
             // A `node:http` `IncomingMessage` property read.
             IncomingMessageOp {
@@ -1585,7 +1614,7 @@ macro_rules! op_group_transcribed {
                 op: [$crate::IncomingMessageOp],
                 // The request receiver.
                 message: one,
-            }
+            } changes(nothing)
                 => (format!("incoming_message_{op} {message}"));
             // A `node:http` `ServerResponse` member operation.
             ServerResponseOp {
@@ -1595,7 +1624,7 @@ macro_rules! op_group_transcribed {
                 response: one,
                 // The operation's arguments, in source order.
                 args: many,
-            }
+            } stores(true)
                 => (format!("server_response_{op} {}{}", response, tail(" ", " ", &args)));
             // `new Request(input, init?)`.
             //
@@ -1626,7 +1655,7 @@ macro_rules! op_group_transcribed {
                 // own fields because they feed the transport identity instead, and
                 // `signal` because it registers a follow rather than storing a value.
                 init_members: {$crate::RequestInitMember},
-            }
+            } changes(nothing)
                 => (
                     {
                         let mut parts = vec![format!("input={input}")];
@@ -1656,7 +1685,7 @@ macro_rules! op_group_transcribed {
                 request: one,
                 // Operation arguments; every modeled member is nullary today.
                 args: many,
-            }
+            } stores(matches!(op, $crate::RequestOp::Body | $crate::RequestOp::Text | $crate::RequestOp::Json | $crate::RequestOp::FormData | $crate::RequestOp::ArrayBuffer | $crate::RequestOp::Bytes))
                 => (format!("request_{op} {}{}", request, tail(" ", " ", &args)));
             // A `Response` member operation on a concrete `Response` receiver.
             ResponseOp {
@@ -1666,7 +1695,7 @@ macro_rules! op_group_transcribed {
                 response: one,
                 // Operation arguments; every modeled member is nullary today.
                 args: many,
-            }
+            } stores(matches!(op, $crate::ResponseOp::Body | $crate::ResponseOp::Text | $crate::ResponseOp::Json | $crate::ResponseOp::FormData | $crate::ResponseOp::ArrayBuffer | $crate::ResponseOp::Bytes))
                 => (format!("response_{op} {}{}", response, tail(" ", " ", &args)));
             // Apply a WHATWG `Headers` operation to a concrete `Headers` receiver.
             HeadersOp {
@@ -1676,7 +1705,7 @@ macro_rules! op_group_transcribed {
                 headers: one,
                 // Operation arguments (name, or name and value).
                 args: many,
-            }
+            } stores(matches!(op, $crate::HeadersOp::Set | $crate::HeadersOp::Append | $crate::HeadersOp::Delete))
                 => (format!("headers_{op} {}{}", headers, tail(", ", ", ", &args)));
             // Concatenate two lists into a new list.
             ListConcat {
@@ -1684,7 +1713,7 @@ macro_rules! op_group_transcribed {
                 left: one @RECV,
                 // Right list value.
                 right: one @RECV,
-            }
+            } changes(nothing)
                 moves(Some(Moves::new(&[LIST, LIST], LIST)))
                 fresh(true)
                 => (format!("list_concat {left}, {right}"));
@@ -1697,7 +1726,7 @@ macro_rules! op_group_transcribed {
                 list: one @RECV,
                 // The repeat count, a machine integer.
                 count: one,
-            }
+            } changes(nothing)
                 moves(Some(Moves::new(&[LIST, READ], LIST)))
                 fresh(true)
                 => (format!("list_repeat {list}, {count}"));
@@ -1712,7 +1741,7 @@ macro_rules! op_group_transcribed {
             ConcatSpread {
                 // The erased argument value.
                 value: one,
-            }
+            } changes(nothing)
                 => (format!("concat_spread {value}"));
             // Find an item index in a list, returning -1 when absent.
             ListSearch {
@@ -1728,7 +1757,7 @@ macro_rules! op_group_transcribed {
                 // When present, the search starts at this index (truncated toward zero;
                 // negative values count back from the end). `None` searches the whole array.
                 from_index: opt @READ,
-            }
+            } changes(nothing)
                 moves(Some(Moves::new(&[LIST, T, READ], READ)))
                 => (
                     {
@@ -1746,7 +1775,7 @@ macro_rules! op_group_transcribed {
                 list: one @CALLED,
                 // Closure or callable value.
                 callback: one @CALLED,
-            }
+            } changes(nothing)
                 moves(Some(match op {
                     $crate::ListCallbackOp::Map => {
                         Moves::new(&[LIST, Moved::Function(&[T, READ, LIST], &U)], OTHER_LIST)
@@ -1780,7 +1809,7 @@ macro_rules! op_group_transcribed {
                 // Whether `length` can be one no array has, which `new Array`
                 // throws a `RangeError` for (`Array.from` rounds it instead).
                 length_checked: [bool],
-            }
+            } changes(nothing)
                 fresh(true)
                 => (format!("list_from_length {length}{}", if *length_checked { " checked" } else { "" }));
             // An EMPTY list with room reserved for `capacity` elements. No
@@ -1793,7 +1822,7 @@ macro_rules! op_group_transcribed {
                 capacity: one @READ,
                 // [`ListFromLength`](Self::ListFromLength)'s `length_checked`.
                 capacity_checked: [bool],
-            }
+            } changes(nothing)
                 fresh(true)
                 => (format!("list_with_capacity {capacity}{}", if *capacity_checked { " checked" } else { "" }));
             // The length of `new Array(length)`: `length` itself, or the
@@ -1803,7 +1832,7 @@ macro_rules! op_group_transcribed {
             ArrayLength {
                 // Numeric length source.
                 length: one @READ,
-            }
+            } changes(nothing)
                 => (format!("array_length {length}"));
             // Build a list by invoking a mapper for indexes from zero to length.
             ListFromLengthMap {
@@ -1811,7 +1840,7 @@ macro_rules! op_group_transcribed {
                 length: one @READ,
                 // Closure or callable value.
                 callback: one @CALLED,
-            }
+            } changes(nothing)
                 fresh(true)
                 => (format!("list_from_length_map {length}, {callback}"));
             // `Array.prototype.reduce` / `reduceRight`: fold `list` through `callback`.
@@ -1825,7 +1854,7 @@ macro_rules! op_group_transcribed {
                 // `true` for `reduceRight`: visit elements from the last index down to
                 // zero (the callback still receives each element's original index).
                 from_right: [bool],
-            }
+            } changes(nothing)
                 moves(Some(if initial.is_some() {
                     Moves::new(&[LIST, U, Moved::Function(&[U, T, READ, LIST], &U)], U)
                 } else {
@@ -1854,7 +1883,7 @@ macro_rules! op_group_transcribed {
                 start: opt @READ,
                 // Exclusive end index, or omitted for collection length.
                 end: opt @READ,
-            }
+            } changes(nothing)
                 moves(Some(Moves::new(&[LIST, READ, READ], LIST)))
                 fresh(true)
                 => (format!("list_slice {}, {}, {}", list, opt(&start), opt(&end)));
@@ -1916,7 +1945,7 @@ macro_rules! op_group_transcribed {
                 index: one @READ,
                 // Replacement value.
                 value: one @STORED,
-            }
+            } changes(nothing)
                 moves(Some(Moves::new(&[LIST, READ, T], LIST)))
                 // `with` copies, but the replacement lands inside the copy.
                 fresh(true)
@@ -1927,7 +1956,7 @@ macro_rules! op_group_transcribed {
                 list: one @RECV,
                 // Explicit flatten depth, or omitted for JavaScript's depth of one.
                 depth: opt @READ,
-            }
+            } changes(nothing)
                 moves(depth.is_none().then_some(Moves::new(&[Moved::Of(&[LIST])], LIST)))
                 fresh(true)
                 => (format!("list_flat {}, {}", list, opt(&depth)));
@@ -1937,7 +1966,7 @@ macro_rules! op_group_transcribed {
                 op: [$crate::ListProjectionOp],
                 // List value to project.
                 list: one @RECV,
-            }
+            } changes(nothing)
                 moves(Some(match op {
                     $crate::ListProjectionOp::Keys => Moves::new(&[READ], READ),
                     $crate::ListProjectionOp::Values => Moves::new(&[LIST], LIST),
@@ -1949,7 +1978,7 @@ macro_rules! op_group_transcribed {
             ListCopy {
                 // List value to copy.
                 list: one @RECV,
-            }
+            } changes(nothing)
                 moves(Some(Moves::new(&[LIST], LIST)))
                 fresh(true)
                 => (format!("list_copy {list}"));
@@ -1959,14 +1988,14 @@ macro_rules! op_group_transcribed {
                 list: one @RECV,
                 // Item to count.
                 item: one @READ,
-            }
+            } changes(nothing)
                 moves(Some(Moves::new(&[LIST, T], READ)))
                 => (format!("list_count {list}, {item}"));
             // Sum numeric items in a list.
             ListSum {
                 // List value to reduce.
                 list: one @RECV,
-            }
+            } changes(nothing)
                 => (format!("list_sum {list}"));
             // Fold boolean items in a list with `all` or `any` semantics.
             ListBoolFold {
@@ -1974,7 +2003,7 @@ macro_rules! op_group_transcribed {
                 op: [$crate::BoolFoldOp],
                 // Boolean list value to reduce.
                 list: one @RECV,
-            }
+            } changes(nothing)
                 => (format!("list_{op} {list}"));
             // Return a sorted copy of a list.
             ListSorted {
@@ -1987,7 +2016,7 @@ macro_rules! op_group_transcribed {
                 key: opt @CALLED,
                 // Whether to sort in descending order, as in Python `reverse=True`.
                 reverse: [bool],
-            }
+            } changes(nothing)
                 moves(Some(Moves::new(&[LIST, KEY], LIST)))
                 fresh(true)
                 => (
@@ -2001,7 +2030,7 @@ macro_rules! op_group_transcribed {
             ListReversed {
                 // List value to copy in reverse order.
                 list: one @RECV,
-            }
+            } changes(nothing)
                 moves(Some(Moves::new(&[LIST], LIST)))
                 fresh(true)
                 => (format!("list_reversed {list}"));
@@ -2009,7 +2038,7 @@ macro_rules! op_group_transcribed {
             ListEnumerate {
                 // List value to enumerate.
                 list: one @RECV,
-            }
+            } changes(nothing)
                 moves(Some(Moves::new(&[LIST], NUMBERED)))
                 fresh(true)
                 => (format!("list_enumerate {list}"));
@@ -2019,7 +2048,7 @@ macro_rules! op_group_transcribed {
                 left: one @RECV,
                 // Right list value to zip.
                 right: one @RECV,
-            }
+            } changes(nothing)
                 moves(Some(Moves::new(&[LIST, OTHER_LIST], ENTRIES)))
                 fresh(true)
                 => (format!("list_zip {left}, {right}"));
@@ -2031,14 +2060,14 @@ macro_rules! op_group_transcribed {
                 end: one @READ,
                 // Step value.
                 step: one @READ,
-            }
+            } changes(nothing)
                 fresh(true)
                 => (format!("list_range {start}, {end}, {step}"));
             // Pick one item from a list with a pseudo-random index.
             ListRandomChoice {
                 // List value to choose from.
                 list: one @RECV,
-            }
+            } changes(nothing)
                 moves(Some(Moves::new(&[LIST], T)))
                 => (format!("list_random_choice {list}"));
             // Return the first index of an equal list item.
@@ -2047,7 +2076,7 @@ macro_rules! op_group_transcribed {
                 list: one @RECV,
                 // Item to locate.
                 item: one @READ,
-            }
+            } changes(nothing)
                 moves(Some(Moves::new(&[LIST, T], READ)))
                 fallible(true)
                 call("@list_index".to_owned())
@@ -2058,7 +2087,7 @@ macro_rules! op_group_transcribed {
                 tuple: one,
                 // Item to search for.
                 item: one,
-            }
+            } changes(nothing)
                 moves(Some(Moves::new(&[Moved::Each(&T), T], READ)))
                 => (format!("tuple_contains {tuple}, {item}"));
             // Test whether a dictionary contains a key.
@@ -2071,7 +2100,7 @@ macro_rules! op_group_transcribed {
                 // (`Object.hasOwn`, a typed collection probe) or the whole prototype
                 // chain (the `in` operator).
                 lookup: [$crate::PropertyLookup],
-            }
+            } changes(nothing)
                 moves(Some(Moves::new(&[SEEN_MAP, T], READ)))
                 => (format!("dict_contains_key {dict}, {key}, {lookup}"));
             // Insert or replace a dictionary key-value pair.
@@ -2104,7 +2133,7 @@ macro_rules! op_group_transcribed {
                 key: one,
                 // Optional default value for missing keys.
                 default: opt,
-            }
+            } changes(nothing)
                 moves(Some(Moves::new(&[MAP, T, U], U)))
                 => (format!("dict_get {}, {}, {}", dict, key, opt(&default)));
             // Return an existing dictionary value or insert and return a default.
@@ -2268,7 +2297,7 @@ macro_rules! op_group_transcribed {
                 // JavaScript lists the record's own keys as they were first
                 // written.
                 written: [Vec<Option<$crate::Symbol>>],
-            }
+            } changes(nothing)
                 => (format!(
                     "record_spread {{{}}} copies [{}] sources [{}] written {written:?}",
                     entries.join(", "),
@@ -2279,7 +2308,7 @@ macro_rules! op_group_transcribed {
             DictCopy {
                 // Dictionary value to copy.
                 dict: one,
-            }
+            } changes(nothing)
                 moves(Some(Moves::new(&[T], T)))
                 => (format!("dict_copy {dict}"));
             // Project keys, values, or entries from a dictionary.
@@ -2288,7 +2317,7 @@ macro_rules! op_group_transcribed {
                 op: [$crate::DictProjectionOp],
                 // Dictionary value to project.
                 dict: one,
-            }
+            } changes(nothing)
                 moves(match op {
                     $crate::DictProjectionOp::Keys | $crate::DictProjectionOp::ForInKeys => {
                         Some(Moves::new(&[SEEN_MAP], LIST))
@@ -2307,7 +2336,7 @@ macro_rules! op_group_transcribed {
             RemovalCount {
                 // The object.
                 object: one,
-            }
+            } changes(nothing)
                 moves(Some(Moves::new(&[READ], READ)))
                 => (format!("removal_count {object}"));
             // Whether a key `for...in` listed when it began is still one of
@@ -2322,7 +2351,7 @@ macro_rules! op_group_transcribed {
                 // The object's `RemovalCount` when the loop began, where the
                 // object counts them.
                 since: opt,
-            }
+            } changes(nothing)
                 moves(Some(Moves::new(&[READ, READ, READ], READ)))
                 => (format!("enumerated_key_kept {object}[{key}]{}", if let Some(count) = since { format!(" since={count}") } else { String::new() }));
             // Whether a walk over a `Map`, `Set` or `dict` is at an entry:
@@ -2331,7 +2360,7 @@ macro_rules! op_group_transcribed {
             WalkGoesOn {
                 // The position the walk is at.
                 position: one,
-            }
+            } changes(nothing)
                 => (format!("walk_goes_on {position}"));
             // The first position after `after` that still holds an entry, or
             // the first one of all without it. When there is none the answer is
@@ -2349,7 +2378,7 @@ macro_rules! op_group_transcribed {
                 // Whether the loop is proven to leave the collection as it is.
                 // Its places in the storage are then the positions.
                 unwritten: [bool],
-            }
+            } changes(nothing)
                 moves(Some(Moves::new(&[READ, READ], READ)))
                 => (format!("collection_next set={set}{} {collection}{}", if *unwritten { " unwritten" } else { "" }, after.map_or_else(String::new, |after| format!(" after {after}"))));
             // `CollectionNext` for a loop over a Python `dict` or `set`, which
@@ -2366,7 +2395,7 @@ macro_rules! op_group_transcribed {
                 size: one,
                 // The number of entries the loop has visited.
                 seen: one,
-            }
+            } changes(nothing)
                 moves(Some(Moves::new(&[READ, READ, READ, READ], READ)))
                 fallible(true)
                 => (format!("checked_collection_next set={set} {collection} after {after} size={size} seen={seen}"));
@@ -2385,7 +2414,7 @@ macro_rules! op_group_transcribed {
                 index: one,
                 // Whether the position is one of an `unwritten` walk.
                 unwritten: [bool],
-            }
+            } changes(nothing)
                 moves(match (op, set) {
                     ($crate::DictProjectionOp::Keys | $crate::DictProjectionOp::Values, true) => {
                         Some(Moves::new(&[LIST, READ], T))
@@ -2415,7 +2444,7 @@ macro_rules! op_group_transcribed {
                 checked: [bool],
                 // The collection.
                 collection: one,
-            }
+            } changes(nothing)
                 moves(match (op, set) {
                     ($crate::DictProjectionOp::Keys | $crate::DictProjectionOp::Values, true) => {
                         Some(Moves::new(&[LIST], Moved::Of(&[T, READ, READ])))
@@ -2443,7 +2472,7 @@ macro_rules! op_group_transcribed {
                 op: [$crate::ListProjectionOp],
                 // The array.
                 list: one,
-            }
+            } changes(nothing)
                 moves(Some(match op {
                     $crate::ListProjectionOp::Keys => Moves::new(&[READ], READ),
                     $crate::ListProjectionOp::Values => {
@@ -2462,14 +2491,14 @@ macro_rules! op_group_transcribed {
                 separator: one,
                 // Optional maximum number of pieces.
                 limit: opt,
-            }
+            } changes(nothing)
                 fresh(true)
                 => (format!("string_split {}, {}, {}", haystack, separator, opt(&limit)));
             // Convert a string into a list of one-character strings.
             StringChars {
                 // String value to expand.
                 haystack: one,
-            }
+            } changes(nothing)
                 fresh(true)
                 => (format!("string_chars {haystack}"));
             // The UTF-8 length of a Python `str`: where a walk over its
@@ -2478,7 +2507,7 @@ macro_rules! op_group_transcribed {
             PyStrByteLen {
                 // The text.
                 text: one @READ,
-            }
+            } changes(nothing)
                 => (format!("py_str_byte_len {text}"));
             // The one-character string that starts at a byte offset of a
             // Python `str`. A walk reads it from offset 0 and moves by the
@@ -2489,7 +2518,7 @@ macro_rules! op_group_transcribed {
                 text: one @READ,
                 // The offset of a character, a `usize` below the byte length.
                 byte: one @READ,
-            }
+            } changes(nothing)
                 => (format!("py_str_char_at {text}[byte {byte}]"));
             // Python's `text[start:end]`: the code points between two bounds,
             // each clamped to the text, a negative one counted from its end.
@@ -2500,7 +2529,7 @@ macro_rules! op_group_transcribed {
                 start: opt @READ,
                 // The code point after the last, `None` for the end.
                 end: opt @READ,
-            }
+            } changes(nothing)
                 => (format!("py_str_slice {text}, {}, {}", opt(&start), opt(&end)));
             // Join a list of strings with a separator string.
             StringJoin {
@@ -2508,7 +2537,7 @@ macro_rules! op_group_transcribed {
                 items: one @RECV,
                 // Separator string.
                 separator: one @READ,
-            }
+            } changes(nothing)
                 moves(Some(Moves::new(&[READ, READ], READ)))
                 => (format!("string_join {items}, {separator}"));
             // Serialize a JSON-compatible value to a JSON string.
@@ -2518,7 +2547,7 @@ macro_rules! op_group_transcribed {
                 // The source `replacer`: a function or an array of keys
                 // (`None` when the source passed none, `null` or `undefined`).
                 replacer: opt,
-            }
+            } changes(nothing)
                 moves(replacer.is_none().then_some(Moves::new(&[READ], READ)))
                 => (format!("json_stringify {value}{}", tail(", ", ", ", &replacer.iter().cloned().collect::<Vec<_>>())));
             // The `space` argument of `JSON.stringify(value, replacer, space)`:
@@ -2530,7 +2559,7 @@ macro_rules! op_group_transcribed {
                 text: one @READ,
                 // The source `space` argument.
                 space: one @READ,
-            }
+            } changes(nothing)
                 => (format!("json_indent {text}, {space}"));
             // The text one argument of a `console` call has under a directive
             // of the call's format string.
@@ -2539,26 +2568,26 @@ macro_rules! op_group_transcribed {
                 directive: [$crate::ConsoleDirective],
                 // The argument.
                 value: one @READ,
-            }
+            } changes(nothing)
                 moves(Some(Moves::new(&[READ], READ)))
                 => (format!("console_text %{} {value}", directive.letter()));
             // Perform a blocking HTTP GET request and return response text.
             HttpGetText {
                 // URL to request.
                 url: one,
-            }
+            } changes(nothing)
                 => (format!("http_get_text {url}"));
             // Read the current timestamp in milliseconds.
-            DateNow
+            DateNow changes(nothing)
                 => ("date_now".to_owned());
             // Configure the timestamp returned by JavaScript `Date.now()`.
             DateSetNow {
                 // Timestamp or Date-compatible value to use as the mocked clock.
                 timestamp: one,
-            }
+            } stores(true)
                 => (format!("date_set_now {timestamp}"));
             // Restore the real JavaScript `Date.now()` clock.
-            DateResetNow
+            DateResetNow stores(true)
                 => ("date_reset_now".to_owned());
             // JavaScript `date.getTimezoneOffset()`: minutes from local time to
             // UTC at the date's instant in the process time zone (`TZ`), or the
@@ -2566,16 +2595,16 @@ macro_rules! op_group_transcribed {
             DateTimezoneOffset {
                 // Timestamp in milliseconds.
                 timestamp_ms: one,
-            }
+            } changes(nothing)
                 => (format!("date_timezone_offset {timestamp_ms}"));
             // Configure the return value observed by `Date.prototype.getTimezoneOffset`.
             DateSetTimezoneOffset {
                 // Offset from UTC in minutes.
                 offset: one,
-            }
+            } stores(true)
                 => (format!("date_set_timezone_offset {offset}"));
             // Restore the default `Date.prototype.getTimezoneOffset` implementation.
-            DateResetTimezoneOffset
+            DateResetTimezoneOffset stores(true)
                 => ("date_reset_timezone_offset".to_owned());
             // Construct a stateful Vitest `vi.fn([impl])` mock: a callable erased
             // object that records calls and serves configured one-shot/default
@@ -2583,7 +2612,7 @@ macro_rules! op_group_transcribed {
             VitestMockFn {
                 // Optional wrapped implementation used as the default outcome.
                 implementation: opt,
-            }
+            } changes(nothing)
                 => (
                     implementation.map_or_else(
                         || "vitest_mock_fn".to_owned(),
@@ -2598,7 +2627,7 @@ macro_rules! op_group_transcribed {
                 mock: one,
                 // Expected call count.
                 count: one,
-            }
+            } changes(nothing)
                 => (format!("vitest_mock_called_times {mock} {count}"));
             // Whether a Vitest mock recorded a call whose arguments deep-equal
             // `args` (`expect(mock).toHaveBeenCalledWith(...)`); true means the
@@ -2612,7 +2641,7 @@ macro_rules! op_group_transcribed {
                 args: many,
                 // Compare only the most recent recorded call (`toHaveBeenLastCalledWith`).
                 last: [bool],
-            }
+            } changes(nothing)
                 => (
                     format!(
                         "vitest_mock_called_with{} {} [{}]",
@@ -2629,10 +2658,10 @@ macro_rules! op_group_transcribed {
                 check: [String],
                 // The actual value, then the expected arguments.
                 args: many,
-            }
+            } side_effect(true)
                 => (format!("test_runtime_check {check} [{}]", args.join(", ")));
             // The `fc` object of the `fast-check` model.
-            FastCheckNamespace
+            FastCheckNamespace changes(nothing)
                 => ("fast_check_namespace".to_owned());
             // `test.prop(arbitraries, parameters)(name, predicate)`: run the property.
             FastCheckRun {
@@ -2642,7 +2671,7 @@ macro_rules! op_group_transcribed {
                 predicate: one,
                 // `numRuns`, `seed`.
                 parameters: opt,
-            }
+            } side_effect(true)
                 fallible(true)
                 => (
                     parameters.map_or_else(
@@ -2651,7 +2680,7 @@ macro_rules! op_group_transcribed {
                     )
                 );
             // `vi.restoreAllMocks()`: undo every installed spy, newest first.
-            VitestRestoreAllMocks
+            VitestRestoreAllMocks stores(true)
                 => ("vitest_restore_all_mocks".to_owned());
             // `vi.spyOn(target, name)`: replace `target[name]` with a recording mock
             // that forwards to the member's current value, and evaluate to that mock.
@@ -2665,7 +2694,7 @@ macro_rules! op_group_transcribed {
                 target: one,
                 // The member name.
                 name: one,
-            }
+            } stores(true)
                 => (format!("vitest_spy_on {target} {name}"));
             // Whether two values are deep-equal under the vitest matcher rules
             // (`expect(a).toEqual(b)` where either side may hold an ASYMMETRIC
@@ -2684,7 +2713,7 @@ macro_rules! op_group_transcribed {
                 // `toStrictEqual`: an own property holding `undefined` counts.
                 // `toEqual` skips such properties on both sides, as Vitest does.
                 strict: [bool],
-            }
+            } changes(nothing)
                 => (format!("vitest_asymmetric_equal{} {actual} {expected}", if *strict { "_strict" } else { "" }));
             // Whether a Vitest mock's most recent recorded result deep-equals
             // `expected` after flattening a resolved promise
@@ -2695,19 +2724,19 @@ macro_rules! op_group_transcribed {
                 mock: one,
                 // Expected resolved value.
                 expected: one,
-            }
+            } changes(nothing)
                 => (format!("vitest_mock_last_resolved_with {mock} {expected}"));
             // Create a date-fns-compatible date context function for an IANA time zone.
             DateTimezoneContext {
                 // IANA time zone name.
                 timezone: one,
-            }
+            } changes(nothing)
                 => (format!("date_timezone_context {timezone}"));
             // Convert a timestamp in milliseconds to an ISO-8601 string.
             DateToIsoString {
                 // Timestamp in milliseconds.
                 timestamp_ms: one,
-            }
+            } changes(nothing)
                 => (
                     hir: format!("date_to_iso {timestamp_ms}"),
                     mir: format!("date_to_iso_string {timestamp_ms}"),
@@ -2720,14 +2749,14 @@ macro_rules! op_group_transcribed {
                 style: [$crate::DateStringStyle],
                 // Timestamp in milliseconds.
                 timestamp_ms: one,
-            }
+            } changes(nothing)
                 => (format!("date_to_string{} {timestamp_ms}", style.op_suffix()));
             // Convert a Date timestamp to `Date.prototype.toUTCString()` output, the
             // HTTP-date form (`Sun, 24 Dec 2000 10:30:59 GMT`).
             DateToUtcString {
                 // Timestamp in milliseconds.
                 timestamp_ms: one,
-            }
+            } changes(nothing)
                 => (format!("date_to_utc_string {timestamp_ms}"));
             // Construct a timestamp in milliseconds from Date constructor parts:
             // local time for `new Date(y, m, ..)`, UTC for `Date.UTC(..)`.
@@ -2736,13 +2765,13 @@ macro_rules! op_group_transcribed {
                 zone: [$crate::DateZone],
                 // Date constructor parts: year, month, date, hours, minutes, seconds, milliseconds.
                 parts: many,
-            }
+            } changes(nothing)
                 => (format!("date_from_parts{} [{}]", zone.op_suffix(), parts.join(", ")));
             // Construct a timestamp in milliseconds from one JavaScript Date constructor value.
             DateFromValue {
                 // Date constructor argument.
                 value: one,
-            }
+            } changes(nothing)
                 => (format!("date_from_value {value}"));
             // Read a date component from a timestamp, in local time
             // (`getHours`) or UTC (`getUTCHours`).
@@ -2753,7 +2782,7 @@ macro_rules! op_group_transcribed {
                 zone: [$crate::DateZone],
                 // Timestamp in milliseconds.
                 timestamp_ms: one,
-            }
+            } changes(nothing)
                 => (format!("date_get_{part:?}{} {timestamp_ms}", zone.op_suffix()));
             // Raise an object's integrity level (`Object.preventExtensions`,
             // `seal`, `freeze`; `op` is one of those three). Answers nothing: the
@@ -2774,7 +2803,7 @@ macro_rules! op_group_transcribed {
                 object: one,
                 // Which test.
                 op: [$crate::IntegrityOp],
-            }
+            } changes(nothing)
                 moves(Some(Moves::new(&[READ], READ)))
                 => (format!("object_integrity_test_{op:?} {object}"));
             // Check that an object admits a change of its properties before it is
@@ -2787,7 +2816,7 @@ macro_rules! op_group_transcribed {
                 change: [$crate::PropertyChange],
                 // The operands of the change.
                 args: many,
-            }
+            } changes(nothing)
                 fallible(true)
                 call("@object_integrity_guard".to_owned())
                 moves(Some(Moves::new(&[READ, READ], READ)))
@@ -2798,7 +2827,7 @@ macro_rules! op_group_transcribed {
             WeakCollection {
                 // The new map or set.
                 collection: one,
-            }
+            } changes(nothing)
                 => (format!("weak_collection {collection}"));
             // Store a new time value into a date in place (`setTime`), answering
             // the stored time value (`NaN` for an Invalid Date), as JavaScript does.
@@ -2807,7 +2836,7 @@ macro_rules! op_group_transcribed {
                 date: one,
                 // Replacement time value in milliseconds since the epoch.
                 time_ms: one,
-            }
+            } stores(true)
                 => (format!("date_set_time {date}, {time_ms}"));
             // Replace a date component in place, in local time (`setHours`) or
             // UTC (`setUTCHours`), answering the stored time value.
@@ -2820,7 +2849,7 @@ macro_rules! op_group_transcribed {
                 timestamp_ms: one,
                 // Replacement values accepted by the corresponding JS setter.
                 values: many,
-            }
+            } stores(true)
                 => (format!("date_set_{part:?}{} {timestamp_ms}, [{}]", zone.op_suffix(), values.join(", ")));
             // Extract a parsed URL field.
             UrlField {
@@ -2828,7 +2857,7 @@ macro_rules! op_group_transcribed {
                 field: [$crate::UrlField],
                 // URL string to parse.
                 url: one,
-            }
+            } changes(nothing)
                 => (
                     hir: format!("url_{field:?} {url}"),
                     mir: format!("url_{} {url}", field.text()),
@@ -2853,7 +2882,7 @@ macro_rules! op_group_transcribed {
                 name: opt,
                 // `File` options `lastModified` milliseconds, when spelled.
                 last_modified: opt,
-            }
+            } changes(nothing)
                 => (
                     format!(
                         "blob_from_parts {parts}, {blob_type}, {}, {}",
@@ -2869,7 +2898,7 @@ macro_rules! op_group_transcribed {
                 blob: one,
                 // Operation arguments (`slice`'s range and content type, or none).
                 args: many,
-            }
+            } changes(nothing)
                 => (format!("blob_{op} {}{}", blob, tail(" ", ", ", &args)));
             // Construct a modeled host object of a *registry* identity from its
             // constructor arguments (`new ArrayBuffer(8)`, `new DataView(buf, 1, 2)`).
@@ -2890,7 +2919,7 @@ macro_rules! op_group_transcribed {
                 class_name: [String],
                 // Spelled constructor arguments, erased.
                 args: many @CALLED,
-            }
+            } changes(nothing)
                 => (
                     {
                         let args_text = args;
@@ -2913,14 +2942,14 @@ macro_rules! op_group_transcribed {
             BuiltinNamespace {
                 // The global builtin's source name (`"Blob"`, `"Math"`).
                 name: [String],
-            }
+            } changes(nothing)
                 => (format!("builtin_namespace {name}"));
             // The value of an import or global Smelt has no model for.
             //
             // Nothing is known of it, so it stands in for itself: every member
             // read and every call answers it. Any other value that holds no
             // function throws `TypeError` when called.
-            UnmodeledImport
+            UnmodeledImport changes(nothing)
                 => ("unmodeled_import".to_owned());
             // The JavaScript `arguments` object of the enclosing non-arrow function,
             // built from that function's own parameters.
@@ -2942,7 +2971,7 @@ macro_rules! op_group_transcribed {
                 fixed: many,
                 // The rest parameter's list, flattened onto the end when present.
                 rest: opt,
-            }
+            } changes(nothing)
                 => (
                     format!(
                         "arguments_object [{}], {}",
@@ -2962,7 +2991,7 @@ macro_rules! op_group_transcribed {
             HostGlobalRead {
                 // Modeled host constructor whose override slot is read.
                 class: (sym "class"),
-            }
+            } changes(nothing)
                 => (format!("host_global_read {class}"));
             // Write `value` into a modeled host constructor's global override slot
             // (`globalThis.<class> = value`). Evaluates to the stored value so the
@@ -2977,7 +3006,7 @@ macro_rules! op_group_transcribed {
                 class: (sym "class"),
                 // The value being stored.
                 value: one,
-            }
+            } stores(true)
                 => (format!("host_global_write {class} = {value}"));
             // Whether a modeled host constructor's global override slot is currently
             // *present* (`typeof <class> !== 'undefined'` folding for a reassigned host
@@ -2986,7 +3015,7 @@ macro_rules! op_group_transcribed {
             HostGlobalPresent {
                 // Modeled host constructor whose override slot presence is tested.
                 class: (sym "class"),
-            }
+            } changes(nothing)
                 => (format!("host_global_present {class}"));
             // Select a first-class function value from a static string-keyed table.
             FunctionTableLookup {
@@ -2994,7 +3023,7 @@ macro_rules! op_group_transcribed {
                 key: one,
                 // Function values keyed by source object field text.
                 cases: {String},
-            }
+            } changes(nothing)
                 => (
                     format!(
                         "function_table_lookup {key} {{{}}}",
@@ -3022,7 +3051,7 @@ macro_rules! op_group_transcribed {
                 // Frontends write `false`; MIR lowering sets it from the
                 // crate's `HostGlobalWrite`s, which may sit in another module.
                 rebound: [bool],
-            }
+            } changes(nothing)
                 moves(Some(Moves::new(&[READ], READ)))
                 fallible(*rebound)
                 call("@instanceof_rebound".to_owned())
@@ -3053,7 +3082,7 @@ macro_rules! op_group_transcribed {
                 // The member's arguments (a written value, constructor or
                 // method arguments).
                 args: many,
-            }
+            } side_effect(true)
                 // A static method or constructor body may throw; a static
                 // field read or write and the class value do not.
                 fallible(matches!(
@@ -3078,7 +3107,7 @@ macro_rules! op_group_transcribed {
                 // The closure constructing an instance, when the class's
                 // constructor signature is known where the value is read.
                 constructor: opt,
-            }
+            } changes(nothing)
                 => (format!("class_value class{} {constructor:?}", class.0));
             // JavaScript `value instanceof target` where `target` is a function VALUE
             // rather than a nominal class name (`OrdinaryHasInstance`).
@@ -3094,7 +3123,7 @@ macro_rules! op_group_transcribed {
                 value: one,
                 // The constructor function value whose `prototype` is looked for.
                 target: one,
-            }
+            } changes(nothing)
                 => (format!("instanceof {value}, {target}"));
             // Test the runtime tag of a TypeScript `unknown` value.
             UnknownIs {
@@ -3102,7 +3131,7 @@ macro_rules! op_group_transcribed {
                 value: one @READ,
                 // Runtime tag to check.
                 kind: [$crate::UnknownKind],
-            }
+            } changes(nothing)
                 moves(Some(Moves::new(&[READ], READ)))
                 => (format!("unknown_is {kind:?} {value}"));
             // Whether a value of a concrete union (or an optional) currently
@@ -3114,14 +3143,14 @@ macro_rules! op_group_transcribed {
                 value: one @READ,
                 // The member types that pass.
                 arms: [Vec<$crate::TypeId>],
-            }
+            } changes(nothing)
                 moves(Some(Moves::new(&[READ], READ)))
                 => (format!("union_arm_test {value} {arms:?}"));
             // Return the JavaScript `typeof` string for a runtime-erased value.
             TypeofValue {
                 // Value being classified.
                 value: one @READ,
-            }
+            } changes(nothing)
                 moves(Some(Moves::new(&[READ], READ)))
                 => (format!("typeof {value}"));
             // Compute the opaque `Object.getPrototypeOf` sentinel for an erased value.
@@ -3144,7 +3173,7 @@ macro_rules! op_group_transcribed {
                 // a plain erased object, so the own slot is the only observable trace of
                 // that case and the accessor has to prefer it.
                 own_slot_shadows: [bool],
-            }
+            } changes(nothing)
                 => (
                     if *own_slot_shadows {
                         format!("proto_accessor {value}")
@@ -3160,7 +3189,7 @@ macro_rules! op_group_transcribed {
             BoxPrimitive {
                 // Value being boxed.
                 value: one @ERASED,
-            }
+            } changes(nothing)
                 => (format!("box_primitive {value}"));
             // Create a fresh erased object from a runtime prototype value.
             //
@@ -3173,7 +3202,7 @@ macro_rules! op_group_transcribed {
             ObjectFromPrototype {
                 // Prototype the fresh object inherits from.
                 prototype: one,
-            }
+            } changes(nothing)
                 => (format!("object_from_prototype {prototype}"));
             // Install a property-descriptor table onto an erased object.
             //
@@ -3213,7 +3242,7 @@ macro_rules! op_group_transcribed {
                 target: one,
                 // The property.
                 key: opt,
-            }
+            } changes(nothing)
                 => (format!("property_descriptor {target} {key:?}"));
             // `Reflect.get(target, key, receiver)`: the read `target[key]`, whose getter
             // runs with `receiver` as its `this`.
@@ -3224,7 +3253,7 @@ macro_rules! op_group_transcribed {
                 key: one,
                 // What a getter of the property reads as `this`.
                 receiver: one,
-            }
+            } changes(nothing)
                 => (format!("reflect_get {target} {key} {receiver}"));
             // `Reflect.set(target, key, value)`: the write `target[key] = value`, which
             // answers whether it was made where the assignment throws.
@@ -3259,7 +3288,7 @@ macro_rules! op_group_transcribed {
                 target: one,
                 // The new prototype: an object or `null`.
                 prototype: one,
-            }
+            } stores(true)
                 => (format!("set_prototype_of {target} {prototype}"));
             // Extract a typed value from a TypeScript `unknown` value.
             UnknownCast {
@@ -3267,7 +3296,7 @@ macro_rules! op_group_transcribed {
                 value: one @ERASED,
                 // Type expected after extraction.
                 target: (ty),
-            }
+            } changes(nothing)
                 => (format!("unknown_cast {value} as {target}"));
             // The first `count` items of an erased iterable (every item with
             // `None`), as a list: what array destructuring reads from a source
@@ -3280,7 +3309,7 @@ macro_rules! op_group_transcribed {
                 value: one @ERASED,
                 // How many items the pattern binds; `None` with a rest element.
                 count: [Option<usize>],
-            }
+            } side_effect(true)
                 => (format!("erased_iterable_take {value}, {count:?}"));
             // The iterator a `for...of` over an erased value steps, of the
             // expression's generator type: the one the value's own
@@ -3289,7 +3318,7 @@ macro_rules! op_group_transcribed {
             ErasedIterate {
                 // Erased iterable to step through.
                 value: one @ERASED,
-            }
+            } side_effect(true)
                 => (format!("erased_iterate {value}"));
             // The elements `Array.from` reads of a value whose type does not
             // say how: what it iterates, or what lies under the indices below
@@ -3297,27 +3326,27 @@ macro_rules! op_group_transcribed {
             ErasedArrayLike {
                 // Value to read from.
                 value: one @ERASED,
-            }
+            } side_effect(true)
                 => (format!("erased_array_like {value}"));
             // Convert a list into a set by collecting unique items.
             ListToSet {
                 // List value to collect into a set.
                 list: one @RECV,
-            }
+            } changes(nothing)
                 moves(Some(Moves::new(&[LIST], LIST)))
                 => (format!("list_to_set {list}"));
             // Convert a list of key/value tuples into a dictionary.
             ListPairsToDict {
                 // List of pair tuples to collect into a dictionary.
                 list: one @RECV,
-            }
+            } changes(nothing)
                 moves(Some(Moves::new(&[ENTRIES], MAP)))
                 => (format!("list_pairs_to_dict {list}"));
             // Convert a homogeneous tuple into a list.
             TupleToList {
                 // Tuple value to collect into a list.
                 tuple: one,
-            }
+            } changes(nothing)
                 moves(Some(Moves::new(&[Moved::Each(&T)], LIST)))
                 fresh(true)
                 => (format!("tuple_to_list {tuple}"));
@@ -3325,14 +3354,14 @@ macro_rules! op_group_transcribed {
             ListToTuple {
                 // List value to collect into a tuple.
                 list: one @RECV,
-            }
+            } changes(nothing)
                 moves(Some(Moves::new(&[LIST], Moved::Each(&T))))
                 => (format!("list_to_tuple {list}"));
             // Convert a homogeneous tuple into a set by collecting unique items.
             TupleToSet {
                 // Tuple value to collect into a set.
                 tuple: one,
-            }
+            } changes(nothing)
                 moves(Some(Moves::new(&[Moved::Each(&T)], LIST)))
                 => (format!("tuple_to_set {tuple}"));
             // Read one statically-known tuple field by index.
@@ -3341,7 +3370,7 @@ macro_rules! op_group_transcribed {
                 tuple: one,
                 // Zero-based tuple item index.
                 index: [usize],
-            }
+            } changes(nothing)
                 => (format!("tuple_index {tuple}, {index}"));
             // Build a tuple from a statically-known slice of another tuple.
             TupleSlice {
@@ -3351,7 +3380,7 @@ macro_rules! op_group_transcribed {
                 start: [usize],
                 // Exclusive normalized end index.
                 end: [usize],
-            }
+            } changes(nothing)
                 fresh(true)
                 => (format!("tuple_slice {tuple}, {start}, {end}"));
             // Run a runtime-backed async operation.
@@ -3373,7 +3402,7 @@ macro_rules! op_group_transcribed {
                 op: [$crate::UriTranscodeOp],
                 // String operand to transcode.
                 operand: one,
-            }
+            } changes(nothing)
                 fallible(op.is_fallible())
                 call(match op {
                     $crate::UriTranscodeOp::Decode => "@decode_uri".to_owned(),
@@ -3391,7 +3420,7 @@ macro_rules! op_group_transcribed {
                 op: [$crate::HostModuleOp],
                 // Operation arguments, in the op's documented order.
                 args: many,
-            }
+            } stores(matches!(op, $crate::HostModuleOp::Hash(_)))
                 fallible(op.is_fallible())
                 call(format!("@{}", op.name()))
                 => (format!("{} {}", op.name(), args.join(" ")));
@@ -3404,7 +3433,7 @@ macro_rules! op_group_transcribed {
                 url: one,
                 // The written value for a setter; empty otherwise.
                 args: many,
-            }
+            } stores(matches!(op, $crate::UrlOp::Set(_)))
                 fallible(matches!(op, $crate::UrlOp::Set($crate::UrlField::Href)))
                 call("@url_set_href".to_owned())
                 => (format!("url_{op:?} {url}{}", tail(", ", ", ", &args)));
@@ -3421,7 +3450,7 @@ macro_rules! op_group_transcribed {
                 rhs: one,
                 // Whether the divisor can be zero at run time.
                 divisor_checked: [bool],
-            }
+            } changes(nothing)
                 fallible(*divisor_checked)
                 call("@python_division".to_owned())
                 => (format!("python_division {lhs} {} {rhs} checked={divisor_checked:?}", op.source_text()));
@@ -3439,7 +3468,7 @@ macro_rules! op_group_transcribed {
                 binding: one @READ,
                 // The error an unassigned binding raises.
                 unbound: [$crate::UnboundRead],
-            }
+            } changes(nothing)
                 fallible(true)
                 call(format!("@binding_check_{}", unbound.name()))
                 moves(Some(Moves::new(&[READ], READ)))
@@ -3453,7 +3482,7 @@ macro_rules! op_group_transcribed {
             ListCheck {
                 // The list, a place without an index.
                 list: one @READ,
-            }
+            } changes(nothing)
                 moves(Some(Moves::new(&[READ], READ)))
                 fallible(true)
                 call("@list_check".to_owned())
@@ -3469,7 +3498,7 @@ macro_rules! op_group_transcribed {
                 receiver: one @READ,
                 // The member's key.
                 key: one @READ,
-            }
+            } changes(nothing)
                 moves(Some(Moves::new(&[READ, READ], READ)))
                 fallible(true)
                 call("@property_write_check".to_owned())
@@ -3484,7 +3513,7 @@ macro_rules! op_group_transcribed {
             PropertyReadCheck {
                 // The property read.
                 read: one @READ,
-            }
+            } changes(nothing)
                 moves(Some(Moves::new(&[READ], READ)))
                 fallible(true)
                 call("@property_read_check".to_owned())
@@ -3501,7 +3530,7 @@ macro_rules! op_group_transcribed {
                 object: one @READ,
                 // The property.
                 field: (sym "field"),
-            }
+            } changes(nothing)
                 moves(Some(Moves::new(&[READ], READ)))
                 => (format!("property_kept {object}, {field}"));
             // What a call answered, at the type the checker claims for it, one that a
@@ -3518,7 +3547,7 @@ macro_rules! op_group_transcribed {
                 // Whether it is an operand of `+` between numbers, which converts
                 // an absence and a boolean, as JavaScript does.
                 adds: [bool],
-            }
+            } changes(nothing)
                 fallible(true)
                 call("@claimed_read".to_owned())
                 => (format!(
@@ -3540,7 +3569,7 @@ macro_rules! op_group_transcribed {
                 field: (sym "field"),
                 // The type of the slot.
                 target: (ty),
-            }
+            } changes(nothing)
                 fallible(true)
                 call("@property_read_at".to_owned())
                 => (format!("property_read_at {field} {read} as {target}"));
@@ -3557,7 +3586,7 @@ macro_rules! op_group_transcribed {
                 method: [String],
                 // The call's callee, as the `TypeError` names it.
                 callee: [String],
-            }
+            } changes(nothing)
                 moves(Some(Moves::new(&[READ], READ)))
                 => (format!("method_check {receiver}.{method} ({callee})"));
             // Python's `d[k]` read, which raises `KeyError` on a missing key.
@@ -3566,7 +3595,7 @@ macro_rules! op_group_transcribed {
                 dict: one,
                 // The key.
                 key: one,
-            }
+            } changes(nothing)
                 moves(Some(Moves::new(&[MAP, T], U)))
                 fallible(true)
                 call("@python_dict_read".to_owned())
@@ -3588,7 +3617,7 @@ macro_rules! op_group_transcribed {
                 // Whether the value may be of another type. One of a type
                 // parameter bounded by `int` or `str` is not.
                 can_fail: [bool],
-            }
+            } changes(nothing)
                 fallible(*can_fail)
                 call("@py_value_read".to_owned())
                 => (format!("py_value_read {value} as {target}{}", if *can_fail { "" } else { ", its bound" }));
@@ -3600,7 +3629,7 @@ macro_rules! op_group_transcribed {
                 value: one,
                 // The bound's class or interface.
                 bound: (sym "class"),
-            }
+            } changes(nothing)
                 => (format!("bound_value {value} as {bound}"));
             // A Python operator on a dynamic value (see [`crate::PyValueOp`]).
             // An operand of a static type is taken as the dynamic value it is.
@@ -3611,7 +3640,7 @@ macro_rules! op_group_transcribed {
                 left: one,
                 // The right operand.
                 right: one,
-            }
+            } side_effect(true)
                 fallible(true)
                 call(format!("@py_value {}", op.name()))
                 => (format!("py_value {left} {} {right}", op.name()));
@@ -3623,7 +3652,7 @@ macro_rules! op_group_transcribed {
                 measure: [$crate::PyValueMeasure],
                 // The value.
                 value: one,
-            }
+            } side_effect(true)
                 fallible(true)
                 call(format!("@py_value {}", measure.name()))
                 => (format!("py_value_{} {value}", measure.name()));
@@ -3639,7 +3668,7 @@ macro_rules! op_group_transcribed {
                 names: [Vec<String>],
                 // The arguments, each a dynamic value.
                 args: many,
-            }
+            } side_effect(true)
                 fallible(true)
                 call(format!("@py_value {method}"))
                 => (format!("py_value_method {receiver}.{method}({}) {}", args.join(", "), names.join(" ")));
@@ -3649,7 +3678,7 @@ macro_rules! op_group_transcribed {
                 value: one @READ,
                 // The item, a dynamic value too.
                 item: one @READ,
-            }
+            } side_effect(true)
                 fallible(true)
                 call("@py_value in".to_owned())
                 => (format!("py_value_contains {item} in {value}"));
@@ -3660,7 +3689,7 @@ macro_rules! op_group_transcribed {
                 value: one @READ,
                 // How many items there must be.
                 count: [usize],
-            }
+            } side_effect(true)
                 fallible(true)
                 call("@py_value unpack".to_owned())
                 => (format!("py_value_unpack {value} into {count}"));
@@ -3668,7 +3697,7 @@ macro_rules! op_group_transcribed {
             PyValueIterate {
                 // The dynamic value.
                 value: one @READ,
-            }
+            } side_effect(true)
                 fallible(true)
                 call("@py_value iter".to_owned())
                 => (format!("py_value_iterate {value}"));
@@ -3680,7 +3709,7 @@ macro_rules! op_group_transcribed {
                 // Whether it is `__qualname__`, with the classes around a
                 // nested one.
                 qualified: [bool],
-            }
+            } changes(nothing)
                 => (
                     {
                         let name = if *qualified { "qualname" } else { "name" };
@@ -3694,7 +3723,7 @@ macro_rules! op_group_transcribed {
                 value: one,
                 // The types tested for.
                 targets: [Vec<$crate::PyInstanceTarget>],
-            }
+            } changes(nothing)
                 => (format!("py_value_instance {value} of {targets:?}"));
             // Python's `xs[i]` on a list: a negative index counts from the end,
             // and an index out of range raises `IndexError`.
@@ -3703,7 +3732,7 @@ macro_rules! op_group_transcribed {
                 list: one,
                 // The index, an `int`.
                 index: one,
-            }
+            } changes(nothing)
                 moves(Some(Moves::new(&[LIST, READ], T)))
                 fallible(true)
                 call("@python_list_read".to_owned())
@@ -3718,7 +3747,7 @@ macro_rules! op_group_transcribed {
                 count: [usize],
                 // Whether the error for too many says how many there are.
                 counted: [bool],
-            }
+            } changes(nothing)
                 fallible(true)
                 call("@python_unpack".to_owned())
                 moves(Some(Moves::new(&[LIST], Moved::Each(&T))))
@@ -3731,21 +3760,21 @@ macro_rules! op_group_transcribed {
                 classes: [Vec<$crate::Symbol>],
                 // The constructor arguments.
                 args: many,
-            }
+            } changes(nothing)
                 => (format!("py_exception_new {classes:?} [{}]", args.join(", ")));
             // Python's `str(value)` of a value whose Python text the runtime
             // writes: a container, an exception, `None`.
             PyStr {
                 // The value.
                 value: one,
-            }
+            } changes(nothing)
                 moves(Some(Moves::new(&[READ], READ)))
                 => (format!("py_str {value}"));
             // Python's `repr(value)`.
             PyRepr {
                 // The value.
                 value: one,
-            }
+            } changes(nothing)
                 moves(Some(Moves::new(&[READ], READ)))
                 => (format!("py_repr {value}"));
             // Python's `json.dumps(value)` with its default arguments, encoded
@@ -3760,7 +3789,7 @@ macro_rules! op_group_transcribed {
                 // Whether the value may hold one with no JSON form, which
                 // raises `TypeError`: a part of no static type.
                 refusable: [bool],
-            }
+            } changes(nothing)
                 moves(Some(Moves::new(&[READ, READ], READ)))
                 fallible(*refusable)
                 call("@py_json_dumps".to_owned())
@@ -3777,7 +3806,7 @@ macro_rules! op_group_transcribed {
             PyJsonLoads {
                 // The JSON text.
                 text: one @READ,
-            }
+            } changes(nothing)
                 fallible(true)
                 call("@py_json_loads".to_owned())
                 => (format!("py_json_loads {text}"));
@@ -3786,7 +3815,7 @@ macro_rules! op_group_transcribed {
             PyExceptionArgs {
                 // The exception.
                 exception: one,
-            }
+            } changes(nothing)
                 => (format!("py_exception_args {exception}"));
             // `type(e).__name__` of an exception: the name of the class that was
             // raised, which an `except` clause of several classes does not say.
@@ -3796,7 +3825,7 @@ macro_rules! op_group_transcribed {
                 // Whether it is `__qualname__`, with the classes around a
                 // nested one.
                 qualified: [bool],
-            }
+            } changes(nothing)
                 => (
                     {
                         let name = if *qualified { "qualname" } else { "name" };
@@ -3808,14 +3837,14 @@ macro_rules! op_group_transcribed {
             PyExceptionClassOf {
                 // The exception.
                 exception: one,
-            }
+            } changes(nothing)
                 => (format!("py_exception_class_of {exception}"));
             // An exception class named as a value: `classes` is its own name
             // and then each class above it.
             PyExceptionClassNew {
                 // The class and those above it.
                 classes: [Vec<$crate::Symbol>],
-            }
+            } changes(nothing)
                 => (format!("py_exception_class_new {classes:?}"));
             // `issubclass(class, C)` of an exception class, `C` one of
             // `classes`.
@@ -3824,20 +3853,20 @@ macro_rules! op_group_transcribed {
                 class: one,
                 // The classes it may be, or be below.
                 classes: [Vec<$crate::Symbol>],
-            }
+            } changes(nothing)
                 => (format!("py_exception_class_below {class}, {classes:?}"));
             // `class.__name__` of an exception class.
             PyExceptionClassName {
                 // The class.
                 class: one,
-            }
+            } changes(nothing)
                 => (format!("py_exception_class_name {class}"));
             // `e.__context__`: the exception that was being handled when `e`
             // was raised, or `None`.
             PyExceptionContext {
                 // The exception.
                 exception: one,
-            }
+            } changes(nothing)
                 => (format!("py_exception_context {exception}"));
             // A step in handling `exception`, for `__context__` (see
             // [`crate::PyHandlingStep`]).
@@ -3846,13 +3875,13 @@ macro_rules! op_group_transcribed {
                 step: [$crate::PyHandlingStep],
                 // The exception.
                 exception: one,
-            }
+            } changes(nothing)
                 => (format!("py_exception_handling {step:?} {exception}"));
             // `e.__traceback__` of an exception that was raised.
             PyExceptionTraceback {
                 // The exception.
                 exception: one,
-            }
+            } changes(nothing)
                 => (format!("py_exception_traceback {exception}"));
             // Python's `print(...)` with `sep=`, `end=`, `file=` or `flush=`: write
             // `text`, already joined and ended, to standard output (or
@@ -3864,14 +3893,14 @@ macro_rules! op_group_transcribed {
                 stderr: [bool],
                 // Whether it may not wait in the output buffer (`flush=True`).
                 flush: [bool],
-            }
+            } changes(nothing)
                 => (format!("py_write {text}, stderr {stderr}, flush {flush}"));
             // `e.value` of a `StopIteration`: its first argument, or `None`,
             // as the runtime's `SmeltPyExceptionArg`.
             PyExceptionValue {
                 // The exception.
                 exception: one,
-            }
+            } changes(nothing)
                 => (format!("py_exception_value {exception}"));
             // Whether an `except` clause naming `classes` catches `exception`.
             PyExceptionCaughtBy {
@@ -3882,7 +3911,7 @@ macro_rules! op_group_transcribed {
                 // Whether the clause catches an error the runtime raised
                 // without a class: true when it names only builtin classes.
                 catches_unclassified: [bool],
-            }
+            } changes(nothing)
                 => (format!("py_exception_caught_by {exception}, {classes:?}, {catches_unclassified}"));
             // The `args` `BaseException.__init__(*args)` stores: the runtime's
             // `SmeltPyExceptionArgs` of these values' `str` and `repr`.
@@ -3892,7 +3921,7 @@ macro_rules! op_group_transcribed {
                 // Whether `OSError.__init__` takes them, which reads the number,
                 // the text and the files of a failed system call in them.
                 of_os_error: [bool],
-            }
+            } changes(nothing)
                 => (format!("py_exception_args_new{} [{}]", if *of_os_error { " (OSError)" } else { "" }, args.join(", ")));
             // A new Python `collections` container (`deque`, `Counter`,
             // `defaultdict`, `OrderedDict`): the runtime type's constructor,
@@ -3902,7 +3931,7 @@ macro_rules! op_group_transcribed {
                 ctor: [$crate::PyCollectionCtor],
                 // The constructor's operands.
                 args: many,
-            }
+            } side_effect(true)
                 fresh(false)
                 fallible(ctor.fallible())
                 call(format!("@py_collection_new_{ctor}"))
@@ -3941,7 +3970,7 @@ macro_rules! op_group_transcribed {
             PyBytesLiteral {
                 // The bytes.
                 bytes: [Vec<u8>],
-            }
+            } changes(nothing)
                 => (format!("py_bytes {bytes:?}"));
             // One step of a Python call whose argument count only the run
             // tells (`f(*xs, **extra)`): a check, which answers nothing or
@@ -3961,7 +3990,7 @@ macro_rules! op_group_transcribed {
             PyExceptionFromInstance {
                 // The instance, of a class with `ClassProtocol::PyException`.
                 instance: one,
-            }
+            } changes(nothing)
                 => (format!("py_exception_from_instance {instance}"));
             // The instance of the user exception class `class` that a caught
             // exception carries, which an `except class as e` clause binds after
@@ -3971,7 +4000,7 @@ macro_rules! op_group_transcribed {
                 exception: one @READ,
                 // The class the clause binds the instance as.
                 class: (sym "class"),
-            }
+            } changes(nothing)
                 => (format!("py_exception_instance {exception} as {class}"));
             // `BaseException.__str__` (`repr` false) or `BaseException.__repr__`
             // of an instance of a user exception class: the text of its `args`,
@@ -3981,7 +4010,7 @@ macro_rules! op_group_transcribed {
                 instance: one @READ,
                 // Whether this is `__repr__`.
                 repr: [bool],
-            }
+            } changes(nothing)
                 => (format!("py_exception_default_text {instance}, repr {repr}"));
             // Python's `xs[i]` read of a `list` or `str`: a negative index
             // counts from the end, and one past either end raises
@@ -3991,7 +4020,7 @@ macro_rules! op_group_transcribed {
                 sequence: one,
                 // The `int` index.
                 index: one,
-            }
+            } changes(nothing)
                 fallible(true)
                 call("@python_sequence_read".to_owned())
                 moves(Some(Moves::new(&[SEEN_LIST, READ], T)))
@@ -4010,7 +4039,7 @@ macro_rules! op_group_transcribed {
                 // Optional key closure for `min(values, key=...)`: maps one
                 // item to the comparable value.
                 key: opt @CALLED,
-            }
+            } changes(nothing)
                 moves(Some(Moves::new(&[LIST, KEY], T)))
                 fallible(true)
                 call("@python_list_extrema".to_owned())
@@ -4028,7 +4057,7 @@ macro_rules! op_group_transcribed {
                 list: one @READ,
                 // The position, a machine integer.
                 index: one,
-            }
+            } changes(nothing)
                 moves(Some(Moves::new(&[READ, READ], READ)))
                 fallible(true)
                 call("@py_list_store_at".to_owned())
@@ -4043,7 +4072,7 @@ macro_rules! op_group_transcribed {
                 key: opt @CALLED,
                 // Whether to sort in descending order.
                 reverse: [bool],
-            }
+            } changes(nothing)
                 moves(key.is_some().then_some(Moves::new(&[LIST, KEY], LIST)))
                 fallible(true)
                 call("@py_sorted".to_owned())
@@ -4064,7 +4093,7 @@ macro_rules! op_group_transcribed {
                 list: one,
                 // Optional key closure: maps one item to the value compared.
                 key: opt @CALLED,
-            }
+            } changes(nothing)
                 moves(key.is_some().then_some(Moves::new(&[LIST, KEY], T)))
                 fallible(true)
                 call("@py_extremum".to_owned())
@@ -4086,7 +4115,7 @@ macro_rules! op_group_transcribed {
                 end: opt,
                 // The step.
                 step: one,
-            }
+            } changes(nothing)
                 moves(Some(Moves::new(&[LIST, READ, READ, READ], LIST)))
                 fallible(true)
                 call("@python_step_slice".to_owned())
@@ -4101,7 +4130,7 @@ macro_rules! op_group_transcribed {
                 op: [$crate::Base64Op],
                 // The string transcoded.
                 operand: one,
-            }
+            } changes(nothing)
                 fallible(true)
                 call(format!("@{}", op.name()))
                 => (format!("{} {operand}", op.name()));
@@ -4118,7 +4147,7 @@ macro_rules! op_group_transcribed {
                 pattern: one,
                 // The flags text, a `String` (`""` when the source passed none).
                 flags: one,
-            }
+            } changes(nothing)
                 fallible(true)
                 call("@regexp_compile".to_owned())
                 => (format!("regexp_compile {pattern} {flags}"));
@@ -4140,7 +4169,7 @@ macro_rules! op_group_transcribed {
                 view: one,
                 // The accessor arguments, as written.
                 args: many,
-            }
+            } stores(*write)
                 fallible(true)
                 call(format!(
                     "@data_view_{}{}",
@@ -4162,7 +4191,7 @@ macro_rules! op_group_transcribed {
                 // The operands in source order (`[value]`, `[bits, value]`, or
                 // `[lhs, rhs]`).
                 args: many,
-            }
+            } changes(nothing)
                 fallible(true)
                 call(format!("@{}", op.name()))
                 => (format!("{} {}", op.name(), args.join(" ")));
@@ -4173,7 +4202,7 @@ macro_rules! op_group_transcribed {
                 op: [$crate::PyStrOp],
                 // The receiver, then the method's operands.
                 args: many,
-            }
+            } changes(nothing)
                 fallible(op.can_raise())
                 call(format!("@py_str_{}", op.name()))
                 => (format!("py_str_{} {}", op.name(), args.join(" ")));
@@ -4185,7 +4214,7 @@ macro_rules! op_group_transcribed {
                 op: [$crate::PyNumericOp],
                 // The operands in source order.
                 args: many,
-            }
+            } changes(nothing)
                 fallible(op.can_raise())
                 call(format!("@{}", op.name()))
                 => (format!("{} {}", op.name(), args.join(" ")));
@@ -4200,7 +4229,7 @@ macro_rules! op_group_transcribed {
                 input: one,
                 // The base URL text a relative `input` resolves against.
                 base: opt,
-            }
+            } changes(nothing)
                 fallible(true)
                 call("@url_new".to_owned())
                 => (base.map_or_else(
@@ -4223,7 +4252,7 @@ macro_rules! op_group_transcribed {
                 text: one,
                 // The source-declared type the parsed value is decoded into.
                 target: [Option<$crate::TypeId>],
-            }
+            } changes(nothing)
                 fallible(true)
                 call(if target.is_some() { "@json_decode" } else { "@json_parse" }.to_owned())
                 => (format!(
@@ -4286,7 +4315,7 @@ macro_rules! op_group_custom {
                 optional: one @ALIAS,
                 // Fallback operand used when the optional is empty.
                 fallback: one @ALIAS,
-            }
+            } changes(nothing)
                 moves(Some(Moves::new(&[T, T], T)))
                 // Both arms may become the result.
                 => (format!("{optional} ?? {fallback}"));
@@ -4297,7 +4326,7 @@ macro_rules! op_group_custom {
                 optional: one @ALIAS,
                 // Fallback operand used when the optional is `undefined`.
                 fallback: one @ALIAS,
-            }
+            } changes(nothing)
                 moves(Some(Moves::new(&[T, T], T)))
                 // Both arms may become the result.
                 => (format!("{optional} default {fallback}"));
@@ -4515,7 +4544,7 @@ macro_rules! op_group_custom {
                 value: one,
                 // The format spec text.
                 spec: [String],
-            }
+            } changes(nothing)
                 fallible(true)
                 call("@py_format".to_owned())
                 => (format!("py_format {value}, {spec:?}"));
@@ -4527,7 +4556,7 @@ macro_rules! op_group_custom {
                 value: one,
                 // The format spec text, a `str`.
                 spec: one @READ,
-            }
+            } changes(nothing)
                 fallible(true)
                 call("@py_format".to_owned())
                 => (format!("py_format_dynamic {value}, {spec}"));

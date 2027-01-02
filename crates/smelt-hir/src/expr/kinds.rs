@@ -296,22 +296,23 @@ macro_rules! define_expr_is_fallible {
 
 crate::for_each_op!(define_expr_is_fallible);
 
-/// Generates [`ExprKind::runs_code_or_stores`] from the op table's `mutates`
-/// and `side_effect` facts.
+/// Generates [`ExprKind::runs_code_or_stores`] from the op table's `mutates`,
+/// `side_effect` and `stores` facts, and refuses an op that does not say what it changes.
 macro_rules! define_expr_runs_code_or_stores {
     ($(
         $name:ident $({ $($field:ident : $kind:tt $(@ $role:tt)?),* $(,)? })?
         $($fact:ident $fact_value:tt)*
         => $display:tt;
     )*) => {
+        $( $crate::op_says_what_it_changes!($name $($fact $fact_value)*); )*
+
         impl ExprKind {
             /// Whether evaluating this expression itself (not its children) can
             /// run source code, suspend, or store in place: a read of a field or
             /// element before it can see a different value than before.
             ///
-            /// An op answers from its `mutates` and `side_effect` facts, so a new
-            /// op states it in the table. A function-typed operand the op is
-            /// handed (an array callback) is the caller's to check.
+            /// An op answers from its facts in the table. A function-typed operand it
+            /// is handed (an array callback) is the caller's to check.
             #[must_use]
             #[expect(
                 unused_variables,
@@ -322,7 +323,9 @@ macro_rules! define_expr_runs_code_or_stores {
                     $(
                         Self::$name $({ $($field,)* })? => {
                             let mutated: Option<&ExprId> = $crate::op_mutates!($($fact $fact_value)*);
-                            mutated.is_some() || $crate::op_side_effect!($($fact $fact_value)*)
+                            mutated.is_some()
+                                || $crate::op_side_effect!($($fact $fact_value)*)
+                                || $crate::op_stores!($($fact $fact_value)*)
                         }
                     )*
                     // The hand-written variants outside the op table. Listed,
@@ -394,6 +397,17 @@ mod tests {
                 args: Vec::new(),
             },
             ExprKind::Block(BlockId(0)),
+            ExprKind::GeneratorNext {
+                generator: id,
+                value: None,
+                kind: crate::GeneratorResumeKind::Next,
+                builtin: false,
+            },
+            ExprKind::ByteArrayOp {
+                op: crate::ByteArrayOp::Fill,
+                bytes: id,
+                args: vec![id],
+            },
         ] {
             assert!(effectful.runs_code_or_stores(), "{effectful:?}");
         }
@@ -407,6 +421,11 @@ mod tests {
                 mutate: false,
             },
             ExprKind::Local(LocalId(0)),
+            ExprKind::ByteArrayOp {
+                op: crate::ByteArrayOp::Length,
+                bytes: id,
+                args: Vec::new(),
+            },
         ] {
             assert!(!pure.runs_code_or_stores(), "{pure:?}");
         }
