@@ -300,10 +300,8 @@ fn main (FuncId(6)) -> None
     %24 = primitive_cast_float copy %1.field7
     %25 = move %24 == undefined
     %26 = primitive_cast_float copy %1.field3
-    %27 = "" + move %26
-    %28 = move %27 + ","
     %29 = primitive_cast_float copy %1.field4
-    %30 = move %28 + move %29
+    %30 = text_concat move %26, ",", move %29
     %31 = call @console_log(move %23, move %25, move %30) -> bb7
   bb7:
     %32 = primitive_cast_int32 1.0

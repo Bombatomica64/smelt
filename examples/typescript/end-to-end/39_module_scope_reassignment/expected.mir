@@ -23,9 +23,7 @@ fn inside_a_function (FuncId(0)) -> String
     %4 = move %0
     goto bb3
   bb3:
-    %6 = "" + move %4
-    %7 = move %6 + "/"
-    %8 = move %7 + move %1
+    %8 = text_concat move %4, "/", move %1
     return move %8
 
 fn main (FuncId(1)) -> None

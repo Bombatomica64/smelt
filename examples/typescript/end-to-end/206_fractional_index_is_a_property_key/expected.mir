@@ -118,8 +118,7 @@ fn main (FuncId(4)) -> None
     switch move %16 ? bb2 : bb4
   bb2:
     %3 = copy %2[copy %14]!inb
-    %17 = "xs[" + copy %3
-    %18 = move %17 + "] = "
+    %18 = text_concat "xs[", copy %3, "] = "
     %19 = call fn0(copy %0, copy %3) -> bb5
   bb3:
     %14 = copy %14 + 1
@@ -133,8 +132,7 @@ fn main (FuncId(4)) -> None
     %21 = move %18 + move %20
     %22 = call @console_log(move %21) -> bb7
   bb7:
-    %23 = "s[" + copy %3
-    %24 = move %23 + "] = "
+    %24 = text_concat "s[", copy %3, "] = "
     %25 = call fn1(copy %1, copy %3) -> bb8
   bb8:
     %26 = call fn3(move %25) -> bb9
@@ -142,8 +140,7 @@ fn main (FuncId(4)) -> None
     %27 = move %24 + move %26
     %28 = call @console_log(move %27) -> bb10
   bb10:
-    %29 = "xs?.[" + copy %3
-    %30 = move %29 + "] = "
+    %30 = text_concat "xs?.[", copy %3, "] = "
     %31 = call fn2(copy %0, move %3) -> bb11
   bb11:
     %32 = call fn3(move %31) -> bb12
@@ -159,8 +156,7 @@ fn main (FuncId(4)) -> None
     %57 = primitive_cast_float copy %4
     %5 = move %57 / 2.0
     %58 = primitive_cast_float copy %4
-    %37 = "xs[" + move %58
-    %38 = move %37 + "/2] = "
+    %38 = text_concat "xs[", move %58, "/2] = "
     %39 = call fn3(copy %0[copy %5]) -> bb18
   bb16:
     %4 = move %4 + 1

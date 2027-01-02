@@ -105,13 +105,9 @@ fn run (FuncId(4)) -> None throws
     %14 = call @console_log(move %13) -> bb8
   bb8:
     %15 = primitive_cast_string move %0
-    %16 = "f " + move %15
-    %17 = move %16 + " "
     %18 = primitive_cast_string move %1
-    %19 = move %17 + move %18
-    %20 = move %19 + " "
     %21 = primitive_cast_string true
-    %22 = move %20 + move %21
+    %22 = text_concat "f ", move %15, " ", move %18, " ", move %21
     %23 = call @console_log(move %22) -> bb9
   bb9:
     %24 = call @int_true_div(7py, 2py) -> bb10
