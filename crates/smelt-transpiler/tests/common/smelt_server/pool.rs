@@ -21,7 +21,7 @@ use std::{
     },
     path::{Path, PathBuf},
     process::Command,
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 use super::{Ran, TestResult};
@@ -29,8 +29,15 @@ use super::{Ran, TestResult};
 /// Opening a pipe nobody reads fails with this, rather than wait for a reader.
 const NONBLOCK: i32 = 0o4000;
 
-/// How many commands a server takes: its memory grows with what it built.
-const COMMANDS: u64 = 100;
+/// How many commands a server takes. Its memory grows by 0.6 MB with each program: from
+/// 200 MB to 410 after 200 of them.
+const COMMANDS: u64 = 200;
+
+/// How long a command may take. The slowest takes seconds.
+pub(super) const PATIENCE: Duration = Duration::from_secs(300);
+
+/// How long a killed process may take to end.
+const END: Duration = Duration::from_secs(10);
 
 /// A server, and the sole right to ask it.
 pub(super) struct Shared {
@@ -89,7 +96,11 @@ impl Shared {
 
     /// Ends the process and those it started: they hold the pipe too.
     fn end(&self) -> TestResult {
+        let start = Instant::now();
         while self.is_alive() {
+            if start.elapsed() > END {
+                return Err(format!("{} does not end", self.folder.display()).into());
+            }
             // A server that has just started has not written its number yet.
             if let Ok(process) = fs::read_to_string(self.file("process")) {
                 let group = format!("-{}", process.trim());
@@ -137,8 +148,9 @@ impl Shared {
         Ok(())
     }
 
-    /// Runs the command in `request`.
-    pub(super) fn answer(&self, request: &str) -> TestResult<Ran> {
+    /// Runs the command in `request`. Without an answer in `patience` it has failed.
+    pub(super) fn answer(&self, request: &str, patience: Duration) -> TestResult<Ran> {
+        let start = Instant::now();
         for name in ["out", "err", "busy"] {
             fs::write(self.file(name), "")?;
         }
@@ -162,6 +174,9 @@ impl Shared {
             }
             if !is_alive {
                 break (text, None);
+            }
+            if start.elapsed() > patience {
+                return Err(format!("no answer in {patience:?} to {request}").into());
             }
             std::thread::sleep(Duration::from_millis(1));
         };
@@ -205,7 +220,7 @@ mod tests {
 
     /// The words of the answer to `request`: the server's name, process and the request.
     fn ask(pool: &Path, bin: &Path, request: &str) -> TestResult<Vec<String>> {
-        let ran = Shared::take(pool, bin)?.answer(request)?;
+        let ran = Shared::take(pool, bin)?.answer(request, END)?;
         ensure(ran.success, ran.stderr)?;
         Ok(ran.stdout.split_whitespace().map(str::to_owned).collect())
     }
@@ -242,19 +257,16 @@ mod tests {
             let first = ask(pool, bin, "one")?;
             ensure_eq(&ask(pool, bin, "one")?, &first, "the same server")?;
             for ends in ["panic", "die"] {
-                let ran = Shared::take(pool, bin)?.answer(ends)?;
+                let ran = Shared::take(pool, bin)?.answer(ends, END)?;
                 ensure(!ran.success, format!("{ends} counts as a success"))?;
                 if ends == "panic" {
                     ensure_eq(&(&*ran.stdout, &*ran.stderr), &("part\n", "why\n"), ends)?;
                 }
                 ensure_eq(&ask(pool, bin, "two")?.len(), &3, format!("after {ends}"))?;
             }
-            // As a test that is killed while its server hangs.
             let before = ask(pool, bin, "three")?;
-            let hung = Shared::take(pool, bin)?;
-            fs::write(hung.file("busy"), "")?;
-            hung.requests()?.write_all(b"hang\n")?;
-            drop(hung);
+            let hung = Shared::take(pool, bin)?.answer("hang", Duration::from_millis(50));
+            ensure(hung.is_err(), "no answer counts as one")?;
             let after = ask(pool, bin, "three")?;
             ensure(after != before, "the hung server answered")?;
             ensure_eq(&fs::read_dir(pool)?.count(), &1, "servers")

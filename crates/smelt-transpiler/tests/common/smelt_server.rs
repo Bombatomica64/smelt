@@ -52,7 +52,8 @@ pub(crate) fn run(bin: &Path, directory: &Path, args: &[&str]) -> TestResult<Ran
     if let Some(shared) = std::env::var_os("SMELT_SHARED_SERVERS").filter(|name| !name.is_empty())
         && env!("CARGO_CRATE_NAME") != "cli"
     {
-        return pool::Shared::take(Path::new(&shared), bin)?.answer(&request(directory, args)?);
+        return pool::Shared::take(Path::new(&shared), bin)?
+            .answer(&request(directory, args)?, pool::PATIENCE);
     }
     let idle = IDLE.lock().unwrap_or_else(PoisonError::into_inner).pop();
     let mut server = match idle {
