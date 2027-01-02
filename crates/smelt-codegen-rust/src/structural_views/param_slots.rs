@@ -124,13 +124,24 @@ impl ParamSlots {
             })
     }
 
-    /// Whether a kept slot would be one of other type arguments if each type parameter
-    /// were erased: if not, no decision matters.
+    /// Whether a kept slot would be one of other type arguments if each type parameter that
+    /// can be erased were: if not, no decision matters.
+    ///
+    /// The decision is about the type parameters of functions
+    /// (`ProvisionalPlan::erased_params`). One that a class declares for itself is in the
+    /// slots of its own methods (`new Cache<T>()` in `Cache<T>`), and never erased there.
     pub(super) fn has_waiting(&self, mir: &Mir) -> bool {
+        let of_functions: HashSet<Symbol> = mir
+            .functions
+            .iter()
+            .flat_map(|function| function.type_params.iter().map(|param| param.name))
+            .collect();
         let mut params = HashSet::new();
         for (_, slot) in &self.waiting {
             visit_type_params(mir, *slot, &mut |name| {
-                params.insert(name);
+                if of_functions.contains(&name) {
+                    params.insert(name);
+                }
                 false
             });
         }
