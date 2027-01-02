@@ -888,7 +888,12 @@ fn lower_class_table_entry(
                         let ty = krate.types.get(field.ty);
                         (field.name, lower_literal_as(&field.value, ty))
                     })
-                    .filter(|(_, value)| !matches!(value, Constant::Undefined | Constant::None))
+                    .filter(|(_, value)| {
+                        !matches!(
+                            value,
+                            Constant::Undefined | Constant::None | Constant::Declined
+                        )
+                    })
                     .collect(),
             })
             .collect(),
@@ -1517,6 +1522,7 @@ fn lower_literal(literal: &HirLiteral) -> Constant {
         HirLiteral::Symbol(value) => Constant::Symbol(value.clone()),
         HirLiteral::Undefined => Constant::Undefined,
         HirLiteral::None => Constant::None,
+        HirLiteral::Declined => Constant::Declined,
     }
 }
 

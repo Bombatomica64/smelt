@@ -1204,6 +1204,7 @@ include!("lowering/operator_functions.rs");
 include!("lowering/any_length_tuples.rs");
 // A `range` a program holds.
 include!("lowering/range_objects.rs");
+include!("lowering/slice_bounds.rs");
 include!("lowering/frozen_sets.rs");
 // `*xs` and `**d` at a call, and values only their slot types.
 include!("lowering/packed_arguments.rs");

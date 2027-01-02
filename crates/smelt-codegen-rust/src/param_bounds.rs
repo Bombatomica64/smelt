@@ -162,7 +162,7 @@ impl ParamAsks {
 fn is_absent(mir: &Mir, operand: &Operand, ty: Option<TypeId>) -> bool {
     matches!(
         operand,
-        Operand::Const(Constant::None | Constant::Undefined)
+        Operand::Const(Constant::None | Constant::Undefined | Constant::Declined)
     ) || ty.is_some_and(|known| matches!(mir.types.get(known), Some(Type::None(_))))
 }
 

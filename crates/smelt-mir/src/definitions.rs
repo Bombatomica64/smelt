@@ -903,7 +903,8 @@ fn of_constant(constant: &Constant, follow: Follow) -> Value<'_> {
         | Constant::BigInt(_)
         | Constant::PyInt(_)
         | Constant::Undefined
-        | Constant::None => Value::Nothing,
+        | Constant::None
+        | Constant::Declined => Value::Nothing,
         Constant::StringUnits(_) | Constant::Symbol(_) => Value::Unknown,
     }
 }

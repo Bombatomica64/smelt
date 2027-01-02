@@ -119,3 +119,12 @@ fn ensure_prints(files: &[(&str, &str)], expected: &str, label: &str) -> TestRes
     )?;
     ensure_build_prints(root, expected, label)
 }
+
+/// Behaviour, against `CPython`: a parameter that takes `None` and has another default
+/// (`timeout: float | None = 30`, `value: Any = "x"`) holds the `None` it is given, and the
+/// default only where the argument is left out: functions, methods, constructors, dataclasses,
+/// callbacks, `*args` and `**options`.
+#[test]
+fn a_default_beside_none() -> TestResult {
+    verified_program("defaults_beside_none").map(drop)
+}

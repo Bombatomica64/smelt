@@ -10,7 +10,7 @@
 
 use std::fmt::Write as _;
 
-use smelt_hir::op_table::{opt, tail};
+use smelt_hir::op_table::{opt, opt_after, tail};
 use smelt_hir::regex_replace_args_text;
 use smelt_hir::{Type, TypeId};
 
@@ -618,6 +618,7 @@ fn constant_text(constant: &Constant) -> String {
         Constant::Variant(union, text) => format!("variant({union}, {text:?})"),
         Constant::Symbol(value) => format!("symbol({value:?})"),
         Constant::Undefined => "undefined".to_owned(),
+        Constant::Declined => "declined".to_owned(),
         Constant::None => "none".to_owned(),
     }
 }

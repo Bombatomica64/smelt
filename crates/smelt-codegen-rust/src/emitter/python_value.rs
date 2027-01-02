@@ -361,7 +361,13 @@ impl FunctionEmitter<'_> {
         scope: &RenderScope,
     ) -> Option<PythonStep> {
         let is_python = |ty: TypeId| matches!(self.mir.types.get(ty), Some(Type::PyValue));
+        // A `None` goes into one that may be left out as the value it is.
+        let is_declinable = matches!(
+            self.mir.types.get(target),
+            Some(Type::Optional(_, smelt_hir::Absence::Declined))
+        );
         match (is_python(source), is_python(target)) {
+            (true, false) if is_declinable => None,
             (true, false) if self.erased_reason(target, scope).is_some() => {
                 Some(PythonStep::Cross(PythonCrossing::IntoErased))
             }
@@ -409,7 +415,7 @@ impl FunctionEmitter<'_> {
             self.is_bare_absent(ty)
                 || matches!(
                     operand,
-                    Operand::Const(Constant::None | Constant::Undefined)
+                    Operand::Const(Constant::None | Constant::Undefined | Constant::Declined)
                 )
         };
         let has_absent = is_absent(lhs, left) || is_absent(rhs, right);

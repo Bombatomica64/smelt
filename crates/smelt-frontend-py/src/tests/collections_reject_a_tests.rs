@@ -215,14 +215,14 @@ fn unsupported_list_index_forms_reject() -> TestResult {
     let unsupported_bounds = lower_errors(
         py!(r"
 values: list[int] = [1, 2]
-index: int = values.index(1, 0)
+index: int = values.index(1, 0, 2, 3)
 "),
         &mut ctx,
     )?;
     ensure(
         first_error(&unsupported_bounds)?
             .message
-            .contains("exactly one item"),
+            .contains("at most three arguments"),
         "expected list index bounds diagnostic",
     )
 }

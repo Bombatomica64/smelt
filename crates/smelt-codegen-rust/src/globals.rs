@@ -150,7 +150,10 @@ fn nullish_constant_at_type(
     ty: Option<&Type>,
     context: &EmitContext,
 ) -> Result<Option<RustExpr>, EmitError> {
-    if !matches!(constant, Constant::Undefined | Constant::None) {
+    if !matches!(
+        constant,
+        Constant::Undefined | Constant::None | Constant::Declined
+    ) {
         return Ok(None);
     }
     Ok(match ty {

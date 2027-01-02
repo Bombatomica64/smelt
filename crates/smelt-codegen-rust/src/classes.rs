@@ -1302,7 +1302,8 @@ pub(crate) fn materialized_static_value(
         Some(
             smelt_hir::Literal::Symbol(_)
             | smelt_hir::Literal::Undefined
-            | smelt_hir::Literal::None,
+            | smelt_hir::Literal::None
+            | smelt_hir::Literal::Declined,
         )
         | None => RustExpr::atom("Default::default()"),
     }

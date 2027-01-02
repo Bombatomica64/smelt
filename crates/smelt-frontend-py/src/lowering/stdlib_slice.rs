@@ -154,18 +154,8 @@ impl ModuleBuilder<'_> {
             return Ok(None);
         };
         let receiver_ty = Self::expr_ty(body, receiver);
-        let lower = slice
-            .lower
-            .as_deref()
-            .map(|expr| self.slice_bound(expr, body))
-            .transpose()?;
-        let upper = slice
-            .upper
-            .as_deref()
-            .map(|expr| self.slice_bound(expr, body))
-            .transpose()?;
-
-        if let Some(step_expr) = slice.step.as_deref() {
+        let SliceBounds { bounds: [lower, upper, step], held } = self.slice_bounds(slice, body)?;
+        if slice.step.is_some() {
             if let Some(Type::Tuple(items)) = self.ctx.krate.types.get(receiver_ty) {
                 let taken = Self::stepped_items(items.len(), slice)?.ok_or_else(|| {
                     SmeltError::unsupported(self.span(slice.range), "tuple slice bounds must be static integer literals")
@@ -178,12 +168,11 @@ impl ModuleBuilder<'_> {
                     "a slice step needs a list or string receiver",
                 ));
             }
-            let step = self.slice_bound(step_expr, body)?;
-            return Ok(Some(body.push_expr(HirExpr {
-                kind: ExprKind::PythonStepSlice { sequence: receiver, start: lower, end: upper, step },
-                ty: receiver_ty,
-                span: self.span(sub.range),
-            })));
+        }
+        if let Some(by) = step {
+            let kind = ExprKind::PythonStepSlice { sequence: receiver, start: lower, end: upper, step: by };
+            let taken = body.push_expr(HirExpr { kind, ty: receiver_ty, span: self.span(sub.range) });
+            return Self::block_result(held, taken, body).map(Some);
         }
         match self.ctx.krate.types.get(receiver_ty) {
             Some(Type::List(_)) => Ok(Some(body.push_expr(HirExpr {
@@ -274,21 +263,6 @@ impl ModuleBuilder<'_> {
         Ok(Some(taken))
     }
 
-    /// Lower and validate a Python slice bound.
-    pub(super) fn slice_bound(
-        &mut self,
-        expr: &Expr,
-        body: &mut Body,
-    ) -> Result<smelt_hir::ExprId, SmeltError> {
-        let bound = self.number_operand(expr, body)?;
-        if self.ctx.krate.types.get(Self::expr_ty(body, bound)) != Some(&Type::PyInt) {
-            return Err(SmeltError::unsupported(
-                self.span(expr.range()),
-                "slice bounds must be integers",
-            ));
-        }
-        Ok(self.py_int_as_clamped_bound(bound, body))
-    }
 
     /// Normalize Python tuple slice bounds for statically-known tuple lengths.
     fn normalize_tuple_slice(

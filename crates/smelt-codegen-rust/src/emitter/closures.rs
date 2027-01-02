@@ -1433,7 +1433,7 @@ impl FunctionEmitter<'_> {
         let (value, answered) = if self.function.return_ty == self.none_ty {
             if !matches!(
                 operand,
-                Operand::Const(Constant::None | Constant::Undefined)
+                Operand::Const(Constant::None | Constant::Undefined | Constant::Declined)
             ) && !self.is_bare_absent(self.operand_ty(operand)?)
             {
                 out.push_str(&format!(

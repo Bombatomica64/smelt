@@ -19,7 +19,7 @@ impl FunctionEmitter<'_> {
         dest_ty: TypeId,
     ) -> Result<RustExpr, EmitError> {
         // `null` or `undefined` itself, whatever type the source asserts of it.
-        if let Operand::Const(Constant::None | Constant::Undefined) = value {
+        if let Operand::Const(Constant::None | Constant::Undefined | Constant::Declined) = value {
             return Ok(RustExpr::atom(format!(
                 "smelt_throw_absent({:?})",
                 message.of(smelt_hir::Absence::Null)

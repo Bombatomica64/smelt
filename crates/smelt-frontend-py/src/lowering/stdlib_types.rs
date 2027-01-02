@@ -927,7 +927,7 @@ impl ModuleBuilder<'_> {
         })))
     }
 
-    /// Lower Python `list.index(item)` calls without start or stop arguments.
+    /// Lower Python `list.index(item, start, stop)` calls, and those of a tuple.
     pub(super) fn list_index_call_expression(
         &mut self,
         call: &ruff_python_ast::ExprCall,
@@ -939,12 +939,6 @@ impl ModuleBuilder<'_> {
         if attr.attr.as_str() != "index" {
             return Ok(None);
         }
-        if call.arguments.args.len() != 1 {
-            return Err(SmeltError::unsupported(
-                self.span(call.range()),
-                "list.index() currently supports exactly one item argument",
-            ));
-        }
         let receiver = self.expression(&attr.value, body)?;
         let list = self.listed_tuple(receiver, body);
         let list_ty = Self::expr_ty(body, list);
@@ -952,32 +946,45 @@ impl ModuleBuilder<'_> {
             return Ok(None);
         };
         let element_ty = *list_element_ty;
-        let item = self.compared_item(&call.arguments.args[0], element_ty, body)?;
+        let [sought, bounds @ ..] = call.arguments.args.as_ref() else {
+            return Err(SmeltError::unsupported(self.span(call.range()), "list.index() needs the item"));
+        };
+        if bounds.len() > 2 {
+            return Err(SmeltError::unsupported(self.span(call.range()), "list.index() takes at most three arguments"));
+        }
+        let item = self.compared_item(sought, element_ty, body)?;
+        let mut ends = [None; 2];
+        for (end, written) in ends.iter_mut().zip(bounds) {
+            *end = Some(self.slice_bound(written, false, body)?);
+        }
         if Self::expr_ty(body, item) != element_ty || self.compares_protocol_value(element_ty) {
-            return self.item_call_at_run_time((list, "index", item), Some(Type::PyInt), self.span(call.range()), body).map(Some);
+            let args = std::iter::once(item).chain(ends.into_iter().flatten()).collect();
+            return self.item_call_at_run_time((list, "index", args), Some(Type::PyInt), self.span(call.range()), body).map(Some);
         }
         let span = self.span(call.range());
         // A tuple names itself in the error where it has no such item.
-        if list != receiver {
+        let of_tuple = list != receiver || self.whole_tuple(list, body) != list;
+        let [start, end] = ends.map(|end| end.map(|bound| self.py_int_as_clamped_bound(bound, body)));
+        if of_tuple && start.is_none() {
             let (tuple, int) = (self.tuple_of_items(list, body), self.intern_type(Type::PyInt));
             return Ok(Some(Self::py_collection_op(smelt_hir::PyCollectionMethod::Index, tuple, vec![item], int, span, body)));
         }
-        Ok(Some(self.machine_int_as_py_int(ExprKind::ListIndex { list, item }, span, body)))
+        Ok(Some(self.machine_int_as_py_int(ExprKind::ListIndex { list, item, start, end, of_tuple }, span, body)))
     }
 
-    /// `list.method(item)` for an item of another type than those of the list,
+    /// `list.method(item, ..)` for an item of another type than those of the list,
     /// which one of them may equal all the same, or where the items are held at a
     /// protocol: the list answers it as a value of no static type. The answer is an `answered`, or nothing.
     pub(super) fn item_call_at_run_time(
         &mut self,
-        (list, method, item): (smelt_hir::ExprId, &str, smelt_hir::ExprId),
+        (list, method, given): (smelt_hir::ExprId, &str, Vec<smelt_hir::ExprId>),
         answered: Option<Type>,
         span: Span,
         body: &mut Body,
     ) -> Result<smelt_hir::ExprId, SmeltError> {
         let any = self.intern_type(Type::PyValue);
         let receiver = self.at_dynamic_slot(list, any, body)?;
-        let args = vec![self.at_dynamic_slot(item, any, body)?];
+        let args = given.into_iter().map(|arg| self.at_dynamic_slot(arg, any, body)).collect::<Result<_, _>>()?;
         let kind = ExprKind::PyValueMethod { receiver, method: method.to_owned(), names: Vec::new(), args };
         let value = body.push_expr(HirExpr { kind, ty: any, span });
         let Some(target) = answered.map(|ty| self.intern_type(ty)) else {
@@ -1012,7 +1019,7 @@ impl ModuleBuilder<'_> {
         let element_ty = *list_element_ty;
         let item = self.compared_item(&call.arguments.args[0], element_ty, body)?;
         if Self::expr_ty(body, item) != element_ty || self.compares_protocol_value(element_ty) {
-            return self.item_call_at_run_time((list, "remove", item), None, self.span(call.range()), body).map(Some);
+            return self.item_call_at_run_time((list, "remove", vec![item]), None, self.span(call.range()), body).map(Some);
         }
         let ty = self.intern_type(Type::UNDEFINED);
         Ok(Some(body.push_expr(HirExpr {

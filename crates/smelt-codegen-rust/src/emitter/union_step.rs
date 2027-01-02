@@ -1368,7 +1368,8 @@ impl FunctionEmitter<'_> {
                 smelt_hir::Literal::BigInt(_)
                 | smelt_hir::Literal::Symbol(_)
                 | smelt_hir::Literal::Undefined
-                | smelt_hir::Literal::None => None,
+                | smelt_hir::Literal::None
+                | smelt_hir::Literal::Declined => None,
             })
             .collect::<Vec<_>>();
         // A literal no emitted value compares to is never held.

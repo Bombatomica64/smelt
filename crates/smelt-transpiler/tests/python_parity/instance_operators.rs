@@ -70,3 +70,10 @@ fn operators_of_classes_of_two_modules() -> TestResult {
 fn named_tuples_added() -> TestResult {
     verified_program("named_tuples_added").map(drop)
 }
+
+/// Behaviour, against `CPython`: a method that may answer `None` and `NotImplemented` tells
+/// them apart, as `Money | None` and as `Any`.
+#[test]
+fn none_is_no_refusal() -> TestResult {
+    verified_program("declined_beside_none").map(drop)
+}

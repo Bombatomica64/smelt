@@ -172,10 +172,12 @@ impl ModuleBuilder<'_> {
         }
     }
 
-    /// The type of `lambda` in a slot of any value: a function of such values.
-    fn any_lambda_type(&mut self, lambda: &ruff_python_ast::ExprLambda) -> TypeId {
+    /// The type of `lambda` in a slot of any value: a function of such values, of those
+    /// with a default too if it `passes_defaults`.
+    fn any_lambda_type(&mut self, lambda: &ruff_python_ast::ExprLambda, passes_defaults: bool) -> TypeId {
         let any = self.intern_type(Type::PyValue);
-        let params = vec![any; lambda.parameters.as_deref().map_or(0, |parameters| parameters.iter().count())];
+        let passed = |parameters: &ruff_python_ast::Parameters| parameters.iter().filter(|param| passes_defaults || param.default().is_none()).count();
+        let params = vec![any; lambda.parameters.as_deref().map_or(0, passed)];
         self.intern_type(Type::Function(FunctionType::new(params, any)))
     }
 
@@ -186,7 +188,7 @@ impl ModuleBuilder<'_> {
         let Expr::Lambda(lambda) = argument else {
             return self.expression_with_hint(argument, body, Some(any));
         };
-        let ty = self.any_lambda_type(lambda);
+        let ty = self.any_lambda_type(lambda, true);
         self.expression_with_hint(argument, body, Some(ty))
     }
 

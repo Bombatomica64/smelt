@@ -1028,10 +1028,17 @@ impl ModuleBuilder<'_> {
             ));
         };
         if function.params != expected_param_tys {
-            return Err(SmeltError::unsupported(
-                self.span(arg.range()),
-                "callback parameter types do not match the values it receives",
-            ));
+            // `key = itemgetter(column)` takes an item of any type.
+            let takes_all = function.params.len() == expected_param_tys.len()
+                && function.params.iter().zip(expected_param_tys).all(|(takes, given)| takes == given || self.is_python_value(*takes));
+            if !takes_all {
+                return Err(SmeltError::unsupported(
+                    self.span(arg.range()),
+                    "callback parameter types do not match the values it receives",
+                ));
+            }
+            let ty = self.intern_type(Type::Function(FunctionType { params: expected_param_tys.to_vec(), ..function.clone() }));
+            expr = body.push_expr(HirExpr { kind: ExprKind::TypeAssert { value: expr }, ty, span: self.span(arg.range()) });
         }
         Ok(ClosureCallback {
             expr,
@@ -1148,7 +1155,7 @@ impl ModuleBuilder<'_> {
             args.push(closure_body.push_expr(HirExpr { kind: ExprKind::Local(local), ty: param_ty, span }));
         }
         for &param_ty in defaulted_tys {
-            args.push(closure_body.push_expr(HirExpr { kind: ExprKind::Literal(Literal::None), ty: param_ty, span }));
+            args.push(self.left_out(param_ty, span, &mut closure_body));
         }
         let callee = closure_body.push_expr(HirExpr { kind: ExprKind::Item(item, smelt_hir::TypeArguments::NOT_ASKED), ty: item_ty, span });
         let call = closure_body.push_expr(HirExpr {

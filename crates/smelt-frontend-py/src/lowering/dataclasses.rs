@@ -356,19 +356,11 @@ impl ModuleBuilder<'_> {
         let mut values = HashMap::new();
         let mut defaulted = Vec::new();
         for member in taken(MemberArgument::Positional).chain(taken(MemberArgument::Keyword)) {
-            // A caller that leaves an argument out passes None.
             let has_default = !matches!(member.default, MemberDefault::Required);
             let holds_none = self.type_admits_none(member.ty);
             let is_none = matches!(&member.default, MemberDefault::Value(value, _) if value.is_none_literal_expr());
-            if has_default && holds_none && !is_none && !matches!(member.default, MemberDefault::Factory(..)) {
-                let name = self.ctx.krate.symbols.get(member.name).unwrap_or_default();
-                return Err(SmeltError::unsupported(
-                    member.span,
-                    format!("parameter '{name}' admits None and defaults to something else; Smelt cannot tell an omitted argument from None there"),
-                ));
-            }
             let is_optional = has_default && !(holds_none && is_none);
-            let ty = if is_optional { self.intern_type(Type::Optional(member.ty, smelt_hir::Absence::Undefined)) } else { member.ty };
+            let ty = if is_optional { self.may_leave_out(member.ty) } else { member.ty };
             let local = body.push_local(LocalDecl { name: Some(member.name), ty, mutable: false, span: member.span });
             body.params.push(local);
             params.push(Param { name: member.name, local, ty, span: member.span });

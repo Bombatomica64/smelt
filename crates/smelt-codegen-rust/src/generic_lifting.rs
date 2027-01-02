@@ -104,7 +104,11 @@ pub(crate) fn place_projects_into_type_param(
 pub(crate) const fn is_absent_constant(operand: &Operand) -> bool {
     matches!(
         operand,
-        Operand::Const(smelt_mir::Constant::None | smelt_mir::Constant::Undefined)
+        Operand::Const(
+            smelt_mir::Constant::None
+                | smelt_mir::Constant::Undefined
+                | smelt_mir::Constant::Declined
+        )
     )
 }
 

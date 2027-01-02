@@ -2326,7 +2326,8 @@ impl RuntimeDemand {
             | Constant::Int(_)
             | Constant::Float(_)
             | Constant::Undefined
-            | Constant::None => {}
+            | Constant::None
+            | Constant::Declined => {}
         }
     }
 

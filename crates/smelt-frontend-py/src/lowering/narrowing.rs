@@ -1239,8 +1239,8 @@ impl ModuleBuilder<'_> {
         }
     }
 
-    /// The facts of `name is None` / `name is not None` (either operand
-    /// order) on a local of an optional type: where the local
+    /// The facts of `name is None` / `name is not None`, and of `==` and `!=` (either
+    /// operand order) on a local of an optional type: where the local
     /// is not `None` it holds the optional's payload. The `None` side records
     /// nothing, since a read there has no payload to project.
     fn none_test_facts(&mut self, compare: &ruff_python_ast::ExprCompare, body: &Body) -> Option<NarrowingFacts> {
@@ -1260,8 +1260,9 @@ impl ModuleBuilder<'_> {
         }
         let present = self.present_facts(tested, body)?;
         match op {
-            CmpOp::Is => Some(NarrowingFacts { then_facts: Vec::new(), else_facts: present }),
-            CmpOp::IsNot => Some(NarrowingFacts { then_facts: present, else_facts: Vec::new() }),
+            // What is not equal to `None` is not `None` either, whatever its `__eq__` says.
+            CmpOp::Is | CmpOp::Eq => Some(NarrowingFacts { then_facts: Vec::new(), else_facts: present }),
+            CmpOp::IsNot | CmpOp::NotEq => Some(NarrowingFacts { then_facts: present, else_facts: Vec::new() }),
             _ => None,
         }
     }

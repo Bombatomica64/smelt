@@ -217,7 +217,11 @@ impl ConstLiteral {
             Literal::Symbol(value) => Self::symbol_literal_member_name(value),
             // A key holding a lone surrogate has no Rust field spelling; it stays
             // on the runtime-keyed path.
-            Literal::Bool(_) | Literal::Undefined | Literal::None | Literal::StringUnits(_) => None,
+            Literal::Bool(_)
+            | Literal::Undefined
+            | Literal::None
+            | Literal::Declined
+            | Literal::StringUnits(_) => None,
         }
     }
 

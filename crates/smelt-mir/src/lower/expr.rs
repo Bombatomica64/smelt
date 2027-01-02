@@ -397,6 +397,10 @@ impl LoweringCtx<'_> {
                 }
             }
             ExprKind::OptionalDefault { optional, fallback } => {
+                let left_out = match self.krate.types.get(self.hir_expr(*optional)?.ty) {
+                    Some(Type::Optional(_, smelt_hir::Absence::Declined)) => Constant::Declined,
+                    _ => Constant::Undefined,
+                };
                 let element = self.lower_tested_element(*optional, *fallback)?;
                 let is_element = element.is_some();
                 let lowered_optional = match element {
@@ -406,7 +410,7 @@ impl LoweringCtx<'_> {
                 if let Some(result) = self.lower_short_circuit_coalesce(
                     (*optional, &lowered_optional, is_element),
                     *fallback,
-                    &Constant::Undefined,
+                    &left_out,
                     &expr,
                 )? {
                     result
