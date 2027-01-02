@@ -1087,6 +1087,10 @@ impl HirCtx {
             );
         }
         early.add(self.uninstalled_reads(loaded));
+        #[expect(
+            clippy::iter_over_hash_type,
+            reason = "each module loses reads of its own"
+        )]
         for (module, reads) in &mut early.reads {
             if let Some(written) = self.class_copies.of(module) {
                 reads.retain(|(start, path), _| !written.compares(*start, path));

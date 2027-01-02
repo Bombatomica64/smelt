@@ -194,8 +194,8 @@ impl<'p> Search<'_, 'p> {
             return;
         };
         let mut nodes = Vec::from([node]);
-        while let Some(node) = nodes.pop() {
-            let (around, parent) = module.around(node);
+        while let Some(held_at) = nodes.pop() {
+            let (around, parent) = module.around(held_at);
             match parent {
                 AstKind::CallExpression(call) if call.callee.span() == around => {
                     uses.answered.push((function, Site::Call(unit, call)));
@@ -651,11 +651,11 @@ impl<'p> Search<'_, 'p> {
         let module = units.get(unit)?;
         let (nodes, scoping) = (module.semantic.nodes(), module.semantic.scoping());
         let declared = scoping.symbol_declaration(symbol);
-        let mut next = |expression: &'p Expression<'p>, is_item: bool| {
+        let mut next = |expression: &'p Expression<'p>, is_list: bool| {
             asked.push(Ask {
                 unit,
                 expression,
-                is_item,
+                is_item: is_list,
             });
         };
         match nodes.kind(declared) {
@@ -699,17 +699,17 @@ impl<'p> Search<'_, 'p> {
                 }
                 for site in sites {
                     match site {
-                        Site::Call(unit, call) => {
+                        Site::Call(at, call) => {
                             if let Some(given) = given_at(call, index) {
                                 asked.push(Ask {
-                                    unit: *unit,
+                                    unit: *at,
                                     expression: given.ok()?,
                                     is_item,
                                 });
                             }
                         }
-                        Site::Items(unit, list) if index == 0 && !is_item => asked.push(Ask {
-                            unit: *unit,
+                        Site::Items(at, list) if index == 0 && !is_item => asked.push(Ask {
+                            unit: *at,
                             expression: list,
                             is_item: true,
                         }),
@@ -734,10 +734,10 @@ impl<'p> Search<'_, 'p> {
         }
         let local = scoping.symbol_name(symbol);
         let declared = self.graph.imported_declaration(&module.key, local)?;
-        let unit = *self.by_key.get(&declared.module)?;
-        let scoping = self.unit(unit)?.semantic.scoping();
-        let own = scoping.find_binding(scoping.root_scope_id(), declared.name.as_str().into())?;
-        Some((unit, own))
+        let home = *self.by_key.get(&declared.module)?;
+        let names = self.unit(home)?.semantic.scoping();
+        let own = names.find_binding(names.root_scope_id(), declared.name.as_str().into())?;
+        Some((home, own))
     }
 
     /// Asks what every other place writes to the binding `of`, or to an item of it.
@@ -759,11 +759,11 @@ impl<'p> Search<'_, 'p> {
             });
             for reference in names.flat_map(|symbol| unit.semantic.symbol_references(symbol)) {
                 let (around, parent) = unit.around(reference.node_id());
-                let mut next = |expression: &'p Expression<'p>, is_item: bool| {
+                let mut next = |expression: &'p Expression<'p>, is_list: bool| {
                     asked.push(Ask {
                         unit: index,
                         expression,
-                        is_item,
+                        is_item: is_list,
                     });
                 };
                 if reference.is_write() {
@@ -838,9 +838,9 @@ impl<'p> Search<'_, 'p> {
             }
             let (around, parent) = module.around(node);
             let above = nodes.parent_id(module.outermost(node));
-            let named = |symbol: SymbolId, is_list: bool| {
+            let named = |symbol: SymbolId, holds_list: bool| {
                 let references = module.semantic.symbol_references(symbol);
-                references.map(move |reference| (reference.node_id(), is_list))
+                references.map(move |reference| (reference.node_id(), holds_list))
             };
             match parent {
                 AstKind::VariableDeclarator(held) if let Some(name) = module.constant(&held.id) => {

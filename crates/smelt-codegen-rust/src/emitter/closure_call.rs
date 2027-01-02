@@ -350,6 +350,20 @@ impl FunctionEmitter<'_> {
         let Some(held) = closure.captures.first() else {
             return Ok(function);
         };
+        // A class value that cannot construct is no function: code without types could
+        // not call what it gets then.
+        let constructs = match self.mir.types.get(held.ty) {
+            Some(Type::Class { name, .. }) => crate::classes::find_class(self.mir, *name)
+                .and_then(|frame| frame.statics_of)
+                .map(|owner| self.statics_frame_constructor(owner))
+                .transpose()?
+                .flatten()
+                .is_some(),
+            _ => false,
+        };
+        if !constructs {
+            return Ok(function);
+        }
         let class = self.erase(&Operand::Copy(Place::Local(held.source_local)))?;
         let callback = match self.mir.types.get(dest_ty) {
             Some(Type::Function(_)) if self.is_erased_callable(dest_ty)? => "smelt_class.callback",

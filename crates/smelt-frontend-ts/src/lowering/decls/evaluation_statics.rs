@@ -2217,7 +2217,7 @@ impl ModuleBuilder<'_> {
     fn frame_class_value(
         &mut self,
         value: smelt_hir::ExprId,
-        span: smelt_hir::Span,
+        span: Span,
         body: &mut Body,
     ) -> smelt_hir::ExprId {
         let ty = self.erase_at(ErasureReason::DynamicOperator, span, "class value");

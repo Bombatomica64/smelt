@@ -24,3 +24,7 @@ const other: Typed = N;
 console.log(typed === M, (other as any) === (M as any), typed === other, other.name);
 function may(one?: Typed): string { return [one === M, M !== one, one == N].join(); }
 console.log(may(M), may(N), may());
+// What code without types constructs takes an object of the host too.
+function kept(t: string) { return class Kept extends Blob { got: string; constructor(a: any[], b: string, o?: BlobPropertyBag) { super(a, o); this.got = t + a.length + b; } }; }
+const held: any[] = [kept("z")];
+console.log(new held[0](["abc"], "c").got);

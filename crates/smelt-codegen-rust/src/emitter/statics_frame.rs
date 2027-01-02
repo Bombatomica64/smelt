@@ -374,7 +374,10 @@ impl FunctionEmitter<'_> {
     /// all erased), so the instantiation an erased caller can name is the
     /// carrier itself. A typed `new` through the frame keeps its real
     /// instantiation (`decls::evaluation_statics::new_through_statics_frame`).
-    fn statics_frame_constructor(&self, owner: Symbol) -> Result<Option<RustExpr>, EmitError> {
+    pub(super) fn statics_frame_constructor(
+        &self,
+        owner: Symbol,
+    ) -> Result<Option<RustExpr>, EmitError> {
         let Some(class) = crate::classes::find_class(self.mir, owner) else {
             return Ok(None);
         };
@@ -428,8 +431,11 @@ impl FunctionEmitter<'_> {
                 Some(substitutions) => self.substitute_type_params_late(local.ty, substitutions),
                 None => local.ty,
             };
-            if !super::record_coercion::type_supports_from_unknown(self.mir, self.context, param_ty)
-            {
+            if !super::record_coercion::field_recovers_from_unknown(
+                self.mir,
+                self.context,
+                param_ty,
+            ) {
                 return Ok(None);
             }
             // `index` leaves out the hidden frame, `rest` counts it.
