@@ -19,7 +19,7 @@ impl ModuleBuilder<'_> {
             let returned = function.returns.as_deref().map(|own| answer(own, function.is_async));
             (function.range, LiteralTexts::around(parameters.chain([returned]).map(Option::unwrap_or_default)))
         });
-        let noted: Vec<_> = values.chain(methods).filter(|(_, texts)| !texts.is_empty()).map(|(range, texts)| (self.span(range), texts)).collect();
+        let noted: Vec<_> = values.chain(methods).filter(|(_, texts)| !texts.is_empty()).map(|(range, texts)| LiteralTextNote { span: self.span(range), body: NotedBody::Every, texts }).collect();
         self.ctx.krate.literal_texts.extend(noted);
     }
 

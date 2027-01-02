@@ -648,6 +648,16 @@ impl Instances {
         }
     }
 
+    /// Every body that was made, with what asked for it.
+    pub fn bodies(&self) -> impl Iterator<Item = (&InstanceKey, ItemId)> {
+        self.all
+            .iter()
+            .filter_map(|instance| match instance.outcome {
+                Outcome::Body(item) => Some((&instance.key, item)),
+                Outcome::Pending | Outcome::Unresolved(_) => None,
+            })
+    }
+
     /// Leave `id` until each of `others` is settled.
     pub fn wait(&mut self, id: InstanceId, others: impl IntoIterator<Item = InstanceId>) {
         let open = others

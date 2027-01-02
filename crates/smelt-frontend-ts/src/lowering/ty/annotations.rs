@@ -520,6 +520,9 @@ impl ModuleBuilder<'_> {
         if let Some(deferred) = self.deferred_indexed_access(object_ty, &indexed.index_type)? {
             return Ok(deferred);
         }
+        if let Some(bound) = self.bound_access_type(indexed) {
+            return Ok(bound);
+        }
         // `S[K]` over a declared record `S` and a key parameter
         // `K extends keyof S`: the base constraint `S[keyof S]`
         // (`deferred_index::keyof_record_read_type`).

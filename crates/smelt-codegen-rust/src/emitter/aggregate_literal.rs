@@ -233,6 +233,14 @@ impl FunctionEmitter<'_> {
             return Ok(erased);
         }
         if let Some(&Type::List(item_ty)) = self.mir.types.get(dest_ty) {
+            if let Some(entries) = self.constant_items(items, item_ty)? {
+                return Ok(RustExpr::atom(format!(
+                    "{}::from_iter({entries})",
+                    self.list_container(item_ty),
+                    entries = entries.delimited()
+                ))
+                .smelt_list());
+            }
             let items_text = self.list_literal_items_expr(items, item_ty)?;
             // Annotate the backing Vec with the element type so heterogeneous
             // closures coerce to the shared `Rc<dyn Fn>` element.
@@ -255,6 +263,17 @@ impl FunctionEmitter<'_> {
             "vec![{items_text}]",
             items_text = items_text.delimited()
         )))
+    }
+
+    /// The items of a large constant literal of a list or a set
+    /// ([`Self::constant_entries`]).
+    fn constant_items(
+        &self,
+        items: &[Operand],
+        item_ty: TypeId,
+    ) -> Result<Option<RustExpr>, EmitError> {
+        let entries: Vec<_> = items.iter().map(|item| [item]).collect();
+        self.constant_entries(&entries, [item_ty])
     }
 
     /// The comma-separated elements of a list literal, each at `item_ty`.
@@ -332,6 +351,12 @@ impl FunctionEmitter<'_> {
         if items.is_empty() {
             return Ok(RustExpr::chain("Vec::new()"));
         }
+        if let Some(entries) = self.constant_items(items, item_ty)? {
+            return Ok(RustExpr::atom(format!(
+                "Vec::from_iter({entries})",
+                entries = entries.delimited()
+            )));
+        }
         let items_text = self.list_literal_items_expr(items, item_ty)?;
         Ok(RustExpr::atom(format!(
             "vec![{items_text}]",
@@ -362,6 +387,17 @@ impl FunctionEmitter<'_> {
         });
         if items.is_empty() {
             return Ok(RustExpr::atom_on(&container, format!("{container}::new()")));
+        }
+        if let Some(set_item_ty) = item_ty
+            && let Some(entries) = self.constant_items(items, set_item_ty)?
+        {
+            return Ok(RustExpr::atom_on(
+                &container,
+                format!(
+                    "{container}::from_iter({entries})",
+                    entries = entries.delimited()
+                ),
+            ));
         }
         let items_text = RustExpr::from(
             items
@@ -434,7 +470,61 @@ impl FunctionEmitter<'_> {
             }
             _ => None,
         };
-        let entries_text = RustExpr::from(
+        // What builds the container: a call on its type.
+        let constants = match dict_types {
+            Some(types) => {
+                let pairs: Vec<_> = entries.iter().map(|(key, held)| [key, held]).collect();
+                self.constant_entries(&pairs, types.into())?
+            }
+            None => None,
+        };
+        let is_constant = constants.is_some();
+        let build = match constants {
+            Some(constant_entries) => format!("from_iter({})", constant_entries.delimited()),
+            None => format!(
+                "from([{}])",
+                self.dict_literal_entries_expr(entries, dict_types)?
+                    .delimited()
+            ),
+        };
+        if dest_is_js_map {
+            // The destination type accounts for erased keys and values.
+            return Ok(RustExpr::atom(format!("SmeltJsMap::{build}")).owned());
+        }
+        if let Some((key_ty, _)) = dict_types {
+            if self.dict_uses_smelt_record(key_ty) {
+                return Ok(RustExpr::atom(format!("SmeltRecord::{build}")).owned());
+            }
+            if self.is_prop_key_record_key(key_ty) {
+                return Ok(RustExpr::atom(self.carrier_format(
+                    self.carrier()?,
+                    format_args!("SmeltPropKeyRecord::{build}"),
+                ))
+                .owned());
+            }
+            if self.dict_uses_js_key_map(key_ty) {
+                return Ok(RustExpr::atom(
+                    self.keyed_text(key_ty, format_args!("SmeltJsMap::{build}"))?,
+                )
+                .owned());
+            }
+        }
+        // `from_iter` works for every hasher, so the type says which: the usual one.
+        let map = if is_constant {
+            "<::indexmap::IndexMap<_, _>>"
+        } else {
+            "::indexmap::IndexMap"
+        };
+        Ok(RustExpr::loose(format!("{map}::{build}")).owned())
+    }
+
+    /// The comma-separated entries of a dict literal, each a pair at `dict_types`.
+    fn dict_literal_entries_expr(
+        &self,
+        entries: &[(Operand, Operand)],
+        dict_types: Option<(TypeId, TypeId)>,
+    ) -> Result<RustExpr, EmitError> {
+        Ok(RustExpr::from(
             entries
                 .iter()
                 .map(|(key, entry_value)| {
@@ -475,49 +565,7 @@ impl FunctionEmitter<'_> {
                 })
                 .collect::<Result<Vec<_>, EmitError>>()?
                 .join(", "),
-        );
-        if dest_is_js_map {
-            // The destination type accounts for erased keys and values.
-            return Ok(RustExpr::atom(format!(
-                "SmeltJsMap::from([{entries_text}])",
-                entries_text = entries_text.delimited()
-            ))
-            .owned());
-        }
-        if let Some((key_ty, _)) = dict_types {
-            if self.dict_uses_smelt_record(key_ty) {
-                return Ok(RustExpr::atom(format!(
-                    "SmeltRecord::from([{entries_text}])",
-                    entries_text = entries_text.delimited()
-                ))
-                .owned());
-            }
-            if self.is_prop_key_record_key(key_ty) {
-                return Ok(RustExpr::atom(self.carrier_format(
-                    self.carrier()?,
-                    format_args!(
-                        "SmeltPropKeyRecord::from([{entries_text}])",
-                        entries_text = entries_text.delimited()
-                    ),
-                ))
-                .owned());
-            }
-            if self.dict_uses_js_key_map(key_ty) {
-                return Ok(RustExpr::atom(self.keyed_text(
-                    key_ty,
-                    format_args!(
-                        "SmeltJsMap::from([{entries_text}])",
-                        entries_text = entries_text.delimited()
-                    ),
-                )?)
-                .owned());
-            }
-        }
-        Ok(RustExpr::loose(format!(
-            "::indexmap::IndexMap::from([{entries_text}])",
-            entries_text = entries_text.delimited()
         ))
-        .owned())
     }
 
     /// A tuple literal at its destination.
