@@ -97,6 +97,7 @@ mod crate_builder;
 mod crate_writer;
 pub(crate) mod cycle_collection;
 mod dataclass_equality;
+mod date_formats;
 mod declared_values;
 pub(crate) mod deep_equality;
 pub(crate) mod deps;

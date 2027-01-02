@@ -214,6 +214,38 @@ declare_needs! {
     DateLocalString,
     /// `Date.prototype.toUTCString`.
     DateUtcString,
+    /// `Intl.DateTimeFormat`, and the date methods with a locale or options (`SmeltDateFormat`).
+    DateFormat,
+    /// A format whose options the program writes out, which the program's table lists.
+    DateFormatListed,
+    /// A format whose options the program finds out: the choice of its pattern.
+    DateFormatChoice,
+    /// `formatRange` and `formatRangeToParts`.
+    DateFormatRange,
+    /// `formatToParts` and `formatRangeToParts`.
+    DateFormatParts,
+    /// `resolvedOptions()`.
+    DateFormatResolved,
+    /// A `toLocaleString` and its like whose format the program finds out, kept for the next date.
+    DateFormatKept,
+    /// The calendars other than the Gregorian.
+    LocaleCalendars,
+    /// The reader of language tags.
+    LocaleTag,
+    /// The names of time zones in a locale.
+    LocaleZone,
+    /// A time zone as the list of its changes (`SmeltZone`).
+    Zones,
+    /// The time zones of the tz database.
+    ZoneRules,
+    /// Time zones whose changes stand in the program.
+    WrittenZones,
+    /// The name by which `resolvedOptions()` knows a time zone.
+    ZoneShown,
+    /// A time zone by a name the program finds out.
+    ZoneAsked,
+    /// The name of the machine's time zone.
+    DateZoneId,
     /// The `Date` host class.
     Date,
     /// JavaScript `Math.round`.
@@ -1054,12 +1086,38 @@ const REQUIRES: &[(Need, &[Need])] = &[
     (Need::DateLocalTime, &[Need::DepChrono]),
     (Need::DateLocalString, &[Need::DateLocalTime]),
     (Need::DateUtcString, &[Need::DepChrono]),
+    (Need::DateLocalString, &[Need::DateZoneId]),
+    (
+        Need::DateFormat,
+        &[
+            Need::DateLocalTime,
+            Need::ObjectIds,
+            Need::HostOrigins,
+            Need::PanicRaise,
+        ],
+    ),
+    (Need::DateFormatListed, &[Need::DateFormat]),
+    (Need::DateFormatChoice, &[Need::DateFormat]),
+    (Need::DateFormatRange, &[Need::DateFormat]),
+    (Need::DateFormatParts, &[Need::DateFormat]),
+    (
+        Need::DateFormatResolved,
+        &[Need::DateFormat, Need::ZoneShown, Need::DateZoneId],
+    ),
+    (Need::DateFormatKept, &[Need::DateFormat]),
+    (Need::LocaleCalendars, &[Need::DateFormat]),
+    (Need::LocaleTag, &[Need::DateFormat]),
+    (Need::LocaleZone, &[Need::DateFormat, Need::Zones]),
+    (Need::ZoneRules, &[Need::Zones, Need::DepJiff]),
+    (Need::WrittenZones, &[Need::Zones]),
+    (Need::ZoneShown, &[Need::DateFormat]),
+    (Need::ZoneAsked, &[Need::ZoneShown, Need::ZoneRules]),
     (
         Need::DateTimezoneContext,
         &[
             Need::Date,
             Need::DateLocalString,
-            Need::DepJiff,
+            Need::ZoneRules,
             Need::Unknown,
         ],
     ),
@@ -1776,6 +1834,9 @@ impl RuntimeDemand {
         }
         if smelt_mir::int_bools::int_holds_member(mir) {
             demand.add(Need::IntMembers);
+        }
+        for need in crate::date_formats::DateFormats::of(mir).needs() {
+            demand.add(*need);
         }
         let reachable = ReachableTypes::of(mir);
         demand.scan_declarations(mir);
@@ -2684,6 +2745,7 @@ impl RuntimeDemand {
             ClassRuntime::FormData => self.add(Need::FormData),
             ClassRuntime::TextEncoder => self.add(Need::TextEncoder),
             ClassRuntime::TextDecoder => self.add(Need::TextDecoder),
+            ClassRuntime::DateTimeFormat => self.add(Need::DateFormat),
             ClassRuntime::ByteArray => self.add(Need::ByteArray),
             ClassRuntime::DataView => {
                 self.add(Need::ByteArray);
@@ -3335,6 +3397,8 @@ pub(crate) fn backend_dependencies(demand: &RuntimeDemand) -> Vec<BackendDepende
         (Need::DepRand, BackendDependency::Rand),
         (Need::DepChrono, BackendDependency::Chrono),
         (Need::DepJiff, BackendDependency::Jiff),
+        (Need::LocaleTag, BackendDependency::IcuLocale),
+        (Need::LocaleCalendars, BackendDependency::IcuCalendar),
         (Need::DepUrl, BackendDependency::Url),
         (
             Need::DepUnicodeNormalization,

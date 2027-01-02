@@ -174,6 +174,7 @@ const fn host_type(class: StdlibClass) -> Option<&'static str> {
         StdlibClass::ReadableStream => "SmeltBody",
         StdlibClass::TextEncoder => "SmeltTextEncoder",
         StdlibClass::TextDecoder => "SmeltTextDecoder",
+        StdlibClass::DateTimeFormat => "SmeltDateFormat",
         StdlibClass::NodeHash => "SmeltHash",
         // The whole typed-array family is one Rust type: the element kind is a
         // field of the value, not part of its static identity.

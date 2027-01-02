@@ -95,6 +95,13 @@ enum SmeltZoneClock {
 pub struct SmeltDateFormat { id: usize, form: ::std::rc::Rc<SmeltDateForm> }
 
 impl PartialEq for SmeltDateFormat { fn eq(&self, other: &Self) -> bool { self.id == other.id } }
+impl Default for SmeltDateFormat {
+    /// What a variable holds before it has a format.
+    fn default() -> Self {
+        let locale = SmeltFormatLocale { tag: "en-US", calendar: "gregory", numbering: "latn".into(), clock: None, name: "en-US".into() };
+        Self::with(locale, String::new(), "", ["", ""], None/*@if date_format_range*/, None/*@end*/)
+    }
+}
 impl ::std::fmt::Debug for SmeltDateFormat { fn fmt(&self, formatter: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result { formatter.write_str("Intl.DateTimeFormat {}") } }
 
 /// Throw the error V8 has for a wrong locale, option or date.
@@ -281,7 +288,7 @@ impl SmeltDateForm {
         }
 // @smelt:end
 // @smelt:if date_format_choice
-        return smelt_date_range(&SMELT_LOCALES, locale.tag, locale.code(), locale.of_digits("decimal"), &self.pattern);
+        return smelt_date_range(&SMELT_LOCALES, locale.tag, locale.code(), SmeltDatePatterns::new(&SMELT_LOCALES, locale.tag, locale.code(), locale.of_digits("decimal")), &self.pattern);
 // @smelt:else
 //=         unreachable!("every format of this program is listed")
 // @smelt:end
@@ -303,8 +310,8 @@ fn smelt_kept_format(key: String, make: impl FnOnce() -> SmeltDateFormat) -> Sme
 }
 // @smelt:item-end
 
-// @smelt:item smelt_zone_names when locale_zone
-// @smelt:if !locale_zone
+// @smelt:item smelt_zone_names when zone_names
+// @smelt:if !zone_names
 static SMELT_ZONE_TEXT: &str = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/data/zones.txt"));
 // @smelt:end
 // @smelt:slot zone_text
@@ -341,5 +348,24 @@ fn smelt_zone_distance(text: &str) -> Option<i32> {
     let (hours, minutes) = match rest.len() { 2 => (rest, "00"), 4 => rest.split_at_checked(2)?, 5 => rest.split_once(':')?, _ => return None };
     let number = |text: &str, limit: i32| -> Option<i32> { if text.len() == 2 && text.bytes().all(|byte| byte.is_ascii_digit()) { text.parse().ok().filter(|number| *number < limit) } else { None } };
     Some(sign * (number(hours, 24)? * 3_600 + number(minutes, 60)? * 60))
+}
+// @smelt:item-end
+
+// @smelt:item smelt_written_zone when written_zones
+impl SmeltFormatZone {
+    /// A zone that the program writes out: the name a program reads back, and the one its changes stand under.
+    fn written(name: &'static str, zone: &str) -> Self { Self { name: name.into(), clock: smelt_zone_named(zone).map_or(SmeltZoneClock::Fixed(0), SmeltZoneClock::Zone) } }
+}
+// @smelt:item-end
+
+// @smelt:item smelt_date_text_in when date_format & date_timezone_context
+impl SmeltDateFormat {
+    /// The text of a date that has a time zone of its own, for a format that names none.
+    fn date_text_in(&self, time: f64, zone: Option<::std::rc::Rc<SmeltZone>>) -> String {
+        let form = &self.form;
+        let (None, Some(zone)) = (&form.zone, zone) else { return self.date_text(time) };
+        let zone = SmeltFormatZone { name: zone.name.clone().into(), clock: SmeltZoneClock::Zone(zone) };
+        Self::with(form.locale.clone(), form.pattern.clone(), form.numerals, form.styles, Some(zone)/*@if date_format_range*/, form.listed/*@end*/).date_text(time)
+    }
 }
 // @smelt:item-end

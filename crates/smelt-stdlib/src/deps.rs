@@ -61,6 +61,11 @@ pub enum BackendDependency {
     /// the CLDR root collation JavaScript's default locale sorts by, accents
     /// and case included.
     IcuCollator,
+    /// `icu_locale` for the language tags a program gives `Intl`: their parts, and the
+    /// canonical form of old ones.
+    IcuLocale,
+    /// `icu_calendar` for the dates of calendars other than the Gregorian.
+    IcuCalendar,
     /// `base64` for generated `btoa` / `atob`.
     ///
     /// The two globals are one dependency because they are the two directions
@@ -216,7 +221,7 @@ pub const GENAWAITER: CrateRequirement = CrateRequirement::plain("genawaiter", "
 
 impl BackendDependency {
     /// Every backend dependency, in the order a generated manifest lists them.
-    pub const ALL: [Self; 23] = [
+    pub const ALL: [Self; 25] = [
         Self::Reqwest,
         Self::SerdeJson,
         Self::Regex,
@@ -237,6 +242,8 @@ impl BackendDependency {
         Self::BigInt,
         Self::IndexMap,
         Self::IcuCollator,
+        Self::IcuLocale,
+        Self::IcuCalendar,
         Self::Lru,
         Self::SoaRs,
         Self::RyuJs,
@@ -283,6 +290,19 @@ impl BackendDependency {
             Self::IcuCollator => {
                 const CRATES: &[CrateRequirement] =
                     &[CrateRequirement::plain("icu_collator", "~2.3")];
+                CRATES
+            }
+            Self::IcuLocale => {
+                const CRATES: &[CrateRequirement] = &[CrateRequirement::new(
+                    "icu_locale",
+                    "2",
+                    false,
+                    &["compiled_data"],
+                )];
+                CRATES
+            }
+            Self::IcuCalendar => {
+                const CRATES: &[CrateRequirement] = &[CrateRequirement::plain("icu_calendar", "2")];
                 CRATES
             }
             Self::Rand => {

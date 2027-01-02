@@ -205,6 +205,12 @@ impl FunctionEmitter<'_> {
             {
                 Ok(RustExpr::atom("SmeltTextDecoder::new()"))
             }
+            Type::Class { name, .. }
+                if self.stdlib_class_of_symbol(*name)?
+                    == Some(smelt_stdlib::StdlibClass::DateTimeFormat) =>
+            {
+                Ok(RustExpr::atom("SmeltDateFormat::default()"))
+            }
             // A slot assigned before it is read; see `SmeltHash`'s `Default`.
             Type::Class { name, .. }
                 if self.stdlib_class_of_symbol(*name)?

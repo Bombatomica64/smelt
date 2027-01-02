@@ -292,6 +292,10 @@ static EMBEDDED_MODULES: &[RuntimeModule] = &[
         source: include_str!("runtime/host_value_erasure.rs"),
     },
     RuntimeModule {
+        name: "locale_erasure",
+        source: include_str!("runtime/locale_erasure.rs"),
+    },
+    RuntimeModule {
         name: "http_server",
         source: include_str!("runtime/http_server.rs"),
     },

@@ -14,7 +14,6 @@ pub use engine::cut::*;
     clippy::all,
     clippy::pedantic,
     clippy::nursery,
-    missing_docs,
     unreachable_pub,
     reason = "generated-crate text, held verbatim"
 )]

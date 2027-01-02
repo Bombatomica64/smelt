@@ -762,6 +762,39 @@ impl FunctionEmitter<'_> {
         )))
     }
 
+    /// A record of type `dest_ty` with a text, a Rust `String` of the runtime, in each property of `values`.
+    pub(super) fn text_record_expr(
+        &self,
+        dest_ty: TypeId,
+        values: &[(&str, RustExpr)],
+    ) -> Result<RustExpr, EmitError> {
+        let Some(Type::Class { name, .. }) = self.mir.types.get(dest_ty) else {
+            return Err(EmitError::new("a record of texts has a record type"));
+        };
+        let fields = self
+            .structural_record_fields(dest_ty)
+            .ok_or_else(|| EmitError::new("a record of texts has declared properties"))?;
+        let mut parts = Vec::new();
+        for field in fields {
+            let property = self.mir.symbols.source(field.name).unwrap_or_default();
+            let (_, text) = values
+                .iter()
+                .find(|(known, _)| *known == property)
+                .ok_or_else(|| EmitError::new("a record of texts has a property without one"))?;
+            let at_slot_abi = self.record_field_value_at_slot_abi(
+                self.host_text_at_type(text.clone(), field.ty).into_string(),
+                dest_ty,
+                &field,
+            )?;
+            let stored = self.field_value_at_storage(at_slot_abi, dest_ty, &field)?;
+            parts.push(FieldInit::new(
+                self.context.names().field_text(self.mir, field.name),
+                self.constructed_field(*name, &field, stored).delimited(),
+            ));
+        }
+        self.finish_record_literal(*name, 0, dest_ty, parts)
+    }
+
     /// An imported class instance at its destination.
     pub(super) fn external_class_instance_at_dest_expr(
         &self,

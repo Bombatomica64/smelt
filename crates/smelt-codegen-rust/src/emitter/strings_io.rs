@@ -223,7 +223,7 @@ impl FunctionEmitter<'_> {
     }
 
     /// Render the explicit time zone of a date receiver where zoned dates exist.
-    fn date_context_zone_expr(&self, date: &Operand) -> Result<Option<RustExpr>, EmitError> {
+    pub(super) fn date_context_zone_expr(&self, date: &Operand) -> Result<Option<RustExpr>, EmitError> {
         if !self.context.demand().has(Need::DateTimezoneContext) {
             return Ok(None);
         }
@@ -411,7 +411,7 @@ impl FunctionEmitter<'_> {
     }
 
     /// Converts rendered DateArg-compatible Rust value text to timestamp text.
-    fn date_timestamp_value(
+    pub(super) fn date_timestamp_value(
         &self,
         value_text: &RustExpr,
         ty: TypeId,

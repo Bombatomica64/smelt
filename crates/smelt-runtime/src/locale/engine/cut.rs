@@ -120,6 +120,25 @@ impl KnownOptions {
         options.hour12.is_some() || options.hour_cycle.is_some()
     }
 
+    /// The letters of the time zone names that these options show.
+    #[must_use]
+    pub fn zone_letters(&self) -> Option<(char, usize)> {
+        let options = self.engine();
+        match options.time_zone_name {
+            Some("long") => Some(('z', 4)),
+            Some("shortOffset") => Some(('O', 1)),
+            Some("longOffset") => Some(('O', 4)),
+            Some("shortGeneric") => Some(('v', 1)),
+            Some("longGeneric") => Some(('v', 4)),
+            Some(_) => Some(('z', 1)),
+            None => match options.time_style {
+                Some("full") => Some(('z', 4)),
+                Some("long") => Some(('z', 1)),
+                _ => None,
+            },
+        }
+    }
+
     fn engine(&self) -> SmeltDateOptions<'_> {
         let text = |name: &str| {
             self.values.iter().find_map(|(own, value)| match value {
@@ -164,11 +183,11 @@ impl KnownOptions {
 
     /// What the table has for these options in a locale and a calendar: the parts that
     /// `SmeltDateFormat::listed` and `SmeltDateForm::range_choice` read.
-    fn entry(&self, tag: &str, code: &str, clock: Option<char>, range: bool) -> String {
+    fn entry(&self, tag: &str, code: &str, patterns: &SmeltDatePatterns, clock: Option<char>, range: bool) -> String {
         let options = self.engine();
         let clock = options.clock(&SMELT_LOCALES, tag, clock);
         let (pattern, numerals) =
-            options.pattern(&SMELT_LOCALES, tag, code, DECIMAL_SIGN, clock);
+            options.pattern(&SMELT_LOCALES, tag, code, patterns, clock);
         let mut parts = vec![
             pattern,
             numerals.to_owned(),
@@ -177,7 +196,7 @@ impl KnownOptions {
         ];
         if range {
             let choice =
-                smelt_date_range(&SMELT_LOCALES, tag, code, DECIMAL_SIGN, &parts[0]);
+                smelt_date_range(&SMELT_LOCALES, tag, code, patterns.clone(), &parts[0]);
             parts.extend([choice.between, choice.each]);
             parts.extend(choice.patterns);
             parts.extend(choice.within_day.into_iter().flatten());
@@ -299,30 +318,6 @@ pub struct Needs {
 }
 
 impl Needs {
-    /// The letters of time zone names in the formats the program writes out.
-    #[must_use]
-    pub fn listed_zone_letters(&self) -> BTreeSet<(char, usize)> {
-        self.formats
-            .iter()
-            .filter_map(|format| {
-                let options = format.engine();
-                match options.time_zone_name {
-                    Some("long") => Some(('z', 4)),
-                    Some("shortOffset") => Some(('O', 1)),
-                    Some("longOffset") => Some(('O', 4)),
-                    Some("shortGeneric") => Some(('v', 1)),
-                    Some("longGeneric") => Some(('v', 4)),
-                    Some(_) => Some(('z', 1)),
-                    None => match options.time_style {
-                        Some("full") => Some(('z', 4)),
-                        Some("long") => Some(('z', 1)),
-                        _ => None,
-                    },
-                }
-            })
-            .collect()
-    }
-
     fn codes(&self) -> Vec<&'static str> {
         SMELT_CALENDARS
             .iter()
@@ -349,9 +344,7 @@ pub fn date_table(needs: &Needs) -> String {
     if needs.writes {
         root_keys.extend(known_keys(|key| key.ends_with(".digits") && numbering(key)));
         keys.extend(known_keys(|key| key.ends_with(".minus") && (numbering(key) || key == "latn.minus")));
-        for (at, format) in needs.formats.iter().enumerate() {
-            listed.add(at, format, needs, &codes);
-        }
+        listed.add(needs, &codes);
         keys.extend(listed.names.iter().cloned());
         let fraction = needs.chooses || listed.values.values().any(|text| text.contains(DECIMAL_SIGN));
         if fraction {
@@ -387,22 +380,22 @@ struct Listed {
 }
 
 impl Listed {
-    /// Adds the patterns of `format` in each locale and calendar that the program may come to.
+    /// Adds the patterns of every format in each locale and calendar that the program may come to.
     ///
     /// Only what differs from what the reader would find otherwise is added.
-    fn add(&mut self, at: usize, format: &KnownOptions, needs: &Needs, codes: &[&str]) {
+    fn add(&mut self, needs: &Needs, codes: &[&str]) {
         let Reach::Only(tags) = &needs.locales else {
-            self.add_everywhere(at, format, needs.ranges, codes);
+            self.add_everywhere(needs, codes);
             return;
         };
         for tag in tags {
             for code in codes {
-                self.add_clocks(&[tag], at, code, format, needs.ranges, needs.reads_tags);
+                self.add_calendar(&[tag], code, needs);
             }
         }
     }
 
-    fn add_everywhere(&mut self, at: usize, format: &KnownOptions, range: bool, codes: &[&str]) {
+    fn add_everywhere(&mut self, needs: &Needs, codes: &[&str]) {
         // A locale without an entry that counts here has the patterns of its parent.
         let counts: Vec<bool> = SMELT_LOCALES.keys.iter().map(|key| {
             let (code, _) = key.split_once('.').unwrap_or((key, ""));
@@ -415,22 +408,30 @@ impl Listed {
             let own = own_entries(&SMELT_LOCALES, tag).into_iter().any(|(key, _)| counts.get(key).copied().unwrap_or_default());
             if own || tag == "root" || tag.ends_with("-JP") {
                 for code in codes {
-                    self.add_clocks(&line, at, code, format, range, true);
+                    self.add_calendar(&line, code, needs);
                 }
             }
         }
     }
 
-    /// Adds the entry for the first locale of `line`, whose parents follow it, and that for each clock its tag may ask for.
-    fn add_clocks(&mut self, line: &[&str], at: usize, code: &str, format: &KnownOptions, range: bool, any_clock: bool) {
-        let clocks: &[Option<char>] = if any_clock && !format.own_clock() {
+    /// Adds the entries of a calendar for the first locale of `line`, whose parents follow it, and those for each clock its tag may ask for.
+    fn add_calendar(&mut self, line: &[&str], code: &str, needs: &Needs) {
+        let tag = line.first().copied().unwrap_or_default();
+        let patterns = SmeltDatePatterns::new(&SMELT_LOCALES, tag, code, DECIMAL_SIGN);
+        for (at, format) in needs.formats.iter().enumerate() {
+            self.add_clocks(line, at, code, format, &patterns, needs);
+        }
+    }
+
+    fn add_clocks(&mut self, line: &[&str], at: usize, code: &str, format: &KnownOptions, patterns: &SmeltDatePatterns, needs: &Needs) {
+        let clocks: &[Option<char>] = if needs.reads_tags && !format.own_clock() {
             &[None, Some('h'), Some('H'), Some('K'), Some('k')]
         } else {
             &[None]
         };
         for clock in clocks {
             let tag = line.first().copied().unwrap_or_default();
-            let wanted = format.entry(tag, code, *clock, range);
+            let wanted = format.entry(tag, code, patterns, *clock, needs.ranges);
             self.names.extend(pattern_names(&wanted, code));
             let found = self.find(line, at, code, *clock);
             if found.is_none_or(|found| with_clock(found, *clock) != wanted) {

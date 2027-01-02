@@ -277,6 +277,7 @@ mod strings_io;
 mod structural_view;
 mod taken_captures;
 mod text_codec;
+mod date_format;
 mod this_frame;
 mod throw;
 mod throwing_join;
@@ -415,6 +416,8 @@ pub(crate) struct EmitContext {
     lifting_facts: crate::generic_lifting::LiftingFacts,
     /// What this program demands of the runtime, computed once.
     demand: RuntimeDemand,
+    /// See [`crate::date_formats`].
+    date_formats: crate::date_formats::DateFormats,
     /// See [`Self::linked_functions`].
     linked_functions: HashSet<TypeId>,
     /// Which frames clear the `this` channel at entry (`this_frame`).
@@ -903,6 +906,7 @@ impl EmitContext {
             needs_bigint: demand.has(Need::BigInt),
             python_crossing: std::cell::Cell::default(),
             demand,
+            date_formats: crate::date_formats::DateFormats::of(mir),
             clearing_frames: std::cell::OnceCell::new(),
             minted: render_state::MintedItems::default(),
             startup: crate::startup::Startup::default(),
@@ -937,6 +941,11 @@ impl EmitContext {
     /// What this program demands of the runtime.
     pub(crate) const fn demand(&self) -> &RuntimeDemand {
         &self.demand
+    }
+
+    /// What the program settles about its date formats.
+    pub(crate) const fn date_formats(&self) -> &crate::date_formats::DateFormats {
+        &self.date_formats
     }
 
     /// The functions of the program that count their arguments, and where a call

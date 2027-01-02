@@ -286,6 +286,23 @@ impl ModuleBuilder<'_> {
             {
                 Ok(self.match_result_type())
             }
+            // The names ECMA-402's declarations give texts, and what a call takes as its locales.
+            (
+                "Intl.DateTimeFormatPartTypes"
+                | "Intl.UnicodeBCP47LocaleIdentifier"
+                | "Intl.BCP47LanguageTag",
+                [],
+            ) => Ok(self.ctx.krate.types.intern(Type::String)),
+            ("Intl.LocalesArgument", []) => {
+                let string = self.ctx.krate.types.intern(Type::String);
+                let list = self.ctx.krate.types.intern(Type::List(string));
+                let given = self.ctx.krate.types.intern(Type::Union(vec![string, list]));
+                Ok(self
+                    .ctx
+                    .krate
+                    .types
+                    .intern(Type::Optional(given, smelt_hir::Absence::Undefined)))
+            }
             ("Capitalize" | "Uncapitalize" | "Uppercase" | "Lowercase", [_]) => {
                 Ok(self.ctx.krate.types.intern(Type::String))
             }

@@ -413,8 +413,7 @@ const fn helper_backed(class_name: &'static str, marker: &'static str) -> HostOb
 ///
 /// Constructing one is a blocker rather than a marker-only host object, because
 /// the value would be consulted for behaviour Smelt does not provide.
-pub const UNMODELED_HOST_CONSTRUCTORS: &[&str] =
-    &["Intl.DateTimeFormat", "Intl.RelativeTimeFormat"];
+pub const UNMODELED_HOST_CONSTRUCTORS: &[&str] = &["Intl.RelativeTimeFormat"];
 
 /// Ambient namespace objects whose unclaimed member calls are blockers.
 ///
@@ -584,9 +583,10 @@ pub const HOST_OBJECTS: &[HostObject] = &[
     // to probe host identity (`isPlainObject(new Intl.Locale('en')) === false`);
     // none of their structural surface is read, so each is a marker-only host
     // object keyed by its full qualified path (the construction site is always
-    // `new Intl.<Constructor>(...)`). The formatters read for their output are
-    // in `UNMODELED_HOST_CONSTRUCTORS` instead.
+    // `new Intl.<Constructor>(...)`). `Intl.DateTimeFormat` has a runtime type of its
+    // own, and the one in `UNMODELED_HOST_CONSTRUCTORS` has none yet.
     host("Intl.Collator", "__smelt_intl_collator"),
+    host("Intl.DateTimeFormat", "__smelt_intl_datetimeformat"),
     host("Intl.DisplayNames", "__smelt_intl_displaynames"),
     host("Intl.DurationFormat", "__smelt_intl_durationformat"),
     host("Intl.ListFormat", "__smelt_intl_listformat"),

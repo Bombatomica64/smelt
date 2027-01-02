@@ -177,6 +177,22 @@ fn emit_slot(
             }
             Ok(())
         }
+        "locale_text" => {
+            let table = context.date_formats().date_table();
+            writer.line(format!("static SMELT_LOCALE_TEXT: &str = {};", raw_text(&table)));
+            Ok(())
+        }
+        "zone_text" => {
+            let table = context.date_formats().zone_table();
+            writer.line(format!("static SMELT_ZONE_TEXT: &str = {};", raw_text(&table)));
+            Ok(())
+        }
+        "written_zones" => {
+            for (name, changes) in context.date_formats().zones() {
+                writer.line(format!("    ({name:?}, {changes:?}),"));
+            }
+            Ok(())
+        }
         "class_value_builders" => {
             for line in class_value_builders(mir, context)? {
                 writer.line(line);
@@ -187,6 +203,11 @@ fn emit_slot(
             "the runtime names an unknown slot `{slot}`"
         ))),
     }
+}
+
+/// A text over several lines as a literal of Rust.
+fn raw_text(text: &str) -> String {
+    format!("r#\"{text}\"#")
 }
 
 /// The rows of the runtime's `SMELT_CLASS_VALUE_BUILDERS`: for each class
@@ -410,6 +431,11 @@ pub(crate) fn flag_for(demand: &RuntimeDemand, facts: ProgramFacts, name: &str) 
             demand.has(Need::DepChrono) || demand.has(Need::Date) || demand.has(Need::DateText),
         ),
         "date_local_time" => Some(demand.has(Need::DateLocalTime) || has_date_text(demand)),
+        // A format that is listed has its patterns for spans listed too.
+        "locale_range_choice" => {
+            Some(demand.has(Need::DateFormatRange) && demand.has(Need::DateFormatChoice))
+        }
+        "zone_names" => Some(demand.has(Need::LocaleZone) || demand.has(Need::ZoneShown)),
         "date_days" => Some(demand.has(Need::DateFromParts) || has_date_text(demand)),
         // Timers and `Date.now()` share one clock.
         "virtual_clock" => Some(demand.has(Need::Timers) || demand.has(Need::DateNow)),
@@ -583,6 +609,22 @@ fn need_of_flag(name: &str) -> Option<Need> {
         "function_names" => Need::FunctionNames,
         "date_timezone_offset" => Need::DateTimezoneOffset,
         "date_timezone_context" => Need::DateTimezoneContext,
+        "date_format" | "locale_table" | "locale_date" => Need::DateFormat,
+        "date_format_listed" => Need::DateFormatListed,
+        "date_format_choice" | "locale_choice" | "locale_options" => Need::DateFormatChoice,
+        "date_format_range" | "locale_range" => Need::DateFormatRange,
+        "date_format_parts" => Need::DateFormatParts,
+        "date_format_resolved" => Need::DateFormatResolved,
+        "date_format_kept" => Need::DateFormatKept,
+        "locale_calendars" => Need::LocaleCalendars,
+        "locale_tag" => Need::LocaleTag,
+        "locale_zone" => Need::LocaleZone,
+        "zones" => Need::Zones,
+        "zone_rules" => Need::ZoneRules,
+        "written_zones" => Need::WrittenZones,
+        "zone_shown" => Need::ZoneShown,
+        "zone_asked" => Need::ZoneAsked,
+        "date_zone_id" => Need::DateZoneId,
         "date_local_string" => Need::DateLocalString,
         "date_utc_string" => Need::DateUtcString,
         "object_integrity" => Need::ObjectIntegrity,

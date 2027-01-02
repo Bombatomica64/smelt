@@ -14,6 +14,7 @@ mod collections;
 mod console_format;
 mod crypto;
 mod date;
+mod date_format;
 mod event_emitter;
 mod fetch_types;
 mod form_data;

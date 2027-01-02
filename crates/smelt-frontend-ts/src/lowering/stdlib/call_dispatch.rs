@@ -1394,6 +1394,8 @@ impl<'builder> ModuleBuilder<'builder> {
             Self::dispatch_abort_method,
             Self::dispatch_text_encoder_method,
             Self::dispatch_text_decoder_method,
+            Self::date_format_static_call,
+            Self::dispatch_date_format_method,
             Self::dispatch_node_hash_method,
             Self::dispatch_blob_method,
             Self::dispatch_response_method,

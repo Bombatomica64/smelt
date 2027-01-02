@@ -1,5 +1,5 @@
-//! Fetch init annotations: the ambient `RequestInit`/`ResponseInit`/`HeadersInit`
-//! interfaces and the types of their fields.
+//! Ambient dictionaries: the `RequestInit`/`ResponseInit`/`HeadersInit` and
+//! `Intl.DateTimeFormat` interfaces, and the types of their fields.
 
 use crate::lowering::ModuleBuilder;
 use crate::lowering::support::source_spelling;
@@ -14,7 +14,7 @@ impl ModuleBuilder<'_> {
     /// utility type (`Omit`, `Required`, ...) can compose over it. Keeping them
     /// as one source is the point -- a second table would drift.
     ///
-    /// Every key is optional, matching the interfaces themselves; `Required<..>`
+    /// The keys of an init are optional, matching the interfaces themselves; `Required<..>`
     /// is what flips that, and it does so through the shared utility path.
     pub(in crate::lowering) fn ambient_fetch_init_fields(
         &mut self,
@@ -24,7 +24,8 @@ impl ModuleBuilder<'_> {
         let keys = smelt_stdlib::fetch_init_keys(bare)?;
         let class = self.intern_type_name(bare);
         let mut fields = Vec::new();
-        for (key, _) in keys {
+        let required = smelt_stdlib::fetch_init_required(bare);
+        for (at, (key, _)) in keys.iter().enumerate() {
             let field = self.intern_source_name(key);
             // The registry answers with the key's OPTIONAL type; a field table
             // carries the bare type plus an `optional` flag, so unwrap the one
@@ -39,7 +40,7 @@ impl ModuleBuilder<'_> {
             fields.push(Field {
                 name: field,
                 ty: inner,
-                optional: true,
+                optional: at >= required,
                 visibility: Visibility::Public,
                 span: self.span(0, 0),
             });
@@ -115,7 +116,18 @@ impl ModuleBuilder<'_> {
                     self.ctx.krate.types.intern(Type::String)
                 }
             }
-            _ => return None,
+            (name, field_name) => {
+                let keys = smelt_stdlib::fetch_init_keys(name)?;
+                let at = keys.iter().position(|(key, _)| {
+                    *key == field_name || self.intern_source_name(key) == field
+                })?;
+                let (_, kind) = keys.get(at)?;
+                let ty = self.init_key_type(*kind);
+                if at < smelt_stdlib::fetch_init_required(name) {
+                    return Some(ty);
+                }
+                ty
+            }
         };
         Some(
             self.ctx
@@ -147,7 +159,7 @@ impl ModuleBuilder<'_> {
     /// one as `globalThis.ResponseInit` precisely to escape it. The answer comes
     /// from the module's facts, because a declaration later in the file must win
     /// over a reference earlier in it.
-    pub(super) fn ambient_init_interface_type(
+    pub(in crate::lowering) fn ambient_init_interface_type(
         &mut self,
         name_text: &str,
     ) -> Option<smelt_hir::TypeId> {
@@ -173,26 +185,25 @@ impl ModuleBuilder<'_> {
             return Some(ty);
         }
         let span = self.span(0, 0);
+        let required = smelt_stdlib::fetch_init_required(bare);
         let fields = keys
             .iter()
-            .map(|(key, kind)| {
-                let field_ty = match kind {
-                    FetchInitKeyKind::Number => self.ctx.krate.types.intern(Type::Float),
-                    FetchInitKeyKind::Text => self.ctx.krate.types.intern(Type::String),
-                    FetchInitKeyKind::Boolean => self.ctx.krate.types.intern(Type::Bool),
-                    FetchInitKeyKind::HeadersInit => self.headers_init_type(),
-                    FetchInitKeyKind::AbortSignal => self.abort_signal_type(),
-                };
-                let optional_ty = self
-                    .ctx
-                    .krate
-                    .types
-                    .intern(Type::Optional(field_ty, smelt_hir::Absence::Undefined));
+            .enumerate()
+            .map(|(at, (key, kind))| {
+                let optional = at >= required;
+                let mut ty = self.init_key_type(*kind);
+                if optional {
+                    ty = self
+                        .ctx
+                        .krate
+                        .types
+                        .intern(Type::Optional(ty, smelt_hir::Absence::Undefined));
+                }
                 Field {
                     name: self.intern_source_name(key),
-                    ty: optional_ty,
+                    ty,
                     visibility: Visibility::Public,
-                    optional: true,
+                    optional,
                     span,
                 }
             })
@@ -219,6 +230,17 @@ impl ModuleBuilder<'_> {
             },
         );
         Some(ty)
+    }
+
+    /// The type of a dictionary's key where it is present.
+    fn init_key_type(&mut self, kind: FetchInitKeyKind) -> smelt_hir::TypeId {
+        match kind {
+            FetchInitKeyKind::Number => self.ctx.krate.types.intern(Type::Float),
+            FetchInitKeyKind::Text => self.ctx.krate.types.intern(Type::String),
+            FetchInitKeyKind::Boolean => self.ctx.krate.types.intern(Type::Bool),
+            FetchInitKeyKind::HeadersInit => self.headers_init_type(),
+            FetchInitKeyKind::AbortSignal => self.abort_signal_type(),
+        }
     }
 
     /// The `HeadersInit` union: a pair list, a record, or a `Headers`.

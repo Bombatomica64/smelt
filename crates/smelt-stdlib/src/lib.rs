@@ -51,7 +51,8 @@ pub use erased_prototype_methods::{
     prototype_method_max_arguments,
 };
 pub use fetch_init::{
-    FetchInitKey, FetchInitKeyKind, REQUEST_INIT_KEYS, RESPONSE_INIT_KEYS, fetch_init_keys,
+    DATE_FORMAT_OPTIONS_KEYS, DATE_FORMAT_PART_KEYS, DATE_FORMAT_RESOLVED_KEYS, FetchInitKey,
+    FetchInitKeyKind, REQUEST_INIT_KEYS, RESPONSE_INIT_KEYS, fetch_init_keys, fetch_init_required,
 };
 pub use fields::{FieldRule, typescript_field_rule};
 pub use generated_text::PRELUDE_END_MARKER;

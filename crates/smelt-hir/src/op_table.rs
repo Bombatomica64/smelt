@@ -2741,7 +2741,7 @@ macro_rules! op_group_transcribed {
                 call: [$crate::DateFormatCall],
                 // The locales: a tag, a list of tags, or an absent value.
                 locales: opt,
-                // The options that are given, in the order the standard reads them.
+                // The options that are given, in the order the program evaluates them.
                 options: {$crate::DateFormatOption},
             }
                 => ({

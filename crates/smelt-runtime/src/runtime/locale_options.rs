@@ -6,7 +6,7 @@
 
 // @smelt:item SmeltDateOptions when locale_options
 /// The options that decide the fields of a date and how each is written.
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Copy, Debug, Default)]
 struct SmeltDateOptions<'a> {
     hour12: Option<bool>,
     hour_cycle: Option<&'a str>,
@@ -103,10 +103,9 @@ impl<'a> SmeltDateOptions<'a> {
         skeleton
     }
 
-    /// The pattern of these options in the locale `tag`; `calendar` is the start of the calendar's keys, `decimal` its decimal sign.
+    /// The pattern of these options in the locale `tag`; `calendar` is the start of the calendar's keys, `patterns` the locale's own.
     /// Answers the numerals the locale's own pattern asks for too.
-    fn pattern(&self, table: &SmeltLocaleTable, tag: &str, calendar: &str, decimal: &'static str, clock: char) -> (String, &'static str) {
-        let patterns = SmeltDatePatterns::new(table, tag, calendar, decimal);
+    fn pattern(&self, table: &SmeltLocaleTable, tag: &str, calendar: &str, patterns: &SmeltDatePatterns, clock: char) -> (String, &'static str) {
         //~ The hour is written with the clock asked for, whatever clock the locale's pattern has.
         let choose = |skeleton: &str| smelt_pattern_with_clock(&patterns.choose(skeleton), clock);
         if self.date_style.or(self.time_style).is_none() { return (choose(&self.skeleton(clock)), ""); }
@@ -133,7 +132,7 @@ impl SmeltDateFormat {
         if let Some((class, message)) = options.mistake(method, required) { smelt_format_error(class, message); }
         let table = &*SMELT_LOCALES;
         let options = options.with_defaults(required, defaults);
-        let (pattern, numerals) = options.pattern(table, locale.tag, locale.code(), locale.of_digits("decimal"), options.clock(table, locale.tag, locale.clock));
+        let (pattern, numerals) = options.pattern(table, locale.tag, locale.code(), &SmeltDatePatterns::new(table, locale.tag, locale.code(), locale.of_digits("decimal")), options.clock(table, locale.tag, locale.clock));
         let style = |style: Option<&str>| ["full", "long", "medium", "short"].into_iter().find(|name| Some(*name) == style).unwrap_or_default();
         Self::with(locale, pattern, numerals, [style(options.date_style), style(options.time_style)], zone/*@if date_format_range*/, None/*@end*/)
     }

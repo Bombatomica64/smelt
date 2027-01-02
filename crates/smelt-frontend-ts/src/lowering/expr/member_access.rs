@@ -855,6 +855,9 @@ impl ModuleBuilder<'_> {
         if !is_assignment_target && let Some(expr) = self.asserted_host_member_read(member, body)? {
             return Ok(expr);
         }
+        if !is_assignment_target && let Some(expr) = self.resolved_option_read(member, body)? {
+            return Ok(expr);
+        }
         // `args.length` on a tuple rest with optional elements counts the
         // arguments given (`lowering::tuple_rest`).
         if !is_assignment_target && let Some(expr) = self.optional_tuple_rest_length(member, body) {
@@ -927,6 +930,11 @@ impl ModuleBuilder<'_> {
             }
             if let Some(expr) =
                 self.text_codec_member_read(member, receiver, access_receiver_ty, body)?
+            {
+                return Ok(expr);
+            }
+            if let Some(expr) =
+                self.date_format_member_read(member, receiver, access_receiver_ty, body)
             {
                 return Ok(expr);
             }

@@ -561,8 +561,8 @@ impl ModuleBuilder<'_> {
                 span: self.span(call.span.start, call.span.end),
             })));
         }
-        // The local-time string methods; a locale or options argument is
-        // refused rather than formatted in the default locale.
+        // The local-time string methods; those with a locale or options are
+        // formats (`stdlib::date_format`).
         let string_style = match method {
             "toString" => Some(DateStringStyle::Full),
             "toDateString" => Some(DateStringStyle::Date),
@@ -582,16 +582,19 @@ impl ModuleBuilder<'_> {
                 "Date",
             )
         {
-            if !call.arguments.is_empty() {
-                return Err(SmeltError::unsupported(
-                    self.span(call.span.start, call.span.end),
-                    format!(
-                        "Date.{method}() with a locale or options argument is not supported (only the default en-US form)"
-                    ),
-                ));
-            }
             let receiver = self.expression(&member.object, body)?;
             let timestamp_ms = self.date_method_receiver(receiver, member, body)?;
+            if !call.arguments.is_empty() {
+                let Some(locale_method) = smelt_hir::DateFormatCall::from_method(method) else {
+                    return Err(SmeltError::unsupported(
+                        self.span(call.span.start, call.span.end),
+                        format!("Date.{method}() does not accept arguments"),
+                    ));
+                };
+                return self
+                    .date_locale_text(locale_method, timestamp_ms, call, body)
+                    .map(Some);
+            }
             let ty = self.ctx.krate.types.intern(Type::String);
             return Ok(Some(body.push_expr(Expr {
                 kind: ExprKind::DateToString {

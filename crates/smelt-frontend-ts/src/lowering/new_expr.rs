@@ -183,6 +183,9 @@ impl ModuleBuilder<'_> {
             return self.new_class_expression_named(&path, new_expr, body, type_hint);
         }
         let Expression::Identifier(callee) = &new_expr.callee else {
+            if let Some(expr) = self.date_format_constructor(new_expr, body)? {
+                return Ok(expr);
+            }
             if let Some(expr) = self.intl_namespace_constructor_expression(new_expr, body)? {
                 return Ok(expr);
             }

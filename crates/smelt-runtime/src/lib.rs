@@ -147,6 +147,7 @@ mod runtime {
     include!("runtime/host_module.rs");
     include!("runtime/host_override.rs");
     include!("runtime/host_value_erasure.rs");
+    include!("runtime/locale_erasure.rs");
     include!("runtime/http_server.rs");
     include!("runtime/identity.rs");
     include!("runtime/js_map.rs");

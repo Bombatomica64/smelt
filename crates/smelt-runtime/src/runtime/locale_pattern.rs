@@ -110,9 +110,11 @@ impl SmeltSkeleton {
 }
 
 /// One pattern of a locale.
+#[derive(Clone)]
 struct SmeltDatePattern { key: String, fields: SmeltSkeleton, pattern: &'static str, listed: bool }
 
 /// The patterns of one locale and calendar. With `own_hours` they keep the locale's width of an hour.
+#[derive(Clone)]
 struct SmeltDatePatterns { patterns: Vec<SmeltDatePattern>, glue: Vec<&'static str>, append: [&'static str; 11], names: [&'static str; 16], decimal: &'static str, /*@if locale_range_choice*/own_hours: bool/*@end*/ }
 
 /// What the nearest pattern to a skeleton is, and the fields it lacks.

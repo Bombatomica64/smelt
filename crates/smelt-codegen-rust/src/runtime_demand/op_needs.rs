@@ -161,6 +161,15 @@ impl RuntimeDemand {
             Rvalue::TextEncoderNew => {
                 self.add(Need::TextEncoder);
             }
+            // What each asks for depends on all of them: `crate::date_formats`.
+            Rvalue::DateFormatNew { .. } | Rvalue::DateFormatLocales { .. } => {
+                self.add(Need::DateFormat);
+            }
+            // A date that is not given is now.
+            Rvalue::DateFormatOp { .. } => {
+                self.add(Need::DateFormat);
+                self.add(Need::DateNow);
+            }
             Rvalue::TextDecoderNew { .. } => {
                 self.add(Need::TextDecoder);
             }

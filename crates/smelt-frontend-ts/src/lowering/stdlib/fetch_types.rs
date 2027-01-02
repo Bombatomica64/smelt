@@ -104,6 +104,7 @@ const fn modeled_class_global(class: smelt_stdlib::StdlibClass) -> Option<&'stat
         StdlibClass::Response => Some("Response"),
         StdlibClass::ServerResponse => Some("ServerResponse"),
         StdlibClass::TextDecoder => Some("TextDecoder"),
+        StdlibClass::DateTimeFormat => Some("Intl"),
         StdlibClass::TextEncoder => Some("TextEncoder"),
         StdlibClass::Url => Some("URL"),
         StdlibClass::UrlSearchParams => Some("URLSearchParams"),

@@ -147,13 +147,13 @@ fn smelt_range_pattern(pattern: &str, asked: &str, own: &str, lacks: i32) -> Str
     }).collect()
 }
 
-/// How the format with `pattern` writes spans in the locale `tag`.
-fn smelt_date_range(table: &SmeltLocaleTable, tag: &str, calendar: &str, decimal: &'static str, pattern: &str) -> SmeltRangeChoice {
+/// How the format with `pattern` writes spans in the locale `tag`, whose own patterns are `known`.
+fn smelt_date_range(table: &SmeltLocaleTable, tag: &str, calendar: &str, known: SmeltDatePatterns, pattern: &str) -> SmeltRangeChoice {
     //~ The nearest locale's pattern for a skeleton stands.
     let lists: Vec<_> = table.each(tag, &format!("{calendar}.interval"));
     let between = lists.iter().flat_map(|list| list.split('|')).find_map(|entry| entry.strip_prefix("fallback ")).unwrap_or("{0} \u{2013} {1}");
     let ranges = SmeltRangeTable { entries: lists.iter().flat_map(|list| list.split('|')).filter_map(|entry| { let (key, pattern) = entry.split_once(' ')?; let (skeleton, field) = key.split_once('/')?; Some((skeleton, field, pattern)) }).collect() };
-    let known = SmeltDatePatterns { own_hours: true, ..SmeltDatePatterns::new(table, tag, calendar, decimal) };
+    let known = SmeltDatePatterns { own_hours: true, ..known };
     let glue: Vec<_> = table.get(tag, "gr.glue").unwrap_or_default().split('|').collect();
     let mut runs: Vec<(char, usize)> = smelt_pattern_runs(pattern).into_iter().filter_map(|run| match run { SmeltPatternRun::Field(letter, count) => Some((letter, count)), SmeltPatternRun::Text(_) => None }).collect();
     runs.sort_by_key(|(letter, _)| smelt_pattern_field(*letter));

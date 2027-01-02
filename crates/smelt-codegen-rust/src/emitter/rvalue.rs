@@ -562,6 +562,17 @@ impl FunctionEmitter<'_> {
             )),
             Rvalue::TextEncoderNew => Ok(RustExpr::atom("SmeltTextEncoder::new()")),
             Rvalue::TextDecoderNew { label } => self.text_decoder_new_expr(label.as_ref()),
+            Rvalue::DateFormatNew {
+                call,
+                locales,
+                options,
+            } => self.date_format_new_expr(*call, locales.as_ref(), options),
+            Rvalue::DateFormatOp { op, format, dates } => {
+                self.date_format_op_expr(*op, format, dates, dest_ty)
+            }
+            Rvalue::DateFormatLocales { locales } => {
+                self.date_format_locales_expr(locales.as_ref(), dest_ty)
+            }
             Rvalue::TextEncoderOp { op, encoder, args } => {
                 self.text_encoder_op_expr(*op, encoder, args, dest_ty)
             }
@@ -1505,6 +1516,7 @@ fn rvalue_answers_host_text(value: &Rvalue) -> bool {
             | Rvalue::UrlSearchParamsOp { .. }
             | Rvalue::UrlOp { .. }
             | Rvalue::TextDecoderOp { .. }
+            | Rvalue::DateFormatOp { .. }
             | Rvalue::TextEncoderOp { .. }
             | Rvalue::ProcessEnvRead { .. }
             | Rvalue::ServerResponseOp { .. }
@@ -1532,7 +1544,7 @@ impl FunctionEmitter<'_> {
     /// passes through `From`'s identity impl unchanged, so the adapter is
     /// sound whichever a host emitter produced. Other destinations are left
     /// alone.
-    fn host_text_at_type(&self, text: RustExpr, dest_ty: TypeId) -> RustExpr {
+    pub(super) fn host_text_at_type(&self, text: RustExpr, dest_ty: TypeId) -> RustExpr {
         match self.mir.types.get(dest_ty) {
             Some(Type::String) => {
                 RustExpr::chain(format!("JsString::from({text})", text = text.delimited()))
