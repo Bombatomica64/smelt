@@ -383,10 +383,10 @@ pub fn open_records(mir: &Mir) -> OpenRecords {
     // The plans of a whole program, made only for a record that nothing above names.
     let views = LazyCell::new(|| StructuralViews::plan(mir));
     let strays = LazyCell::new(|| StrayPlan::of(mir, &views));
-    let may_own_more = |open: &HashSet<Symbol>, record: Symbol| {
-        open.contains(&record)
+    let may_own_more = |known: &HashSet<Symbol>, record: Symbol| {
+        known.contains(&record)
             || views.implementors(record).iter().any(|seen| {
-                open.contains(seen)
+                known.contains(seen)
                     || crate::structural_views::view_source_fields(mir, *seen)
                         .into_iter()
                         .flatten()

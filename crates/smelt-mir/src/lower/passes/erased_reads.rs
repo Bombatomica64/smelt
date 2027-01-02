@@ -675,6 +675,10 @@ impl GuardedBody<'_> {
 
     /// Whether `value` asks for the primitive of an object, which the object's own method
     /// answers and may refuse: a conversion, an operator, a `join`.
+    #[expect(
+        clippy::wildcard_enum_match_arm,
+        reason = "an operation that is not here converts no object"
+    )]
     fn converts(&self, value: &Rvalue) -> bool {
         let converted: &[&Operand] = match value {
             Rvalue::PrimitiveCast { op, operand }
