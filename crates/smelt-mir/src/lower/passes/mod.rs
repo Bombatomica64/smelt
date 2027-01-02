@@ -19,6 +19,7 @@ mod kept_reads;
 pub(super) mod list_checks;
 mod map_entries;
 pub(super) mod null_checks;
+pub(super) mod number_sums;
 pub(super) mod shown_values;
 pub(super) mod spread_reads;
 pub(super) mod throwing;
@@ -28,4 +29,5 @@ pub(super) mod walk_checks;
 pub(super) mod wide_reads;
 
 pub use kept_reads::read_kept_values;
+pub use map_entries::sets_entries_untyped;
 pub use wide_reads::KeptValues;

@@ -996,7 +996,12 @@ impl ModuleBuilder<'_> {
         let span = self.span(unary.span.start, unary.span.end);
         let operand = self.numeric_primitive_operand(operand, span, body);
         let operand_ty = Self::expr_ty(body, operand);
-        if self.is_numeric_like_type(operand_ty) && self.claimed_answer(operand, body).is_none() {
+        // `+m.get(k)!` is not what the assertion is about, which may be absent.
+        let is_asserted = matches!(
+            body.expression(operand).map(|own| &own.kind),
+            Some(ExprKind::TypeAssert { .. })
+        );
+        if self.is_numeric_like_type(operand_ty) && !is_asserted {
             self.note_number(operand, operand, smelt_hir::ValueQuestion::Number, body);
             return Ok(operand);
         }
@@ -1007,14 +1012,16 @@ impl ModuleBuilder<'_> {
             ));
         }
         let ty = self.ctx.krate.types.intern(Type::Float);
-        Ok(body.push_expr(Expr {
+        let answer = body.push_expr(Expr {
             kind: ExprKind::PrimitiveCast {
                 op: PrimitiveCastOp::ToJsNumber,
                 operand,
             },
             ty,
             span,
-        }))
+        });
+        self.note_number(answer, operand, smelt_hir::ValueQuestion::Number, body);
+        Ok(answer)
     }
 
     /// Lower a unary expression.

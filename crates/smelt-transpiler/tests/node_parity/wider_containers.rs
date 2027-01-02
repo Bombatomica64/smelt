@@ -96,3 +96,18 @@ fn a_foreign_entry_only_looked_at_is_read_as_it_is() -> TestResult {
         format!("`isOne` has no comparison of two numbers:\n{body}"),
     )
 }
+
+/// Behaviour, against Node: an operator on a number that the object holds as a text
+/// converts the text, and `+` joins it, for a property, an entry of a dictionary and one
+/// of a `Map`. Each such read threw, or gave `NaN`.
+///
+/// On the same source: a sum that goes back into the container adds two numbers.
+#[test]
+fn arithmetic_converts_a_value_of_another_type() -> TestResult {
+    let program = verified_program("arithmetic_on_a_value_of_another_type", &[])?;
+    let body = generated_fn(&program, "count")?;
+    ensure(
+        body.matches(" + 1.0").count() == 2,
+        format!("`count` adds something else than numbers:\n{body}"),
+    )
+}

@@ -618,10 +618,6 @@ declare_needs! {
     /// (`emitter::live_view::program_mixes_entries`): given a value its type does not
     /// have, the dictionary becomes a view of an untyped object.
     MixedEntries,
-    /// A typed dictionary that sees an object of another type
-    /// (`emitter::live_view::program_sees_objects_as_dictionaries`): a read of an entry at
-    /// the dictionary's type asks what the object holds.
-    SeenObjects,
     /// A question about the keys an untyped value has: all of them, or whether one is
     /// there. A class owns its statics and its prototype its methods by name.
     OwnNames,
@@ -1756,9 +1752,6 @@ impl RuntimeDemand {
         }
         if crate::emitter::live_view::program_mixes_entries(mir) {
             demand.add(Need::MixedEntries);
-        }
-        if crate::emitter::live_view::program_sees_objects_as_dictionaries(mir) {
-            demand.add(Need::SeenObjects);
         }
         if crate::emitter::live_view::program_lends_sets(mir) {
             demand.add(Need::NestedContainers);

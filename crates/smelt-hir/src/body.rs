@@ -104,7 +104,9 @@ struct QuestionAt<'own> {
     body: &'own mut Body,
     /// The program's types.
     types: &'own mut TypeInterner,
-    /// The source of the answer it replaces.
+    /// The answer it replaces.
+    answer: ExprId,
+    /// The source of that answer.
     span: Span,
 }
 
@@ -143,14 +145,25 @@ impl QuestionAt<'_> {
                 rhs,
             },
             ValueQuestion::Computes(op, rhs) => {
-                let mut side = |operand| {
-                    if op == BinOp::Add || op.is_comparison() {
+                // An order of two texts is one of texts, and `+` joins one to anything.
+                let is_read = |own: &Self, side| own.body.handed_reads(side).next().is_some();
+                let (left, right) = (is_read(self, value), is_read(self, rhs));
+                let takes_text = op == BinOp::Add || (op.is_comparison() && left && right);
+                // The other operand stays as the types made it ready for the operator.
+                let plain = match self.body.expression(self.answer).map(|own| &own.kind) {
+                    Some(ExprKind::BinOp { lhs, rhs, .. }) => (*lhs, *rhs),
+                    _ => (value, rhs),
+                };
+                let mut side = |operand, may_be_another, ready| {
+                    if !may_be_another {
+                        ready
+                    } else if takes_text {
                         self.erased(operand)
                     } else {
                         self.number(operand)
                     }
                 };
-                let (lhs, rhs) = (side(value), side(rhs));
+                let (lhs, rhs) = (side(value, left, plain.0), side(rhs, right, plain.1));
                 ExprKind::BinOp { op, lhs, rhs }
             }
             ValueQuestion::Negates => ExprKind::UnaryOp {
@@ -158,8 +171,8 @@ impl QuestionAt<'_> {
                 operand: self.number(value),
             },
             ValueQuestion::Number => ExprKind::PrimitiveCast {
-                op: PrimitiveCastOp::ToJsNumber,
-                operand: self.erased(value),
+                op: PrimitiveCastOp::NumberOfAny,
+                operand: self.body.asserted(value),
             },
             ValueQuestion::Truth => ExprKind::PrimitiveCast {
                 op: PrimitiveCastOp::ToBool,
@@ -181,12 +194,7 @@ impl QuestionAt<'_> {
 
     /// `value`, whatever it is: what an assertion says of it is no part of it.
     fn erased(&mut self, asserted: ExprId) -> ExprId {
-        let mut value = asserted;
-        while let Some(ExprKind::TypeAssert { value: own }) =
-            self.body.expression(value).map(|own| &own.kind)
-        {
-            value = *own;
-        }
+        let value = self.body.asserted(asserted);
         let ty = self.types.intern(Type::Unknown);
         let span = self.span;
         let kind = ExprKind::UnknownCast { value, target: ty };
@@ -453,6 +461,17 @@ impl Body {
         })
     }
 
+    /// What the assertions around `value` are about.
+    fn asserted(&self, value: ExprId) -> ExprId {
+        let mut own = value;
+        while let Some(ExprKind::TypeAssert { value: inner }) =
+            self.expression(own).map(|expr| &expr.kind)
+        {
+            own = *inner;
+        }
+        own
+    }
+
     /// The expression `id` names.
     #[must_use]
     pub fn expression(&self, id: ExprId) -> Option<&Expr> {
@@ -465,9 +484,12 @@ impl Body {
     }
 
     /// Asks the value itself in each of `answers`.
+    ///
+    /// They stay noted until all are asked: a sum is a side of another (`a + o.v + 1`),
+    /// which learns from the note what it may be.
     pub fn ask_values(&mut self, answers: &[ExprId], types: &mut TypeInterner) {
         for answer in answers {
-            let Some(noted) = self.typed_answers.remove(answer) else {
+            let Some(noted) = self.typed_answers.get(answer).cloned() else {
                 continue;
             };
             let (Some(own), Some(asked)) = (self.expression(*answer), self.expression(noted.value))
@@ -488,6 +510,7 @@ impl Body {
             let mut at = QuestionAt {
                 body: self,
                 types,
+                answer: *answer,
                 span,
             };
             let mut kind = at.asking(value, noted.question);
@@ -508,6 +531,8 @@ impl Body {
                 self.narrow_from(*answer, types.intern(Type::Unknown));
             }
         }
+        self.typed_answers
+            .retain(|answer, _| !answers.contains(answer));
     }
 
     /// The read that `expr` narrows, when flow analysis alone narrowed it

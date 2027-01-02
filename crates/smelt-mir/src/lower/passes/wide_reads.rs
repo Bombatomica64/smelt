@@ -1348,11 +1348,17 @@ impl Uses<'_> {
             {
                 vec![(value, Slot::Any)]
             }
-            // What arithmetic computes with is the number that a value converts to.
+            // `Number(v)`, and what the source's arithmetic computes with, is the number
+            // that any value converts to. Of a temporary the other is also how a number
+            // that may be absent fills a slot for one, which asks for a number.
             Rvalue::PrimitiveCast {
-                op: PrimitiveCastOp::ToJsNumber | PrimitiveCastOp::NumberOfAny,
+                op: PrimitiveCastOp::NumberOfAny,
                 operand: value,
             } if self.is_held(value) => vec![(value, Slot::Any)],
+            Rvalue::PrimitiveCast {
+                op: PrimitiveCastOp::ToJsNumber,
+                operand: value,
+            } if self.kept_property(value).is_some() => vec![(value, Slot::Any)],
             Rvalue::OptionalCoalesce { optional, fallback } => {
                 dest.map_or_default(|ty| self.fallback_slots(optional, fallback, (ty, &ABSENCES)))
             }
