@@ -252,6 +252,13 @@ fn py_imports_ts_constants() -> TestResult {
     verify_case("py_imports_ts_constants")
 }
 
+/// Python asks TypeScript tables for a key, and walks one: tables that are only asked are a
+/// `match` on the TypeScript side.
+#[test]
+fn py_imports_ts_tables() -> TestResult {
+    verify_case("py_imports_ts_tables")
+}
+
 /// Python imports names a TypeScript barrel re-exports.
 #[test]
 fn py_imports_ts_reexports() -> TestResult {

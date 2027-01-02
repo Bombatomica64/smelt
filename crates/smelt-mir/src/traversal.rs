@@ -287,65 +287,6 @@ macro_rules! define_rvalue_mutated_receiver {
 
 smelt_hir::for_each_op!(define_rvalue_mutated_receiver);
 
-/// Generates [`Rvalue::runs_source_code`] from the op table's `side_effect`
-/// facts.
-macro_rules! define_rvalue_runs_source_code {
-    ($(
-        $name:ident $({ $($field:ident : $kind:tt $(@ $role:tt)?),* $(,)? })?
-        $($fact:ident $fact_value:tt)*
-        => $display:tt;
-    )*) => {
-        impl Rvalue {
-            /// Whether evaluating this rvalue itself runs source code it is not
-            /// handed as a function-typed operand: a constructor, a method
-            /// dispatched by the receiver's runtime shape, an awaited or resumed
-            /// computation. A function value among the operands (an array
-            /// callback) is the caller's to check, from the operand's type.
-            #[must_use]
-            #[expect(
-                unused_variables,
-                reason = "each arm binds every field; a fact reads the ones it needs"
-            )]
-            pub const fn runs_source_code(&self) -> bool {
-                match self {
-                    $(
-                        Self::$name $({ $($field,)* })? => {
-                            smelt_hir::op_side_effect!($($fact $fact_value)*)
-                        }
-                    )*
-                    // A method or field dispatched through a union arm or a
-                    // type parameter's bound, an imported class's constructor,
-                    // an await and a generator suspension all run code the MIR
-                    // does not name. Listed, not `_`, so a new variant must
-                    // state its effect here.
-                    Self::UnionMethod { .. }
-                    | Self::BoundMethod { .. }
-                    | Self::BoundField { .. }
-                    | Self::ExternalClassInstance { .. }
-                    | Self::Await(..)
-                    | Self::GeneratorYield { .. } => true,
-                    Self::Use(..)
-                    | Self::StoreBack(..)
-                    | Self::DictEntryPush { .. }
-                    | Self::List(..)
-                    | Self::Set(..)
-                    | Self::Dict(..)
-                    | Self::Tuple(..)
-                    | Self::Binary { .. }
-                    | Self::Unary { .. }
-                    | Self::Struct { .. }
-                    | Self::Closure { .. }
-                    | Self::GlobalGet { .. }
-                    | Self::GlobalSet { .. }
-                    | Self::GlobalTextPush { .. } => false,
-                }
-            }
-        }
-    };
-}
-
-smelt_hir::for_each_op!(define_rvalue_runs_source_code);
-
 /// Expands to the one operand walk over a [`Terminator`], shared by
 /// [`Terminator::reads`] and [`Terminator::reads_mut`].
 macro_rules! walk_terminator_operands {
@@ -791,6 +732,8 @@ pub struct Body<'a> {
 pub struct MirBody<'a> {
     /// The table entry this body belongs to.
     pub owner: BodyOwner,
+    /// The language it is written in.
+    pub language: smelt_hir::Language,
     /// Parameter locals, in order.
     pub params: &'a [LocalId],
     /// Every local of the body.
@@ -805,6 +748,16 @@ pub struct MirBody<'a> {
 }
 
 impl<'a> MirBody<'a> {
+    /// Its types, for what its operations may run.
+    #[must_use]
+    pub const fn scope(self, types: &'a smelt_hir::TypeInterner) -> crate::program_code::Scope<'a> {
+        crate::program_code::Scope {
+            types,
+            locals: self.locals,
+            language: self.language,
+        }
+    }
+
     /// The locals-and-blocks view, for counts.
     #[must_use]
     pub const fn view(self) -> Body<'a> {
@@ -1037,6 +990,7 @@ impl MirFunction {
     pub fn as_mir_body(&self) -> MirBody<'_> {
         MirBody {
             owner: BodyOwner::Function(self.id),
+            language: self.language,
             params: &self.params,
             locals: &self.locals,
             blocks: &self.blocks,
@@ -1102,6 +1056,7 @@ impl MirClosure {
     pub fn as_mir_body(&self) -> MirBody<'_> {
         MirBody {
             owner: BodyOwner::Closure(self.id),
+            language: self.language,
             params: &self.params,
             locals: &self.locals,
             blocks: &self.blocks,

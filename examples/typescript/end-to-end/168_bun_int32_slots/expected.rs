@@ -29,6 +29,10 @@ fn smelt_missing<T: Default + 'static>() -> T {
 fn smelt_number_to_string<N: ::std::borrow::Borrow<f64>>(value: N) -> String {
     let value = *value.borrow();
     if smelt_is_number_hole(value) { return "undefined".to_owned(); }
+    #[allow(clippy::cast_possible_truncation)]
+    let whole = value as i64;
+    #[allow(clippy::cast_precision_loss, clippy::float_cmp)]
+    if whole.unsigned_abs() < 1 << 53 && whole as f64 == value { return whole.to_string(); }
     ::ryu_js::Buffer::new().format(value).to_owned()
 }
 
@@ -102,6 +106,13 @@ impl<'a> JsStr<'a> {
 
     const fn units(self) -> &'a [u16] {
         self.0
+    }
+
+    fn push_plain(self, out: &mut String, is_plain: impl Fn(u16) -> bool) -> usize {
+        let mut bytes = [0_u8; 64];
+        let count = self.0.iter().zip(&mut bytes).take_while(|(unit, _)| is_plain(**unit)).map(|(unit, byte)| *byte = unit.to_le_bytes()[0]).count();
+        out.push_str(::std::str::from_utf8(&bytes[..count]).unwrap_or_default());
+        count
     }
 
     fn sub(self, start: usize, end: usize) -> Self {
@@ -360,7 +371,15 @@ pub trait SmeltJsText {
             let bytes = text.0.iter().map(|unit| u8::try_from(*unit).unwrap_or(b'?')).collect();
             return String::from_utf8(bytes).unwrap_or_default();
         }
-        text.chars_lossless().map(|decoded| decoded.unwrap_or('\u{FFFD}')).collect()
+        let mut out = String::with_capacity(text.0.len());
+        let mut rest = text;
+        while !rest.0.is_empty() {
+            let plain = rest.push_plain(&mut out, |unit| unit < 0x80);
+            let wide = rest.0[plain..].iter().take_while(|unit| **unit >= 0x80).count();
+            out.extend(JsStr::from_units(&rest.0[plain..plain + wide]).chars_lossless().map(|decoded| decoded.unwrap_or('\u{FFFD}')));
+            rest = JsStr::from_units(&rest.0[plain + wide..]);
+        }
+        out
     }
 
     fn to_str_exact(&self) -> Option<String> { self.as_js_str().chars_lossless().collect::<Result<String, u16>>().ok() }
@@ -430,7 +449,16 @@ impl From<&str> for JsString {
         if text.is_ascii() {
             return Self::from(text.bytes().map(u16::from).collect::<Vec<_>>());
         }
-        Self::from(text.encode_utf16().collect::<Vec<u16>>())
+        let mut units = Vec::with_capacity(text.len());
+        let mut rest = text;
+        while !rest.is_empty() {
+            let (plain, other) = rest.split_at(rest.bytes().position(|byte| !byte.is_ascii()).unwrap_or(rest.len()));
+            units.extend(plain.bytes().map(u16::from));
+            let (wide, next) = other.split_at(other.bytes().position(|byte| byte.is_ascii()).unwrap_or(other.len()));
+            units.extend(wide.encode_utf16());
+            rest = next;
+        }
+        Self::from(units)
     }
 }
 
@@ -846,43 +874,39 @@ fn main() {
     let _smelt_tmp_15: f64;
     let _smelt_tmp_16: f64;
     let _smelt_tmp_18: i32;
-    let _smelt_tmp_19: f64;
-    let _smelt_tmp_20: i32;
+    let _smelt_tmp_19: i32;
+    let _smelt_tmp_21: f64;
     let _smelt_tmp_22: f64;
     let _smelt_tmp_23: f64;
-    let _smelt_tmp_24: f64;
-    let _smelt_tmp_25: Option<f64>;
-    let _smelt_tmp_26: bool;
-    let _smelt_tmp_27: f64;
+    let _smelt_tmp_24: Option<f64>;
+    let _smelt_tmp_25: bool;
+    let _smelt_tmp_26: f64;
+    let _smelt_tmp_27: JsString;
     let _smelt_tmp_28: JsString;
-    let _smelt_tmp_29: JsString;
-    let _smelt_tmp_30: f64;
-    let _smelt_tmp_31: JsString;
+    let _smelt_tmp_29: f64;
+    let _smelt_tmp_30: JsString;
+    let _smelt_tmp_32: i32;
     let _smelt_tmp_33: i32;
     let _smelt_tmp_34: i32;
-    let _smelt_tmp_35: i32;
+    let _smelt_tmp_36: Option<f64>;
     let _smelt_tmp_37: Option<f64>;
-    let _smelt_tmp_38: Option<f64>;
+    let _smelt_tmp_38: f64;
     let _smelt_tmp_39: f64;
-    let _smelt_tmp_40: f64;
+    let _smelt_tmp_41: i32;
     let _smelt_tmp_42: i32;
-    let _smelt_tmp_43: i32;
-    let _smelt_tmp_45: f64;
-    let _smelt_tmp_46: f64;
-    let _smelt_tmp_47: i32;
-    let _smelt_tmp_48: i32;
-    let _smelt_tmp_50: f64;
+    let _smelt_tmp_44: f64;
+    let _smelt_tmp_45: i32;
+    let _smelt_tmp_46: i32;
+    let _smelt_tmp_48: f64;
+    let _smelt_tmp_51: f64;
     let _smelt_tmp_53: f64;
     let _smelt_tmp_54: f64;
-    let _smelt_tmp_56: f64;
+    let _smelt_tmp_55: f64;
     let _smelt_tmp_57: f64;
-    let _smelt_tmp_58: f64;
     let _smelt_tmp_60: f64;
-    let _smelt_tmp_63: f64;
+    let _smelt_tmp_62: f64;
     let _smelt_tmp_65: f64;
-    let _smelt_tmp_68: f64;
-    let _smelt_tmp_69: i64;
-    let _smelt_tmp_71: f64;
+    let _smelt_tmp_67: f64;
     let _smelt_tmp_3: Cursor = Cursor::new();
     c = _smelt_tmp_3;
     _smelt_tmp_4 = 3.0 as i32;
@@ -900,60 +924,56 @@ fn main() {
     _smelt_tmp_16 = c.0.column.get() as f64;
     let _ = { smelt_console_log(format_args!("{} {}", smelt_console_number(_smelt_tmp_15), smelt_console_number(_smelt_tmp_16))); };
     _smelt_tmp_18 = 3.0 as i32;
-    _smelt_tmp_19 = -4.0;
-    _smelt_tmp_20 = _smelt_tmp_19 as i32;
-    p = Pixel { x: _smelt_tmp_18, y: _smelt_tmp_20, alpha: None::<i32> };
-    _smelt_tmp_22 = p.x as f64;
-    _smelt_tmp_23 = p.y as f64;
-    _smelt_tmp_24 = _smelt_tmp_22 + _smelt_tmp_23;
-    _smelt_tmp_25 = p.alpha.map(f64::from);
-    _smelt_tmp_26 = _smelt_tmp_25.is_none();
-    _smelt_tmp_27 = p.x as f64;
-    _smelt_tmp_28 = smelt_text!("").clone() + &JsString::from(smelt_number_to_string(_smelt_tmp_27));
-    _smelt_tmp_29 = _smelt_tmp_28 + smelt_text!(",");
-    _smelt_tmp_30 = p.y as f64;
-    _smelt_tmp_31 = _smelt_tmp_29 + &JsString::from(smelt_number_to_string(_smelt_tmp_30));
-    let _ = { smelt_console_log(format_args!("{} {} {}", smelt_console_number(_smelt_tmp_24), _smelt_tmp_26, _smelt_tmp_31)); };
-    _smelt_tmp_33 = 1.0 as i32;
-    _smelt_tmp_34 = 2.0 as i32;
-    _smelt_tmp_35 = 255.0 as i32;
-    q = Pixel { x: _smelt_tmp_33, y: _smelt_tmp_34, alpha: Some(_smelt_tmp_35) };
+    _smelt_tmp_19 = (-4.0) as i32;
+    p = Pixel { x: _smelt_tmp_18, y: _smelt_tmp_19, alpha: None::<i32> };
+    _smelt_tmp_21 = p.x as f64;
+    _smelt_tmp_22 = p.y as f64;
+    _smelt_tmp_23 = _smelt_tmp_21 + _smelt_tmp_22;
+    _smelt_tmp_24 = p.alpha.map(f64::from);
+    _smelt_tmp_25 = _smelt_tmp_24.is_none();
+    _smelt_tmp_26 = p.x as f64;
+    _smelt_tmp_27 = smelt_text!("").clone() + &JsString::from(smelt_number_to_string(_smelt_tmp_26));
+    _smelt_tmp_28 = _smelt_tmp_27 + smelt_text!(",");
+    _smelt_tmp_29 = p.y as f64;
+    _smelt_tmp_30 = _smelt_tmp_28 + &JsString::from(smelt_number_to_string(_smelt_tmp_29));
+    let _ = { smelt_console_log(format_args!("{} {} {}", smelt_console_number(_smelt_tmp_23), _smelt_tmp_25, _smelt_tmp_30)); };
+    _smelt_tmp_32 = 1.0 as i32;
+    _smelt_tmp_33 = 2.0 as i32;
+    _smelt_tmp_34 = 255.0 as i32;
+    q = Pixel { x: _smelt_tmp_32, y: _smelt_tmp_33, alpha: Some(_smelt_tmp_34) };
+    _smelt_tmp_36 = q.alpha.map(f64::from);
     _smelt_tmp_37 = q.alpha.map(f64::from);
-    _smelt_tmp_38 = q.alpha.map(f64::from);
-    _smelt_tmp_39 = _smelt_tmp_38.unwrap_or(0.0);
-    _smelt_tmp_40 = _smelt_tmp_39 + 1.0;
-    let _ = { smelt_console_log(format_args!("{} {}", match &_smelt_tmp_37 { Some(smelt_value) => smelt_console_number(*smelt_value), None => "undefined".to_owned() }, smelt_console_number(_smelt_tmp_40))); };
+    _smelt_tmp_38 = _smelt_tmp_37.unwrap_or(0.0);
+    _smelt_tmp_39 = _smelt_tmp_38 + 1.0;
+    let _ = { smelt_console_log(format_args!("{} {}", match &_smelt_tmp_36 { Some(smelt_value) => smelt_console_number(*smelt_value), None => "undefined".to_owned() }, smelt_console_number(_smelt_tmp_39))); };
+    _smelt_tmp_41 = 65536.0 as i32;
     _smelt_tmp_42 = 65536.0 as i32;
-    _smelt_tmp_43 = 65536.0 as i32;
-    let _smelt_tmp_44: i32 = mix(_smelt_tmp_42, _smelt_tmp_43);
-    _smelt_tmp_45 = _smelt_tmp_44 as f64;
-    _smelt_tmp_46 = -7.0;
-    _smelt_tmp_47 = _smelt_tmp_46 as i32;
-    _smelt_tmp_48 = 3.0 as i32;
-    let _smelt_tmp_49: i32 = mix(_smelt_tmp_47, _smelt_tmp_48);
-    _smelt_tmp_50 = _smelt_tmp_49 as f64;
-    let _ = { smelt_console_log(format_args!("{} {}", smelt_console_number(_smelt_tmp_45), smelt_console_number(_smelt_tmp_50))); };
-    let _smelt_tmp_52: i32 = bits(1000.0);
+    let _smelt_tmp_43: i32 = mix(_smelt_tmp_41, _smelt_tmp_42);
+    _smelt_tmp_44 = _smelt_tmp_43 as f64;
+    _smelt_tmp_45 = (-7.0) as i32;
+    _smelt_tmp_46 = 3.0 as i32;
+    let _smelt_tmp_47: i32 = mix(_smelt_tmp_45, _smelt_tmp_46);
+    _smelt_tmp_48 = _smelt_tmp_47 as f64;
+    let _ = { smelt_console_log(format_args!("{} {}", smelt_console_number(_smelt_tmp_44), smelt_console_number(_smelt_tmp_48))); };
+    let _smelt_tmp_50: i32 = bits(1000.0);
+    _smelt_tmp_51 = _smelt_tmp_50 as f64;
+    let _smelt_tmp_52: i32 = bits(-1.0);
     _smelt_tmp_53 = _smelt_tmp_52 as f64;
-    _smelt_tmp_54 = -1.0;
-    let _smelt_tmp_55: i32 = bits(_smelt_tmp_54);
-    _smelt_tmp_56 = _smelt_tmp_55 as f64;
-    _smelt_tmp_57 = (2.0 as f64).powf(40.0 as f64);
-    _smelt_tmp_58 = _smelt_tmp_57 + 5.0;
-    let _smelt_tmp_59: i32 = bits(_smelt_tmp_58);
+    _smelt_tmp_54 = (2.0 as f64).powf(40.0 as f64);
+    _smelt_tmp_55 = _smelt_tmp_54 + 5.0;
+    let _smelt_tmp_56: i32 = bits(_smelt_tmp_55);
+    _smelt_tmp_57 = _smelt_tmp_56 as f64;
+    let _ = { smelt_console_log(format_args!("{} {} {}", smelt_console_number(_smelt_tmp_51), smelt_console_number(_smelt_tmp_53), smelt_console_number(_smelt_tmp_57))); };
+    let _smelt_tmp_59: i32 = count(smelt_text!("banana"), smelt_text!("a"));
     _smelt_tmp_60 = _smelt_tmp_59 as f64;
-    let _ = { smelt_console_log(format_args!("{} {} {}", smelt_console_number(_smelt_tmp_53), smelt_console_number(_smelt_tmp_56), smelt_console_number(_smelt_tmp_60))); };
-    let _smelt_tmp_62: i32 = count(smelt_text!("banana"), smelt_text!("a"));
-    _smelt_tmp_63 = _smelt_tmp_62 as f64;
-    let _smelt_tmp_64: i32 = count(smelt_text!(""), smelt_text!("a"));
+    let _smelt_tmp_61: i32 = count(smelt_text!(""), smelt_text!("a"));
+    _smelt_tmp_62 = _smelt_tmp_61 as f64;
+    let _ = { smelt_console_log(format_args!("{} {}", smelt_console_number(_smelt_tmp_60), smelt_console_number(_smelt_tmp_62))); };
+    let _smelt_tmp_64: i32 = wrap_around(7);
     _smelt_tmp_65 = _smelt_tmp_64 as f64;
-    let _ = { smelt_console_log(format_args!("{} {}", smelt_console_number(_smelt_tmp_63), smelt_console_number(_smelt_tmp_65))); };
-    let _smelt_tmp_67: i32 = wrap_around(7);
-    _smelt_tmp_68 = _smelt_tmp_67 as f64;
-    _smelt_tmp_69 = -2147483648;
-    let _smelt_tmp_70: i32 = wrap_around(_smelt_tmp_69);
-    _smelt_tmp_71 = _smelt_tmp_70 as f64;
-    let _ = { smelt_console_log(format_args!("{} {}", smelt_console_number(_smelt_tmp_68), smelt_console_number(_smelt_tmp_71))); };
+    let _smelt_tmp_66: i32 = wrap_around(-2147483648);
+    _smelt_tmp_67 = _smelt_tmp_66 as f64;
+    let _ = { smelt_console_log(format_args!("{} {}", smelt_console_number(_smelt_tmp_65), smelt_console_number(_smelt_tmp_67))); };
     return;
 }
 

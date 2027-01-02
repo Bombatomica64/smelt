@@ -1190,6 +1190,19 @@ fn namespace_value_struct() -> TestResult {
     verify_node_parity_with("namespace_value_struct", &["shapes.ts", "ops.ts"])
 }
 
+/// A store under a computed key calls the setter of the property it names.
+#[test]
+fn computed_key_setter() -> TestResult {
+    verify_node_parity("computed_key_setter")
+}
+
+/// An operand, and the object of a spread, are read before a later operand runs code
+/// that writes them: a method of a union, a setter, a getter, a conversion.
+#[test]
+fn operand_before_running_code() -> TestResult {
+    verify_node_parity("operand_before_running_code")
+}
+
 /// A spread fills a rest parameter element by element through a function value.
 #[test]
 fn spread_into_rest() -> TestResult {
@@ -3004,6 +3017,13 @@ fn date_parts_as_numbers() -> TestResult {
     )
 }
 
+/// The texts `new Date(text)` and `Date.parse(text)` read, in a zone with summer time
+/// and in one without.
+#[test]
+fn date_texts() -> TestResult {
+    verify_node_parity_in_zones("date_texts", &[], &["Europe/Rome", "Asia/Kolkata"])
+}
+
 /// Zoned dates retain their instant and use the explicit zone for local
 /// fields, mutation and formatting in both erased and typed Date paths.
 #[test]
@@ -4359,16 +4379,17 @@ fn type_only_brand_generic_alias() -> TestResult {
 /// callee is seen by the next read, and a `/g` pattern's `lastIndex` carries
 /// across calls (`test` answers true, false, true; an `exec` loop ends). A
 /// regex literal consumed by `test` without `g`/`y` is built once too.
-/// Behaviour matches Node. Types: each constant is a typed thread-local slot
-/// (`SmeltPrimSet<JsString>`, `SmeltList<JsString>`, `SmeltRegExp`), and no
-/// function rebuilds the set or a pattern per call.
+/// Behaviour matches Node. Types: the array and the patterns are typed
+/// thread-local slots (`SmeltList<JsString>`, `SmeltRegExp`), the set is a
+/// constant table, and no function rebuilds the set or a pattern per call.
 #[test]
 fn module_const_slots() -> TestResult {
     let name = "module_const_slots";
     verify_node_parity(name)?;
     let program = generated_program(name)?;
     for slot_ty in [
-        "RefCell<SmeltPrimSet<JsString>>",
+        // A set that is only asked for a member is a `match`.
+        "struct SmeltTable_SMELT_IDENTITY__SEPARATORS_1",
         "RefCell<SmeltList<JsString>>",
         "RefCell<SmeltRegExp>",
     ] {

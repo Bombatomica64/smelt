@@ -72,7 +72,7 @@ impl IntoSmeltUnknown for &SmeltSymbol { fn into_smelt_unknown(self) -> SmeltUnk
 //~ source's own annotation ruled out, and it keeps the placeholder rather
 //~ than inventing a symbol from a string.
 impl SmeltFromUnknown for SmeltSymbol { /*@if list_links*/const LIST_ITEM_KIND: &'static str = "symbol"; /*@end*/fn smelt_from_unknown(value: SmeltUnknown) -> Self { match smelt_not_null(value, "symbol") { SmeltUnknown::Symbol(spelling) => Self(spelling), _ => Self::default() } } }
-impl SmeltKey for SmeltSymbol { fn same_key(&self, other: &Self) -> bool { self == other } fn key_hash(&self) -> Option<u64> { Some(smelt_js_hash_one(self)) } }
+impl SmeltKey for SmeltSymbol { const SCANNED: bool = true; fn same_key(&self, other: &Self) -> bool { self == other } fn key_hash(&self) -> Option<u64> { Some(smelt_js_hash_one(self)) } }
 impl SmeltJsStrictEq for SmeltSymbol { fn js_strict_eq(&self, other: &Self) -> bool { self == other } }
 
 // @smelt:item-end
@@ -115,7 +115,7 @@ mod smelt_prop_key {
     impl ::std::fmt::Display for SmeltPropKey { fn fmt(&self, formatter: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result { match &self.0 { SmeltPropKeyRepr::String(text) => formatter.write_str(&text.to_string_lossy()), SmeltPropKeyRepr::Symbol(symbol) => write!(formatter, "{symbol}") } } }
     //~ Only a placeholder for a slot codegen declares before its first write.
     impl Default for SmeltPropKey { fn default() -> Self { Self(SmeltPropKeyRepr::String(JsString::new())) } }
-    impl SmeltKey for SmeltPropKey { fn same_key(&self, other: &Self) -> bool { self == other } fn key_hash(&self) -> Option<u64> { Some(smelt_js_hash_one(self)) } }
+    impl SmeltKey for SmeltPropKey { const SCANNED: bool = true; fn same_key(&self, other: &Self) -> bool { self == other } fn key_hash(&self) -> Option<u64> { Some(smelt_js_hash_one(self)) } }
     //~ Deliberately no `IntoSmeltUnknown`/`SmeltFromUnknown` here: those are
     //~ what `SmeltJsMap<K, _>`'s MAP adapters require of `K`, and a record
     //~ keyed by property keys is an object, not a Map. Without them the two

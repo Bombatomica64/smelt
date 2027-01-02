@@ -1054,7 +1054,13 @@ pub(crate) fn held_text(
 
 /// The erased `value`, kept for the property `key`, at the type `wanted`, which
 /// `take` makes of `smelt_present`; a value `wanted` does not have throws.
-fn kept_at_text(mir: &Mir, key: &str, value: &str, wanted: TypeId, take: &str) -> String {
+pub(crate) fn kept_at_text(
+    mir: &Mir,
+    key: &str,
+    value: &str,
+    wanted: TypeId,
+    take: &str,
+) -> String {
     if holds_bare_function(mir, wanted) {
         return format!(
             "smelt_stray_seen_as({key}, {value}, |smelt_value| {}, |smelt_present| {take})",

@@ -7,6 +7,12 @@
 //~ store keeps no index up to this size, so such a store never holds a hole.
 const SMELT_SLOT_SHIFT_LIMIT: usize = 12;
 
+/// How many entries a `Map` or a `Set` searches from the front, without a hash table.
+//~
+//~ No more than `SMELT_SLOT_SHIFT_LIMIT`, so what is searched has no hole.
+#[allow(dead_code)]
+const SMELT_SLOT_SCAN_LIMIT: usize = 8;
+
 /// Values in insertion order, each at a position that never changes.
 //~
 //~ A SLOT is an index into the storage, what a hash index remembers. A

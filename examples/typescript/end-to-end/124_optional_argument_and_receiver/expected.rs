@@ -24,6 +24,10 @@ fn smelt_missing<T: Default + 'static>() -> T {
 fn smelt_number_to_string<N: ::std::borrow::Borrow<f64>>(value: N) -> String {
     let value = *value.borrow();
     if smelt_is_number_hole(value) { return "undefined".to_owned(); }
+    #[allow(clippy::cast_possible_truncation)]
+    let whole = value as i64;
+    #[allow(clippy::cast_precision_loss, clippy::float_cmp)]
+    if whole.unsigned_abs() < 1 << 53 && whole as f64 == value { return whole.to_string(); }
     ::ryu_js::Buffer::new().format(value).to_owned()
 }
 
@@ -97,6 +101,13 @@ impl<'a> JsStr<'a> {
 
     const fn units(self) -> &'a [u16] {
         self.0
+    }
+
+    fn push_plain(self, out: &mut String, is_plain: impl Fn(u16) -> bool) -> usize {
+        let mut bytes = [0_u8; 64];
+        let count = self.0.iter().zip(&mut bytes).take_while(|(unit, _)| is_plain(**unit)).map(|(unit, byte)| *byte = unit.to_le_bytes()[0]).count();
+        out.push_str(::std::str::from_utf8(&bytes[..count]).unwrap_or_default());
+        count
     }
 
     fn sub(self, start: usize, end: usize) -> Self {
@@ -355,7 +366,15 @@ pub trait SmeltJsText {
             let bytes = text.0.iter().map(|unit| u8::try_from(*unit).unwrap_or(b'?')).collect();
             return String::from_utf8(bytes).unwrap_or_default();
         }
-        text.chars_lossless().map(|decoded| decoded.unwrap_or('\u{FFFD}')).collect()
+        let mut out = String::with_capacity(text.0.len());
+        let mut rest = text;
+        while !rest.0.is_empty() {
+            let plain = rest.push_plain(&mut out, |unit| unit < 0x80);
+            let wide = rest.0[plain..].iter().take_while(|unit| **unit >= 0x80).count();
+            out.extend(JsStr::from_units(&rest.0[plain..plain + wide]).chars_lossless().map(|decoded| decoded.unwrap_or('\u{FFFD}')));
+            rest = JsStr::from_units(&rest.0[plain + wide..]);
+        }
+        out
     }
 
     fn to_str_exact(&self) -> Option<String> { self.as_js_str().chars_lossless().collect::<Result<String, u16>>().ok() }
@@ -425,7 +444,16 @@ impl From<&str> for JsString {
         if text.is_ascii() {
             return Self::from(text.bytes().map(u16::from).collect::<Vec<_>>());
         }
-        Self::from(text.encode_utf16().collect::<Vec<u16>>())
+        let mut units = Vec::with_capacity(text.len());
+        let mut rest = text;
+        while !rest.is_empty() {
+            let (plain, other) = rest.split_at(rest.bytes().position(|byte| !byte.is_ascii()).unwrap_or(rest.len()));
+            units.extend(plain.bytes().map(u16::from));
+            let (wide, next) = other.split_at(other.bytes().position(|byte| byte.is_ascii()).unwrap_or(other.len()));
+            units.extend(wide.encode_utf16());
+            rest = next;
+        }
+        Self::from(units)
     }
 }
 
@@ -902,27 +930,26 @@ fn main() {
     let mut _smelt_tmp_18: bool;
     let mut _smelt_tmp_19: Option<JsString>;
     let mut _smelt_tmp_20: JsString;
-    let mut _smelt_tmp_21: f64;
+    let mut _smelt_tmp_22: bool;
     let mut _smelt_tmp_23: bool;
-    let mut _smelt_tmp_24: bool;
-    let mut _smelt_tmp_25: Option<JsString>;
+    let mut _smelt_tmp_24: Option<JsString>;
+    let mut _smelt_tmp_25: JsString;
     let mut _smelt_tmp_26: JsString;
-    let mut _smelt_tmp_27: JsString;
+    let mut _smelt_tmp_27: bool;
     let mut _smelt_tmp_28: bool;
-    let mut _smelt_tmp_29: bool;
-    let mut _smelt_tmp_30: Option<JsString>;
-    let mut _smelt_tmp_31: JsString;
+    let mut _smelt_tmp_29: Option<JsString>;
+    let mut _smelt_tmp_30: JsString;
+    let mut _smelt_tmp_32: bool;
     let mut _smelt_tmp_33: bool;
-    let mut _smelt_tmp_34: bool;
-    let mut _smelt_tmp_35: Option<f64>;
-    let mut _smelt_tmp_36: JsString;
-    let mut _smelt_tmp_37: f64;
+    let mut _smelt_tmp_34: Option<f64>;
+    let mut _smelt_tmp_35: JsString;
+    let mut _smelt_tmp_36: f64;
+    let mut _smelt_tmp_37: bool;
     let mut _smelt_tmp_38: bool;
-    let mut _smelt_tmp_39: bool;
-    let mut _smelt_tmp_40: Option<bool>;
+    let mut _smelt_tmp_39: Option<bool>;
+    let mut _smelt_tmp_41: JsString;
     let mut _smelt_tmp_42: JsString;
-    let mut _smelt_tmp_43: JsString;
-    let mut _smelt_tmp_44: bool;
+    let mut _smelt_tmp_43: bool;
     let _smelt_tmp_4 = ::std::rc::Rc::new(|closure_arg_0: JsString, closure_arg_1: Option<JsString>| {
     let _smelt_tmp_2: JsString = closure_arg_1.unwrap_or(smelt_text!("-").clone());
     let _smelt_tmp_3: JsString = closure_arg_0 + &_smelt_tmp_2;
@@ -942,16 +969,15 @@ fn main() {
     let _smelt_tmp_10: bool;
     let mut _smelt_tmp_11: Option<JsString>;
     let _smelt_tmp_12: JsString;
-    let _smelt_tmp_13: f64;
-    let _smelt_tmp_15: bool;
-    let mut _smelt_tmp_16: JsString;
-    let _smelt_tmp_17: JsString;
-    let _smelt_tmp_18: Option<JsString>;
-    let _smelt_tmp_19: bool;
-    let mut _smelt_tmp_20: Option<JsString>;
+    let _smelt_tmp_14: bool;
+    let mut _smelt_tmp_15: JsString;
+    let _smelt_tmp_16: JsString;
+    let _smelt_tmp_17: Option<JsString>;
+    let _smelt_tmp_18: bool;
+    let mut _smelt_tmp_19: Option<JsString>;
+    let _smelt_tmp_20: JsString;
     let _smelt_tmp_21: JsString;
-    let _smelt_tmp_22: JsString;
-    let _smelt_tmp_24: JsString;
+    let _smelt_tmp_23: JsString;
     let _smelt_tmp_2: Option<JsString> = closure_arg_0.as_ref().and_then(|_smelt_value| (usize::try_from(0_i64).ok()).and_then(|smelt_index| _smelt_value.char_at(smelt_index)));
     let _smelt_tmp_3: bool = _smelt_tmp_2 == Some(smelt_text!("/").clone());
     let _smelt_tmp_4: JsString = if _smelt_tmp_3 { smelt_text!("").clone() } else { smelt_text!("/").clone() };
@@ -965,31 +991,30 @@ fn main() {
     _smelt_tmp_10 = !(_smelt_tmp_9);
     if _smelt_tmp_10 {
     _smelt_tmp_12 = closure_arg_0.expect("optional value was absent after narrowing");
-    _smelt_tmp_13 = -1.0;
-    _smelt_tmp_11 = ({ let smelt_len = _smelt_tmp_12.len() as i64; let smelt_index = _smelt_tmp_13 as i64; let smelt_normalized = if smelt_index < 0 { smelt_len + smelt_index } else { smelt_index }; usize::try_from(smelt_normalized).ok() }).and_then(|smelt_index| _smelt_tmp_12.char_at(smelt_index));
+    _smelt_tmp_11 = ({ let smelt_len = _smelt_tmp_12.len() as i64; let smelt_index = (-1.0) as i64; let smelt_normalized = if smelt_index < 0 { smelt_len + smelt_index } else { smelt_index }; usize::try_from(smelt_normalized).ok() }).and_then(|smelt_index| _smelt_tmp_12.char_at(smelt_index));
     } else {
     _smelt_tmp_11 = None::<JsString>;
     }
-    _smelt_tmp_15 = _smelt_tmp_11 == Some(smelt_text!("/").clone());
-    if _smelt_tmp_15 {
-    _smelt_tmp_16 = smelt_text!("").clone();
+    _smelt_tmp_14 = _smelt_tmp_11 == Some(smelt_text!("/").clone());
+    if _smelt_tmp_14 {
+    _smelt_tmp_15 = smelt_text!("").clone();
     } else {
-    _smelt_tmp_16 = smelt_text!("/").clone();
+    _smelt_tmp_15 = smelt_text!("/").clone();
     }
-    _smelt_tmp_17 = smelt_text!("").clone() + &_smelt_tmp_16;
-    _smelt_tmp_18 = closure_arg_1.as_ref().and_then(|_smelt_value| (usize::try_from(0_i64).ok()).and_then(|smelt_index| _smelt_value.char_at(smelt_index)));
-    _smelt_tmp_19 = _smelt_tmp_18 == Some(smelt_text!("/").clone());
-    if _smelt_tmp_19 {
-    _smelt_tmp_21 = closure_arg_1.unwrap_or_else(|| smelt_throw_absent("Cannot read properties of undefined (reading 'slice')"));
-    _smelt_tmp_22 = { let smelt_len_units = _smelt_tmp_21.len(); { let smelt_start = { let smelt_len = smelt_len_units as i64; let smelt_index = 1.0 as i64; if smelt_index < 0 { (smelt_len + smelt_index).clamp(0, smelt_len) as usize } else { smelt_index.clamp(0, smelt_len) as usize } }; _smelt_tmp_21.slice(smelt_start, smelt_start.saturating_add(smelt_len_units.saturating_sub({ let smelt_len = smelt_len_units as i64; let smelt_index = 1.0 as i64; if smelt_index < 0 { (smelt_len + smelt_index).clamp(0, smelt_len) as usize } else { smelt_index.clamp(0, smelt_len) as usize } }))) } };
-    _smelt_tmp_20 = Some(_smelt_tmp_22);
+    _smelt_tmp_16 = smelt_text!("").clone() + &_smelt_tmp_15;
+    _smelt_tmp_17 = closure_arg_1.as_ref().and_then(|_smelt_value| (usize::try_from(0_i64).ok()).and_then(|smelt_index| _smelt_value.char_at(smelt_index)));
+    _smelt_tmp_18 = _smelt_tmp_17 == Some(smelt_text!("/").clone());
+    if _smelt_tmp_18 {
+    _smelt_tmp_20 = closure_arg_1.unwrap_or_else(|| smelt_throw_absent("Cannot read properties of undefined (reading 'slice')"));
+    _smelt_tmp_21 = { let smelt_len_units = _smelt_tmp_20.len(); { let smelt_start = { let smelt_len = smelt_len_units as i64; let smelt_index = 1.0 as i64; if smelt_index < 0 { (smelt_len + smelt_index).clamp(0, smelt_len) as usize } else { smelt_index.clamp(0, smelt_len) as usize } }; _smelt_tmp_20.slice(smelt_start, smelt_start.saturating_add(smelt_len_units.saturating_sub({ let smelt_len = smelt_len_units as i64; let smelt_index = 1.0 as i64; if smelt_index < 0 { (smelt_len + smelt_index).clamp(0, smelt_len) as usize } else { smelt_index.clamp(0, smelt_len) as usize } }))) } };
+    _smelt_tmp_19 = Some(_smelt_tmp_21);
     } else {
-    _smelt_tmp_20 = closure_arg_1;
+    _smelt_tmp_19 = closure_arg_1;
     }
-    _smelt_tmp_8 = _smelt_tmp_17 + &_smelt_tmp_20.unwrap_or_else(|| smelt_text!("undefined").clone());
+    _smelt_tmp_8 = _smelt_tmp_16 + &_smelt_tmp_19.unwrap_or_else(|| smelt_text!("undefined").clone());
     }
-    _smelt_tmp_24 = _smelt_tmp_6 + &_smelt_tmp_8;
-    _smelt_tmp_24
+    _smelt_tmp_23 = _smelt_tmp_6 + &_smelt_tmp_8;
+    _smelt_tmp_23
     });
     merge_path = _smelt_tmp_8;
     _smelt_tmp_9 = (merge_path)(Some(smelt_text!("/book/").clone()), Some(smelt_text!("/hey").clone()));
@@ -1007,48 +1032,47 @@ fn main() {
     _smelt_tmp_18 = !(_smelt_tmp_17);
     if _smelt_tmp_18 {
     _smelt_tmp_20 = w.clone().expect("optional value was absent after narrowing");
-    _smelt_tmp_21 = -1.0;
-    _smelt_tmp_19 = ({ let smelt_len = _smelt_tmp_20.len() as i64; let smelt_index = _smelt_tmp_21 as i64; let smelt_normalized = if smelt_index < 0 { smelt_len + smelt_index } else { smelt_index }; usize::try_from(smelt_normalized).ok() }).and_then(|smelt_index| _smelt_tmp_20.char_at(smelt_index));
+    _smelt_tmp_19 = ({ let smelt_len = _smelt_tmp_20.len() as i64; let smelt_index = (-1.0) as i64; let smelt_normalized = if smelt_index < 0 { smelt_len + smelt_index } else { smelt_index }; usize::try_from(smelt_normalized).ok() }).and_then(|smelt_index| _smelt_tmp_20.char_at(smelt_index));
     } else {
     _smelt_tmp_19 = None::<JsString>;
     }
-    _smelt_tmp_23 = w.is_none();
-    _smelt_tmp_24 = !(_smelt_tmp_23);
-    if _smelt_tmp_24 {
-    _smelt_tmp_26 = w.clone().expect("optional value was absent after narrowing");
-    _smelt_tmp_27 = { let smelt_len_units = _smelt_tmp_26.len(); { let smelt_start = { let smelt_len = smelt_len_units as i64; let smelt_index = 1.0 as i64; if smelt_index < 0 { (smelt_len + smelt_index).clamp(0, smelt_len) as usize } else { smelt_index.clamp(0, smelt_len) as usize } }; _smelt_tmp_26.slice(smelt_start, smelt_start.saturating_add(smelt_len_units.saturating_sub({ let smelt_len = smelt_len_units as i64; let smelt_index = 1.0 as i64; if smelt_index < 0 { (smelt_len + smelt_index).clamp(0, smelt_len) as usize } else { smelt_index.clamp(0, smelt_len) as usize } }))) } };
-    _smelt_tmp_25 = Some(_smelt_tmp_27);
+    _smelt_tmp_22 = w.is_none();
+    _smelt_tmp_23 = !(_smelt_tmp_22);
+    if _smelt_tmp_23 {
+    _smelt_tmp_25 = w.clone().expect("optional value was absent after narrowing");
+    _smelt_tmp_26 = { let smelt_len_units = _smelt_tmp_25.len(); { let smelt_start = { let smelt_len = smelt_len_units as i64; let smelt_index = 1.0 as i64; if smelt_index < 0 { (smelt_len + smelt_index).clamp(0, smelt_len) as usize } else { smelt_index.clamp(0, smelt_len) as usize } }; _smelt_tmp_25.slice(smelt_start, smelt_start.saturating_add(smelt_len_units.saturating_sub({ let smelt_len = smelt_len_units as i64; let smelt_index = 1.0 as i64; if smelt_index < 0 { (smelt_len + smelt_index).clamp(0, smelt_len) as usize } else { smelt_index.clamp(0, smelt_len) as usize } }))) } };
+    _smelt_tmp_24 = Some(_smelt_tmp_26);
     } else {
-    _smelt_tmp_25 = None::<JsString>;
+    _smelt_tmp_24 = None::<JsString>;
     }
-    _smelt_tmp_28 = w.is_none();
-    _smelt_tmp_29 = !(_smelt_tmp_28);
-    if _smelt_tmp_29 {
-    _smelt_tmp_31 = w.clone().expect("optional value was absent after narrowing");
-    _smelt_tmp_30 = Some(_smelt_tmp_31.to_upper_case());
+    _smelt_tmp_27 = w.is_none();
+    _smelt_tmp_28 = !(_smelt_tmp_27);
+    if _smelt_tmp_28 {
+    _smelt_tmp_30 = w.clone().expect("optional value was absent after narrowing");
+    _smelt_tmp_29 = Some(_smelt_tmp_30.to_upper_case());
     } else {
-    _smelt_tmp_30 = None::<JsString>;
+    _smelt_tmp_29 = None::<JsString>;
     }
-    _smelt_tmp_33 = w.is_none();
-    _smelt_tmp_34 = !(_smelt_tmp_33);
-    if _smelt_tmp_34 {
-    _smelt_tmp_36 = w.clone().expect("optional value was absent after narrowing");
-    _smelt_tmp_37 = _smelt_tmp_36.index_of(smelt_text!("x"), 0).map_or(-1.0, |smelt_index| smelt_index as f64);
-    _smelt_tmp_35 = Some(_smelt_tmp_37);
+    _smelt_tmp_32 = w.is_none();
+    _smelt_tmp_33 = !(_smelt_tmp_32);
+    if _smelt_tmp_33 {
+    _smelt_tmp_35 = w.clone().expect("optional value was absent after narrowing");
+    _smelt_tmp_36 = _smelt_tmp_35.index_of(smelt_text!("x"), 0).map_or(-1.0, |smelt_index| smelt_index as f64);
+    _smelt_tmp_34 = Some(_smelt_tmp_36);
     } else {
-    _smelt_tmp_35 = None::<f64>;
+    _smelt_tmp_34 = None::<f64>;
     }
-    _smelt_tmp_38 = w.is_none();
-    _smelt_tmp_39 = !(_smelt_tmp_38);
-    if _smelt_tmp_39 {
-    _smelt_tmp_42 = w.expect("optional value was absent after narrowing");
-    _smelt_tmp_43 = smelt_text!("/").clone();
-    _smelt_tmp_44 = _smelt_tmp_42.starts_with(&_smelt_tmp_43);
-    _smelt_tmp_40 = Some(_smelt_tmp_44);
+    _smelt_tmp_37 = w.is_none();
+    _smelt_tmp_38 = !(_smelt_tmp_37);
+    if _smelt_tmp_38 {
+    _smelt_tmp_41 = w.expect("optional value was absent after narrowing");
+    _smelt_tmp_42 = smelt_text!("/").clone();
+    _smelt_tmp_43 = _smelt_tmp_41.starts_with(&_smelt_tmp_42);
+    _smelt_tmp_39 = Some(_smelt_tmp_43);
     } else {
-    _smelt_tmp_40 = None::<bool>;
+    _smelt_tmp_39 = None::<bool>;
     }
-    let _ = { smelt_console_log(format_args!("{} {} {} {} {}", match &_smelt_tmp_19 { Some(smelt_value) => format!("{}", smelt_value), None => "undefined".to_owned() }, match &_smelt_tmp_25 { Some(smelt_value) => format!("{}", smelt_value), None => "undefined".to_owned() }, match &_smelt_tmp_30 { Some(smelt_value) => format!("{}", smelt_value), None => "undefined".to_owned() }, match &_smelt_tmp_35 { Some(smelt_value) => smelt_console_number(*smelt_value), None => "undefined".to_owned() }, match &_smelt_tmp_40 { Some(smelt_value) => format!("{}", smelt_value), None => "undefined".to_owned() })); };
+    let _ = { smelt_console_log(format_args!("{} {} {} {} {}", match &_smelt_tmp_19 { Some(smelt_value) => format!("{}", smelt_value), None => "undefined".to_owned() }, match &_smelt_tmp_24 { Some(smelt_value) => format!("{}", smelt_value), None => "undefined".to_owned() }, match &_smelt_tmp_29 { Some(smelt_value) => format!("{}", smelt_value), None => "undefined".to_owned() }, match &_smelt_tmp_34 { Some(smelt_value) => smelt_console_number(*smelt_value), None => "undefined".to_owned() }, match &_smelt_tmp_39 { Some(smelt_value) => format!("{}", smelt_value), None => "undefined".to_owned() })); };
     _smelt_tmp_14 = _smelt_tmp_14 + 1;
     continue;
     }

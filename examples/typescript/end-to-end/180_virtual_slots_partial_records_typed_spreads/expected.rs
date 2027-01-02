@@ -29,6 +29,10 @@ fn smelt_missing<T: Default + 'static>() -> T {
 fn smelt_number_to_string<N: ::std::borrow::Borrow<f64>>(value: N) -> String {
     let value = *value.borrow();
     if smelt_is_number_hole(value) { return "undefined".to_owned(); }
+    #[allow(clippy::cast_possible_truncation)]
+    let whole = value as i64;
+    #[allow(clippy::cast_precision_loss, clippy::float_cmp)]
+    if whole.unsigned_abs() < 1 << 53 && whole as f64 == value { return whole.to_string(); }
     ::ryu_js::Buffer::new().format(value).to_owned()
 }
 
@@ -197,6 +201,13 @@ impl<'a> JsStr<'a> {
 
     const fn units(self) -> &'a [u16] {
         self.0
+    }
+
+    fn push_plain(self, out: &mut String, is_plain: impl Fn(u16) -> bool) -> usize {
+        let mut bytes = [0_u8; 64];
+        let count = self.0.iter().zip(&mut bytes).take_while(|(unit, _)| is_plain(**unit)).map(|(unit, byte)| *byte = unit.to_le_bytes()[0]).count();
+        out.push_str(::std::str::from_utf8(&bytes[..count]).unwrap_or_default());
+        count
     }
 
     fn sub(self, start: usize, end: usize) -> Self {
@@ -455,7 +466,15 @@ pub trait SmeltJsText {
             let bytes = text.0.iter().map(|unit| u8::try_from(*unit).unwrap_or(b'?')).collect();
             return String::from_utf8(bytes).unwrap_or_default();
         }
-        text.chars_lossless().map(|decoded| decoded.unwrap_or('\u{FFFD}')).collect()
+        let mut out = String::with_capacity(text.0.len());
+        let mut rest = text;
+        while !rest.0.is_empty() {
+            let plain = rest.push_plain(&mut out, |unit| unit < 0x80);
+            let wide = rest.0[plain..].iter().take_while(|unit| **unit >= 0x80).count();
+            out.extend(JsStr::from_units(&rest.0[plain..plain + wide]).chars_lossless().map(|decoded| decoded.unwrap_or('\u{FFFD}')));
+            rest = JsStr::from_units(&rest.0[plain + wide..]);
+        }
+        out
     }
 
     fn to_str_exact(&self) -> Option<String> { self.as_js_str().chars_lossless().collect::<Result<String, u16>>().ok() }
@@ -525,7 +544,16 @@ impl From<&str> for JsString {
         if text.is_ascii() {
             return Self::from(text.bytes().map(u16::from).collect::<Vec<_>>());
         }
-        Self::from(text.encode_utf16().collect::<Vec<u16>>())
+        let mut units = Vec::with_capacity(text.len());
+        let mut rest = text;
+        while !rest.is_empty() {
+            let (plain, other) = rest.split_at(rest.bytes().position(|byte| !byte.is_ascii()).unwrap_or(rest.len()));
+            units.extend(plain.bytes().map(u16::from));
+            let (wide, next) = other.split_at(other.bytes().position(|byte| byte.is_ascii()).unwrap_or(other.len()));
+            units.extend(wide.encode_utf16());
+            rest = next;
+        }
+        Self::from(units)
     }
 }
 
@@ -816,7 +844,7 @@ fn smelt_panic_class(panic: &(dyn ::std::any::Any + Send)) -> String { panic.dow
 fn smelt_panic_payload(error: &(dyn ::std::error::Error + 'static)) -> SmeltPanic { SmeltPanic { class: "Error".to_owned(), message: error.to_string() } }
 thread_local! {
     static SMELT_NEXT_CAPTURE_SCOPE: ::std::cell::Cell<usize> = const { ::std::cell::Cell::new(1) };
-    static SMELT_SHARED_CAPTURES: ::std::cell::RefCell<::std::collections::HashMap<(usize, usize), ::std::rc::Weak<dyn ::std::any::Any>>> = ::std::cell::RefCell::new(::std::collections::HashMap::new());
+    static SMELT_SHARED_CAPTURES: ::std::cell::RefCell<::std::collections::HashMap<(usize, usize), ::std::rc::Weak<dyn ::std::any::Any>, ::std::hash::BuildHasherDefault<SmeltAddressHasher>>> = ::std::cell::RefCell::default();
 }
 
 fn smelt_next_capture_scope() -> usize {
@@ -902,6 +930,26 @@ impl<T: ::std::hash::Hash> ::std::hash::Hash for SmeltList<T> { fn hash<H: ::std
 impl<T> Default for SmeltList<T> { fn default() -> Self { Self::new(Vec::new()) } }
 impl<T: Clone> From<SmeltList<T>> for Vec<T> { fn from(list: SmeltList<T>) -> Self { list.into_vec() } }
 
+/// Hasher for keys that are allocation addresses (or ids minted from them).
+#[derive(Default, Clone, Copy)]
+struct SmeltAddressHasher(u64);
+
+impl ::std::hash::Hasher for SmeltAddressHasher {
+    #[inline]
+    fn finish(&self) -> u64 { self.0 }
+    #[inline]
+    fn write(&mut self, bytes: &[u8]) { for byte in bytes { self.write_u64(u64::from(*byte)); } }
+    #[inline]
+    fn write_u64(&mut self, value: u64) {
+        let product = u128::from(value ^ self.0) * 0x9E37_79B9_7F4A_7C15_u128;
+        self.0 = (product as u64) ^ ((product >> 64) as u64);
+    }
+    #[inline]
+    fn write_usize(&mut self, value: usize) { self.write_u64(value as u64); }
+}
+
+/// `HashMap` keyed by an allocation address, hashed with [`SmeltAddressHasher`].
+type SmeltAddressMap<V> = ::std::collections::HashMap<usize, V, ::std::hash::BuildHasherDefault<SmeltAddressHasher>>;
 #[inline]
 fn smelt_short_name(bytes: &[u8]) -> u64 {
     let mut tag = [0_u8; 8];
@@ -979,7 +1027,8 @@ fn smelt_json_quote(text: impl SmeltJsText, out: &mut String) {
     out.push('"');
     let mut index = 0;
     while index < units.len() {
-        let unit = units[index];
+        index += JsStr::from_units(&units[index..]).push_plain(out, |unit| matches!(unit, 0x20 | 0x21 | 0x23..=0x5b | 0x5d..=0x7f));
+        let Some(&unit) = units.get(index) else { break };
         index += 1;
         match unit {
             0x22 => out.push_str("\\\""),
@@ -1638,13 +1687,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let replaced: Options;
     let __smelt_spread_value: JsString;
     let copy: Options;
-    let _smelt_tmp_18: f64;
-    let _smelt_tmp_35: Pair<f64>;
-    let _smelt_tmp_37: ::std::rc::Rc<dyn Fn(&SmeltList<JsString>) -> JsString>;
-    let _smelt_tmp_40: ::std::rc::Rc<dyn Fn(&SmeltList<JsString>) -> JsString>;
-    let _smelt_tmp_42: JsString;
-    let _smelt_tmp_45: PartialOptions;
-    let _smelt_tmp_48: PartialOptions;
+    let _smelt_tmp_34: Pair<f64>;
+    let _smelt_tmp_36: ::std::rc::Rc<dyn Fn(&SmeltList<JsString>) -> JsString>;
+    let _smelt_tmp_39: ::std::rc::Rc<dyn Fn(&SmeltList<JsString>) -> JsString>;
+    let _smelt_tmp_41: JsString;
+    let _smelt_tmp_44: PartialOptions;
+    let _smelt_tmp_47: PartialOptions;
     let _smelt_tmp_9: Shape = Shape::new();
     let _smelt_tmp_10: JsString = _smelt_tmp_9.describe();
     let _smelt_tmp_11: Square = Square::new();
@@ -1655,47 +1703,46 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let _smelt_tmp_16: Plain = Plain::new();
     plain = _smelt_tmp_16;
     let _smelt_tmp_17: f64 = plain.push(3.0)?;
-    _smelt_tmp_18 = -1.0;
-    let _smelt_tmp_19: f64 = plain.push(_smelt_tmp_18)?;
-    let _smelt_tmp_20: f64 = plain.push(5.0)?;
-    let _ = { smelt_console_log(format_args!("{} {} {}", smelt_console_number(_smelt_tmp_17), smelt_console_number(_smelt_tmp_19), smelt_console_number(_smelt_tmp_20))); };
-    let _smelt_tmp_22: YearParser = YearParser::new();
-    let _smelt_tmp_23: f64 = _smelt_tmp_22.run(smelt_text!("2017").clone())?;
-    let _smelt_tmp_24: YearParser = YearParser::new();
-    let _smelt_tmp_25: f64 = _smelt_tmp_24.run(smelt_text!("12").clone())?;
-    let _smelt_tmp_26: StrictYear = StrictYear::new();
-    let _smelt_tmp_27: f64 = _smelt_tmp_26.run(smelt_text!("1999").clone())?;
-    let _ = { smelt_console_log(format_args!("{} {} {}", smelt_console_number(_smelt_tmp_23), smelt_console_number(_smelt_tmp_25), smelt_console_number(_smelt_tmp_27))); };
-    let _smelt_tmp_29: StrictYear = StrictYear::new();
-    parser = Parser::<f64>(_smelt_tmp_29.0);
-    let _smelt_tmp_30: f64 = parser.run(smelt_text!("2001").clone())?;
-    let _smelt_tmp_31: f64 = parser.run(smelt_text!("1950").clone())?;
-    let _ = { smelt_console_log(format_args!("{} {}", smelt_console_number(_smelt_tmp_30), smelt_console_number(_smelt_tmp_31))); };
-    let _smelt_tmp_33: Pair<f64> = make_pair(1.0, 2.0);
-    swapped = (_smelt_tmp_33.swap)();
-    _smelt_tmp_35 = (swapped.swap)();
-    let _ = { smelt_console_log(format_args!("{} {} {}", smelt_console_number(swapped.left), smelt_console_number(swapped.right), smelt_console_number(_smelt_tmp_35.left))); };
-    _smelt_tmp_37 = ::std::rc::Rc::new(|closure_arg_0: &SmeltList<JsString>| {
+    let _smelt_tmp_18: f64 = plain.push(-1.0)?;
+    let _smelt_tmp_19: f64 = plain.push(5.0)?;
+    let _ = { smelt_console_log(format_args!("{} {} {}", smelt_console_number(_smelt_tmp_17), smelt_console_number(_smelt_tmp_18), smelt_console_number(_smelt_tmp_19))); };
+    let _smelt_tmp_21: YearParser = YearParser::new();
+    let _smelt_tmp_22: f64 = _smelt_tmp_21.run(smelt_text!("2017").clone())?;
+    let _smelt_tmp_23: YearParser = YearParser::new();
+    let _smelt_tmp_24: f64 = _smelt_tmp_23.run(smelt_text!("12").clone())?;
+    let _smelt_tmp_25: StrictYear = StrictYear::new();
+    let _smelt_tmp_26: f64 = _smelt_tmp_25.run(smelt_text!("1999").clone())?;
+    let _ = { smelt_console_log(format_args!("{} {} {}", smelt_console_number(_smelt_tmp_22), smelt_console_number(_smelt_tmp_24), smelt_console_number(_smelt_tmp_26))); };
+    let _smelt_tmp_28: StrictYear = StrictYear::new();
+    parser = Parser::<f64>(_smelt_tmp_28.0);
+    let _smelt_tmp_29: f64 = parser.run(smelt_text!("2001").clone())?;
+    let _smelt_tmp_30: f64 = parser.run(smelt_text!("1950").clone())?;
+    let _ = { smelt_console_log(format_args!("{} {}", smelt_console_number(_smelt_tmp_29), smelt_console_number(_smelt_tmp_30))); };
+    let _smelt_tmp_32: Pair<f64> = make_pair(1.0, 2.0);
+    swapped = (_smelt_tmp_32.swap)();
+    _smelt_tmp_34 = (swapped.swap)();
+    let _ = { smelt_console_log(format_args!("{} {} {}", smelt_console_number(swapped.left), smelt_console_number(swapped.right), smelt_console_number(_smelt_tmp_34.left))); };
+    _smelt_tmp_36 = ::std::rc::Rc::new(|closure_arg_0: &SmeltList<JsString>| {
     let _smelt_tmp_1: JsString = JsString::join(closure_arg_0.borrow().iter(), smelt_text!("-"));
     _smelt_tmp_1
     });
-    let _smelt_tmp_38: JsString = apply(&*_smelt_tmp_37);
-    let _smelt_tmp_39: Lists = Lists::new();
-    _smelt_tmp_40 = ::std::rc::Rc::new(|closure_arg_0: &SmeltList<JsString>| {
+    let _smelt_tmp_37: JsString = apply(&*_smelt_tmp_36);
+    let _smelt_tmp_38: Lists = Lists::new();
+    _smelt_tmp_39 = ::std::rc::Rc::new(|closure_arg_0: &SmeltList<JsString>| {
     let _smelt_tmp_1: JsString = JsString::join(closure_arg_0.borrow().iter(), smelt_text!("+"));
     _smelt_tmp_1
     });
-    let _smelt_tmp_41: SmeltList<JsString> = _smelt_tmp_39.map(&*_smelt_tmp_40);
-    _smelt_tmp_42 = JsString::join(_smelt_tmp_41.borrow().iter(), smelt_text!(","));
-    let _ = { smelt_console_log(format_args!("{} {}", _smelt_tmp_38, _smelt_tmp_42)); };
+    let _smelt_tmp_40: SmeltList<JsString> = _smelt_tmp_38.map(&*_smelt_tmp_39);
+    _smelt_tmp_41 = JsString::join(_smelt_tmp_40.borrow().iter(), smelt_text!(","));
+    let _ = { smelt_console_log(format_args!("{} {}", _smelt_tmp_37, _smelt_tmp_41)); };
     defaults = Options { origin: smelt_text!("*").clone(), credentials: SmeltPresence::Absent, max_age: SmeltPresence::Present(Some(5.0)) };
-    _smelt_tmp_45 = PartialOptions { origin: None::<JsString>, credentials: SmeltPresence::Present(Some(true)), max_age: SmeltPresence::Absent };
-    let _smelt_tmp_46: Options = merge(&_smelt_tmp_45);
-    merged = _smelt_tmp_46;
+    _smelt_tmp_44 = PartialOptions { origin: None::<JsString>, credentials: SmeltPresence::Present(Some(true)), max_age: SmeltPresence::Absent };
+    let _smelt_tmp_45: Options = merge(&_smelt_tmp_44);
+    merged = _smelt_tmp_45;
     let _ = { smelt_console_format(false, &[SmeltFormatArg::Text(&merged.origin), match &(*merged.credentials.value()) { Some(smelt_value) => SmeltFormatArg::Bool(*smelt_value), None => SmeltFormatArg::Undefined }, match &(*merged.max_age.value()) { Some(smelt_value) => SmeltFormatArg::Number(*smelt_value), None => SmeltFormatArg::Undefined }]); };
-    _smelt_tmp_48 = PartialOptions { origin: Some(smelt_text!("a").clone()), credentials: SmeltPresence::Absent, max_age: SmeltPresence::Present(Some(9.0)) };
-    let _smelt_tmp_49: Options = merge(&_smelt_tmp_48);
-    replaced = _smelt_tmp_49;
+    _smelt_tmp_47 = PartialOptions { origin: Some(smelt_text!("a").clone()), credentials: SmeltPresence::Absent, max_age: SmeltPresence::Present(Some(9.0)) };
+    let _smelt_tmp_48: Options = merge(&_smelt_tmp_47);
+    replaced = _smelt_tmp_48;
     let _ = { smelt_console_format(false, &[SmeltFormatArg::Text(&replaced.origin), match &(*replaced.credentials.value()) { Some(smelt_value) => SmeltFormatArg::Bool(*smelt_value), None => SmeltFormatArg::Undefined }, match &(*replaced.max_age.value()) { Some(smelt_value) => SmeltFormatArg::Number(*smelt_value), None => SmeltFormatArg::Undefined }]); };
     __smelt_spread_value = smelt_text!("b").clone();
     copy = Options { origin: __smelt_spread_value, credentials: defaults.credentials.clone().or(SmeltPresence::Absent), max_age: defaults.max_age.clone().or(SmeltPresence::Absent) };

@@ -286,8 +286,8 @@ impl FunctionEmitter<'_> {
             )));
         }
         let timestamp_text = self.date_timestamp_expr(timestamp_ms)?;
-        Ok(RustExpr::atom(format!(
-            "{{ let smelt_timestamp_ms = ({timestamp_text}) as f64; if smelt_timestamp_ms.is_finite() {{ chrono::DateTime::<chrono::Utc>::from_timestamp_millis(smelt_timestamp_ms as i64).map(|smelt_date| smelt_date.to_rfc3339_opts(chrono::SecondsFormat::Millis, true)).unwrap_or_else(|| \"Invalid Date\".to_owned()) }} else {{ \"Invalid Date\".to_owned() }} }}",
+        Ok(RustExpr::chain(format!(
+            "smelt_date_iso_string(({timestamp_text}) as f64)",
             timestamp_text = timestamp_text.delimited()
         )))
     }
@@ -334,8 +334,8 @@ impl FunctionEmitter<'_> {
         timestamp_ms: &Operand,
     ) -> Result<RustExpr, EmitError> {
         let timestamp_text = self.date_timestamp_expr(timestamp_ms)?;
-        Ok(RustExpr::atom(format!(
-            "{{ let smelt_timestamp_ms = ({timestamp_text}) as f64; if smelt_timestamp_ms.is_finite() {{ chrono::DateTime::<chrono::Utc>::from_timestamp_millis(smelt_timestamp_ms as i64).map(|smelt_date| smelt_date.format(\"%a, %d %b %Y %H:%M:%S GMT\").to_string()).unwrap_or_else(|| \"Invalid Date\".to_owned()) }} else {{ \"Invalid Date\".to_owned() }} }}",
+        Ok(RustExpr::chain(format!(
+            "smelt_date_utc_string(({timestamp_text}) as f64)",
             timestamp_text = timestamp_text.delimited()
         )))
     }
@@ -428,18 +428,24 @@ impl FunctionEmitter<'_> {
         }
         match self.mir.types.get(ty) {
             Some(Type::Int | Type::Float) => Ok(value_text.to_owned()),
-            Some(Type::Bool) => Ok(RustExpr::loose(format!("if {value_text} {{ 1.0 }} else {{ 0.0 }}", value_text = value_text.delimited()))),
-            // A date-time string, read by the one date-string rule
-            // (`date_string_parse_text`).
-            Some(Type::String | Type::PyStr) => Ok(RustExpr::atom(format!(
-                "{{ let smelt_date_text = {date_text}; {parse} }}",
-                date_text = self.host_utf8_text(value_text.clone()).delimited(),
-                parse = date_string_parse_text("smelt_date_text")
+            Some(Type::Bool) => Ok(RustExpr::loose(format!(
+                "if {value_text} {{ 1.0 }} else {{ 0.0 }}",
+                value_text = value_text.delimited()
             ))),
+            Some(Type::String) => {
+                self.context.note_emitted_need(Need::DateText);
+                Ok(RustExpr::chain(format!(
+                    "smelt_date_from_text({text})",
+                    text = value_text.looked_at().as_str()
+                )))
+            }
             Some(Type::Optional(inner, _)) => {
-                let inner_text = self.date_timestamp_value(&RustExpr::path("smelt_value"), *inner)?;
+                let inner_text =
+                    self.date_timestamp_value(&RustExpr::path("smelt_value"), *inner)?;
                 Ok(RustExpr::atom(format!(
-                    "match {value_text} {{ Some(smelt_value) => {inner_text}, None => f64::NAN }}", value_text = value_text.delimited(), inner_text = inner_text.delimited()
+                    "match {value_text} {{ Some(smelt_value) => {inner_text}, None => f64::NAN }}",
+                    value_text = value_text.delimited(),
+                    inner_text = inner_text.delimited()
                 )))
             }
             Some(Type::Unknown | Type::TypeParam { .. } | Type::Never | Type::Union(_))
@@ -450,8 +456,9 @@ impl FunctionEmitter<'_> {
                         Some(Type::Unknown | Type::TypeParam { .. } | Type::Never | Type::Union(_))
                     ) =>
             {
+                self.context.note_emitted_need(Need::DateText);
                 Ok(RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
-                    "match {value_text} {{ SmeltUnknown::Number(smelt_value) => *smelt_value, SmeltUnknown::Object(smelt_value) => match smelt_value.get(\"{SMELT_DATE}\") {{ Some(SmeltUnknown::Number(smelt_value)) => smelt_value, _ => f64::NAN }}, SmeltUnknown::String(smelt_value) => {{ let smelt_value = smelt_value.to_string_lossy(); {erased_parse} }}, SmeltUnknown::Bool(smelt_value) => if *smelt_value {{ 1.0 }} else {{ 0.0 }}, {smelt_bigint_arm}SmeltUnknown::Null => 0.0, SmeltUnknown::Undefined | SmeltUnknown::Symbol(_) | SmeltUnknown::Array(_) | SmeltUnknown::Function(_) | SmeltUnknown::Promise(_) => f64::NAN }}", erased_parse = date_string_parse_text("smelt_value"), smelt_bigint_arm = self.bigint_unknown_arm("SmeltUnknown::BigInt(value) => smelt_bigint_to_number(value),"), value_text = value_text.looked_at().delimited()
+                    "match {value_text} {{ SmeltUnknown::Number(smelt_value) => *smelt_value, SmeltUnknown::Object(smelt_value) => match smelt_value.get(\"{SMELT_DATE}\") {{ Some(SmeltUnknown::Number(smelt_value)) => smelt_value, _ => f64::NAN }}, SmeltUnknown::String(smelt_value) => smelt_date_from_text(smelt_value), SmeltUnknown::Bool(smelt_value) => if *smelt_value {{ 1.0 }} else {{ 0.0 }}, {smelt_bigint_arm}SmeltUnknown::Null => 0.0, SmeltUnknown::Undefined | SmeltUnknown::Symbol(_) | SmeltUnknown::Array(_) | SmeltUnknown::Function(_) | SmeltUnknown::Promise(_) => f64::NAN }}", smelt_bigint_arm = self.bigint_unknown_arm("SmeltUnknown::BigInt(value) => smelt_bigint_to_number(value),"), value_text = value_text.looked_at().delimited()
                 ))))
             }
             _ => Ok(RustExpr::atom("f64::NAN")),
@@ -533,7 +540,10 @@ impl FunctionEmitter<'_> {
             smelt_hir::DateZone::Local => local_time(&timestamp, context.as_ref()),
         };
         let (trait_use, accessor) = match part {
-            smelt_hir::DatePart::FullYear => ("chrono::Datelike as _", "smelt_date.year() as f64"),
+            smelt_hir::DatePart::FullYear => (
+                "chrono::Datelike as _",
+                "(smelt_date.year() + smelt_years) as f64",
+            ),
             smelt_hir::DatePart::Month => ("chrono::Datelike as _", "smelt_date.month0() as f64"),
             smelt_hir::DatePart::Date => ("chrono::Datelike as _", "smelt_date.day() as f64"),
             smelt_hir::DatePart::Day => (
@@ -549,7 +559,7 @@ impl FunctionEmitter<'_> {
             ),
         };
         Ok(RustExpr::atom(format!(
-            "{{ use {trait_use}; let smelt_timestamp_ms = ({timestamp_text}) as f64; if smelt_timestamp_ms.is_finite() {{ chrono::DateTime::<chrono::Utc>::from_timestamp_millis(smelt_timestamp_ms as i64).map_or(f64::NAN, |smelt_date| {accessor}) }} else {{ f64::NAN }} }}",
+            "{{ use {trait_use}; let smelt_timestamp_ms = ({timestamp_text}) as f64; if smelt_timestamp_ms.is_finite() {{ smelt_date_utc(smelt_timestamp_ms as i64).map_or(f64::NAN, |(smelt_date, smelt_years)| {accessor}) }} else {{ f64::NAN }} }}",
             timestamp_text = timestamp_text.delimited()
         )))
     }
@@ -772,19 +782,4 @@ fn utc_from_local_ms(local_text: &RustExpr, explicit_zone: Option<&RustExpr>) ->
         local_text = local_text.delimited(),
         zone = zone.delimited()
     ))
-}
-
-/// The Rust text that reads the date string held in the `&str`-like local
-/// `text` as a time value in milliseconds: the one date-string rule both the
-/// typed (`string`) and the erased (`unknown`) `new Date(text)` arms emit.
-///
-/// In order: RFC 3339 with an offset; `Date.prototype.toString`'s form, its
-/// parenthesized zone name ignored as `Date.parse` ignores it; an ISO
-/// date-time WITHOUT an offset, or a slashed date, which ECMAScript (and V8)
-/// read as LOCAL time (`smelt_date_utc_offset_for_local`); an ISO date alone, which
-/// is UTC midnight; else a number's text, else `NaN`.
-fn date_string_parse_text(text: &str) -> String {
-    format!(
-        "chrono::DateTime::parse_from_rfc3339(&{text}).or_else(|_| chrono::DateTime::parse_from_str({text}.rsplit_once(\" (\").map_or(&{text}[..], |(smelt_head, _)| smelt_head), \"%a %b %d %Y %H:%M:%S GMT%z\")).map(|smelt_date| smelt_date.timestamp_millis() as f64).or_else(|_| chrono::NaiveDateTime::parse_from_str(&{text}, \"%Y-%m-%dT%H:%M:%S%.f\").or_else(|_| chrono::NaiveDateTime::parse_from_str(&{text}, \"%Y-%m-%dT%H:%M\")).or_else(|_| chrono::NaiveDate::parse_from_str(&{text}, \"%Y/%m/%d\").map(|smelt_date| smelt_date.and_hms_opt(0, 0, 0).unwrap_or_default())).map(|smelt_date| {{ let smelt_local_ms = smelt_date.and_utc().timestamp_millis(); smelt_date_utc_offset_for_local(smelt_local_ms).map_or(f64::NAN, |smelt_offset| (smelt_local_ms - i64::from(smelt_offset) * 1000) as f64) }})).or_else(|_| chrono::NaiveDate::parse_from_str(&{text}, \"%Y-%m-%d\").map(|smelt_date| smelt_date.and_hms_opt(0, 0, 0).unwrap_or_default().and_utc().timestamp_millis() as f64)).unwrap_or_else(|_| {text}.parse::<f64>().unwrap_or(f64::NAN))"
-    )
 }

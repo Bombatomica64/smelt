@@ -75,15 +75,7 @@
 // object store's `origin`, see `reference_origin`).
 
 // Emit `text` line by line at the writer's current indentation.
-// @smelt:item SmeltAllocationGuard when function_identity
-/// Whether the allocation an address-table key names is still alive.
-trait SmeltAllocationGuard { fn is_live(&self) -> bool; }
-
-impl<T: ?Sized> SmeltAllocationGuard for ::std::rc::Weak<T> {
-    #[inline]
-    fn is_live(&self) -> bool { self.strong_count() != 0 }
-}
-
+// @smelt:item SmeltAddressHasher when address_hash
 /// Hasher for keys that are allocation addresses (or ids minted from them).
 //~
 //~ The tables are keyed by `Rc::as_ptr` addresses, which an attacker cannot
@@ -112,6 +104,16 @@ impl ::std::hash::Hasher for SmeltAddressHasher {
 
 /// `HashMap` keyed by an allocation address, hashed with [`SmeltAddressHasher`].
 type SmeltAddressMap<V> = ::std::collections::HashMap<usize, V, ::std::hash::BuildHasherDefault<SmeltAddressHasher>>;
+// @smelt:item-end
+
+// @smelt:item SmeltAllocationGuard when function_identity
+/// Whether the allocation an address-table key names is still alive.
+trait SmeltAllocationGuard { fn is_live(&self) -> bool; }
+
+impl<T: ?Sized> SmeltAllocationGuard for ::std::rc::Weak<T> {
+    #[inline]
+    fn is_live(&self) -> bool { self.strong_count() != 0 }
+}
 
 /// The size below which an address table never sweeps.
 const SMELT_ADDRESS_TABLE_MIN_SWEEP: usize = 256;
@@ -239,7 +241,7 @@ fn smelt_reference_object_identity<T: ?Sized + 'static>(cell: &::std::rc::Rc<T>)
 //~ The erased views of reference records still being built, by object id. A
 //~ record reachable from itself (`p.self = p`) answers a nested erasure with its
 //~ open view instead of recursing, which is also the cycle JavaScript holds.
-thread_local! { static SMELT_OPEN_REFERENCE_VIEWS: ::std::cell::RefCell<::std::collections::HashMap<usize, SmeltObject>> = ::std::cell::RefCell::new(::std::collections::HashMap::new()); }
+thread_local! { static SMELT_OPEN_REFERENCE_VIEWS: ::std::cell::RefCell<SmeltAddressMap<SmeltObject>> = ::std::cell::RefCell::default(); }
 
 #[allow(dead_code)]
 fn smelt_open_reference_view(id: usize) -> Option<SmeltObject> { SMELT_OPEN_REFERENCE_VIEWS.with(|views| views.borrow().get(&id).cloned()) }

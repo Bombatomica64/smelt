@@ -50,6 +50,8 @@ pub mod columns;
 mod compared_lists;
 /// The MIR stage as one call: lower, optimize, validate.
 mod compile;
+/// Module tables that never change and are only looked up by key.
+pub mod constant_tables;
 /// Definite assignment: which locals are assigned at each program point.
 pub mod definite_assignment;
 /// What defines the text in each variable.
@@ -83,6 +85,8 @@ pub mod json_extras;
 /// Where values stand, and which places hold the same ones.
 mod places;
 pub mod presence;
+/// Which program code an operation may run.
+pub mod program_code;
 /// Block reachability, and removal of the blocks nothing reaches.
 pub mod reachability;
 /// Record types that can be names of one object.

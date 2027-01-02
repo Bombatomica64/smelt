@@ -184,6 +184,10 @@ static EMBEDDED_MODULES: &[RuntimeModule] = &[
         source: include_str!("runtime/date.rs"),
     },
     RuntimeModule {
+        name: "date_text",
+        source: include_str!("runtime/date_text.rs"),
+    },
+    RuntimeModule {
         name: "deep_eq",
         source: include_str!("runtime/deep_eq.rs"),
     },

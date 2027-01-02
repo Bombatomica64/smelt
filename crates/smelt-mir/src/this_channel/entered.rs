@@ -4,7 +4,7 @@
 use smelt_hir::{ClosureThis, StaticMember};
 
 use super::blocks_read_frame_this;
-use crate::list_borrow::Runs;
+use crate::program_code::Runs;
 use crate::shared_storage::is_scalar;
 use crate::{
     BodyOwner, Callee, ClosureId, HirOrigin, LocalId, Mir, MirBody, MirGlobalInit, Operand, Place,
@@ -316,11 +316,9 @@ impl<'m> BodyReader<'_, 'm> {
 
     /// Adds what an operation calls, and that it can keep what it is given.
     fn add_operation(&mut self, value: &'m Rvalue) {
-        let runs_unknown = match Runs::by(value) {
+        let runs_unknown = Runs::by(value).iter().any(|code| match code {
             Runs::Invokes(..) => true,
-            Runs::Calls(values) => values
-                .into_iter()
-                .any(|called| self.may_be_function(called)),
+            Runs::Calls(values) => values.iter().any(|called| self.may_be_function(called)),
             // The class that a static method runs on is a value.
             Runs::Anything => !matches!(
                 value,
@@ -329,14 +327,17 @@ impl<'m> BodyReader<'_, 'm> {
                     ..
                 }
             ),
-            // A getter or a setter is called on the object it was found in.
+            // A getter, a setter, a conversion or a comparison is called on the object
+            // it was found in.
             Runs::OwnGetters(_)
             | Runs::Spreads(_)
             | Runs::Accessors(_)
             | Runs::Member(..)
             | Runs::Element(..)
-            | Runs::Nothing => false,
-        };
+            | Runs::Converts(_)
+            | Runs::Compares(_)
+            | Runs::Names(..) => false,
+        });
         if runs_unknown {
             self.call(UNKNOWN);
         }

@@ -258,13 +258,13 @@ pub(crate) fn class_key_impl(
     } else if let Some(place) = address {
         // `==` of two handles says whether they are of one object.
         format!(
-            "    fn same_key(&self, other: &Self) -> bool {{ self == other }}\n    fn key_hash(&self) -> Option<u64> {{ Some(smelt_js_hash_one(&({place}))) }}\n"
+            "    const SCANNED: bool = true;\n    fn same_key(&self, other: &Self) -> bool {{ self == other }}\n    fn key_hash(&self) -> Option<u64> {{ Some(smelt_js_hash_one(&({place}))) }}\n"
         )
     } else {
         let own = crate::function_identity::reference_object_id(context, class, "self");
         let others = crate::function_identity::reference_object_id(context, class, "other");
         format!(
-            "    fn same_key(&self, other: &Self) -> bool {{ let (smelt_own, smelt_other) = ({own}, {others}); smelt_own == smelt_other }}\n    fn key_hash(&self) -> Option<u64> {{ Some(smelt_object_member_hash_key({own})) }}\n"
+            "    const SCANNED: bool = true;\n    fn same_key(&self, other: &Self) -> bool {{ let (smelt_own, smelt_other) = ({own}, {others}); smelt_own == smelt_other }}\n    fn key_hash(&self) -> Option<u64> {{ Some(smelt_object_member_hash_key({own})) }}\n"
         )
     };
     Ok(Some(format!(

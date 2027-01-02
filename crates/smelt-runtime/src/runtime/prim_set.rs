@@ -36,10 +36,28 @@
 #[derive(Debug, Clone)]
 pub struct SmeltPrimSetStore<T> {
     entries: SmeltSlots<T>,
+    //~ Empty while the members are few: they are then searched from the front.
     index: ::std::collections::HashMap<T, usize>,
     // @smelt:if live_containers
     //~ The set this one answers from in place of its own members (`seen_container.rs`).
     seen: Option<Box<SmeltSeenMembers<T>>>,
+    // @smelt:end
+}
+
+impl<T: Clone + ::std::cmp::Eq + ::std::hash::Hash> SmeltPrimSetStore<T> {
+    // @smelt:if py_object_hash
+    //~ Python hashes a value before it compares it, and both may run code of the
+    //~ program, or find that the value has no hash: such a set always has its index.
+    fn position(&self, value: &T) -> Option<usize> { self.index.get(value).copied() }
+    fn append(&mut self, value: T) { self.index.insert(value.clone(), self.entries.slot_count()); self.entries.push(value); }
+    // @smelt:else
+//=     fn position(&self, value: &T) -> Option<usize> { if self.index.is_empty() { self.entries.find_slot(|member| member == value) } else { self.index.get(value).copied() } }
+//=     fn append(&mut self, value: T) {
+//=         let slot = self.entries.slot_count();
+//=         if slot >= SMELT_SLOT_SCAN_LIMIT && self.index.is_empty() { self.index.reserve(slot + 1); self.index.extend(self.entries.iter().cloned().zip(0..)); }
+//=         if !self.index.is_empty() { self.index.insert(value.clone(), slot); }
+//=         self.entries.push(value);
+//=     }
     // @smelt:end
 }
 
@@ -95,11 +113,11 @@ impl<T: Clone + ::std::cmp::Eq + ::std::hash::Hash> SmeltPrimSet<T> {
 // @smelt:end
     //~ The members, in insertion order, as an owned snapshot.
     fn iter(&self) -> ::std::vec::IntoIter<T> { /*@if live_containers*/if let Some(answer) = self.when_seen(|wide| wide.walked().into_iter()) { return answer; } /*@end*/self.store.borrow().entries.to_vec().into_iter() }
-    fn contains(&self, value: &T) -> bool { /*@if py_wide*/if let Some(wide) = self.wide_set() { return wide.contains(value); } /*@end*/let store = self.store.borrow(); /*@if live_containers*/if store.seen.is_some() { let own = value.clone(); return self.answer_seen(store, move |wide| wide.contains(&own)).unwrap_or(false); } /*@end*/store.index.contains_key(value) }
+    fn contains(&self, value: &T) -> bool { /*@if py_wide*/if let Some(wide) = self.wide_set() { return wide.contains(value); } /*@end*/let store = self.store.borrow(); /*@if live_containers*/if store.seen.is_some() { let own = value.clone(); return self.answer_seen(store, move |wide| wide.contains(&own)).unwrap_or(false); } /*@end*/store.position(value).is_some() }
     //~ `add` on an element already present is a no-op in JS, and in
     //~ particular does NOT move it to the end of the iteration order.
-    fn insert(&self, value: T) -> bool { /*@if py_wide*/if let Some(wide) = self.wide_set() { return wide.insert(&value); } /*@end*/let mut store = self.store.borrow_mut(); if store.index.contains_key(&value) { return false; } /*@if live_containers*/if store.seen.is_some() { drop(store); return self.when_seen(|wide| wide.insert(&value)).unwrap_or(false); } /*@end*/let slot = store.entries.slot_count(); store.index.insert(value.clone(), slot); store.entries.push(value); true }
-    fn remove(&self, value: &T) -> bool { /*@if py_wide*/if let Some(wide) = self.wide_set() { return wide.remove(value); } /*@end*/let mut store = self.store.borrow_mut(); let Some(slot) = store.index.remove(value) else { /*@if live_containers*/if store.seen.is_some() { drop(store); return self.when_seen(|wide| wide.remove(value)).unwrap_or(false); } /*@end*/return false; }; let (_removed, moves) = store.entries.take(slot); if !moves.is_none() { for slot in store.index.values_mut() { *slot = moves.of(*slot); } } true }
+    fn insert(&self, value: T) -> bool { /*@if py_wide*/if let Some(wide) = self.wide_set() { return wide.insert(&value); } /*@end*/let mut store = self.store.borrow_mut(); if store.position(&value).is_some() { return false; } /*@if live_containers*/if store.seen.is_some() { drop(store); return self.when_seen(|wide| wide.insert(&value)).unwrap_or(false); } /*@end*/store.append(value); true }
+    fn remove(&self, value: &T) -> bool { /*@if py_wide*/if let Some(wide) = self.wide_set() { return wide.remove(value); } /*@end*/let mut store = self.store.borrow_mut(); let Some(slot) = store.position(value) else { /*@if live_containers*/if store.seen.is_some() { drop(store); return self.when_seen(|wide| wide.remove(value)).unwrap_or(false); } /*@end*/return false; }; store.index.remove(value); let (_removed, moves) = store.entries.take(slot); if !moves.is_none() { for slot in store.index.values_mut() { *slot = moves.of(*slot); } } true }
     fn clear(&self) { /*@if py_wide*/if let Some(wide) = self.wide_set() { let mut held = wide.members; return held.clear(); } /*@end*//*@if live_containers*/if let Some(answer) = self.when_seen(|wide| wide.members.clear()) { return answer; } /*@end*/let mut store = self.store.borrow_mut(); store.entries.clear(); store.index.clear(); }
     fn extend<I: IntoIterator<Item = T>>(&self, iter: I) { for value in iter { self.insert(value); } }
     fn is_disjoint(&self, other: &Self) -> bool { self.iter().all(|value| !other.contains(&value)) }

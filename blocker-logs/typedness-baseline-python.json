@@ -2,19 +2,19 @@
   "version": 1,
   "total": {
     "values": {
-      "concrete": 140793,
+      "concrete": 141182,
       "generic": 3285,
-      "erased": 9893
+      "erased": 9987
     },
     "reads": {
-      "concrete": 11855,
+      "concrete": 11902,
       "generic": 540,
       "erased": 600
     },
     "calls": {
-      "concrete": 31259,
+      "concrete": 31388,
       "generic": 487,
-      "erased": 2274
+      "erased": 2277
     }
   },
   "test_files": [],
@@ -7992,6 +7992,23 @@
         "erased": 0
       }
     },
+    "crates/smelt-transpiler/tests/fixtures/python-parity/operand_before_running_code.py": {
+      "values": {
+        "concrete": 293,
+        "generic": 0,
+        "erased": 94
+      },
+      "reads": {
+        "concrete": 23,
+        "generic": 0,
+        "erased": 0
+      },
+      "calls": {
+        "concrete": 118,
+        "generic": 0,
+        "erased": 3
+      }
+    },
     "crates/smelt-transpiler/tests/fixtures/python-parity/operations_that_only_move_items.py": {
       "values": {
         "concrete": 141,
@@ -9994,6 +10011,23 @@
       },
       "calls": {
         "concrete": 12,
+        "generic": 0,
+        "erased": 0
+      }
+    },
+    "crates/smelt-transpiler/tests/fixtures/python-parity/shared_named_tuples.py": {
+      "values": {
+        "concrete": 96,
+        "generic": 0,
+        "erased": 0
+      },
+      "reads": {
+        "concrete": 24,
+        "generic": 0,
+        "erased": 0
+      },
+      "calls": {
+        "concrete": 11,
         "generic": 0,
         "erased": 0
       }

@@ -1050,6 +1050,17 @@ fn record_columns() -> TestResult {
     Ok(())
 }
 
+/// Lists, sets and dictionaries of more than 16 constants: each evaluation builds a new one, and a key listed twice keeps its first place and its last value.
+#[test]
+fn large_literals() -> TestResult {
+    let source = verified_program("large_literals")?;
+    let arrays = source.matches("static SMELT_ENTRIES: [").count();
+    ensure(
+        arrays == 7,
+        format!("{arrays} literals are an array, and not 7"),
+    )
+}
+
 /// `itertools` adapters are lazy and typed: `chain`, `islice` (pulling a
 /// shared source only as far as `CPython` does), infinite `count`/`cycle`/
 /// `repeat` ended by `islice`, `zip` or `break`, `accumulate` with and
@@ -1059,6 +1070,14 @@ fn record_columns() -> TestResult {
 #[test]
 fn itertools_basics() -> TestResult {
     verify_python_parity("itertools_basics")
+}
+
+/// An operand is read before a later operand runs a method that writes it: a truth
+/// value, a length, a comparison, a text, a property, on a value of a class, of a union
+/// and of any type.
+#[test]
+fn operand_before_running_code() -> TestResult {
+    verify_python_parity("operand_before_running_code")
 }
 
 /// Generator expressions are lazy generator objects (eager lists before:

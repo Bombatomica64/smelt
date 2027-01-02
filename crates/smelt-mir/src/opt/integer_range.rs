@@ -68,6 +68,7 @@ mod loops;
 mod operations;
 mod parameters;
 mod related;
+mod values;
 
 use std::collections::{HashMap, HashSet};
 
@@ -82,7 +83,9 @@ use smelt_hir::{
 };
 
 use self::callbacks::IndexWidth;
+use self::values::Values;
 use crate::flow_graph::FlowGraph;
+use crate::flow_graph::liveness::Liveness;
 use crate::{
     BasicBlock, BlockId, Callee, ClosureId, Constant, FuncId, GlobalProjection, LocalDecl, LocalId,
     LocalKind, Mir, MirBody, Operand, Place, Rvalue, Statement, Terminator, int_bools::operand_ty,
@@ -144,16 +147,6 @@ impl IntegerRange {
         let is_analyzed = |is_generator: bool, language: Language| {
             !is_generator && language == Language::TypeScript
         };
-        for body in functions.iter_mut() {
-            if is_analyzed(body.is_generator, body.language) {
-                fold_negated_constants(&mut body.blocks);
-            }
-        }
-        for body in closures.iter_mut() {
-            if is_analyzed(body.is_generator, body.language) {
-                fold_negated_constants(&mut body.blocks);
-            }
-        }
         let (analyzed, opaque): (Vec<_>, Vec<_>) = functions
             .iter()
             .map(|body| {
@@ -230,22 +223,6 @@ impl IntegerRange {
         };
         callbacks::retype_holders(&callbacks, &indices, functions, closures, types);
         true
-    }
-}
-
-/// Writes the negation of a constant as the constant it is: `-4` arrives as an
-/// operator on `4`. `-0` is no integer, and stays.
-fn fold_negated_constants(blocks: &mut [BasicBlock]) {
-    for statement in blocks.iter_mut().flat_map(|block| &mut block.statements) {
-        if let Statement::Assign { value, .. } | Statement::AssignPlace { value, .. } = statement
-            && let Rvalue::Unary {
-                op: UnaryOp::Neg,
-                operand: Operand::Const(Constant::Float(magnitude)),
-            } = value
-            && *magnitude != 0.0_f64
-        {
-            *value = Rvalue::Use(Operand::Const(Constant::Float(-*magnitude)));
-        }
     }
 }
 
@@ -380,12 +357,18 @@ impl Interval {
     fn widen(self, next: Self, thresholds: &[i128]) -> Self {
         let lo = match (self.lo, next.lo) {
             (Some(old), Some(new)) if new >= old => Some(old),
-            (Some(_), Some(new)) => thresholds.iter().rev().copied().find(|t| *t <= new),
+            (Some(_), Some(new)) => thresholds
+                .partition_point(|threshold| *threshold <= new)
+                .checked_sub(1)
+                .and_then(|last| thresholds.get(last))
+                .copied(),
             _ => None,
         };
         let hi = match (self.hi, next.hi) {
             (Some(old), Some(new)) if new <= old => Some(old),
-            (Some(_), Some(new)) => thresholds.iter().copied().find(|t| *t >= new),
+            (Some(_), Some(new)) => thresholds
+                .get(thresholds.partition_point(|threshold| *threshold < new))
+                .copied(),
             _ => None,
         };
         Self { lo, hi }
@@ -562,11 +545,8 @@ impl Value {
     }
 }
 
-/// Abstract value of every candidate local at one program point.
-///
-/// `None` for the whole state means the point is unreachable; `None` for one
-/// candidate means it holds no value yet on any path reaching the point.
-type State = Option<Vec<Option<Value>>>;
+/// What is known at one program point; `None` when it is unreachable.
+type State = Option<Values>;
 
 /// Per local, the range of all its values.
 type Hulls = HashMap<LocalId, Interval>;
@@ -591,38 +571,35 @@ fn join_value(left: Option<Value>, right: Option<Value>) -> Option<Value> {
 /// Joins two states.
 fn join_state(left: &State, right: &State) -> State {
     match (left, right) {
-        (Some(left), Some(right)) => Some(
-            left.iter()
-                .zip(right)
-                .map(|(left, right)| join_value(*left, *right))
-                .collect(),
-        ),
+        (Some(left), Some(right)) => Some(left.merged(right, join_value)),
         (Some(state), None) | (None, Some(state)) => Some(state.clone()),
         (None, None) => None,
+    }
+}
+
+/// Widens one candidate's value by the next one.
+fn widen_value(old: Option<Value>, next: Option<Value>, thresholds: &[i128]) -> Option<Value> {
+    match (old, next) {
+        (Some(old), Some(next)) => Some(old.widen(next, thresholds)),
+        (value, None) | (None, value) => value,
     }
 }
 
 /// Widens `old` by `next`, candidate by candidate.
 fn widen_state(old: &State, next: &State, thresholds: &[i128]) -> State {
     match (old, next) {
-        (Some(old), Some(next)) => Some(
-            old.iter()
-                .zip(next)
-                .map(|(old, next)| match (old, next) {
-                    (Some(old), Some(next)) => Some(old.widen(*next, thresholds)),
-                    (value, None) | (None, value) => *value,
-                })
-                .collect(),
-        ),
+        (Some(old), Some(next)) => {
+            Some(old.merged(next, |old, next| widen_value(old, next, thresholds)))
+        }
         (_, next) => next.clone(),
     }
 }
 
-/// The candidates of one body and their positions in a [`State`].
+/// The candidates of one body and their positions in [`Values`].
 struct Candidates {
-    /// Candidate locals in state order.
+    /// Candidate locals, by position.
     locals: Vec<LocalId>,
-    /// Position of each candidate in a state vector.
+    /// Position of each candidate.
     index: HashMap<LocalId, usize>,
 }
 
@@ -714,6 +691,8 @@ struct Prepared {
     thresholds: Vec<i128>,
     /// Entry block index.
     entry: usize,
+    /// What is read after the start of each block.
+    live: Liveness,
 }
 
 impl Prepared {
@@ -753,6 +732,7 @@ impl Prepared {
             user_bindings,
             thresholds,
             entry: body.entry.index(),
+            live: Liveness::of_terminators(body.blocks, body.locals.len()),
         }
     }
 
@@ -770,6 +750,7 @@ impl Prepared {
             parameters,
             thresholds: &self.thresholds,
             quotients: &self.quotients,
+            live: &self.live,
             caps: None,
         }
     }
@@ -812,7 +793,7 @@ impl Plan {
         let uncapped = prepared.analysis(blocks, &solution.entry);
         let (mut hulls, mut forms) = uncapped.definition_hulls(&solution.states, definitions, None);
         let counted = {
-            let unbounded = counters::Unbounded {
+            let unbounded = counters::Found {
                 states: &solution.states,
                 hulls: &hulls,
             };
@@ -831,7 +812,16 @@ impl Plan {
         let depths = loops::depths(blocks, &graph.predecessors(), &graph.reverse_post_order());
         let stepped = stepped_locals(blocks, definitions, &depths);
         let related = if related::is_wanted(&indexed, prepared, &accepted)
-            && let Some(settled) = related::settle(body, types, prepared, &analysis, states)
+            && let Some(settled) = related::settle(
+                body,
+                types,
+                prepared,
+                &analysis,
+                &counters::Found {
+                    states,
+                    hulls: &hulls,
+                },
+            )
             && settled.accepted.len() > accepted.len()
         {
             (hulls, forms, accepted) = (settled.hulls, settled.forms, settled.accepted);
@@ -1321,6 +1311,8 @@ struct Analysis<'body> {
     thresholds: &'body [i128],
     /// The divisions that a later statement rounds.
     quotients: &'body Quotients,
+    /// What is read after the start of each block.
+    live: &'body Liveness,
     /// The counters that their steps bound, once known.
     caps: Option<&'body Caps>,
 }
@@ -1333,7 +1325,7 @@ impl Analysis<'_> {
 
     /// Restricts `values` to what a counter can hold where `statement`, about to
     /// run, steps it.
-    fn before(&self, statement: &Statement, values: &mut [Option<Value>]) {
+    fn before(&self, statement: &Statement, values: &mut Values) {
         if let Some(caps) = self.caps {
             caps.before(self, statement, values);
         }
@@ -1347,29 +1339,47 @@ impl Analysis<'_> {
         state
     }
 
-    /// The state on entry to the body.
+    /// What the candidate at `position` holds on entry to the body.
     ///
     /// MIR treats a user binding as defined on entry (it is declared with its
     /// type's default, `0` for a number), so its entry value is `[0, 0]`; a
     /// parameter holds what the calls give it, and a temporary nothing until
     /// its definition.
-    fn initial_state(&self) -> Vec<Option<Value>> {
-        self.candidates
-            .locals
-            .iter()
-            .zip(self.user_bindings)
-            .map(|(local, is_binding)| {
-                self.parameters
-                    .get(local)
-                    .copied()
-                    .or_else(|| is_binding.then(|| Value::number(Interval::point(0))))
-            })
+    fn initial_value(&self, position: usize) -> Option<Value> {
+        let local = self.candidates.locals.get(position)?;
+        let is_binding = self.user_bindings.get(position) == Some(&true);
+        self.parameters
+            .get(local)
+            .copied()
+            .or_else(|| is_binding.then(|| Value::number(Interval::point(0))))
+    }
+
+    /// What is known on entry to the body.
+    fn initial_state(&self) -> Values {
+        (0..self.candidates.locals.len())
+            .filter(|position| self.is_read_after(self.entry, *position))
+            .map(|position| (position, self.initial_value(position)))
             .collect()
     }
 
-    /// The state that assumes nothing: every candidate may hold anything.
-    fn top_state(&self) -> Vec<Option<Value>> {
-        vec![Some(Value::any()); self.candidates.locals.len()]
+    /// Whether the candidate at `position` can be read after the start of `block`
+    /// before it is written again.
+    fn is_read_after(&self, block: usize, position: usize) -> bool {
+        self.candidates
+            .locals
+            .get(position)
+            .zip(u32::try_from(block).ok())
+            .is_some_and(|(local, index)| self.live.at_entry(BlockId(index), *local))
+    }
+
+    /// `state` where it enters `block`: of what nothing reads any more, nothing
+    /// is kept.
+    fn entering(&self, block: BlockId, mut state: State) -> (usize, State) {
+        let target = block.index();
+        if let Some(values) = &mut state {
+            values.retain(|position| self.is_read_after(target, position));
+        }
+        (target, state)
     }
 
     /// Computes every block's entry state: widened ascending iteration to a
@@ -1399,7 +1409,7 @@ impl Analysis<'_> {
             }
             if round + 1 == MAX_ROUNDS {
                 // Did not converge: assume nothing anywhere.
-                return vec![Some(self.top_state()); self.blocks.len()];
+                return vec![Some(Values::default()); self.blocks.len()];
             }
         }
         for _ in 0..NARROW_ROUNDS {
@@ -1414,7 +1424,7 @@ impl Analysis<'_> {
         let reached: HashSet<usize> = order.iter().copied().collect();
         for (block, state) in entry_states.iter_mut().enumerate() {
             if !reached.contains(&block) {
-                *state = Some(self.top_state());
+                *state = Some(Values::default());
             }
         }
         entry_states
@@ -1462,7 +1472,7 @@ impl Analysis<'_> {
     }
 
     /// Applies one statement's effect on candidate values.
-    fn apply(&self, statement: &Statement, state: &mut [Option<Value>]) {
+    fn apply(&self, statement: &Statement, state: &mut Values) {
         let (dest, value) = match statement {
             Statement::Assign { dest, value }
             | Statement::AssignPlace {
@@ -1476,9 +1486,7 @@ impl Analysis<'_> {
         if let Some(&position) = self.candidates.index.get(&dest) {
             self.before(statement, state);
             let given = self.evaluate(value, state).map(|(result, _)| result);
-            if let Some(slot) = state.get_mut(position) {
-                *slot = given;
-            }
+            state.set(position, given);
         }
     }
 
@@ -1488,7 +1496,7 @@ impl Analysis<'_> {
         clippy::wildcard_enum_match_arm,
         reason = "of any other definition nothing is known"
     )]
-    fn evaluate(&self, value: &Rvalue, state: &[Option<Value>]) -> Option<(Value, Form)> {
+    fn evaluate(&self, value: &Rvalue, state: &Values) -> Option<(Value, Form)> {
         if let Some(quotient) = operations::rounded_quotient(value, self.quotients) {
             let dividend = self.operand_value(&quotient.lhs, state)?.whole_range();
             let divisor = self.operand_value(&quotient.rhs, state)?.whole_range();
@@ -1518,7 +1526,7 @@ impl Analysis<'_> {
 
     /// Value of a candidate local or integral constant; `None` when the local
     /// holds nothing yet. Anything else may be any value.
-    fn operand_value(&self, operand: &Operand, state: &[Option<Value>]) -> Option<Value> {
+    fn operand_value(&self, operand: &Operand, state: &Values) -> Option<Value> {
         if let Operand::Const(constant) = operand {
             return Some(
                 integral_constant(constant)
@@ -1529,7 +1537,7 @@ impl Analysis<'_> {
             .local()
             .and_then(|local| self.candidates.index.get(&local))
         {
-            Some(&position) => state[position],
+            Some(&position) => state.get(position),
             None => Some(Value::any()),
         }
     }
@@ -1553,14 +1561,14 @@ impl Analysis<'_> {
             && let Some(guard) = self.guard(block, cond)
         {
             return vec![
-                (then_block.0 as usize, self.refine(&exit, &guard, true)),
-                (else_block.0 as usize, self.refine(&exit, &guard, false)),
+                self.entering(*then_block, self.refine(&exit, &guard, true)),
+                self.entering(*else_block, self.refine(&exit, &guard, false)),
             ];
         }
         terminator
             .successors()
             .into_iter()
-            .map(|successor| (successor.0 as usize, exit.clone()))
+            .map(|successor| self.entering(successor, exit.clone()))
             .collect()
     }
 
@@ -1722,7 +1730,7 @@ impl Analysis<'_> {
                 .local()
                 .and_then(|local| self.candidates.index.get(&local))
             {
-                state[position] = Some(Value::number(refined));
+                state.set(position, Some(Value::number(refined)));
             }
         }
         for (compared, base, offset) in &guard.offsets {
@@ -1732,7 +1740,7 @@ impl Analysis<'_> {
             ) else {
                 continue;
             };
-            let (Some(compared), Some(current)) = (state[compared], state[base]) else {
+            let (Some(compared), Some(current)) = (state.get(compared), state.get(base)) else {
                 continue;
             };
             if !compared.whole || !current.whole {
@@ -1752,7 +1760,7 @@ impl Analysis<'_> {
             if refined.is_empty() {
                 return None;
             }
-            state[base] = Some(Value::number(refined));
+            state.set(base, Some(Value::number(refined)));
         }
         Some(state)
     }
@@ -1765,9 +1773,33 @@ impl Analysis<'_> {
         }
     }
 
-    /// The value of each candidate at a point.
-    fn values_at(&self, known: &Known, related: Option<&Related>) -> Vec<Option<Value>> {
-        related.map_or_else(|| known.values.clone(), |found| found.narrowed(self, known))
+    /// The value of each candidate that `statement`, about to run, computes with.
+    fn operands_at(
+        &self,
+        statement: &Statement,
+        known: &Known,
+        related: Option<&Related>,
+    ) -> Values {
+        let mut positions: Vec<usize> = Vec::new();
+        let mut read = |local: LocalId| positions.extend(self.candidates.index.get(&local));
+        statement.read_locals(&mut read);
+        if let Statement::Assign { value, .. } | Statement::AssignPlace { value, .. } = statement
+            && let Some(quotient) = operations::rounded_quotient(value, self.quotients)
+        {
+            [&quotient.lhs, &quotient.rhs]
+                .into_iter()
+                .filter_map(Operand::local)
+                .for_each(read);
+        }
+        related.map_or_else(
+            || {
+                positions
+                    .iter()
+                    .map(|position| (*position, known.values.get(*position)))
+                    .collect()
+            },
+            |found| found.narrowed(self, known, &positions),
+        )
     }
 
     /// Per candidate that is never `NaN`: the join of the intervals of all its
@@ -1814,7 +1846,7 @@ impl Analysis<'_> {
                 }
                 swept = statement;
                 let stop = &statements[statement];
-                let mut operands = self.values_at(&known, related);
+                let mut operands = self.operands_at(stop, &known, related);
                 self.before(stop, &mut operands);
                 values[position][ordinal] = Some(match stop {
                     Statement::Assign { value, .. } | Statement::AssignPlace { value, .. } => {
@@ -1827,10 +1859,9 @@ impl Analysis<'_> {
                 });
             }
         }
-        let initial = self.initial_state();
         let mut hulls = HashMap::new();
         for (position, local) in self.candidates.locals.iter().enumerate() {
-            let mut hull = initial.get(position).copied().flatten();
+            let mut hull = self.initial_value(position);
             for value in values[position].iter().flatten() {
                 hull = join_value(hull, *value);
             }
@@ -2899,6 +2930,43 @@ mod tests {
         let errors = validate(&mir);
         assert!(errors.is_empty(), "invalid MIR: {errors:?}");
         format_compact(&mir)
+    }
+
+    /// Only the length says how far `index` goes where it steps, and nothing reads
+    /// that length any more there.
+    #[test]
+    fn index_below_a_length_that_is_no_longer_read_is_usize() {
+        let output = optimized(
+            "function f(data: number[], keep: (item: number) => boolean): number { let index = 0; \
+             while (index < data.length && keep(data[index]!)) { index += 1; } return index; }",
+        );
+        assert_eq!(binding_type(&output, "f", "index"), "usize", "{output}");
+    }
+
+    /// Every constant is a threshold the index is widened to, one each round. With
+    /// too many the rounds run out and no state says anything, but the length is
+    /// still what its definition gives.
+    #[test]
+    fn index_below_a_length_beside_many_constants_is_usize() {
+        let constants: Vec<String> = (1..=24_u8).map(|k| format!("{k}00 + held")).collect();
+        let output = optimized(&format!(
+            "function f(rows: number[], held: number): number[] {{ \
+             for (const row of rows) {{ console.log(row); }} return [{}]; }}",
+            constants.join(", ")
+        ));
+        assert!(output.contains("!inb"), "{output}");
+    }
+
+    /// The same walk up to a bound that can be any number: its range has no end to
+    /// give.
+    #[test]
+    fn index_below_an_unknown_bound_that_is_no_longer_read_stays_float() {
+        let output = optimized(
+            "export function f(data: number[], end: number, keep: (item: number) => boolean): \
+             number { let index = 0; \
+             while (index < end * 2 && keep(data[index]!)) { index += 1; } return index; }",
+        );
+        assert_eq!(binding_type(&output, "f", "index"), "Float", "{output}");
     }
 
     /// A retyped local read twice by one multi-argument op (`out.push(j, j)`)

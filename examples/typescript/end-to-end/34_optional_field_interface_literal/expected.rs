@@ -29,6 +29,10 @@ fn smelt_missing<T: Default + 'static>() -> T {
 fn smelt_number_to_string<N: ::std::borrow::Borrow<f64>>(value: N) -> String {
     let value = *value.borrow();
     if smelt_is_number_hole(value) { return "undefined".to_owned(); }
+    #[allow(clippy::cast_possible_truncation)]
+    let whole = value as i64;
+    #[allow(clippy::cast_precision_loss, clippy::float_cmp)]
+    if whole.unsigned_abs() < 1 << 53 && whole as f64 == value { return whole.to_string(); }
     ::ryu_js::Buffer::new().format(value).to_owned()
 }
 
@@ -102,6 +106,13 @@ impl<'a> JsStr<'a> {
 
     const fn units(self) -> &'a [u16] {
         self.0
+    }
+
+    fn push_plain(self, out: &mut String, is_plain: impl Fn(u16) -> bool) -> usize {
+        let mut bytes = [0_u8; 64];
+        let count = self.0.iter().zip(&mut bytes).take_while(|(unit, _)| is_plain(**unit)).map(|(unit, byte)| *byte = unit.to_le_bytes()[0]).count();
+        out.push_str(::std::str::from_utf8(&bytes[..count]).unwrap_or_default());
+        count
     }
 
     fn sub(self, start: usize, end: usize) -> Self {
@@ -360,7 +371,15 @@ pub trait SmeltJsText {
             let bytes = text.0.iter().map(|unit| u8::try_from(*unit).unwrap_or(b'?')).collect();
             return String::from_utf8(bytes).unwrap_or_default();
         }
-        text.chars_lossless().map(|decoded| decoded.unwrap_or('\u{FFFD}')).collect()
+        let mut out = String::with_capacity(text.0.len());
+        let mut rest = text;
+        while !rest.0.is_empty() {
+            let plain = rest.push_plain(&mut out, |unit| unit < 0x80);
+            let wide = rest.0[plain..].iter().take_while(|unit| **unit >= 0x80).count();
+            out.extend(JsStr::from_units(&rest.0[plain..plain + wide]).chars_lossless().map(|decoded| decoded.unwrap_or('\u{FFFD}')));
+            rest = JsStr::from_units(&rest.0[plain + wide..]);
+        }
+        out
     }
 
     fn to_str_exact(&self) -> Option<String> { self.as_js_str().chars_lossless().collect::<Result<String, u16>>().ok() }
@@ -430,7 +449,16 @@ impl From<&str> for JsString {
         if text.is_ascii() {
             return Self::from(text.bytes().map(u16::from).collect::<Vec<_>>());
         }
-        Self::from(text.encode_utf16().collect::<Vec<u16>>())
+        let mut units = Vec::with_capacity(text.len());
+        let mut rest = text;
+        while !rest.is_empty() {
+            let (plain, other) = rest.split_at(rest.bytes().position(|byte| !byte.is_ascii()).unwrap_or(rest.len()));
+            units.extend(plain.bytes().map(u16::from));
+            let (wide, next) = other.split_at(other.bytes().position(|byte| byte.is_ascii()).unwrap_or(other.len()));
+            units.extend(wide.encode_utf16());
+            rest = next;
+        }
+        Self::from(units)
     }
 }
 
@@ -841,14 +869,14 @@ pub(crate) fn label_of(config: Config) -> JsString {
 
 pub(crate) fn count_plus_one(config: &Config) -> f64 {
     let mut _smelt_tmp_3: f64;
-    let _smelt_tmp_5: f64;
+    let _smelt_tmp_4: f64;
     let count: Option<f64> = config.count;
     let _smelt_tmp_2: bool = count.is_none();
     if _smelt_tmp_2 {
     _smelt_tmp_3 = -1.0;
     } else {
-    _smelt_tmp_5 = count.expect("optional value was absent after narrowing");
-    _smelt_tmp_3 = _smelt_tmp_5 + 1.0;
+    _smelt_tmp_4 = count.expect("optional value was absent after narrowing");
+    _smelt_tmp_3 = _smelt_tmp_4 + 1.0;
     }
     return _smelt_tmp_3;
 }
@@ -860,8 +888,8 @@ pub(crate) fn inner_count(outer: Outer) -> f64 {
     if _smelt_tmp_2 {
     _smelt_tmp_3 = -2.0;
     } else {
-    let _smelt_tmp_5: f64 = count_plus_one(inner.as_ref().expect("optional value was absent after narrowing"));
-    _smelt_tmp_3 = _smelt_tmp_5;
+    let _smelt_tmp_4: f64 = count_plus_one(inner.as_ref().expect("optional value was absent after narrowing"));
+    _smelt_tmp_3 = _smelt_tmp_4;
     }
     return _smelt_tmp_3;
 }

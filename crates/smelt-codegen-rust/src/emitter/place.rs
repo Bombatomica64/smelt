@@ -275,15 +275,9 @@ impl<'mir> FunctionEmitter<'mir> {
                 self.symbol_name(field).unwrap_or("<field>"),
             )));
         }
-        let declared_ty = descriptor
-            .write_ty
+        let write_ty = self
+            .setter_ty(receiver_ty, descriptor)
             .ok_or_else(|| EmitError::new("read-only descriptor cannot be assigned"))?;
-        // `set only(value: T)` takes the receiver's own `T`: a number on a
-        // `Some<number>`.
-        let write_ty = match descriptor.setter.and_then(|id| self.function_by_id(id)) {
-            Some(setter) => self.member_type_at_receiver(setter, receiver_ty, declared_ty),
-            None => declared_ty,
-        };
         let rendered = self.rvalue_expr_for_dest(value, write_ty)?;
         self.descriptor_setter_on(
             (base_text, receiver_ty),
@@ -292,6 +286,20 @@ impl<'mir> FunctionEmitter<'mir> {
             self.function.can_throw,
         )
         .map(Some)
+    }
+
+    /// What the setter of `descriptor` takes on a `receiver_ty`: `set only(value: T)`
+    /// takes a number on a `Some<number>`. `None` without a setter.
+    pub(super) fn setter_ty(
+        &self,
+        receiver_ty: TypeId,
+        descriptor: &MirDescriptor,
+    ) -> Option<TypeId> {
+        let setter = self.function_by_id(descriptor.setter?);
+        let declared = descriptor.write_ty?;
+        Some(setter.map_or(declared, |it| {
+            self.member_type_at_receiver(it, receiver_ty, declared)
+        }))
     }
 
     /// The statement that calls the setter of `descriptor`, a property of the
@@ -1497,7 +1505,7 @@ impl<'mir> FunctionEmitter<'mir> {
         // it reads through its storage key like a string key does.
         if matches!(
             self.mir.types.get(index_ty),
-            Some(Type::String | Type::PyStr | Type::Symbol | Type::PropKey)
+            Some(Type::String | Type::PyStr | Type::Symbol | Type::PropKey | Type::Variants(_))
         ) {
             // A string, number or boolean receiver answers through the one
             // property chain too: `s["length"]`, `s["0"]`, and its prototype's
@@ -2345,7 +2353,9 @@ impl FunctionEmitter<'_> {
                     .mir
                     .types
                     .get(self.operand_ty(index)?)
-                    .is_some_and(|key| key.is_text() || matches!(key, Type::Float | Type::Int))
+                    .is_some_and(|key| {
+                        key.is_text() || matches!(key, Type::Variants(_) | Type::Float | Type::Int)
+                    })
                     && self.context.demand().has(Need::Unknown) =>
             {
                 let base_text = self.erase(&Operand::Copy(Place::Local(base)))?;

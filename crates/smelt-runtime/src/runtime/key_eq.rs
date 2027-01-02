@@ -62,6 +62,12 @@ pub trait SmeltKey {
     //~ give the same integer.
     /// The integer that is this key and no other.
     fn integer_key(&self) -> Option<i32> { None }
+    //~ A few such keys are searched from the front, without a hash table. Not for a
+    //~ key of a Python class: `same_key` runs its `__eq__`, which Python asks only
+    //~ where the hashes are equal. Nor for one compared by a copy of it (its
+    //~ erasure), or one that may have no hash, which the program must be told.
+    /// Whether `same_key` costs no more than a hash, and runs no code of the program.
+    const SCANNED: bool = false;
     // @smelt:if py_unhashable
     /// `key_hash`, or the names of its type and of the one that cannot be hashed.
     fn checked_hash(&self) -> Result<Option<u64>, [&'static str; 2]> { Ok(self.key_hash()) }
@@ -79,6 +85,10 @@ impl SmeltKey for SmeltUnknown {
     fn key_hash(&self) -> Option<u64> { smelt_js_member_hash_key(self) }
     fn same_key(&self, other: &Self) -> bool { match (self, other) { (Self::Number(left), Self::Number(right)) => left.same_key(right), /*@if py_value*/(Self::Python(left), Self::Python(right)) => left == right, (Self::Python(_), _) | (_, Self::Python(_)) => false, /*@end*/(Self::Array(left), Self::Array(right)) => left.id() == right.id(), (Self::Object(left), Self::Object(right)) => left.id == right.id, (Self::Function(left), Self::Function(right)) => smelt_same_erased_function(left, right), (Self::Promise(left), Self::Promise(right)) => left.id == right.id, (Self::String(left), Self::String(right)) => left == right, _ => self == other } }
     fn integer_key(&self) -> Option<i32> { if let Self::Number(number) = self { number.integer_key() } else { None } }
+    // @smelt:if py_value
+    // @smelt:else
+//=     const SCANNED: bool = true;
+    // @smelt:end
     // @smelt:if nested_absence
     fn smelt_is_undefined(&self) -> bool { matches!(self, Self::Undefined) }
     // @smelt:end
@@ -94,16 +104,17 @@ impl SmeltKey for () {
     fn smelt_is_undefined(&self) -> bool { true }
     // @smelt:end
 }
-impl SmeltKey for String { fn same_key(&self, other: &Self) -> bool { self == other } fn key_hash(&self) -> Option<u64> { Some(smelt_js_hash_one(self)) } }
+impl SmeltKey for String { const SCANNED: bool = true; fn same_key(&self, other: &Self) -> bool { self == other } fn key_hash(&self) -> Option<u64> { Some(smelt_js_hash_one(self)) } }
 // @smelt:if js_string
-impl SmeltKey for JsString { fn same_key(&self, other: &Self) -> bool { self == other } fn key_hash(&self) -> Option<u64> { Some(smelt_js_hash_one(self)) } }
+impl SmeltKey for JsString { const SCANNED: bool = true; fn same_key(&self, other: &Self) -> bool { self == other } fn key_hash(&self) -> Option<u64> { Some(smelt_js_hash_one(self)) } }
 // @smelt:end
-impl SmeltKey for bool { fn same_key(&self, other: &Self) -> bool { self == other } fn key_hash(&self) -> Option<u64> { Some(smelt_js_hash_one(self)) } }
+impl SmeltKey for bool { const SCANNED: Self = true; fn same_key(&self, other: &Self) -> bool { self == other } fn key_hash(&self) -> Option<u64> { Some(smelt_js_hash_one(self)) } }
 // @smelt:if int32_values
-impl SmeltKey for i32 { fn same_key(&self, other: &Self) -> bool { self == other } fn key_hash(&self) -> Option<u64> { Some(smelt_js_hash_one(self)) } }
+impl SmeltKey for i32 { const SCANNED: bool = true; fn same_key(&self, other: &Self) -> bool { self == other } fn key_hash(&self) -> Option<u64> { Some(smelt_js_hash_one(self)) } }
 // @smelt:end
-impl SmeltKey for i64 { fn same_key(&self, other: &Self) -> bool { self == other } fn key_hash(&self) -> Option<u64> { Some(smelt_js_hash_one(self)) } }
+impl SmeltKey for i64 { const SCANNED: bool = true; fn same_key(&self, other: &Self) -> bool { self == other } fn key_hash(&self) -> Option<u64> { Some(smelt_js_hash_one(self)) } }
 impl SmeltKey for f64 {
+    const SCANNED: bool = true;
     // @smelt:if unknown
     //~ SameValueZero, and a hole (`smelt_number_hole`) is `undefined`: the same
     //~ as another hole and as no number, `NaN` included.
@@ -125,7 +136,13 @@ impl SmeltKey for f64 {
 //~ object arm on the erased value. This lets a `Set`/`Map`/cache keyed by
 //~ a concrete `SmeltRecord` resolve `SmeltKey` without erasing to
 //~ `SmeltUnknown`.
-impl<K, V> SmeltKey for SmeltRecord<K, V> { fn same_key(&self, other: &Self) -> bool { self.id == other.id } fn key_hash(&self) -> Option<u64> { Some(smelt_js_hash_one(&self.id)) } /*@if py_unhashable_containers*/fn checked_hash(&self) -> Result<Option<u64>, [&'static str; 2]> { Err(["dict", "dict"]) } /*@end*/}
+impl<K, V> SmeltKey for SmeltRecord<K, V> {
+    // @smelt:if py_unhashable_containers
+    // @smelt:else
+//=     const SCANNED: bool = true;
+    // @smelt:end
+    fn same_key(&self, other: &Self) -> bool { self.id == other.id } fn key_hash(&self) -> Option<u64> { Some(smelt_js_hash_one(&self.id)) } /*@if py_unhashable_containers*/fn checked_hash(&self) -> Result<Option<u64>, [&'static str; 2]> { Err(["dict", "dict"]) } /*@end*/
+}
 // @smelt:if function_identity
 //~ A typed function (`Rc<dyn Fn(..)>`) used as a collection key is the
 //~ JavaScript function it denotes: an adapter of it (a throwing closure
@@ -209,7 +226,13 @@ fn smelt_js_loose_eq(left: &SmeltUnknown, right: &SmeltUnknown) -> bool {
 // copy does not. Separate from the trait's region because a crate can erase
 // without ever building a typed list.
 // @smelt:item impl_SmeltKey_for_SmeltList when js_keyed & smelt_list
-impl<T> SmeltKey for SmeltList<T> { fn same_key(&self, other: &Self) -> bool { self.id() == other.id() } fn key_hash(&self) -> Option<u64> { Some(smelt_js_hash_one(&self.id())) } /*@if py_unhashable_containers*/fn checked_hash(&self) -> Result<Option<u64>, [&'static str; 2]> { Err(["list", "list"]) } /*@end*/}
+impl<T> SmeltKey for SmeltList<T> {
+    // @smelt:if py_unhashable_containers
+    // @smelt:else
+//=     const SCANNED: bool = true;
+    // @smelt:end
+    fn same_key(&self, other: &Self) -> bool { self.id() == other.id() } fn key_hash(&self) -> Option<u64> { Some(smelt_js_hash_one(&self.id())) } /*@if py_unhashable_containers*/fn checked_hash(&self) -> Result<Option<u64>, [&'static str; 2]> { Err(["list", "list"]) } /*@end*/
+}
 // @smelt:if unknown
 smelt_key_by_erasure!({ T: IntoSmeltUnknown + Clone } &SmeltList<T>);
 // @smelt:end
@@ -219,6 +242,7 @@ smelt_key_by_erasure!({ T: IntoSmeltUnknown + Clone } &SmeltList<T>);
 // an absence is one key, and a present value is a key by its own rule.
 // @smelt:item impl_SmeltKey_for_Option when js_keyed & optional_keys
 impl<T: SmeltKey> SmeltKey for Option<T> {
+    const SCANNED: bool = T::SCANNED;
     fn same_key(&self, other: &Self) -> bool {
         match (smelt_present_key(self), smelt_present_key(other)) { (Some(left), Some(right)) => left.same_key(right), (None, None) => true, _ => false }
     }

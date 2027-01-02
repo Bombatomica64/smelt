@@ -29,6 +29,10 @@ fn smelt_missing<T: Default + 'static>() -> T {
 fn smelt_number_to_string<N: ::std::borrow::Borrow<f64>>(value: N) -> String {
     let value = *value.borrow();
     if smelt_is_number_hole(value) { return "undefined".to_owned(); }
+    #[allow(clippy::cast_possible_truncation)]
+    let whole = value as i64;
+    #[allow(clippy::cast_precision_loss, clippy::float_cmp)]
+    if whole.unsigned_abs() < 1 << 53 && whole as f64 == value { return whole.to_string(); }
     ::ryu_js::Buffer::new().format(value).to_owned()
 }
 
@@ -102,6 +106,13 @@ impl<'a> JsStr<'a> {
 
     const fn units(self) -> &'a [u16] {
         self.0
+    }
+
+    fn push_plain(self, out: &mut String, is_plain: impl Fn(u16) -> bool) -> usize {
+        let mut bytes = [0_u8; 64];
+        let count = self.0.iter().zip(&mut bytes).take_while(|(unit, _)| is_plain(**unit)).map(|(unit, byte)| *byte = unit.to_le_bytes()[0]).count();
+        out.push_str(::std::str::from_utf8(&bytes[..count]).unwrap_or_default());
+        count
     }
 
     fn sub(self, start: usize, end: usize) -> Self {
@@ -360,7 +371,15 @@ pub trait SmeltJsText {
             let bytes = text.0.iter().map(|unit| u8::try_from(*unit).unwrap_or(b'?')).collect();
             return String::from_utf8(bytes).unwrap_or_default();
         }
-        text.chars_lossless().map(|decoded| decoded.unwrap_or('\u{FFFD}')).collect()
+        let mut out = String::with_capacity(text.0.len());
+        let mut rest = text;
+        while !rest.0.is_empty() {
+            let plain = rest.push_plain(&mut out, |unit| unit < 0x80);
+            let wide = rest.0[plain..].iter().take_while(|unit| **unit >= 0x80).count();
+            out.extend(JsStr::from_units(&rest.0[plain..plain + wide]).chars_lossless().map(|decoded| decoded.unwrap_or('\u{FFFD}')));
+            rest = JsStr::from_units(&rest.0[plain + wide..]);
+        }
+        out
     }
 
     fn to_str_exact(&self) -> Option<String> { self.as_js_str().chars_lossless().collect::<Result<String, u16>>().ok() }
@@ -430,7 +449,16 @@ impl From<&str> for JsString {
         if text.is_ascii() {
             return Self::from(text.bytes().map(u16::from).collect::<Vec<_>>());
         }
-        Self::from(text.encode_utf16().collect::<Vec<u16>>())
+        let mut units = Vec::with_capacity(text.len());
+        let mut rest = text;
+        while !rest.is_empty() {
+            let (plain, other) = rest.split_at(rest.bytes().position(|byte| !byte.is_ascii()).unwrap_or(rest.len()));
+            units.extend(plain.bytes().map(u16::from));
+            let (wide, next) = other.split_at(other.bytes().position(|byte| byte.is_ascii()).unwrap_or(other.len()));
+            units.extend(wide.encode_utf16());
+            rest = next;
+        }
+        Self::from(units)
     }
 }
 
@@ -694,7 +722,7 @@ impl<T: SmeltHostText + ?Sized> SmeltHostText for &T {
 
 thread_local! {
     static SMELT_NEXT_CAPTURE_SCOPE: ::std::cell::Cell<usize> = const { ::std::cell::Cell::new(1) };
-    static SMELT_SHARED_CAPTURES: ::std::cell::RefCell<::std::collections::HashMap<(usize, usize), ::std::rc::Weak<dyn ::std::any::Any>>> = ::std::cell::RefCell::new(::std::collections::HashMap::new());
+    static SMELT_SHARED_CAPTURES: ::std::cell::RefCell<::std::collections::HashMap<(usize, usize), ::std::rc::Weak<dyn ::std::any::Any>, ::std::hash::BuildHasherDefault<SmeltAddressHasher>>> = ::std::cell::RefCell::default();
 }
 
 fn smelt_next_capture_scope() -> usize {
@@ -776,6 +804,26 @@ impl<T: ::std::hash::Hash> ::std::hash::Hash for SmeltList<T> { fn hash<H: ::std
 impl<T> Default for SmeltList<T> { fn default() -> Self { Self::new(Vec::new()) } }
 impl<T: Clone> From<SmeltList<T>> for Vec<T> { fn from(list: SmeltList<T>) -> Self { list.into_vec() } }
 
+/// Hasher for keys that are allocation addresses (or ids minted from them).
+#[derive(Default, Clone, Copy)]
+struct SmeltAddressHasher(u64);
+
+impl ::std::hash::Hasher for SmeltAddressHasher {
+    #[inline]
+    fn finish(&self) -> u64 { self.0 }
+    #[inline]
+    fn write(&mut self, bytes: &[u8]) { for byte in bytes { self.write_u64(u64::from(*byte)); } }
+    #[inline]
+    fn write_u64(&mut self, value: u64) {
+        let product = u128::from(value ^ self.0) * 0x9E37_79B9_7F4A_7C15_u128;
+        self.0 = (product as u64) ^ ((product >> 64) as u64);
+    }
+    #[inline]
+    fn write_usize(&mut self, value: usize) { self.write_u64(value as u64); }
+}
+
+/// `HashMap` keyed by an allocation address, hashed with [`SmeltAddressHasher`].
+type SmeltAddressMap<V> = ::std::collections::HashMap<usize, V, ::std::hash::BuildHasherDefault<SmeltAddressHasher>>;
 #[inline]
 fn smelt_short_name(bytes: &[u8]) -> u64 {
     let mut tag = [0_u8; 8];
@@ -902,20 +950,20 @@ fn main() {
     let _smelt_tmp_33: SmeltList<SmeltList<f64>>;
     let _smelt_tmp_39: SmeltList<f64>;
     let _smelt_tmp_42: SmeltList<f64>;
-    let _smelt_tmp_45: f64;
-    let mut _smelt_tmp_48: bool;
+    let mut _smelt_tmp_47: bool;
+    let mut _smelt_tmp_48: JsString;
     let mut _smelt_tmp_49: JsString;
-    let mut _smelt_tmp_50: JsString;
-    let mut _smelt_tmp_51: i64;
-    let mut _smelt_tmp_52: JsString;
-    let mut _smelt_tmp_53: f64;
-    let mut _smelt_tmp_56: f64;
-    let mut _smelt_tmp_57: bool;
+    let mut _smelt_tmp_50: i64;
+    let mut _smelt_tmp_51: JsString;
+    let mut _smelt_tmp_52: f64;
+    let mut _smelt_tmp_55: f64;
+    let mut _smelt_tmp_56: bool;
+    let mut _smelt_tmp_57: f64;
     let mut _smelt_tmp_58: f64;
     let mut _smelt_tmp_59: f64;
     let mut _smelt_tmp_60: f64;
-    let mut _smelt_tmp_61: f64;
-    let mut _smelt_tmp_63: bool;
+    let mut _smelt_tmp_62: bool;
+    let mut _smelt_tmp_67: f64;
     let mut _smelt_tmp_68: f64;
     let mut _smelt_tmp_69: f64;
     let mut _smelt_tmp_70: f64;
@@ -923,7 +971,6 @@ fn main() {
     let mut _smelt_tmp_72: f64;
     let mut _smelt_tmp_73: f64;
     let mut _smelt_tmp_74: f64;
-    let mut _smelt_tmp_75: f64;
     let _smelt_tmp_4: SmeltList<f64> = SmeltList::from({ let smelt_list_items: Vec<f64> = vec![1.0, 2.0, 3.0, 4.0]; smelt_list_items });
     let _smelt_tmp_5: f64 = sum_pairs(&_smelt_tmp_4);
     _smelt_tmp_6 = SmeltList::from({ let smelt_list_items: Vec<f64> = vec![]; smelt_list_items });
@@ -965,46 +1012,45 @@ fn main() {
     _smelt_tmp_42 = SmeltList::from({ let smelt_list_items: Vec<f64> = vec![1.0, 2.0, 3.0]; smelt_list_items });
     let _smelt_tmp_43: f64 = from_start(1, &_smelt_tmp_42);
     let _smelt_tmp_44: f64 = below_bound(2.5);
-    _smelt_tmp_45 = -1.0;
-    let _smelt_tmp_46: f64 = below_bound(_smelt_tmp_45);
-    let _ = { smelt_console_log(format_args!("{} {} {}", smelt_console_number(_smelt_tmp_43), smelt_console_number(_smelt_tmp_44), smelt_console_number(_smelt_tmp_46))); };
+    let _smelt_tmp_45: f64 = below_bound(-1.0);
+    let _ = { smelt_console_log(format_args!("{} {} {}", smelt_console_number(_smelt_tmp_43), smelt_console_number(_smelt_tmp_44), smelt_console_number(_smelt_tmp_45))); };
     i = 0;
     loop {
-    _smelt_tmp_48 = i < 3;
-    if !(_smelt_tmp_48) { break; }
+    _smelt_tmp_47 = i < 3;
+    if !(_smelt_tmp_47) { break; }
+    _smelt_tmp_67 = i as f64;
+    _smelt_tmp_48 = smelt_text!("i=").clone() + &JsString::from(smelt_number_to_string(_smelt_tmp_67));
     _smelt_tmp_68 = i as f64;
-    _smelt_tmp_49 = smelt_text!("i=").clone() + &JsString::from(smelt_number_to_string(_smelt_tmp_68));
+    _smelt_tmp_49 = smelt_text!("t").clone() + &JsString::from(smelt_number_to_string(_smelt_tmp_68));
+    _smelt_tmp_50 = i - 1;
     _smelt_tmp_69 = i as f64;
-    _smelt_tmp_50 = smelt_text!("t").clone() + &JsString::from(smelt_number_to_string(_smelt_tmp_69));
-    _smelt_tmp_51 = i - 1;
+    _smelt_tmp_51 = JsString::from(smelt_number_to_string(_smelt_tmp_69));
     _smelt_tmp_70 = i as f64;
-    _smelt_tmp_52 = JsString::from(smelt_number_to_string(_smelt_tmp_70));
+    _smelt_tmp_52 = _smelt_tmp_70 / 2.0;
     _smelt_tmp_71 = i as f64;
-    _smelt_tmp_53 = _smelt_tmp_71 / 2.0;
-    _smelt_tmp_72 = i as f64;
-    _smelt_tmp_73 = _smelt_tmp_51 as f64;
-    let _ = { smelt_console_log(format_args!("{} {} {} {} {} {}", smelt_console_number(_smelt_tmp_72), _smelt_tmp_49, _smelt_tmp_50, smelt_console_number(_smelt_tmp_73), _smelt_tmp_52, smelt_console_number(_smelt_tmp_53))); };
+    _smelt_tmp_72 = _smelt_tmp_50 as f64;
+    let _ = { smelt_console_log(format_args!("{} {} {} {} {} {}", smelt_console_number(_smelt_tmp_71), _smelt_tmp_48, _smelt_tmp_49, smelt_console_number(_smelt_tmp_72), _smelt_tmp_51, smelt_console_number(_smelt_tmp_52))); };
     i = i + 1;
     }
     loop {
-    _smelt_tmp_56 = SMELT_GLOBAL_K_0.with(::std::cell::Cell::get);
-    _smelt_tmp_57 = _smelt_tmp_56 > 0.0;
-    if !(_smelt_tmp_57) { break; }
-    _smelt_tmp_58 = SMELT_GLOBAL_K_0.with(::std::cell::Cell::get);
-    _smelt_tmp_59 = _smelt_tmp_58 - 2.0;
-    _smelt_tmp_60 = { let smelt_global_value = _smelt_tmp_59; SMELT_GLOBAL_K_0.set(smelt_global_value); smelt_global_value };
+    _smelt_tmp_55 = SMELT_GLOBAL_K_0.with(::std::cell::Cell::get);
+    _smelt_tmp_56 = _smelt_tmp_55 > 0.0;
+    if !(_smelt_tmp_56) { break; }
+    _smelt_tmp_57 = SMELT_GLOBAL_K_0.with(::std::cell::Cell::get);
+    _smelt_tmp_58 = _smelt_tmp_57 - 2.0;
+    _smelt_tmp_59 = { let smelt_global_value = _smelt_tmp_58; SMELT_GLOBAL_K_0.set(smelt_global_value); smelt_global_value };
     }
-    _smelt_tmp_61 = SMELT_GLOBAL_K_0.with(::std::cell::Cell::get);
-    let _ = { smelt_console_log(format_args!("{}", smelt_console_number(_smelt_tmp_61))); };
+    _smelt_tmp_60 = SMELT_GLOBAL_K_0.with(::std::cell::Cell::get);
+    let _ = { smelt_console_log(format_args!("{}", smelt_console_number(_smelt_tmp_60))); };
     z = 0.0;
     j = 0;
     loop {
-    _smelt_tmp_63 = j < 2;
-    if !(_smelt_tmp_63) { break; }
+    _smelt_tmp_62 = j < 2;
+    if !(_smelt_tmp_62) { break; }
     m = j - 1;
-    _smelt_tmp_74 = m as f64;
-    _smelt_tmp_75 = j as f64;
-    z = _smelt_tmp_74 * _smelt_tmp_75;
+    _smelt_tmp_73 = m as f64;
+    _smelt_tmp_74 = j as f64;
+    z = _smelt_tmp_73 * _smelt_tmp_74;
     let _ = { smelt_console_log(format_args!("{}", smelt_console_number(z))); };
     j = j + 1;
     }
@@ -1160,19 +1206,17 @@ pub(crate) fn unguarded(limit: f64) -> f64 {
 
 pub(crate) fn flip(times: f64) -> f64 {
     let mut _smelt_tmp_3: bool;
-    let mut _smelt_tmp_4: f64;
-    let mut _smelt_tmp_7: f64;
+    let mut _smelt_tmp_6: f64;
     let mut sign: f64 = 1.0;
     let mut k: usize = 0;
     loop {
     _smelt_tmp_3 = k < 4;
     if !(_smelt_tmp_3) { break; }
-    _smelt_tmp_4 = -1.0;
-    sign = sign * _smelt_tmp_4;
+    sign = sign * -1.0;
     k = k + 1;
     }
-    _smelt_tmp_7 = sign + times;
-    return _smelt_tmp_7;
+    _smelt_tmp_6 = sign + times;
+    return _smelt_tmp_6;
 }
 
 pub(crate) fn halve() -> f64 {

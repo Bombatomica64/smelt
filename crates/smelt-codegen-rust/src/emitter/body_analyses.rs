@@ -10,6 +10,7 @@ use std::collections::{HashMap, HashSet};
 
 use smelt_hir::Symbol;
 use smelt_mir::narrowing::AssertedOptionals;
+use smelt_mir::program_code::ProgramCode;
 use smelt_mir::sharing::Facts;
 use smelt_mir::written_parameters::WrittenParameters;
 use smelt_mir::{BodyKey, FuncId, LocalId, Mir, ReadOnlyArguments};
@@ -21,6 +22,8 @@ use crate::missing_elements::MissingElements;
 pub(super) struct BodyAnalyses {
     /// Which call arguments each callee only reads.
     read_only_arguments: OnceCell<ReadOnlyArguments>,
+    /// What an operation can run without naming it.
+    program_code: OnceCell<ProgramCode>,
     /// Per function, the list locals `smelt_mir::list_escape` proves the frame
     /// owns (local, or handed off by a move).
     frame_owned_lists: OnceCell<HashMap<FuncId, HashSet<LocalId>>>,
@@ -51,6 +54,11 @@ impl BodyAnalyses {
     pub(super) fn read_only_arguments(&self, mir: &Mir) -> &ReadOnlyArguments {
         self.read_only_arguments
             .get_or_init(|| ReadOnlyArguments::compute(mir))
+    }
+
+    /// See [`super::EmitContext::program_code`].
+    pub(super) fn program_code(&self, mir: &Mir) -> &ProgramCode {
+        self.program_code.get_or_init(|| ProgramCode::of(mir))
     }
 
     /// See [`super::EmitContext::frame_owned_lists`].

@@ -216,7 +216,8 @@ impl Analysis<'_> {
                 Place::Field { base, .. } => {
                     // A list is changed through its own handle.
                     let list = self
-                        .place_ty(body, place)
+                        .code
+                        .place_ty(self.scope(body), place)
                         .is_some_and(|ty| matches!(self.mir.types.get(ty), Some(Type::List(_))));
                     if !list {
                         self.store_through(body, *base, &mut own);
