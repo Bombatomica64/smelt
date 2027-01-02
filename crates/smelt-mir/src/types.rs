@@ -161,6 +161,10 @@ pub struct Mir {
     /// inherited rule and the runtime carries no other.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub objects_convert_themselves: bool,
+    /// Whether iterating an untyped value may run code of the program: it has a
+    /// generator, or an object with a method that makes an iterator.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub objects_iterate_themselves: bool,
     /// Optional record fields whose key presence the program observes, as
     /// `(record name, field name)`, sorted by symbol id: stored as a three-state presence
     /// value instead of an `Option`; see [`crate::presence`].
@@ -300,6 +304,7 @@ impl Mir {
             keyed_record_reads: Vec::new(),
             open_keyed_records: Vec::new(),
             objects_convert_themselves: false,
+            objects_iterate_themselves: false,
             presence_fields: Vec::new(),
             json_extras_records: Vec::new(),
             inherited_member_types: Vec::new(),

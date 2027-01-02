@@ -25,8 +25,6 @@ console.log("static", dispatch(Base), dispatch(Derived));
 const thing: any = { [Symbol.iterator]: function* () { o.n++; o.list[0] = 77; yield 1; } };
 console.log("erased", pair(o.n, [...thing].length), pair(o.list[0], Array.from(thing).length));
 console.log("replace", pair(o.n, "aa".replace(/a/g, () => { o.n++; return "b"; })), pair(o.list[0], "a".replace("a", () => { o.list[0] = 5; return "c"; })));
-const pattern: any = { [Symbol.replace](s: string): string { o.n++; return s; } };
-console.log("pattern", pair(o.n, "x".replace(pattern, "y")));
 const form = new FormData(); form.append("a", "1");
 console.log("sum", o.n + (steps().next().value as number) + o.n, [o.n, steps().next().value, o.n].join());
 export {};

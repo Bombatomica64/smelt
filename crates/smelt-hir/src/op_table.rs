@@ -892,7 +892,9 @@ macro_rules! op_group_transcribed {
                 pattern: one,
                 // Literal replacement value.
                 replacement: one,
-            } runs(vec![Runs::converts([haystack, pattern, replacement])])
+            }
+                updates_state(pattern)
+                runs(vec![Runs::converts([haystack, pattern, replacement])])
                 => (format!("string_{op} {haystack}, {pattern}, {replacement}"));
             // Remove a literal string prefix or suffix when it is present.
             StringRemoveAffix {
@@ -1225,7 +1227,7 @@ macro_rules! op_group_transcribed {
             }
                 moves(Some(Moves::new(&[LIST, LIST], READ)))
                 mutates(Some(set))
-                runs(vec![Runs::compares([set])])
+                runs(vec![Runs::Iterates(vec![other]), Runs::compares([set])])
                 => (format!("set_{op}_update {set}, {other}"));
             // Return a shallow copy of a set.
             SetCopy {
@@ -1367,7 +1369,7 @@ macro_rules! op_group_transcribed {
                 // lone `ArrayBuffer` argument at an element size above one
                 // byte (a one-byte view of a whole buffer always fits).
                 checked: [bool],
-            } runs(vec![Runs::converts(args)])
+            } runs(vec![Runs::Iterates(args.iter().collect()), Runs::converts(args)])
                 fallible(*checked)
                 call("@typed_array_view".to_owned())
                 => (format!(
@@ -1732,7 +1734,7 @@ macro_rules! op_group_transcribed {
                 left: one @RECV,
                 // Right list value.
                 right: one @RECV,
-            } changes(nothing)
+            } runs(vec![Runs::Iterates(vec![left, right])])
                 moves(Some(Moves::new(&[LIST, LIST], LIST)))
                 fresh(true)
                 => (format!("list_concat {left}, {right}"));
@@ -1997,7 +1999,7 @@ macro_rules! op_group_transcribed {
             ListCopy {
                 // List value to copy.
                 list: one @RECV,
-            } changes(nothing)
+            } runs(vec![Runs::Iterates(vec![list])])
                 moves(Some(Moves::new(&[LIST], LIST)))
                 fresh(true)
                 => (format!("list_copy {list}"));
@@ -3336,7 +3338,7 @@ macro_rules! op_group_transcribed {
                 value: one @ERASED,
                 // Type expected after extraction.
                 target: (ty),
-            } runs(vec![Runs::own_getters([value])])
+            } runs(vec![Runs::Extracts(value, *target)])
                 => (format!("unknown_cast {value} as {target}"));
             // The first `count` items of an erased iterable (every item with
             // `None`), as a list: what array destructuring reads from a source
@@ -3372,14 +3374,14 @@ macro_rules! op_group_transcribed {
             ListToSet {
                 // List value to collect into a set.
                 list: one @RECV,
-            } runs(vec![Runs::compares([list])])
+            } runs(vec![Runs::Iterates(vec![list]), Runs::compares([list])])
                 moves(Some(Moves::new(&[LIST], LIST)))
                 => (format!("list_to_set {list}"));
             // Convert a list of key/value tuples into a dictionary.
             ListPairsToDict {
                 // List of pair tuples to collect into a dictionary.
                 list: one @RECV,
-            } runs(vec![Runs::compares([list])])
+            } runs(vec![Runs::Iterates(vec![list]), Runs::compares([list])])
                 moves(Some(Moves::new(&[ENTRIES], MAP)))
                 => (format!("list_pairs_to_dict {list}"));
             // Convert a homogeneous tuple into a list.
@@ -3394,7 +3396,7 @@ macro_rules! op_group_transcribed {
             ListToTuple {
                 // List value to collect into a tuple.
                 list: one @RECV,
-            } changes(nothing)
+            } runs(vec![Runs::Iterates(vec![list])])
                 moves(Some(Moves::new(&[LIST], Moved::Each(&T))))
                 => (format!("list_to_tuple {list}"));
             // Convert a homogeneous tuple into a set by collecting unique items.
@@ -3589,7 +3591,7 @@ macro_rules! op_group_transcribed {
                 // Whether it is an operand of `+` between numbers, which converts
                 // an absence and a boolean, as JavaScript does.
                 adds: [bool],
-            } runs(vec![Runs::own_getters([value])])
+            } runs(vec![Runs::Extracts(value, *target)])
                 fallible(true)
                 call("@claimed_read".to_owned())
                 => (format!(
@@ -3611,7 +3613,7 @@ macro_rules! op_group_transcribed {
                 field: (sym "field"),
                 // The type of the slot.
                 target: (ty),
-            } runs(vec![Runs::own_getters([read])])
+            } runs(vec![Runs::Extracts(read, *target)])
                 fallible(true)
                 call("@property_read_at".to_owned())
                 => (format!("property_read_at {field} {read} as {target}"));
@@ -3789,7 +3791,7 @@ macro_rules! op_group_transcribed {
                 count: [usize],
                 // Whether the error for too many says how many there are.
                 counted: [bool],
-            } changes(nothing)
+            } runs(vec![Runs::Iterates(vec![items])])
                 fallible(true)
                 call("@python_unpack".to_owned())
                 moves(Some(Moves::new(&[LIST], Moved::Each(&T))))
@@ -4393,6 +4395,7 @@ macro_rules! op_group_custom {
                 moves(Some(Moves::new(&[LIST, LIST], READ)))
                 // `extend` copies `other`'s elements out; `other` keeps its buffer.
                 mutates(Some(list))
+                runs(vec![Runs::Iterates(vec![other])])
                 => (format!("list_extend {list}, {other}"));
             // Insert one item into a list at an integer index and return `None`.
             ListInsert {

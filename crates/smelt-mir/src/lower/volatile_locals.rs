@@ -105,11 +105,12 @@ pub(super) struct VolatileLocals {
 impl VolatileLocals {
     /// Computes the volatile locals of every body of `krate`, whose files are in
     /// the language `language` names. `converting` is
-    /// [`crate::Mir::objects_convert_themselves`].
+    /// [`crate::Mir::objects_convert_themselves`], and `iterating`
+    /// [`crate::Mir::objects_iterate_themselves`].
     pub(super) fn of(
         krate: &smelt_hir::Crate,
         language: impl Fn(Span) -> Language,
-        converting: bool,
+        [converting, iterating]: [bool; 2],
     ) -> Self {
         let bodies: HashMap<BodyId, &Body> =
             krate.bodies.iter().map(|body| (body.id, body)).collect();
@@ -149,7 +150,7 @@ impl VolatileLocals {
         let reassigned = reassigned_globals(krate);
         let code = CodeReads {
             types: &krate.types,
-            rules: CodeRules::of_hir(krate, converting),
+            rules: CodeRules::of_hir(krate, converting, iterating),
             language: &language,
         };
         let mut replaced = HashMap::new();

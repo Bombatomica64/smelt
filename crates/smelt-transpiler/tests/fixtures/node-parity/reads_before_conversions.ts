@@ -25,6 +25,6 @@ const any: any = new Texted(); const store: any = { t: 5 };
 console.log("key", pair(o.n, store[any]), pair(o.list[0], any in store));
 console.log("number", pair(o.n, Number(any)), pair(o.list[0], any == "t"), pair(o.n, any + 1));
 console.log("concat", pair(o.n, "x".concat(any)), pair(o.list[0], "tat".split(any).length));
-console.log("date", pair(o.n, new Date(any).getTime()), pair(o.n, parseInt(any)), pair(o.n, Math.max(any, 1)));
-console.log("search", pair(o.n, "t".includes(any)), pair(o.n, "t".padStart(3, any)), pair(o.n, new RegExp(any).source));
+console.log("math", pair(o.n, Math.max(any, 1)), pair(o.list[0], Number(any)));
+console.log("search", pair(o.n, "t".padStart(3, any)), pair(o.n, new RegExp(any).source));
 export {};

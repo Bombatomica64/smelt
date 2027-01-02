@@ -12,5 +12,5 @@ clone 23|1 23|7
 key 24|5 25|true
 number 26|NaN 27|true 28|t1
 concat 29|xt 30|3
-date 31|NaN 32|NaN 33|NaN
-search 34|true 35|ttt 36|t
+math 31|NaN 32|NaN
+search 33|ttt 34|t

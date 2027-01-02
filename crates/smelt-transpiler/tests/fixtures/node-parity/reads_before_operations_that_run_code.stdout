@@ -7,5 +7,4 @@ abort 1700|undefined
 static 18|19-1|20 20|3030|40
 erased 40|1 77|1
 replace 42|bb 77|c
-pattern 44|x
-sum 137 46,47,47
+sum 134 45,46,46

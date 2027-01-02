@@ -8,7 +8,7 @@
 //!
 //! What an operation writes itself is the fact `mutates`, `updates_state` or `stores`.
 
-use crate::{BinOp, Symbol, UnaryOp};
+use crate::{BinOp, Symbol, TypeId, UnaryOp};
 
 /// Program code an operation on values of `V` (HIR's `ExprId`, MIR's `Operand`) may run.
 #[derive(Debug)]
@@ -19,7 +19,12 @@ pub enum Runs<'v, V> {
     Calls(Vec<&'v V>),
     /// The getters that one of these objects stores as a property of its own.
     OwnGetters(Vec<&'v V>),
-    /// The same, only where a literal that spreads these objects reads them.
+    /// The same for one value, which is taken as this type: where the type has
+    /// properties, they are read, and for a collection the value is iterated.
+    Extracts(&'v V, TypeId),
+    /// The iterators of these values.
+    Iterates(Vec<&'v V>),
+    /// [`Self::OwnGetters`], only where a literal that spreads these objects reads them.
     Spreads(&'v [V]),
     /// Any getter or setter that one of these objects has.
     Accessors(Vec<&'v V>),

@@ -375,6 +375,7 @@ pub fn lower_hir(source: &smelt_hir::Crate) -> Result<Mir, Vec<LowerError>> {
     mir.keyed_record_reads.clone_from(&krate.keyed_record_reads);
     mir.open_keyed_records.clone_from(&krate.open_keyed_records);
     mir.objects_convert_themselves = object_conversion::objects_convert_themselves(krate);
+    mir.objects_iterate_themselves = object_conversion::objects_iterate_themselves(krate);
     mir.constructible_function_items = krate
         .constructible_functions
         .iter()
@@ -395,7 +396,10 @@ pub fn lower_hir(source: &smelt_hir::Crate) -> Result<Mir, Vec<LowerError>> {
     let volatile = volatile_locals::VolatileLocals::of(
         krate,
         |span| context::language_of(&languages, span),
-        mir.objects_convert_themselves,
+        [
+            mir.objects_convert_themselves,
+            mir.objects_iterate_themselves,
+        ],
     );
     let shared_helpers = HelperTypes {
         none: mir.types.intern(Type::UNDEFINED),

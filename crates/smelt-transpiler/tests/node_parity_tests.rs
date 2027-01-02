@@ -1218,6 +1218,11 @@ fn reads_before_writes_in_place() -> TestResult {
     verify_node_parity("reads_before_writes_in_place")
 }
 
+#[test]
+fn reads_before_untyped_operands() -> TestResult {
+    verify_node_parity("reads_before_untyped_operands")
+}
+
 /// A spread fills a rest parameter element by element through a function value.
 #[test]
 fn spread_into_rest() -> TestResult {

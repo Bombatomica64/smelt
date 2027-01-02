@@ -1,0 +1,9 @@
+1|3 2|4 3|[object T]
+4|4 5|false 6|4
+7|1 7|1
+8|1 8|true
+8|false 8|NaN 8|false
+8|1 9|6 10|ak 11|true
+12|3 13|-1 13|true 14|k
+15|k 16|true 17|true 18|k,k
+20|1 20|k 21|k

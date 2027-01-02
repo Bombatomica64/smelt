@@ -49,6 +49,8 @@ pub(crate) struct CodeRules {
     stored_getters: bool,
     /// See [`Mir::objects_convert_themselves`].
     objects_convert: bool,
+    /// See [`Mir::objects_iterate_themselves`].
+    objects_iterate: bool,
     /// Classes and interfaces a value of which may convert itself to a primitive.
     converting_classes: HashSet<Symbol>,
     /// Classes an instance of which may answer a comparison itself.
@@ -64,14 +66,16 @@ impl CodeRules {
             erased_getters: makes_erased_getters(mir),
             stored_getters: stores_getters(mir),
             objects_convert: mir.objects_convert_themselves,
+            objects_iterate: mir.objects_iterate_themselves,
             converting_classes: members.with(converts),
             comparing_classes: members.with(compares),
         }
     }
 
     /// Those of `krate`, where `objects_convert` is
-    /// [`Mir::objects_convert_themselves`].
-    pub(crate) fn of_hir(krate: &Crate, objects_convert: bool) -> Self {
+    /// [`Mir::objects_convert_themselves`] and `objects_iterate`
+    /// [`Mir::objects_iterate_themselves`].
+    pub(crate) fn of_hir(krate: &Crate, objects_convert: bool, objects_iterate: bool) -> Self {
         let members = Members::of_hir(krate);
         let getters = Getters::of_hir(krate);
         let stored_getters = getters.are_stored();
@@ -84,6 +88,7 @@ impl CodeRules {
             erased_getters: stored_getters || declares_getter,
             stored_getters,
             objects_convert,
+            objects_iterate,
             converting_classes: members.with(converts),
             comparing_classes: members.with(compares),
         }
@@ -112,6 +117,12 @@ impl CodeRules {
             Runs::OwnGetters(read) => {
                 self.stored_getters && read.iter().any(|value| is_object(at, value))
             }
+            Runs::Extracts(value, target) => {
+                let reads = || reads_properties(at.types(), *target, 0);
+                self.stored_getters && is_object(at, value) && reads()
+                    || is_collection(at.types(), *target) && self.iterates(at, value)
+            }
+            Runs::Iterates(walked) => walked.iter().any(|value| self.iterates(at, value)),
             Runs::Spreads(sources) => sources.iter().any(|source| match at.given(source) {
                 Given::Typed(ty) => self.getters.spread_may_run(at.types(), ty),
                 Given::Constant | Given::Unknown => true,
@@ -131,6 +142,18 @@ impl CodeRules {
             Given::Typed(ty) => self.getters.read_may_run(at.types(), ty, key),
             Given::Constant | Given::Unknown => true,
         }
+    }
+
+    /// Whether stepping through `value` may run an iterator of the program. A list, a
+    /// `Map` and the other collections walk themselves, and a generator of a known type
+    /// is stepped by operations of its own.
+    fn iterates<V>(&self, at: &impl Values<V>, value: &V) -> bool {
+        self.objects_iterate
+            && match at.given(value) {
+                Given::Constant => false,
+                Given::Typed(ty) => !is_walked_by_rule(at.types(), ty),
+                Given::Unknown => true,
+            }
     }
 
     /// Whether a conversion `to` this runs no program code in `language`, whatever is
@@ -192,6 +215,72 @@ fn is_object<V>(at: &impl Values<V>, value: &V) -> bool {
             )
         ),
         Given::Unknown => true,
+    }
+}
+
+/// Whether `ty` is a collection, which an untyped value becomes by being iterated.
+fn is_collection(types: &TypeInterner, ty: TypeId) -> bool {
+    let present = smelt_hir::type_normalize::peel_optional(types, ty).0;
+    matches!(
+        types.get(present),
+        Some(Type::List(_) | Type::Set(_) | Type::JsMap(..) | Type::Tuple(_))
+    )
+}
+
+/// Whether the runtime steps through a value of type `ty` with nothing of the program.
+fn is_walked_by_rule(types: &TypeInterner, ty: TypeId) -> bool {
+    let present = smelt_hir::type_normalize::peel_optional(types, ty).0;
+    if let Some(Type::Union(arms)) = types.get(present) {
+        return arms.iter().all(|arm| is_walked_by_rule(types, *arm));
+    }
+    is_collection(types, present)
+        || matches!(
+            types.get(present),
+            Some(
+                Type::Dict(..)
+                    | Type::String
+                    | Type::PyStr
+                    | Type::Variants(_)
+                    | Type::Int
+                    | Type::PyInt
+                    | Type::Float
+                    | Type::Bool
+                    | Type::BigInt
+                    | Type::None(_)
+            )
+        )
+}
+
+/// Whether making a value of type `ty` from an untyped one reads properties of it, or of
+/// one it holds. A value taken as `unknown`, as a function or as a primitive is not
+/// looked into.
+fn reads_properties(types: &TypeInterner, ty: TypeId, depth: usize) -> bool {
+    let inner = |part: &TypeId| reads_properties(types, *part, depth.saturating_add(1));
+    if depth > TYPE_DEPTH {
+        return true;
+    }
+    match types.get(ty) {
+        Some(
+            Type::Unknown
+            | Type::Bool
+            | Type::Int
+            | Type::PyInt
+            | Type::Float
+            | Type::FixedInt(_)
+            | Type::BigInt
+            | Type::String
+            | Type::Variants(_)
+            | Type::PyStr
+            | Type::Symbol
+            | Type::PropKey
+            | Type::None(_)
+            | Type::Never
+            | Type::Function(_),
+        ) => false,
+        Some(Type::List(item) | Type::Set(item) | Type::Optional(item, _)) => inner(item),
+        Some(Type::JsMap(key, value)) => inner(key) || inner(value),
+        Some(Type::Tuple(items) | Type::Union(items)) => items.iter().any(inner),
+        _ => true,
     }
 }
 

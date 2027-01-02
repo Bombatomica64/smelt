@@ -329,6 +329,8 @@ impl<'m> BodyReader<'_, 'm> {
             // A getter, a setter, a conversion or a comparison is called on the object
             // it was found in.
             Runs::OwnGetters(_)
+            | Runs::Extracts(..)
+            | Runs::Iterates(_)
             | Runs::Spreads(_)
             | Runs::Accessors(_)
             | Runs::Member(..)
