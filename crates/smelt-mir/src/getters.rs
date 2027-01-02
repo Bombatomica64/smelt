@@ -262,13 +262,13 @@ impl Getters {
         Self::of_mir_with(mir, |member| member.getter.is_some(), |_| false)
     }
 
-    /// The accessors of `mir` as a store finds them: it runs the setter, or throws
-    /// where there is only a getter.
+    /// The setters of `mir`, which stores run. Where there is only a getter, a store
+    /// throws and runs nothing.
     pub(crate) fn for_stores(mir: &Mir) -> Self {
         Self {
-            stored: mir.accessor_names.clone(),
-            declared: mir.accessor_names.clone(),
-            ..Self::of_mir_with(mir, |_| true, |_| false)
+            stored: mir.setter_names.clone(),
+            declared: mir.setter_names.clone(),
+            ..Self::of_mir_with(mir, |member| member.setter.is_some(), |_| false)
         }
     }
 
@@ -583,7 +583,7 @@ pub fn untyped_getters(mir: &Mir) -> impl Fn(Symbol, Symbol) -> bool {
         }
     }
     let added = |name| is_any || spelled(name).is_none_or(|text| names.contains(text));
-    let found = Getters::of_mir_with(mir, |member| member.getter.is_some(), &added);
+    let found = Getters::of_mir_with(mir, |member| member.getter.is_some(), added);
     move |record, name| found.stored.may_be(name) || found.members.contains(&(record, name))
 }
 

@@ -215,3 +215,10 @@ fn spread_takes_its_turn() -> TestResult {
 fn operand_before_listeners() -> TestResult {
     verified_program("operand_before_listeners", &[]).map(drop)
 }
+
+/// Behaviour, against Node: a store under a computed key runs the setter of that name and
+/// can cut the list being read; one where there is only a getter throws and runs nothing.
+#[test]
+fn stores_that_run_a_setter() -> TestResult {
+    verified_program("stores_that_run_a_setter", &[]).map(drop)
+}
