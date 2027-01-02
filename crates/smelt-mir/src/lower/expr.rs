@@ -2565,9 +2565,12 @@ mod tests {
         statements
             .flat_map(|block| &block.statements)
             .filter_map(Statement::value)
-            .filter_map(|value| match value {
-                Rvalue::List(items) => Some(items),
-                _ => None,
+            .filter_map(|value| {
+                if let Rvalue::List(items) = value {
+                    Some(items)
+                } else {
+                    None
+                }
             })
             .flatten()
             .filter_map(|item| match item {
