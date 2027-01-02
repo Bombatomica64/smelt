@@ -342,7 +342,7 @@ entries = ["src/main.ts"]
 target = "./dist"
 crate-name = "error_library"
 kind = "library"
-build = true
+build = false
 "#,
         )?;
         fs::write(
