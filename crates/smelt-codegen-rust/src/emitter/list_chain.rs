@@ -87,6 +87,14 @@ impl FunctionEmitter<'_> {
             .is_some_and(|body| self.list_chains().is_passed_on(body.into(), list))
     }
 
+    /// Whether no callback of the loop being written writes anything
+    /// ([`ListChains::only_looks`]).
+    fn loop_only_looks(&self) -> bool {
+        self.list_body
+            .zip(self.defined_local())
+            .is_some_and(|(body, last)| self.list_chains().only_looks(body.into(), last))
+    }
+
     /// The items of `list`, if it is not made.
     pub(super) fn chain_of(&self, list: &Operand) -> Result<Option<ListChain>, EmitError> {
         self.chain_for(list, false)
@@ -265,12 +273,19 @@ impl FunctionEmitter<'_> {
         item_ty: TypeId,
     ) -> Result<ListChain, EmitError> {
         if self.walk_borrow(list, callback) == ElementBorrow::Hold {
-            let read = self.operand_borrow_expr(list)?;
+            // The list is read for as long as the loop runs every callback, and not only
+            // for the method that walks it.
+            let (handle, read) = if self.loop_only_looks() {
+                let read = self.operand_borrow_expr(list)?;
+                (String::new(), list_read_expr(&read))
+            } else {
+                self.list_read_past_statement(list)?
+            };
             return Ok(ListChain {
-                steps: String::new(),
                 beside: Beside::Nothing,
-                borrows_handle: false,
-                items: format!("{}.iter()", list_read_expr(&read).tight()),
+                borrows_handle: !handle.is_empty(),
+                steps: handle,
+                items: format!("{}.iter()", read.tight()),
                 is_lent: true,
                 has_holes: self.may_hold_holes(item_ty),
                 count: 0,

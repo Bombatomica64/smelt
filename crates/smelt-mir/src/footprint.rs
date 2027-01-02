@@ -21,7 +21,8 @@
 //!
 //! * runs no program code: a getter, a `valueOf` and a `toString` are ruled out by
 //!   the types of the operands, or by the program having no getter at all;
-//! * does not throw. A throw is not rare in itself, but a piece that throws has
+//! * does not throw, but for a field that another name of its object may have left with
+//!   a value of another type ([`StrayProperties`]). A throw is not rare in itself, but a piece that throws has
 //!   to be the only one that does anything, which [`Footprint::is_quiet`] is asked.
 //!
 //! A static call is as the body of its callee does. Any other call may do anything: of a
@@ -33,7 +34,7 @@
     reason = "`unreachable_pub` asks for the visibility this lint calls redundant"
 )]
 
-use std::cell::RefCell;
+use std::cell::{OnceCell, RefCell};
 use std::collections::{HashMap, HashSet};
 
 use smelt_hir::{
@@ -45,6 +46,7 @@ use crate::list_borrow::{ListWrites, closure_creators};
 use crate::list_escape::overridable_methods;
 use crate::opt::{Effects, capture_types};
 use crate::stored_fields::StoredFields;
+use crate::stray_properties::{PropertyKey, StrayProperties};
 use crate::{
     BasicBlock, BodyOwner, BuiltinFn, Callee, ClosureId, Constant, IndexBounds, LocalId, LocalInit,
     LocalKind, Mir, MirBody, Operand, Place, Rvalue, Statement, Terminator,
@@ -243,6 +245,9 @@ pub(crate) struct Footprints<'a> {
     captures: Vec<Vec<TypeId>>,
     /// The fields that are only places in their object.
     fields: StoredFields,
+    /// The properties that may hold a value of another type than theirs, worked out
+    /// for the first field that is read or written.
+    strays: OnceCell<StrayProperties>,
     /// The functions a call may reach another one than.
     overridable: HashSet<usize>,
     /// The bodies asked for. One that is still worked out may do anything.
@@ -277,6 +282,7 @@ impl<'a> Footprints<'a> {
             mir,
             captures: capture_types(&mir.closures),
             fields: StoredFields::of(&mir.classes, &mir.interfaces, &mir.accessor_fields),
+            strays: OnceCell::new(),
             has_getters: makes_erased_getters(mir),
             overridable: overridable_methods(mir),
             known: RefCell::new(HashMap::new()),
@@ -371,7 +377,12 @@ impl<'a> Footprints<'a> {
                 Footprint::writing(Cells::of_variable(self.variable(body, *local)))
             }
             Place::Field { base, field } if self.is_place(body, *base, *field) => {
-                Footprint::writing(Cells::of_field(*field))
+                let refused = self.may_refuse(body, *base, |strays, ty| {
+                    strays.write_can_throw(ty, PropertyKey::Field(*field))
+                });
+                let mut found = Footprint::writing(Cells::of_field(*field));
+                found.add(&refused);
+                found
             }
             Place::Index { base, .. } if self.is_list(body, *base) => {
                 Footprint::writing(self.items_of(body, &Operand::Copy(Place::Local(*base))))
@@ -379,6 +390,22 @@ impl<'a> Footprints<'a> {
             Place::Field { .. } | Place::Index { .. } | Place::Global { .. } => {
                 Footprint::anything()
             }
+        }
+    }
+
+    /// What an access to a field of `base` does beside the access. Another name of the
+    /// object may have a wider type for the field, and then the access `throws` where
+    /// the value is not one of its own type.
+    fn may_refuse(
+        &self,
+        body: MirBody<'a>,
+        base: LocalId,
+        throws: impl Fn(&StrayProperties, TypeId) -> bool,
+    ) -> Footprint {
+        let strays = self.strays.get_or_init(|| StrayProperties::of(self.mir));
+        match type_of(body, base) {
+            Some(ty) if !throws(strays, ty) => Footprint::default(),
+            _ => Footprint::showing(),
         }
     }
 
@@ -578,7 +605,11 @@ impl<'a> Footprints<'a> {
             Place::Field { base, field }
                 if base_type(*base).is_some() && self.is_place(body, *base, *field) =>
             {
-                Footprint::reading(Cells::of_field(*field))
+                let mut read = Footprint::reading(Cells::of_field(*field));
+                read.add(&self.may_refuse(body, *base, |strays, ty| {
+                    strays.read_can_throw(ty, PropertyKey::Field(*field))
+                }));
+                read
             }
             Place::Index {
                 base,

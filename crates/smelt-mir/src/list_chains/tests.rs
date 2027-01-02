@@ -483,3 +483,98 @@ fn a_record_keyed_by_name_may_be_an_object() -> Result<(), String> {
         ),
     ])
 }
+
+/// Another name of the object may leave a value of another type in a field, and then
+/// the typed read of it throws: nothing that is seen may come before it. The field next
+/// to it, and the same program without that write, are read as any other.
+#[test]
+fn a_field_with_a_wider_name_may_throw() -> Result<(), String> {
+    let loops = "return xs.map((r) => { console.log(r.name); return r; })";
+    let wide = "} type Wide = { id: number; qty: number | string; name: string }; \
+                export function set(o: Wide): void {";
+    check(&[
+        (
+            "(xs: Row[]): number",
+            &format!("{loops}.filter((r) => r.qty > 1).length; {wide} o.qty = 'a';"),
+            1,
+        ),
+        (
+            "(xs: Row[]): number",
+            &format!("{loops}.filter((r) => r.id > 1).length; {wide} o.qty = 'a';"),
+            2,
+        ),
+        (
+            "(xs: Row[]): number",
+            &format!("{loops}.filter((r) => r.qty > 1).length; {wide} console.log(o.qty);"),
+            2,
+        ),
+    ])
+}
+
+/// An operation that `Footprints::operation` does not name may do anything, so it keeps
+/// its turn. Each of these may throw, or write what the other callback reads.
+#[test]
+fn an_operation_without_a_name_may_do_anything() -> Result<(), String> {
+    for operation in [
+        "delete counts[String(x)]; return x;",
+        "return counts[String(x)];",
+        "return ys.indexOf(x);",
+        "return new Response('', { status: x }).status;",
+        "return new Date(x).getTime();",
+        "return JSON.stringify(x).length;",
+    ] {
+        check(&[(
+            "(xs: number[], ys: number[], counts: Record<string, number>): number[]",
+            &format!(
+                "return xs.map((x) => {{ console.log(x); return x + 1; }})\
+                 .map((x) => {{ {operation} }});"
+            ),
+            0,
+        )])?;
+    }
+    Ok(())
+}
+
+/// What a loop is read from may stay borrowed only while no callback of it writes, the
+/// first or a later one.
+#[test]
+fn a_loop_that_writes_does_not_only_look() -> Result<(), String> {
+    for (body, looks) in [
+        (
+            "return box.items.map((x) => x + 1).filter((x) => x > 1).length;",
+            true,
+        ),
+        (
+            "return box.items.map((x) => { console.log(x); return x; }).length;",
+            true,
+        ),
+        (
+            "return box.items.map((x) => { other.label = x; return x; }).length;",
+            false,
+        ),
+        (
+            "const xs = box.items; return xs.filter((x) => x > 1).map((x) => { other.label = x; return x; }).length;",
+            false,
+        ),
+    ] {
+        let mir = mir_of(&format!(
+            "type Box = {{ items: number[]; label: number }};\n\
+             export function f(box: Box, other: Box): number {{ {body} }}"
+        ))?;
+        let (_, writes) = ListBorrowFacts::with_writes(&mir);
+        let chains = ListChains::of(&mir, &writes);
+        let function = mir.functions.first().ok_or("no function")?;
+        let owner = BodyOwner::Function(function.id);
+        let passed_on = chains.passed_on.get(&owner).ok_or("no loop")?;
+        let last = function
+            .blocks
+            .iter()
+            .flat_map(|block| &block.statements)
+            .filter(|it| passed_on.iter().any(|list| it.reads_local(*list)))
+            .filter_map(crate::Statement::defs)
+            .last()
+            .ok_or("no last method")?;
+        assert_eq!(chains.only_looks(owner, last), looks, "{body}");
+    }
+    Ok(())
+}

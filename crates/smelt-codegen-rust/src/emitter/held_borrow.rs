@@ -57,30 +57,25 @@ impl FunctionEmitter<'_> {
         }
     }
 
-    /// The elements of `list`, for a binding that later statements use, after
-    /// the statement that makes what they are borrowed from last as long (empty
-    /// where it does already).
+    /// The elements of `list`, for a binding that later statements use or while code
+    /// runs that may write what the list is read from, after the statement that makes
+    /// what they are borrowed from last as long (empty where it does already).
     ///
-    /// A field of a shared object, read by a copy or named where it is, and a
-    /// binding held in shared closure storage are only there until the end of
-    /// their statement, so those need a handle on the list.
+    /// Only a variable of its own holds the list that long. What is read out of an
+    /// object, another list, a record or shared closure storage stands behind their
+    /// guard, which ends with the statement and refuses a write until then. That needs
+    /// a handle on the list.
     pub(super) fn list_read_past_statement(
         &self,
         list: &Operand,
     ) -> Result<(String, RustExpr), EmitError> {
         let text = self.operand_borrow_expr(list)?;
-        let behind_guard = match list.place() {
-            Some(place) => {
-                self.place_reads_named_field(place) || self.borrowed_field_expr(place)?.is_some()
-            }
-            None => false,
-        };
-        let ends_with_statement = behind_guard
-            || text.has_clone_tail()
-            || list
-                .local()
-                .is_some_and(|local| self.local_uses_shared_capture_storage(local));
-        Ok(if ends_with_statement {
+        let is_held = list.local().is_some_and(|local| {
+            !self.is_named_field(local)
+                && !self.is_element_view(local)
+                && !self.local_uses_shared_capture_storage(local)
+        });
+        Ok(if !is_held || text.has_clone_tail() {
             (
                 format!("let smelt_list = {}; ", text.cloned_value().delimited()),
                 list_read_expr(&RustExpr::path("smelt_list")),
