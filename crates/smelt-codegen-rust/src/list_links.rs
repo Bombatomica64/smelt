@@ -146,6 +146,60 @@ pub(crate) fn shares_elements(mir: &Mir, source: TypeId, target: TypeId) -> bool
     }
 }
 
+/// One generic record or class at two lists of type arguments, where `source` and `target`
+/// are that, or optionals or lists of it.
+pub(crate) fn one_record_at_two(
+    mir: &Mir,
+    source: TypeId,
+    target: TypeId,
+) -> Option<(TypeId, TypeId)> {
+    match (mir.types.get(source)?, mir.types.get(target)?) {
+        (Type::Class { name: from, .. }, Type::Class { name: to, .. }) => {
+            (from == to && source != target).then_some((source, target))
+        }
+        (Type::List(from), Type::List(to)) => one_record_at_two(mir, *from, *to),
+        (Type::Optional(from, held), Type::Optional(to, wanted)) if held == wanted => {
+            one_record_at_two(mir, *from, *to)
+        }
+        _ => None,
+    }
+}
+
+/// Whether the program hands a list of records to a slot of the same records at other type
+/// arguments, where each is seen in place (`views`): the two are one array, and what
+/// either side adds to it reaches the other.
+pub(crate) fn program_retargets_lists(
+    mir: &Mir,
+    views: &crate::structural_views::StructuralViews,
+) -> bool {
+    let crossed: HashSet<Symbol> = views
+        .erased_instances()
+        .filter_map(|ty| match mir.types.get(ty) {
+            Some(Type::Class { name, .. }) => Some(*name),
+            _ => None,
+        })
+        .collect();
+    let mut found = false;
+    crate::classify::for_each_value_flow_into_parts(mir, |source, slot| {
+        let (held, wanted) = (present(mir, source), present(mir, slot));
+        let (Some(Type::List(from)), Some(Type::List(to))) =
+            (mir.types.get(held), mir.types.get(wanted))
+        else {
+            return;
+        };
+        let Some((_, seen)) = one_record_at_two(mir, *from, *to) else {
+            return;
+        };
+        let Some(Type::Class { name, .. }) = mir.types.get(seen) else {
+            return;
+        };
+        // A slot over a type parameter is at other arguments only where it is erased.
+        found |= (views.retargets(*name) || views.sees_class_whole(*name))
+            && (crossed.contains(name) || !holds_type_parameter(mir, seen));
+    });
+    found
+}
+
 /// Whether an item of a tuple is the same object at both types: as
 /// [`shares_elements`], or a function and the erased value a class at that
 /// function type holds (`crate::function_arguments`), which answer each other's

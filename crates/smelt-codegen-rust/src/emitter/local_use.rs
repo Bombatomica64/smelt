@@ -324,11 +324,6 @@ pub(super) fn inlined_callback_operands(value: &Rvalue) -> Vec<&Operand> {
         | Rvalue::PyListSort { key, .. }
         | Rvalue::PythonListExtrema { key, .. }
         | Rvalue::PyExtremum { key, .. } => key.iter().collect(),
-        Rvalue::FormDataOp {
-            op: smelt_hir::FormDataOp::ForEach,
-            args,
-            ..
-        } => args.first().into_iter().collect(),
         _ => Vec::new(),
     }
 }

@@ -1424,7 +1424,14 @@ macro_rules! op_group_transcribed {
             // lets codegen build the concrete `SmeltResponse` without re-deriving a
             // shape from an erased record at run time. An init that is not an object
             // literal cannot be split this way and is a named blocker in the frontend.
+            //
+            // `Response.json(..)`, `Response.redirect(..)` and `Response.error()` are
+            // the same value made in another way.
             ResponseNew {
+                // Which of them the source writes.
+                op: [$crate::ResponseMaking],
+                // Whether making it can throw: what it is given may be refused.
+                throws: [bool],
                 // The body argument, when the source passed one.
                 body: opt,
                 // `init.status`, when the init literal set it.
@@ -1434,6 +1441,8 @@ macro_rules! op_group_transcribed {
                 // `init.headers`, when the init literal set it.
                 headers: opt,
             }
+                fallible(*throws)
+                call(format!("@response_{op}"))
                 => (
                     {
                         let mut parts = Vec::new();
@@ -1449,10 +1458,13 @@ macro_rules! op_group_transcribed {
                         if let Some(headers) = headers {
                             parts.push(format!("headers={headers}"));
                         }
+                        if *throws {
+                            parts.push("throws".to_owned());
+                        }
                         if parts.is_empty() {
-                            "response_new".to_owned()
+                            format!("response_{op}")
                         } else {
-                            format!("response_new {}", parts.join(" "))
+                            format!("response_{op} {}", parts.join(" "))
                         }
                     }
                 );
@@ -1677,6 +1689,8 @@ macro_rules! op_group_transcribed {
                 // Operation arguments (name, or name and value).
                 args: many,
             }
+                fallible(matches!(op, $crate::HeadersOp::Set | $crate::HeadersOp::Append | $crate::HeadersOp::Delete))
+                call(format!("@headers_{op}"))
                 => (format!("headers_{op} {}{}", headers, tail(", ", ", ", &args)));
             // Concatenate two lists into a new list.
             ListConcat {
@@ -2092,10 +2106,15 @@ macro_rules! op_group_transcribed {
                 dict: one,
                 // Key to remove.
                 key: one,
+                // Whether a property that stays is an error, as it is under the
+                // `delete` of strict code; else the answer is `false`.
+                throws: [bool],
             }
                 moves(Some(Moves::new(&[MAP, T], READ)))
                 mutates(Some(dict))
-                => (format!("dict_remove_key {dict}, {key}"));
+                fallible(*throws)
+                call("@dict_remove_key".to_owned())
+                => (format!("dict_remove_key {dict}, {key}{}", if *throws { " or throw" } else { "" }));
             // Look up a dictionary key and return an optional value or default.
             DictGet {
                 // Dictionary value to read.

@@ -1,4 +1,5 @@
-false false true true
+Cannot delete property '0' of [object String] Cannot delete property 'length' of [object String]
+true true
 false true
-false b 3
+Cannot delete property '1' of [object String] b 3
 true {}

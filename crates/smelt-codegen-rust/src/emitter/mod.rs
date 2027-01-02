@@ -739,7 +739,7 @@ impl EmitContext {
             mir,
             &reference_classes,
             &type_param_elision,
-            &planned.strays,
+            planned,
         );
         let viewed_handles = crate::viewed_handles::viewed_handles(mir, &widened_classes);
         let built_handles = crate::viewed_handles::built_handles(mir, &viewed_handles);

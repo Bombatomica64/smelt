@@ -1184,28 +1184,39 @@ impl ModuleBuilder<'_> {
                 })
             }
         };
-        Ok(self.delete_key_of(dict, key, span, body))
+        let throws = self.delete_throws(source_span);
+        Ok(self.delete_key_of((dict, key), throws, span, body))
     }
 
-    /// Remove `key` from `dict`, both evaluated.
+    /// Whether the `delete` at `span` throws for a property that stays, as strict
+    /// code does.
+    pub(in crate::lowering) fn delete_throws(&self, span: oxc::span::Span) -> bool {
+        self.ctx
+            .module_graph
+            .module(&self.module_key)
+            .is_none_or(|module| module.is_strict_at(span))
+    }
+
+    /// Remove `key` from `dict`, both evaluated. With `throws`, a property that stays
+    /// is the `TypeError` it is under `delete`.
     pub(in crate::lowering) fn delete_key_of(
         &mut self,
-        dict: smelt_hir::ExprId,
-        key: smelt_hir::ExprId,
+        (dict, key): (smelt_hir::ExprId, smelt_hir::ExprId),
+        throws: bool,
         span: Span,
         body: &mut Body,
     ) -> smelt_hir::ExprId {
         let ty = self.ctx.krate.types.intern(Type::Bool);
-        let kind = if matches!(
-            self.ctx.krate.types.get(Self::expr_ty(body, dict)),
-            Some(Type::List(_))
-        ) {
+        let held = self.ctx.krate.types.get(Self::expr_ty(body, dict));
+        // Every property of a dictionary or of a record of a known type can go.
+        let throws = throws && !matches!(held, Some(Type::Dict(..) | Type::Class { .. }));
+        let kind = if matches!(held, Some(Type::List(_))) {
             ExprKind::ListVacate {
                 list: dict,
                 index: self.list_slot_number(key, span, body),
             }
         } else {
-            ExprKind::DictRemoveKey { dict, key }
+            ExprKind::DictRemoveKey { dict, key, throws }
         };
         body.push_expr(Expr { kind, ty, span })
     }

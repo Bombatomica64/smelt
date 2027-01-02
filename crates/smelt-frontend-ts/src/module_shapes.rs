@@ -99,6 +99,8 @@ pub(crate) struct ModuleShapes {
     /// Whether the module is the value of its `export =`, which is its default
     /// export here.
     pub(crate) is_value: bool,
+    /// Which of its code is strict, as it is written.
+    pub(crate) strict: crate::strict_code::StrictCode,
 }
 
 /// Rewrite the declarations of `program` to one shape; see the module docs.

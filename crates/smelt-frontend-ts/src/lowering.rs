@@ -996,6 +996,7 @@ fn parse_module<'a>(
 ) -> Result<(Program<'a>, ModuleShapes), Vec<SmeltError>> {
     let mut parsed = parse_as_written(allocator, source, path);
     if parsed.diagnostics.is_empty() {
+        let strict = crate::strict_code::StrictCode::of(&parsed, path);
         crate::untyped_declarations::write_any(&mut parsed.program, allocator);
         crate::commonjs_modules::mark_required_calls(&mut parsed.program, allocator);
         if let Some(uses) = rewrites.members {
@@ -1014,6 +1015,7 @@ fn parse_module<'a>(
         crate::generator_params::bind_at_call(&mut parsed.program, allocator);
         let mut shapes = module_shapes::normalize(&mut parsed.program, allocator);
         shapes.is_value = is_value;
+        shapes.strict = strict;
         crate::merged_interfaces::merge(&mut parsed.program, allocator);
         if let Some((replaced, initializers)) = rewrites.replaced {
             crate::replaced_classes::rewrite(

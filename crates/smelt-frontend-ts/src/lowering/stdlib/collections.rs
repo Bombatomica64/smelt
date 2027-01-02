@@ -719,7 +719,11 @@ impl ModuleBuilder<'_> {
                 }
                 let ty = self.ctx.krate.types.intern(Type::Bool);
                 let found = Expr {
-                    kind: ExprKind::DictRemoveKey { dict, key },
+                    kind: ExprKind::DictRemoveKey {
+                        dict,
+                        key,
+                        throws: false,
+                    },
                     ty,
                     span: self.span(call.span.start, call.span.end),
                 };

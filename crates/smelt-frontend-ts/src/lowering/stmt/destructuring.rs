@@ -1138,6 +1138,7 @@ impl ModuleBuilder<'_> {
                 kind: ExprKind::DictRemoveKey {
                     dict: rest_value,
                     key: *key,
+                    throws: false,
                 },
                 ty: self.ctx.krate.types.intern(Type::Bool),
                 span: key_span,

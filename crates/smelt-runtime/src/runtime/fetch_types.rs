@@ -77,6 +77,8 @@ pub struct SmeltHeaders {
     //~ Each name that was not written in lower case, with what was written. The
     //~ console shows it, and nothing else does.
     written: ::std::rc::Rc<::std::cell::RefCell<Vec<(String, String)>>>,
+    //~ Whether the program may not change it, as the headers of a fetched response.
+    sealed: ::std::rc::Rc<::std::cell::Cell<bool>>,
 }
 
 //~ Structural equality, not identity: `expect(a).toEqual(b)` on two header
@@ -90,7 +92,7 @@ impl Default for SmeltHeaders { fn default() -> Self { Self::new() } }
 #[allow(dead_code)]
 impl SmeltHeaders {
     //~ An empty header list with a fresh JS reference identity.
-    pub fn new() -> Self { Self { id: smelt_next_object_id(), entries: ::std::rc::Rc::default(), written: ::std::rc::Rc::default() } }
+    pub fn new() -> Self { Self { id: smelt_next_object_id(), entries: ::std::rc::Rc::default(), written: ::std::rc::Rc::default(), sealed: ::std::rc::Rc::default() } }
     //~ JS reference identity of this header list.
     pub fn id(&self) -> usize { self.id }
     //~ Build a header list from name/value pairs, appending in order.
@@ -99,24 +101,30 @@ impl SmeltHeaders {
     fn normalize_name(name: &str) -> String { name.trim().to_ascii_lowercase() }
     //~ The spec's header-value normalization: strip HTTP whitespace.
     fn normalize_value(value: &str) -> String { value.trim_matches(|ch| ch == ' ' || ch == '\t' || ch == '\r' || ch == '\n').to_owned() }
-    //~ `get(name)`: every value for the name, joined with `", "`.
+    //~ `get(name)`: every value for the name, joined with `", "`
+    //~ (a cookie's with `"; "`).
     //~
     //~ `None` is the source `null`: the name is not in the list. The
     //~ return type is the source type, so no caller has to re-narrow it.
     pub fn get(&self, name: &(impl SmeltHostText + ?Sized)) -> Option<String> { let name = name.host_text(); let name: &str = &name;
         let key = Self::normalize_name(name);
         let values: Vec<String> = self.entries.borrow().iter().filter(|(entry_name, _)| *entry_name == key).map(|(_, value)| value.clone()).collect();
-        if values.is_empty() { None } else { Some(values.join(", ")) }
+        if values.is_empty() { None } else { Some(values.join(Self::separator(&key))) }
     }
     //~ `has(name)`.
     pub fn has(&self, name: &(impl SmeltHostText + ?Sized)) -> bool { let name = name.host_text(); let name: &str = &name; let key = Self::normalize_name(name); self.entries.borrow().iter().any(|(entry_name, _)| *entry_name == key) }
     //~ `append(name, value)`: add a pair, keeping existing ones.
     pub fn append(&self, name: &(impl SmeltHostText + ?Sized), value: &(impl SmeltHostText + ?Sized)) { let name = name.host_text(); let name: &str = &name; let value = value.host_text(); let value: &str = &value;
+        self.for_a_change();
         let key = Self::normalize_name(name);
         let is_new = !self.entries.borrow().iter().any(|(known, _)| *known == key);
         if is_new { self.note_written(&key, name.trim()); }
         self.entries.borrow_mut().push((key, Self::normalize_value(value)));
     }
+    //~ The separator of a name's joined values.
+    fn separator(key: &str) -> &'static str { if key == "cookie" { "; " } else { ", " } }
+    //~ Refuse a change of a list the program may not change.
+    fn for_a_change(&self) { if self.sealed.get() { smelt_panic_raise(SmeltPanic { class: "TypeError".to_owned(), message: "immutable".to_owned() }) } }
     //~ A list of its own with the same pairs.
     pub fn copied(&self) -> Self {
         let copy = Self::new();
@@ -137,7 +145,7 @@ impl SmeltHeaders {
         for (key, value) in self.entries.borrow().iter() {
             let shown = written.iter().find(|(known, _)| known == key).map_or(key, |(_, name)| name);
             match listed.iter_mut().find(|(known, _)| known == shown) {
-                Some((_, joined)) => { joined.push_str(if key == "cookie" { "; " } else { ", " }); joined.push_str(value); }
+                Some((_, joined)) => { joined.push_str(Self::separator(key)); joined.push_str(value); }
                 None => listed.push((shown.clone(), value.clone())),
             }
         }
@@ -148,6 +156,7 @@ impl SmeltHeaders {
     //~ The first existing pair's position is kept, matching the spec's
     //~ "set the value of the first such header and remove the others".
     pub fn set(&self, name: &(impl SmeltHostText + ?Sized), value: &(impl SmeltHostText + ?Sized)) { let name = name.host_text(); let name: &str = &name; let value = value.host_text(); let value: &str = &value;
+        self.for_a_change();
         let key = Self::normalize_name(name);
         let normalized = Self::normalize_value(value);
         self.note_written(&key, name.trim());
@@ -161,7 +170,7 @@ impl SmeltHeaders {
         entries.retain(|(entry_name, _)| { if *entry_name != key { return true; } let first = !kept; kept = true; first });
     }
     //~ `delete(name)`: remove every pair with the name.
-    pub fn delete(&self, name: &(impl SmeltHostText + ?Sized)) { let name = name.host_text(); let name: &str = &name; let key = Self::normalize_name(name); self.entries.borrow_mut().retain(|(entry_name, _)| *entry_name != key); }
+    pub fn delete(&self, name: &(impl SmeltHostText + ?Sized)) { let name = name.host_text(); let name: &str = &name; self.for_a_change(); let key = Self::normalize_name(name); self.entries.borrow_mut().retain(|(entry_name, _)| *entry_name != key); }
     //~ The spec's iteration order: sorted by name, values combined.
     //~
     //~ `set-cookie` is the exception the spec carves out: its values are
@@ -187,7 +196,7 @@ impl SmeltHeaders {
             }
             else {
                 let mut joined = String::new();
-                for (count, position) in order[start..end].iter().enumerate() { if count > 0 { joined.push_str(", "); } joined.push_str(&entries[*position].1); }
+                for (count, position) in order[start..end].iter().enumerate() { if count > 0 { joined.push_str(Self::separator(name)); } joined.push_str(&entries[*position].1); }
                 combined.push((name.clone(), joined));
             }
             start = end;
@@ -626,6 +635,10 @@ pub struct SmeltResponse {
     status_text: String,
     headers: SmeltHeaders,
     body: SmeltBody,
+    //~ `type`.
+    kind: &'static str,
+    url: String,
+    redirected: bool,
 }
 
 //~ Structural equality, matching `SmeltHeaders`: two responses with the same
@@ -654,8 +667,36 @@ impl SmeltResponse {
         if let Some(content_type) = body.content_type() { if !headers.has("content-type") {
             headers.append("content-type", &content_type);
         } }
-        Self { id: smelt_next_object_id(), status, status_text, headers, body }
+        Self { id: smelt_next_object_id(), status, status_text, headers, body, kind: "default", url: String::new(), redirected: false }
     }
+    //~ Whether a response of this status has no body.
+    fn is_bodiless(status: f64) -> bool { matches!(status, 101.0 | 103.0 | 204.0 | 205.0 | 304.0) }
+    //~ `new Response(body?, init?)`, which refuses a status it cannot have.
+    pub fn constructed(status: f64, status_text: impl SmeltHostText, headers: SmeltHeaders, body: SmeltBody) -> Self {
+        let refused = |class: &str, message: String| -> ! { smelt_panic_raise(SmeltPanic { class: class.to_owned(), message }) };
+        //~ WebIDL's `unsigned short`.
+        let status = status.trunc().rem_euclid(65536.0);
+        if !(200.0..=599.0).contains(&status) { refused("RangeError", "init[\"status\"] must be in the range of 200 to 599, inclusive.".to_owned()) }
+        if Self::is_bodiless(status) && !body.is_empty() { refused("TypeError", format!("Response constructor: Invalid response status code {status}")) }
+        Self::from_parts(status, status_text, headers, body)
+    }
+    //~ `Response.json(data, init?)` of the JSON text of `data`, `None` for none.
+    pub fn json(text: Option<impl SmeltHostText>, status: f64, status_text: impl SmeltHostText, headers: SmeltHeaders) -> Self {
+        let Some(text) = text else { smelt_panic_raise(SmeltPanic { class: "TypeError".to_owned(), message: "Value is not JSON serializable".to_owned() }) };
+        let mut body = SmeltBody::from_text(&text);
+        body.content_type = Some("application/json".to_owned());
+        Self::constructed(status, status_text, headers, body)
+    }
+    //~ `Response.error()`.
+    pub fn error() -> Self { Self { kind: "error", ..Self::from_parts(0.0, String::new(), SmeltHeaders::new(), SmeltBody::empty()) }.sealed() }
+    //~ The same with headers that the program may not change.
+    fn sealed(self) -> Self { self.headers.sealed.set(true); self }
+    //~ `url`.
+    pub fn url(&self) -> String { self.url.clone() }
+    //~ `type`.
+    pub fn kind(&self) -> String { self.kind.to_owned() }
+    //~ `redirected`.
+    pub fn redirected(&self) -> bool { self.redirected }
     //~ JS reference identity of this response.
     pub fn id(&self) -> usize { self.id }
     //~ `status`.
@@ -687,9 +728,48 @@ impl SmeltResponse {
     //~ response to a second variable does, and both spellings are needed.
     //~
     //~ The header list is copied too: the clone's headers are its own.
-    pub fn tee(&self) -> Self { Self::from_parts(self.status, self.status_text.clone(), self.headers.copied(), self.body.tee()) }
+    pub fn tee(&self) -> Self {
+        let copy = Self { kind: self.kind, url: self.url.clone(), redirected: self.redirected, ..Self::from_parts(self.status, self.status_text.clone(), self.headers.copied(), self.body.tee()) };
+        if self.headers.sealed.get() { copy.sealed() } else { copy }
+    }
 }
 
+// @smelt:item-end
+
+// @smelt:item impl_SmeltResponse_redirect when response & dep_url
+impl SmeltResponse {
+    /// `Response.redirect(url, status)`.
+    pub fn redirect(url: &(impl SmeltHostText + ?Sized), status: f64) -> Self {
+        let refused = |class: &str, message: String| -> ! { smelt_panic_raise(SmeltPanic { class: class.to_owned(), message }) };
+        let asked = url.host_text();
+        let Ok(target) = ::url::Url::parse(&asked) else { refused("TypeError", format!("Failed to parse URL from {asked}")) };
+        let status = status.trunc().rem_euclid(65536.0);
+        if !matches!(status, 301.0 | 302.0 | 303.0 | 307.0 | 308.0) { refused("RangeError", format!("Invalid status code {status}")) }
+        Self::from_parts(status, String::new(), SmeltHeaders::from_pairs(vec![("location", target.as_str())]), SmeltBody::empty()).sealed()
+    }
+}
+// @smelt:item-end
+
+// @smelt:item impl_SmeltResponse_fetched when response & dep_reqwest
+impl SmeltResponse {
+    /// What a fetch of `asked` answers, or the `TypeError` it rejects with.
+    pub async fn fetched(asked: &str, sent: Result<::reqwest::Response, ::reqwest::Error>) -> Self {
+        let failed = |error: ::reqwest::Error| -> ! {
+            let message = if error.is_builder() { format!("Failed to parse URL from {asked}") } else { "fetch failed".to_owned() };
+            smelt_panic_raise(SmeltPanic { class: "TypeError".to_owned(), message })
+        };
+        let without_fragment = |text: &str| text.split('#').next().unwrap_or_default().to_owned();
+        let sent = sent.unwrap_or_else(|error| failed(error));
+        let url = without_fragment(sent.url().as_str());
+        let redirected = ::reqwest::Url::parse(asked).is_ok_and(|asked| without_fragment(asked.as_str()) != url);
+        let status = f64::from(sent.status().as_u16());
+        let status_text = sent.status().canonical_reason().unwrap_or_default().to_owned();
+        let headers = SmeltHeaders::from_pairs(sent.headers().iter().map(|(name, value)| (name.as_str().to_owned(), value.to_str().unwrap_or_default().to_owned())).collect::<Vec<_>>());
+        let bytes = sent.bytes().await.unwrap_or_else(|error| failed(error)).to_vec();
+        let body = if Self::is_bodiless(status) { SmeltBody::empty() } else { SmeltBody::from_bytes(bytes) };
+        Self { kind: "basic", url, redirected, ..Self::from_parts(status, status_text, headers, body) }.sealed()
+    }
+}
 // @smelt:item-end
 
 // Emit the `Response`/`Request` dynamic-boundary adapters.
@@ -729,7 +809,8 @@ impl IntoSmeltUnknown for SmeltResponse {
         //~ recovered from the origin and never reads it.
         let smelt_host_origin = self.clone();
         let smelt_id = self.id;
-        smelt_with_host_origin(SmeltUnknown::Object(SmeltObject::lazy_with_id(smelt_id, move || { let body_text = String::from_utf8_lossy(&self.body.peek_bytes()).into_owned(); Vec::from([("__smelt_response".to_owned(), SmeltUnknown::Bool(true)), ("status".to_owned(), SmeltUnknown::Number(self.status)), ("statusText".to_owned(), SmeltUnknown::String(self.status_text.into())), ("ok".to_owned(), SmeltUnknown::Bool(self.status >= 200.0 && self.status <= 299.0)), ("headers".to_owned(), self.headers.into_smelt_unknown()), ("body".to_owned(), SmeltUnknown::String(body_text.into()))]) })), smelt_host_origin)
+        let ok = self.ok();
+        smelt_with_host_origin(SmeltUnknown::Object(SmeltObject::lazy_with_id(smelt_id, move || { let body_text = String::from_utf8_lossy(&self.body.peek_bytes()).into_owned(); Vec::from([("__smelt_response".to_owned(), SmeltUnknown::Bool(true)), ("status".to_owned(), SmeltUnknown::Number(self.status)), ("statusText".to_owned(), SmeltUnknown::String(self.status_text.into())), ("ok".to_owned(), SmeltUnknown::Bool(ok)), ("type".to_owned(), SmeltUnknown::String(self.kind.into())), ("url".to_owned(), SmeltUnknown::String(self.url.into())), ("redirected".to_owned(), SmeltUnknown::Bool(self.redirected)), ("headers".to_owned(), self.headers.into_smelt_unknown()), ("body".to_owned(), SmeltUnknown::String(body_text.into()))]) })), smelt_host_origin)
     }
 }
 

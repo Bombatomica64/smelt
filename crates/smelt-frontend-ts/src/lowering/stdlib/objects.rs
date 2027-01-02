@@ -245,7 +245,7 @@ impl ModuleBuilder<'_> {
         body: &mut Body,
     ) -> smelt_hir::ExprId {
         if !self.ctx.sets_integrity_levels {
-            return self.delete_key_of(target, key, span, body);
+            return self.delete_key_of((target, key), false, span, body);
         }
         let mut held = |this: &mut Self, value: smelt_hir::ExprId, name: &str| {
             let ty = Self::expr_ty(body, value);
@@ -293,7 +293,7 @@ impl ModuleBuilder<'_> {
             bool_ty,
         );
         let refused = read(&ExprKind::Literal(Literal::Bool(false)), bool_ty);
-        let deleted = self.delete_key_of(deleted_from, deleted_key, span, body);
+        let deleted = self.delete_key_of((deleted_from, deleted_key), false, span, body);
         body.push_expr(Expr {
             kind: ExprKind::Conditional {
                 cond: kept,
@@ -1037,6 +1037,8 @@ impl ModuleBuilder<'_> {
                     span: self.span(call.span.start, call.span.end),
                 });
             }
+            let span = self.span(call.span.start, call.span.end);
+            value = self.host_entries(value, span, body).unwrap_or(value);
             // `Object.fromEntries` takes any iterable of entries: a generator,
             // a `Set`, an iterator such as `map.entries()`. It reads them as
             // `Array.from` does (`array_from_elements`), and the list of entries

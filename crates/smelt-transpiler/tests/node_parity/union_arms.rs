@@ -162,3 +162,10 @@ fn an_interface_is_an_arm_of_its_own_nullable_list() -> TestResult {
     }
     Ok(())
 }
+
+/// An instance whose type is not known enters a union of object types by the methods
+/// of its class, its own and the inherited ones, as by its fields.
+#[test]
+fn class_methods_choose_the_arm() -> TestResult {
+    verified_program("class_methods_choose_the_arm", &[]).map(drop)
+}

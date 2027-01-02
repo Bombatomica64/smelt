@@ -1255,6 +1255,7 @@ impl Uses<'_> {
             | Rvalue::DictRemoveKey {
                 dict: list,
                 key: item,
+                ..
             }
             | Rvalue::DictGet {
                 dict: list,

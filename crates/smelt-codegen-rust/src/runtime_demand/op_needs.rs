@@ -215,8 +215,11 @@ impl RuntimeDemand {
             Rvalue::FormDataOp { .. } => {
                 self.add(Need::FormData);
             }
-            Rvalue::ResponseNew { .. } => {
+            Rvalue::ResponseNew { op, .. } => {
                 self.add(Need::Response);
+                if *op == smelt_hir::ResponseMaking::Redirect {
+                    self.add(Need::DepUrl);
+                }
             }
             Rvalue::EventEmitterNew => {
                 self.add(Need::EventEmitter);

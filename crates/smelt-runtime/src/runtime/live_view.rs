@@ -71,10 +71,9 @@ pub trait SmeltLiveObject {
     //~ a view hides a deleted one instead (`smelt_live_remove`).
     fn smelt_field_remove(&self, _key: JsStr<'_>) -> bool { false }
     //~ Whether `key`, spelled in the runtime's own `__smelt` namespace, is a
-    //~ property of this object rather than a view's bookkeeping: a record
-    //~ owns the keys it declares (a symbol-keyed member is declared under its
-    //~ storage spelling), a dictionary its symbol keys.
-    fn smelt_owns_internal_key(&self, key: JsStr<'_>) -> bool { self.smelt_field_names().iter().any(|declared| key == **declared) }
+    //~ property of this object rather than a view's bookkeeping: a symbol key
+    //~ is, stored under its `__smelt_symbol` spelling, and a key it declares.
+    fn smelt_owns_internal_key(&self, key: JsStr<'_>) -> bool { key.eq_str_prefix("__smelt_symbol") || self.smelt_field_names().iter().any(|declared| key == **declared) }
     //~ Make this object a view of `record`, the typed record just built from
     //~ its properties, so the two are one. `false` for an object whose fields
     //~ are its own storage (a record, an instance): it stays as it is.
@@ -521,9 +520,6 @@ impl<V: SmeltFromUnknown + Clone + 'static> SmeltLiveObject for SmeltLiveDict<V>
     }
     fn smelt_field_entries(&self) -> Vec<(&'static str, SmeltUnknown)> { Vec::new() }
     fn smelt_dynamic_entries(&self) -> Option<Vec<(JsString, SmeltUnknown)>> { /*@if record_views*/if let Some(object) = self.shown() { return Some(object.iter().filter(|(key, _)| !key.smelt_is_internal_key() || key.eq_str_prefix("__smelt_symbol")).collect()); } /*@end*//*@if mixed_entries*/if let Some(object) = self.untyped() { return object.smelt_dynamic_entries(); } /*@end*/Some(self.record.iter().filter(|(key, _)| !key.smelt_is_internal_key() || key.eq_str_prefix("__smelt_symbol")).map(|(key, value)| { let value = (self.erase)(&value); (key, value) }).collect()) }
-    //~ A symbol key is stored under its `__smelt_symbol` spelling
-    //~ (`smelt_symbol_property_key`); every other `__smelt` key is a marker.
-    fn smelt_owns_internal_key(&self, key: JsStr<'_>) -> bool { key.eq_str_prefix("__smelt_symbol") }
     fn smelt_field_remove(&self, key: JsStr<'_>) -> bool { drop(self.record.remove(key.units())); true }
     fn smelt_live_cell(&self) -> ::std::rc::Rc<dyn ::std::any::Any> { /*@if record_views*/if let Some(object) = self.storage() { return object.smelt_live_cell(); } /*@end*/self.record.store.clone() }
     fn smelt_live_address(&self) -> usize { /*@if record_views*/if let Some(object) = self.storage() { return object.smelt_live_address(); } /*@end*/::std::rc::Rc::as_ptr(&self.record.store).cast::<()>() as usize }
@@ -587,7 +583,6 @@ impl SmeltLiveObject for SmeltAccessorObject {
     fn smelt_field_entries(&self) -> Vec<(&'static str, SmeltUnknown)> { Vec::new() }
     fn smelt_dynamic_entries(&self) -> Option<Vec<(JsString, SmeltUnknown)>> { Some(self.own_keys().into_iter().filter_map(|key| self.read(key.as_js_str()).map(|value| (key, value))).collect()) }
     fn smelt_accessors(&self) -> Option<&SmeltAccessorObject> { Some(self) }
-    fn smelt_owns_internal_key(&self, key: JsStr<'_>) -> bool { key.eq_str_prefix("__smelt_symbol") }
     fn smelt_field_remove(&self, key: JsStr<'_>) -> bool { /*@if construct*/if smelt_proxy_delete(&SmeltUnknown::Object(self.0.clone()), &key.to_js_string()).is_some() { return true; } /*@end*/drop(self.0.remove(&key)); true }
     fn smelt_live_cell(&self) -> ::std::rc::Rc<dyn ::std::any::Any> { self.0.store.clone() }
     fn smelt_live_address(&self) -> usize { ::std::rc::Rc::as_ptr(&self.0.store).cast::<()>() as usize }

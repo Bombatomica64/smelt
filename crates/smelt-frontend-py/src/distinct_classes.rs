@@ -29,8 +29,8 @@ use ruff_python_ast::visitor::{
     Visitor, walk_except_handler, walk_expr, walk_pattern, walk_stmt, walk_type_param,
 };
 use ruff_python_ast::{
-    ExceptHandler, Expr, ExprContext, ModModule, Parameters, Pattern, Stmt, StmtClassDef,
-    StmtFunctionDef, StmtImportFrom, StringLiteral, TypeParam, TypeParams,
+    Comprehension, ExceptHandler, Expr, ExprContext, ModModule, Parameters, Pattern, Stmt,
+    StmtClassDef, StmtFunctionDef, StmtImportFrom, StringLiteral, TypeParam, TypeParams,
 };
 use ruff_text_size::{Ranged, TextRange, TextSize};
 
@@ -352,7 +352,7 @@ enum ScopeKind {
 
 /// The names of one scope.
 #[derive(Debug)]
-struct Scope {
+pub(crate) struct Scope {
     /// How it is seen.
     kind: ScopeKind,
     /// What each name stands for from an offset on.
@@ -374,6 +374,37 @@ impl Scope {
         }
     }
 
+    /// The names that `body` binds, in a scope of its own.
+    pub(crate) fn of_body(body: &[Stmt]) -> Self {
+        let mut binder = Binder {
+            scope: Self::new(ScopeKind::Inner),
+            renames: None,
+            module: &ModuleNames::default(),
+        };
+        binder.visit_body(body);
+        binder.scope
+    }
+
+    /// Bind the names in the targets that `generators` walk.
+    pub(crate) fn bind_targets(&mut self, generators: &[Comprehension]) {
+        let mut binder = Binder {
+            scope: Self::new(self.kind),
+            renames: None,
+            module: &ModuleNames::default(),
+        };
+        for generator in generators {
+            binder.visit_expr(&generator.target);
+        }
+        for name in binder.scope.bound.into_keys() {
+            self.bind(&name, TextSize::default(), Target::Other);
+        }
+    }
+
+    /// How many times the scope binds `name`.
+    pub(crate) fn times_bound(&self, name: &str) -> usize {
+        self.bound.get(name).map_or(0, Vec::len)
+    }
+
     /// Bind `name` to `target` from `at` on.
     fn bind(&mut self, name: &str, at: TextSize, target: Target) {
         self.bound
@@ -383,14 +414,14 @@ impl Scope {
     }
 
     /// Bind the parameters of a function.
-    fn bind_parameters(&mut self, parameters: &Parameters) {
+    pub(crate) fn bind_parameters(&mut self, parameters: &Parameters) {
         for parameter in parameters {
             self.bind(parameter.name(), TextSize::default(), Target::Other);
         }
     }
 
     /// Bind type parameters.
-    fn bind_type_params(&mut self, params: &TypeParams) {
+    pub(crate) fn bind_type_params(&mut self, params: &TypeParams) {
         for param in params.iter() {
             self.bind(param.name(), TextSize::default(), Target::Other);
         }
@@ -473,15 +504,19 @@ impl<'a> Visitor<'a> for Binder<'_> {
 
     fn visit_expr(&mut self, expr: &'a Expr) {
         match expr {
-            Expr::Name(name) if name.ctx == ExprContext::Store => {
+            Expr::Name(name) if name.ctx != ExprContext::Load => {
                 self.scope.bind(&name.id, name.range.end(), Target::Other);
             }
-            Expr::Lambda(_)
-            | Expr::ListComp(_)
-            | Expr::SetComp(_)
-            | Expr::DictComp(_)
-            | Expr::Generator(_) => {}
+            Expr::Lambda(_) => {}
             _ => walk_expr(self, expr),
+        }
+    }
+
+    /// What a comprehension walks is its own; a `:=` in it is not.
+    fn visit_comprehension(&mut self, comprehension: &'a Comprehension) {
+        self.visit_expr(&comprehension.iter);
+        for test in &comprehension.ifs {
+            self.visit_expr(test);
         }
     }
 
@@ -906,19 +941,9 @@ impl Renamer<'_> {
     }
 
     /// Walk the generators of a comprehension, then what it makes.
-    fn comprehension(&mut self, generators: &[ruff_python_ast::Comprehension], made: &[&Expr]) {
-        let mut binder = Binder {
-            scope: Scope::new(ScopeKind::Inner),
-            renames: None,
-            module: &self.module.names,
-        };
-        for generator in generators {
-            binder.visit_expr(&generator.target);
-        }
-        let mut scope = binder.scope;
-        for bound in scope.bound.values_mut().flatten() {
-            bound.0 = TextSize::default();
-        }
+    fn comprehension(&mut self, generators: &[Comprehension], made: &[&Expr]) {
+        let mut scope = Scope::new(ScopeKind::Inner);
+        scope.bind_targets(generators);
         self.within(scope, |walk| {
             for generator in generators {
                 walk.visit_comprehension(generator);

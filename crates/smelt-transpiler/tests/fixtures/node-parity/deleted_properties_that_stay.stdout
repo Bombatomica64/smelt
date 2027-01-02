@@ -1,0 +1,18 @@
+true Cannot delete property '0' of [object String]
+true Cannot delete property 'length' of [object String]
+true
+true
+true Cannot delete property 'length' of [object Array]
+true
+true
+2 2
+true
+true
+{}
+false
+false
+true
+true 'deleteProperty' on proxy: trap returned falsish for property 'z'
+false
+true
+TypeError 2

@@ -120,7 +120,11 @@ impl FunctionEmitter<'_> {
                 // A dict, an object, or a list of the callee's own element
                 // type: borrowed, as a call without the adapter borrows it.
                 let bindings = pinned.as_ref().map(|instance| &instance.bindings);
-                let kind = self.mutable_reference_kind(target_ty, bindings);
+                let at_erased = match bindings {
+                    Some(_) => None,
+                    None => self.kept_at_erased_params(function, arg, target_ty)?,
+                };
+                let kind = self.mutable_reference_kind(at_erased.unwrap_or(target_ty), bindings);
                 rendered_args.extend(
                     self.render_static_call_argument(&kind, function, arg, bindings)?
                         .map(RustExpr::into_string),
@@ -228,17 +232,55 @@ impl FunctionEmitter<'_> {
         arg: &Operand,
         target: TypeId,
     ) -> Result<RustExpr, EmitError> {
-        let source = self.operand_ty(arg)?;
-        let erased = self
-            .record_at_erased_params(function, (source, target))?
-            .filter(|at| self.keeps_the_record(arg, source, *at));
+        let erased = self.kept_at_erased_params(function, arg, target)?;
         self.value_at_type(arg, erased.unwrap_or(target))
+    }
+
+    /// The type of a parameter of `function`, declared as `target`, where the function's
+    /// type parameters are erased and `arg` is the same record or object there.
+    fn kept_at_erased_params(
+        &self,
+        function: &MirFunction,
+        arg: &Operand,
+        target: TypeId,
+    ) -> Result<Option<TypeId>, EmitError> {
+        let source = self.operand_ty(arg)?;
+        Ok(self
+            .record_at_erased_params(function, (source, target))?
+            .filter(|at| self.keeps_the_record(arg, source, *at)))
     }
 
     /// Whether `arg`, a record of type `source` or a list of them, is the same objects at
     /// the type `at`, or nobody else has them.
     pub(super) fn keeps_the_record(&self, arg: &Operand, source: TypeId, at: TypeId) -> bool {
-        self.is_fresh_record(arg) || self.sees_in_place(self.record_in(source), self.record_in(at))
+        let (held, seen) = (self.record_in(source), self.record_in(at));
+        self.is_fresh_record(arg)
+            || self.sees_in_place(held, seen)
+            || self.sees_class_whole(held, seen)
+    }
+
+    /// Whether a list item of type `held` is that very one at the type `wanted`, and back:
+    /// a record or an object of a generic class at other type arguments, an optional one,
+    /// or a list of such.
+    pub(super) fn is_same_object(&self, held: TypeId, wanted: TypeId) -> bool {
+        crate::list_links::one_record_at_two(self.mir, held, wanted).is_some_and(|(own, seen)| {
+            self.sees_in_place(own, seen) || self.sees_class_whole(own, seen)
+        })
+    }
+
+    /// Whether an object of class type `source` is that object at the type `target`, the
+    /// class at other type arguments, and all it holds is. An object that nobody writes to
+    /// is a plain value, and is that value with its fields converted.
+    fn sees_class_whole(&self, source: TypeId, target: TypeId) -> bool {
+        matches!(
+            (self.mir.types.get(source), self.mir.types.get(target)),
+            (Some(Type::Class { name: from, .. }), Some(Type::Class { name: to, .. }))
+                if from == to
+                    && self.context.structural_views().sees_class_whole(*to)
+                    && (self.context.is_widened_class(*to)
+                        || !self.context.is_reference_class(*to)
+                            && crate::view_retarget::holds_bare_parameters(self.mir, *to))
+        )
     }
 
     /// The record that `ty` is, or the items of the list that it is.

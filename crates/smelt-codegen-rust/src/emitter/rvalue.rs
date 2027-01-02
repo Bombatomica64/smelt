@@ -646,11 +646,14 @@ impl FunctionEmitter<'_> {
             }
             Rvalue::RequestOp { op, request, args } => self.request_op_expr(*op, request, args),
             Rvalue::ResponseNew {
+                op,
                 body,
                 status,
                 status_text,
                 headers,
+                ..
             } => self.response_new_expr(
+                *op,
                 body.as_ref(),
                 status.as_ref(),
                 status_text.as_ref(),
@@ -1215,8 +1218,8 @@ impl FunctionEmitter<'_> {
                 key,
                 value: dict_value,
             } => self.dict_set_expr(dict, key, dict_value, dest_ty),
-            Rvalue::DictRemoveKey { dict, key } => {
-                let removed = self.dict_remove_key_expr(dict, key, dest_ty)?;
+            Rvalue::DictRemoveKey { dict, key, throws } => {
+                let removed = self.dict_remove_key_expr((dict, key), *throws, dest_ty)?;
                 // `delete` answers `true` for a key the object never had.
                 let is_map = matches!(
                     self.mir.types.get(self.operand_ty(dict)?),

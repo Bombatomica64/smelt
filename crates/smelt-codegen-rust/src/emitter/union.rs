@@ -943,7 +943,7 @@ impl FunctionEmitter<'_> {
                     if !matches!(self.mir.types.get(field.ty), Some(Type::Optional(..)))
                         && let Ok(key) = self.symbol_source_name(field.name)
                     {
-                        tests.push(format!(" && smelt_map.contains_key({key:?})"));
+                        tests.push(format!(" && {}", self.erased_key_test(key, field.ty)));
                     }
                 }
                 format!(
@@ -981,6 +981,17 @@ impl FunctionEmitter<'_> {
             .ok()
             .and_then(instance_of::host_instance_markers)
             .unwrap_or_default()
+    }
+
+    /// The test whether the erased object `smelt_map` has the property `key` of type `ty`:
+    /// its own, or, for a function, a method of its class, which its prototype holds.
+    fn erased_key_test(&self, key: &str, ty: TypeId) -> String {
+        let own = format!("smelt_map.contains_key({key:?})");
+        if !matches!(self.mir.types.get(ty), Some(Type::Function(_))) {
+            return own;
+        }
+        let method = format!("{SMELT_METHOD}:{key}");
+        format!("({own} || smelt_map.contains_key({method:?}))")
     }
 
     /// The test whether the untyped value `binder` is the built-in object whose
@@ -1918,7 +1929,8 @@ impl FunctionEmitter<'_> {
                 });
             if absent_somewhere {
                 tests.push(format!(
-                    "matches!(&{binder}, SmeltUnknown::Object(smelt_map) if smelt_map.contains_key({key:?}))"
+                    "matches!(&{binder}, SmeltUnknown::Object(smelt_map) if {})",
+                    self.erased_key_test(key, field.ty)
                 ));
             }
             if literal_disjoint && let Some(test) = self.literal_field_test(key, literals, binder) {

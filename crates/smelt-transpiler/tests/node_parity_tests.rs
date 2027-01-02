@@ -47,7 +47,21 @@ fn verified_program(name: &str, modules: &[&str]) -> TestResult<String> {
         smelt_stdlib::NODE_PROFILE_TIMEZONE,
         &expected,
     )?;
-    generated_sources(&project)
+    let sources = generated_sources(&project)?;
+    ensure_no_debug_prints(&sources, name)?;
+    Ok(sources)
+}
+
+/// Check that no `console` call of a generated program writes Rust's `Debug` text of a
+/// value, which is nothing that a JavaScript console prints.
+fn ensure_no_debug_prints(sources: &str, name: &str) -> TestResult {
+    let printed = sources.lines().find(|line| {
+        line.contains("smelt_console_") && line.replace("{{:?}}", "").contains("{:?}")
+    });
+    ensure(
+        printed.is_none(),
+        format!("{name} prints Rust's debug text of a value: {printed:?}"),
+    )
 }
 
 /// The text of every module generated in `project`.

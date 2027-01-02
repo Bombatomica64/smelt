@@ -27,8 +27,9 @@ use crate::generic_bindings::{
 /// and of the slot, but for those the plan has a crossing for.
 #[derive(Debug, Default)]
 pub(super) struct ParamSlots {
-    /// The records that can be seen at other type arguments
-    /// ([`crate::view_retarget::wrapped_records`]).
+    /// The records and classes that can be seen at other type arguments
+    /// ([`crate::view_retarget::wrapped_records`],
+    /// [`crate::view_retarget::classes_seen_whole`]).
     wrapped: HashSet<Symbol>,
     /// The slots.
     waiting: HashSet<(TypeId, TypeId)>,
@@ -97,6 +98,30 @@ impl ParamSlots {
     /// The types of the slots that a record crosses into at its call.
     pub(super) fn crossed(&self) -> impl Iterator<Item = TypeId> + '_ {
         self.crossed.iter().copied()
+    }
+
+    /// Whether `record`, a record or a class, can be seen at other type arguments with all
+    /// it holds.
+    pub(super) fn sees_whole(&self, record: Symbol) -> bool {
+        self.wrapped.contains(&record)
+    }
+
+    /// The classes among those that an object of crosses into a slot at its call.
+    pub(super) fn crossed_classes<'plan>(
+        &'plan self,
+        mir: &'plan Mir,
+    ) -> impl Iterator<Item = Symbol> + 'plan {
+        self.crossed
+            .iter()
+            .filter_map(|ty| match mir.types.get(*ty) {
+                Some(Type::Class { name, .. })
+                    if self.sees_whole(*name)
+                        && crate::classes::find_class(mir, *name).is_some() =>
+                {
+                    Some(*name)
+                }
+                _ => None,
+            })
     }
 
     /// Whether a kept slot would be one of other type arguments if each type parameter
