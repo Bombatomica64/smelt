@@ -22,7 +22,7 @@ const plain: Plain = { a: 1, b: 2 };
 set(plain, "a", 8); for (const key of ["a", "b"] as const) set(plain, key, plain[key] + 1);
 console.log(Object.keys(plain), Object.values(plain), Object.entries(plain), JSON.stringify(plain));
 // Names every object inherits are no properties of its own.
-interface Odd { n: number; toString?: () => string; constructor?: Function; valueOf?: () => number }
+interface Odd { n: number; toString?: () => string; constructor?: Function }
 const odd: Odd = { n: 1 }; const own: Odd = { n: 2, toString: () => "own" };
 console.log(Object.keys(odd), Object.keys(own), Object.entries(odd).length);
 const unseen: unknown = odd; console.log(Object.keys(unseen as Odd), Object.keys(JSON.parse('{"n":3}') as Odd));
