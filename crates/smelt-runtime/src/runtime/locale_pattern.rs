@@ -58,8 +58,9 @@ fn smelt_pattern_field(letter: char) -> usize { SMELT_PATTERN_FIELDS.iter().posi
 //~ A number is positive, a name negative; letters of one field stand a little apart.
 fn smelt_pattern_width(letter: char, count: usize) -> i32 {
     let (apart, number, name) = match letter {
-        'G' | 'U' | 'E' | 'a' | 'v' | 'z' | 'Z' | 'O' | 'V' | 'X' | 'x' => (0, false, true),
-        'b' => (1, false, true),
+        'G' | 'U' | 'E' | 'a' | 'z' => (0, false, true),
+        'b' | 'Z' | 'O' | 'V' | 'X' | 'x' => (1, false, true),
+        'v' => (2, false, true),
         'B' => (3, false, true),
         'Q' | 'M' => (0, true, true),
         'q' | 'L' | 'e' => (1, true, true),
@@ -129,7 +130,9 @@ impl SmeltDatePatterns {
             patterns: Vec::new(), append: [""; 11],
             glue: [format!("{calendar}.at"), "gr.at".to_owned(), format!("{calendar}.glue")].iter().find_map(|key| table.get(tag, key)).unwrap_or_default().split('|').collect(),
             decimal,
+// @smelt:if locale_range_choice
             own_hours: false,
+// @smelt:end
             names: [name("era"), name("year"), name("quarter"), name("month"), name("week"), "", name("weekday"), "", "", name("day"), name("dayperiod"), name("hour"), name("minute"), name("second"), "F14", name("zone")],
         };
         //~ A locale may have some of these texts only.
@@ -188,7 +191,7 @@ impl SmeltDatePatterns {
                 //~ where one of the two is a name and the other a number.
                 let own = found.fields.0[field].map_or(0, |(_, count)| count);
                 let kinds_differ = (smelt_pattern_width(letter, count) > 0) != (smelt_pattern_width(asked, asked_count) > 0);
-                if matches!(letter, 'm' | 's') || self.own_hours && field == SMELT_HOUR || found.listed && !matches!(asked, 'c' | 'e') && (own == length || kinds_differ) { length = count; }
+                if matches!(letter, 'm' | 's') || /*@if locale_range_choice*/self.own_hours && field == SMELT_HOUR || /*@end*/ found.listed && !matches!(asked, 'c' | 'e') && (own == length || kinds_differ) { length = count; }
                 if !matches!(field, SMELT_HOUR | SMELT_MONTH | SMELT_WEEKDAY) && (field != 1 || asked == 'Y') { letter = asked; }
                 count = length;
             }
@@ -203,7 +206,7 @@ impl SmeltDatePatterns {
         let mut text = self.adjusted(found.pattern, wanted);
         let mut lacks = found.lacks;
         //~ A part of a second belongs to its second.
-        if lacks >> SMELT_SECOND == 2 && wanted.0[SMELT_SECOND].is_some() { text = self.with_fraction(&text, wanted); lacks ^= 1 << SMELT_FRACTION; }
+        if lacks >> SMELT_SECOND & 3 == 2 && wanted.0[SMELT_SECOND].is_some() { text = self.with_fraction(&text, wanted); lacks ^= 1 << SMELT_FRACTION; }
         //~ ICU adds one pattern more, and leaves out what that one lacks too.
         let Some(rest) = self.nearest(&wanted.only(|field| lacks >> field & 1 == 1)).filter(|_| lacks != 0) else { return text };
         let field = (lacks & !rest.lacks).checked_ilog2().unwrap_or_default() as usize;

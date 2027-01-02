@@ -26,6 +26,7 @@ mod check_cli_tests;
 mod class_hierarchy_cli_tests;
 mod class_members_cli_tests;
 mod columns_cli_tests;
+mod date_format_cli_tests;
 mod deferred_index_cli_tests;
 mod dynamic_semantics_cli_tests;
 mod erasure_cli_tests;

@@ -198,14 +198,17 @@ fn smelt_hebrew_number(value: i64) -> String {
 
 impl SmeltDateStyle<'_> {
     /// The date of a day, counted from 1970, in the format's calendar.
-    fn calendar_date(&self, day: i64) -> SmeltCalendarDate { /*@if locale_calendars*/smelt_calendar_date(self.calendar, day, (self.names)("starts", 0))/*@end*//*@if !locale_calendars*//*@end*/ }
+// @smelt:if locale_calendars
+    fn calendar_date(&self, day: i64) -> SmeltCalendarDate { smelt_calendar_date(self.calendar, day, (self.names)("starts", 0)) }
+// @smelt:else
+//=     fn calendar_date(&self, day: i64) -> SmeltCalendarDate { smelt_gregorian_date(day) }
+// @smelt:end
 
     /// Gives `each` the pieces of the text for `time`, a time value, in a zone `offset` ms ahead of UTC.
     ///
     /// A piece has the type `formatToParts` names it with.
     fn pieces(&self, time: f64, offset: i64, zone: &dyn Fn(char, usize) -> String, each: &mut dyn FnMut(&'static str, &str)) {
-        //~ V8 writes a plain space for the narrow one here, but not in a span.
-        self.lettered_pieces(self.pattern, time, offset, zone, &mut |kind, _, text| if text.contains('\u{202f}') { each(kind, &text.replace('\u{202f}', " ")) } else { each(kind, text) });
+        self.lettered_pieces(self.pattern, time, offset, zone, &mut |kind, _, text| each(kind, text));
     }
 
     /// The same for another pattern, with the letter of each piece's field, a space for a text of the pattern.

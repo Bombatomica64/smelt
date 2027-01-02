@@ -8,3 +8,4 @@ smelt-frontend-ts = ["src/lowering/**", "../smelt-transpiler/tests/fixtures/node
 smelt-codegen-rust = ["src/avx2_check.rs.txt", "tests/harness/vitest_shim.mjs", "tests/fixtures/erased_generic_list.ts", "../smelt-transpiler/tests/fixtures/node-parity/erased_generic_values.ts", "tests/random_programs/prelude.ts", "../../proofs/cases/**"]
 smelt-hir = ["../../proofs/cases/**"]
 smelt-mir = ["../../proofs/cases/**"]
+smelt-runtime = ["data/**"]

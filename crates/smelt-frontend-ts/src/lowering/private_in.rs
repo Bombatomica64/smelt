@@ -168,7 +168,14 @@ impl ModuleBuilder<'_> {
         expression: &'e Expression<'a>,
     ) -> Option<(&'e IdentifierReference<'a>, String)> {
         match expression {
-            Expression::BinaryExpression(binary) => named_instance_test(binary),
+            Expression::BinaryExpression(binary) => named_instance_test(binary).or_else(|| {
+                let (Expression::Identifier(tested), BinaryOperator::Instanceof) =
+                    (&binary.left, binary.operator)
+                else {
+                    return None;
+                };
+                Some((&**tested, self.intl_class(&binary.right)?))
+            }),
             Expression::PrivateInExpression(test) => {
                 let Expression::Identifier(tested) = &test.right else {
                     return None;

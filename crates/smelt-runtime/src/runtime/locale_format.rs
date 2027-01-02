@@ -174,11 +174,15 @@ impl SmeltDateFormat {
         self.styled(|style| style.pieces(time, self.offset(time), &|letter, count| self.zone_name(letter, count, time), each));
     }
 
+    /// What tells two formats apart.
+    pub const fn id(&self) -> usize { self.id }
+
     /// `format(time)`.
     pub fn format(&self, time: f64) -> String {
         let mut text = String::new();
         self.pieces(time, &mut |_, piece| text.push_str(piece));
-        text
+        //~ V8 writes a plain space for the narrow one here, but not in the parts nor in a span.
+        if text.contains('\u{202f}') { text.replace('\u{202f}', " ") } else { text }
     }
 
     /// `toLocaleString()` and its like: a date that is none has a text of its own.
@@ -206,12 +210,14 @@ impl SmeltDateFormat {
     /// `formatRange(first, last)`.
     pub fn range(&self, first: f64, last: f64) -> String { self.range_pieces([first, last]).into_iter().map(|piece| piece.text).collect() }
 
+// @smelt:if date_format_parts
     /// `formatRangeToParts(first, last)`: the type, the text and the source of each part.
     pub fn range_parts(&self, first: f64, last: f64) -> Vec<[String; 3]> {
         let mut parts = Vec::new();
         for piece in self.range_pieces([first, last]) { smelt_add_part(&mut parts, [piece.kind, piece.of], &piece.text); }
         parts.into_iter().map(|([kind, of], text)| [kind.to_owned(), text, of.to_owned()]).collect()
     }
+// @smelt:end
 // @smelt:end
 
 // @smelt:if date_format_resolved
@@ -235,22 +241,22 @@ impl SmeltDateFormat {
             "hourCycle" => return field("KhHk").map(|(letter, _)| match letter { 'K' => "h11", 'h' => "h12", 'H' => "h23", _ => "h24" }.to_owned()),
             //~ A format by styles does not say which fields it shows.
             _ if style(0).or_else(|| style(1)).is_some() => return None,
-            "weekday" => "Ec", "era" => "G", "year" => "y", "month" => "ML", "day" => "d", "dayPeriod" => "Bb", "hour" => "KhHk", "minute" => "m", "second" => "s", "fractionalSecondDigits" => "S", _ => "zOv",
+            "fractionalSecondDigits" => return Some(form.pattern.matches('S').count().min(3)).filter(|count| *count > 0).map(|count| count.to_string()),
+            //~ V8 looks for the letters anywhere in the pattern, its words included, in this order.
+            "weekday" => "EEEEE narrow EEEE long EEE short ccccc narrow cccc long ccc short",
+            "era" => "GGGGG narrow GGGG long GGG short",
+            "year" => "yy 2-digit y numeric",
+            "month" => "MMMMM narrow MMMM long MMM short MM 2-digit M numeric LLLLL narrow LLLL long LLL short LL 2-digit L numeric",
+            "day" => "dd 2-digit d numeric",
+            "dayPeriod" => "BBBBB narrow bbbbb narrow BBBB long bbbb long B short b short",
+            "hour" => "HH 2-digit H numeric hh 2-digit h numeric kk 2-digit k numeric KK 2-digit K numeric",
+            "minute" => "mm 2-digit m numeric",
+            "second" => "ss 2-digit s numeric",
+            _ => "zzzz long z short OOOO longOffset O shortOffset vvvv longGeneric v shortGeneric",
         };
-        let (letter, count) = field(letters)?;
-        Some(match (property, letter, count) {
-            ("fractionalSecondDigits", ..) => return Some(count.to_string()),
-            ("timeZoneName", 'O', _) => if count < 4 { "shortOffset" } else { "longOffset" },
-            ("timeZoneName", 'v', _) => if count < 4 { "shortGeneric" } else { "longGeneric" },
-            ("timeZoneName", ..) => if count < 4 { "short" } else { "long" },
-            //~ V8 finds no width for a name written by one letter.
-            ("weekday" | "era", _, 1 | 2) => return None,
-            ("month", _, 1) | ("year" | "day" | "hour" | "minute" | "second", _, 1 | 3..) => "numeric",
-            ("month" | "year" | "day" | "hour" | "minute" | "second", _, 2) => "2-digit",
-            (_, _, 4) => "long",
-            (_, _, 5) => "narrow",
-            _ => "short",
-        }.to_owned())
+        let mut words = letters.split(' ');
+        while let (Some(letters), Some(value)) = (words.next(), words.next()) { if form.pattern.contains(letters) { return Some(value.to_owned()); } }
+        None
     }
 // @smelt:end
 }

@@ -599,12 +599,8 @@ fn unmodeled_host_namespace_members_block() -> Result<(), String> {
             "`process.cwd` is not modeled",
         ),
         (
-            "export const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;",
-            "`Intl.DateTimeFormat` is not modeled",
-        ),
-        (
-            "export const format = (date: Date) => new Intl.DateTimeFormat('en').format(date);",
-            "`Intl.DateTimeFormat` is not modeled",
+            "export const names = Intl.supportedValuesOf('calendar');",
+            "`Intl.supportedValuesOf` is not modeled",
         ),
         (
             "export const format = (n: number) => new Intl.RelativeTimeFormat('en').format(n, 'day');",

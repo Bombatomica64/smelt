@@ -582,6 +582,7 @@ def fetch(name, downloads):
     if found != expected:
         sys.exit(f"the hash of {name} is {found}, not {expected}")
     if kept and not kept.exists():
+        kept.parent.mkdir(parents=True, exist_ok=True)
         kept.write_bytes(data)
     return data
 

@@ -248,8 +248,8 @@ impl FunctionEmitter<'_> {
                     &self.render_scope(),
                 )?;
                 Ok(format!(
-                    "({value}).iter().cloned().map(|smelt_tag| {text}).collect::<Vec<String>>()",
-                    value = value.delimited(),
+                    "{value}.iter().cloned().map(|smelt_tag| {text}).collect::<Vec<String>>()",
+                    value = list_read_expr(value).tight(),
                     text = self.host_utf8_text(text).as_str()
                 ))
             }
@@ -336,7 +336,7 @@ impl FunctionEmitter<'_> {
             let value = self.operand_expr(date)?;
             let time = self.date_timestamp_value(&RustExpr::path("smelt_date"), inner)?;
             let absent = match absence {
-                smelt_hir::Absence::Undefined => "smelt_date_now()",
+                smelt_hir::Absence::Undefined => "smelt_date_now() as f64",
                 // `ToNumber(null)`.
                 _ => "0.0",
             };

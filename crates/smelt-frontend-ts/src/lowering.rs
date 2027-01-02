@@ -13,6 +13,7 @@ mod claimed_results;
 mod compound_operators;
 mod conditional_base;
 mod container_classes;
+mod date_option_constants;
 mod declared_arguments;
 mod decorators;
 mod early_reads;
@@ -35,6 +36,7 @@ pub(crate) use decls::types_iface::InterfaceAddition;
     clippy::redundant_pub_crate,
     reason = "the crate's context holds it; `pub` here would be an unreachable_pub"
 )]
+pub(crate) use date_option_constants::DateOptionConstants;
 pub(crate) use literal_record_uses::ExportedLiterals;
 mod missing_reads;
 mod module_vars;
@@ -1581,7 +1583,10 @@ pub fn analyze_program(
             cyclic: module.cyclic,
         })
         .collect();
-    ctx.exported_literals = ExportedLiterals::collect(&ctx.module_graph, &modules, &public);
+    let uses = literal_record_uses::ProgramUses::new(&ctx.module_graph, &modules, &public);
+    let date_option_constants = DateOptionConstants::collect(&uses);
+    ctx.exported_literals = ExportedLiterals::collect(&uses);
+    ctx.date_option_constants = date_option_constants;
     ctx.assignment_proofs =
         absent_reads::program_proofs(&ctx.module_graph, &modules, &runs, &loaded);
 }

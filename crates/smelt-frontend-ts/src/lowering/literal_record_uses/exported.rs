@@ -68,14 +68,11 @@ pub(crate) struct ExportedLiterals {
 }
 
 impl ExportedLiterals {
-    /// Gather them over the `modules` of a program linked by `graph`, whose
-    /// `public` modules code outside the program can import.
+    /// Gather them over the modules of a program.
     pub(in crate::lowering) fn collect(
-        graph: &ModuleGraph,
-        modules: &[ProgramModule<'_>],
-        public: &[ModuleKey],
+        program: &ProgramUses<'_, '_>,
     ) -> Self {
-        let program = ProgramUses::new(graph, modules, public);
+        let modules = program.modules;
         let mut uses = HashMap::new();
         for (index, module) in modules.iter().enumerate() {
             if declares_literal(module.program)
@@ -135,7 +132,7 @@ struct Importer {
 }
 
 /// The parsed program, and what its modules import from each other.
-struct ProgramUses<'model, 'ast> {
+pub(in crate::lowering) struct ProgramUses<'model, 'ast> {
     /// The links between the modules.
     graph: &'model ModuleGraph,
     /// The modules, parsed.
@@ -153,8 +150,9 @@ struct ProgramUses<'model, 'ast> {
 }
 
 impl<'model, 'ast> ProgramUses<'model, 'ast> {
-    /// Index the imports of `modules`.
-    fn new(
+    /// Index the imports of the `modules` of a program linked by `graph`, whose
+    /// `public` modules code outside the program can import.
+    pub(in crate::lowering) fn new(
         graph: &'model ModuleGraph,
         modules: &'model [ProgramModule<'ast>],
         public: &[ModuleKey],
@@ -211,14 +209,49 @@ impl<'model, 'ast> ProgramUses<'model, 'ast> {
     /// The flows of the module at `place`, whose declared slots are named as
     /// its own.
     fn analysis(&self, place: usize) -> Option<Analysis<'_, 'ast>> {
+        Some(Analysis::new(self.semantic(place)?, SlotFile::Module(place)))
+    }
+
+    /// The semantic model of the module at `place`.
+    pub(in crate::lowering) fn semantic(&self, place: usize) -> Option<&Semantic<'ast>> {
         let module = self.modules.get(place)?;
-        let semantic = self.semantics.get(place)?.get_or_init(|| {
+        Some(self.semantics.get(place)?.get_or_init(|| {
             SemanticBuilder::new()
                 .with_build_nodes(true)
                 .build(module.program)
                 .semantic
-        });
-        Some(Analysis::new(semantic, SlotFile::Module(place)))
+        }))
+    }
+
+    /// The modules of the program.
+    pub(in crate::lowering) const fn modules(&self) -> &'model [ProgramModule<'ast>] {
+        self.modules
+    }
+
+    /// The modules that import `binding`, each with its own name for it.
+    pub(in crate::lowering) fn importers(
+        &self,
+        binding: &QualifiedExport,
+    ) -> impl Iterator<Item = (usize, &str)> {
+        self.named
+            .get(binding)
+            .into_iter()
+            .flatten()
+            .map(|importer| (importer.module, importer.local.as_str()))
+    }
+
+    /// Whether `binding` has uses that [`Self::importers`] does not list: code outside the
+    /// program can read it, a namespace object holds it, or a default export its value.
+    pub(in crate::lowering) fn is_out_of_sight(&self, binding: &QualifiedExport) -> bool {
+        self.graph.default_copies(&binding.module, &binding.name)
+            || self
+                .exposed
+                .as_ref()
+                .is_none_or(|exposed| exposed.contains(binding))
+            || self
+                .namespaces
+                .keys()
+                .any(|namespace| self.holds(namespace, binding, &mut HashSet::new()))
     }
 
     /// The imported uses of every literal the module at `place` exports.

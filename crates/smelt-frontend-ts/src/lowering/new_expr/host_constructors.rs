@@ -18,6 +18,9 @@ use smelt_hir::{
 /// The constructed value of a `new Proxy`, naming the runtime operation (`smelt_construct_like`).
 const PROXY_CONSTRUCT_SENTINEL: &str = smelt_stdlib::runtime_symbols::markers::SMELT_NEW_PROXY;
 
+/// The identity of an `Intl.Locale`.
+const LOCALE_MARKER: &str = "__smelt_intl_locale";
+
 impl ModuleBuilder<'_> {
     /// Lower `new URLSearchParams(init?)` into a concrete parameter list.
     ///
@@ -98,8 +101,9 @@ impl ModuleBuilder<'_> {
     ) -> Result<smelt_hir::ExprId, SmeltError> {
         // Lower arguments for their effects/type checks; the marker record keeps
         // no structural shape from them.
+        let mut arguments = Vec::with_capacity(new_expr.arguments.len());
         for argument in &new_expr.arguments {
-            self.argument(argument, body)?;
+            arguments.push(self.argument(argument, body)?);
         }
         let string_ty = self.ctx.krate.types.intern(Type::String);
         let bool_ty = self.ctx.krate.types.intern(Type::Bool);
@@ -115,11 +119,15 @@ impl ModuleBuilder<'_> {
             ty: string_ty,
             span,
         });
-        let marker_value = body.push_expr(Expr {
-            kind: ExprKind::Literal(Literal::Bool(true)),
-            ty: bool_ty,
-            span,
-        });
+        // A format that is given a locale reads its tag (`smelt_asked_locales`).
+        let marker_value = match arguments.as_slice() {
+            [tag] if marker == LOCALE_MARKER && Self::expr_ty(body, *tag) == string_ty => *tag,
+            _ => body.push_expr(Expr {
+                kind: ExprKind::Literal(Literal::Bool(true)),
+                ty: bool_ty,
+                span,
+            }),
+        };
         let object = body.push_expr(Expr {
             kind: ExprKind::DictLit(vec![(marker_key, marker_value)]),
             ty: dict_ty,

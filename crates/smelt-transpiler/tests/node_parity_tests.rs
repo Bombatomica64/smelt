@@ -3038,6 +3038,23 @@ fn date_texts() -> TestResult {
     verify_node_parity_in_zones("date_texts", &[], &["Europe/Rome", "Asia/Kolkata"])
 }
 
+/// `Intl.DateTimeFormat` and the `toLocale*String` methods, for locales, options and
+/// time zones that the program finds out.
+#[test]
+fn date_formats() -> TestResult {
+    verify_node_parity_in_zones("date_formats", &[], &["Europe/Rome", "America/New_York"])
+}
+
+/// The same where they stand in the program, which the compiler settles.
+#[test]
+fn date_formats_written() -> TestResult {
+    verify_node_parity_in_zones(
+        "date_formats_written",
+        &[],
+        &["Europe/Rome", "America/New_York"],
+    )
+}
+
 /// Zoned dates retain their instant and use the explicit zone for local
 /// fields, mutation and formatting in both erased and typed Date paths.
 #[test]

@@ -1107,7 +1107,10 @@ const REQUIRES: &[(Need, &[Need])] = &[
     (Need::DateFormatKept, &[Need::DateFormat]),
     (Need::LocaleCalendars, &[Need::DateFormat]),
     (Need::LocaleTag, &[Need::DateFormat]),
-    (Need::LocaleZone, &[Need::DateFormat, Need::Zones]),
+    (
+        Need::LocaleZone,
+        &[Need::DateFormat, Need::Zones, Need::DateZoneId],
+    ),
     (Need::ZoneRules, &[Need::Zones, Need::DepJiff]),
     (Need::WrittenZones, &[Need::Zones]),
     (Need::ZoneShown, &[Need::DateFormat]),

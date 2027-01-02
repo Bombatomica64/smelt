@@ -93,6 +93,18 @@ jobs:
       - name: Source rules (corgi inputs, bare erasure, agent text, library names)
         run: python3 scripts/check_source_rules.py
 
+      # `crates/smelt-runtime/data` is checked in so that a build needs no network, and
+      # written by a script from pinned files of ICU. This writes it again (3 s) and
+      # compares. The files are fetched once for each version of the script.
+      - name: The files the locale tables come from
+        uses: actions/cache@v6
+        with:
+          path: ~/.cache/smelt-locale-tables
+          key: locale-tables-${{ hashFiles('scripts/locale_tables.py') }}
+
+      - name: Locale tables are what their script writes
+        run: python3 scripts/locale_tables.py --check --downloads ~/.cache/smelt-locale-tables
+
       # rust-toolchain.toml carries rustfmt; formatting needs no build.
       - name: Set up Rust
         uses: ./.github/actions/setup-rust

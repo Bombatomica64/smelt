@@ -50,7 +50,10 @@ impl ModuleBuilder<'_> {
     ) -> Result<smelt_hir::ExprId, SmeltError> {
         let value = self.inspected_value(body, value);
         let value_ty = Self::expr_ty(body, value);
-        if let Some(path) = self.namespace_class_path(target) {
+        if let Some(path) = self
+            .intl_class(target)
+            .or_else(|| self.namespace_class_path(target))
+        {
             let class = self.resolve_type_reference_symbol(&path);
             let ty = self.ctx.krate.types.intern(Type::Bool);
             return Ok(body.push_expr(Expr {

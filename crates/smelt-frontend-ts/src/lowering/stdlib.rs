@@ -15,6 +15,7 @@ mod console_format;
 mod crypto;
 mod date;
 mod date_format;
+pub(super) use date_format::written_options;
 mod event_emitter;
 mod fetch_types;
 mod form_data;

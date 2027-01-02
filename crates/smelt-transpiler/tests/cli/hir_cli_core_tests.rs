@@ -910,7 +910,7 @@ fn dump_hir_reports_a_dependency_that_fails_to_lower() -> TestResult {
     fs::create_dir_all(root)?;
     fs::write(
         root.join("dep.ts"),
-        "export const b = Intl.DateTimeFormat(\"en-US\");\n",
+        "export const b = new Intl.RelativeTimeFormat(\"en-US\").format(1, \"day\");\n",
     )?;
     fs::write(
         root.join("main.ts"),

@@ -4,8 +4,8 @@
 /// The tags that a value gives a format as its locales: a text, a list of them, or a value that gives none.
 fn smelt_asked_locales(locales: &SmeltUnknown) -> Vec<String> {
     let tag = |value: &SmeltUnknown| match value {
-        SmeltUnknown::String(tag) => Some(tag.to_string_lossy().into_owned()),
-        SmeltUnknown::Object(object) => match object.get("__smelt_intl_locale") { Some(SmeltUnknown::String(tag)) => Some(tag.to_string_lossy().into_owned()), _ => None },
+        SmeltUnknown::String(tag) => Some(tag.to_string_lossy()),
+        SmeltUnknown::Object(object) => match object.get("__smelt_intl_locale") { Some(SmeltUnknown::String(tag)) => Some(tag.to_string_lossy()), _ => None },
         _ => None,
     };
     match locales {
@@ -33,7 +33,7 @@ fn smelt_date_format_host_method(object: &SmeltObject, name: &str) -> Option<Sme
     let format = SmeltDateFormat::smelt_from_unknown(SmeltUnknown::Object(object.clone()));
     Some(SmeltUnknown::Function(::std::rc::Rc::new(move |args: Vec<SmeltUnknown>| {
         let time = match args.first() {
-            None | Some(SmeltUnknown::Undefined) => smelt_date_now(),
+            None | Some(SmeltUnknown::Undefined) => smelt_date_now() as f64,
             Some(SmeltUnknown::Number(time)) => *time,
             Some(SmeltUnknown::Object(date)) => match date.get("__smelt_date") { Some(SmeltUnknown::Number(time)) => time, _ => f64::NAN },
             Some(_) => f64::NAN,

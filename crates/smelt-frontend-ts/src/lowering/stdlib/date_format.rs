@@ -10,9 +10,10 @@
 use crate::SmeltError;
 use crate::lowering::ModuleBuilder;
 use crate::lowering::body_arena::BodyArena as _;
+use crate::lowering::date_option_constants::WrittenOption;
 use oxc::ast::ast::{
-    Argument, CallExpression, Expression, NewExpression, ObjectExpression, ObjectPropertyKind,
-    PropertyKind, StaticMemberExpression,
+    Argument, CallExpression, Expression, NewExpression, ObjectExpression, ObjectProperty,
+    ObjectPropertyKind, PropertyKind, StaticMemberExpression,
 };
 use oxc::span::GetSpan;
 use smelt_hir::{
@@ -268,14 +269,21 @@ impl ModuleBuilder<'_> {
 
     /// Whether `expression` is `Intl.DateTimeFormat`, the host's.
     fn names_date_format(&self, expression: &Expression<'_>) -> bool {
+        self.intl_class(expression).as_deref() == Some(CLASS)
+    }
+
+    /// The class of the host's `Intl` that `expression` names: `Intl.Collator`.
+    pub(in crate::lowering) fn intl_class(&self, expression: &Expression<'_>) -> Option<String> {
         let Expression::StaticMemberExpression(member) = expression.without_parentheses() else {
-            return false;
+            return None;
         };
-        member.property.name == "DateTimeFormat"
-            && self
-                .host_global(&member.object)
-                .is_some_and(|global| global.name() == "Intl")
+        let class = format!("Intl.{}", member.property.name);
+        (self
+            .host_global(&member.object)
+            .is_some_and(|global| global.name() == "Intl")
             && !self.scope.is_bound("Intl")
+            && smelt_stdlib::host_object_marker(&class).is_some())
+        .then_some(class)
     }
 
     /// A format for the arguments of `call`.
@@ -349,42 +357,75 @@ impl ModuleBuilder<'_> {
         argument: &Argument<'_>,
         body: &mut Body,
     ) -> Result<Vec<GivenOption>, SmeltError> {
-        if let Some(Expression::ObjectExpression(object)) = argument.as_expression()
-            && let Some(written) = Self::written_options(object)
+        if let Some(given) = argument
+            .as_expression()
+            .and_then(|expression| self.listed_options(expression))
         {
-            let mut options: Vec<GivenOption> = Vec::with_capacity(written.len());
-            for (option, value) in written {
+            let mut options: Vec<GivenOption> = Vec::with_capacity(given.len());
+            for (option, value) in given {
                 // A later property of the same name takes the place of an earlier one.
                 options.retain(|(earlier, _)| *earlier != option);
-                if !Self::is_undefined_expression(value) {
-                    let ty = self.date_format_option_type(option);
-                    let value = self.expression_with_hint(value, body, Some(ty))?;
-                    options.push((option, value));
-                }
+                let value = match value {
+                    ListedOption::Here(value) if Self::is_undefined_expression(value) => continue,
+                    ListedOption::Here(value) => {
+                        let ty = self.date_format_option_type(option);
+                        self.expression_with_hint(value, body, Some(ty))?
+                    }
+                    ListedOption::Constant(value) => {
+                        let (literal, ty) = match value {
+                            WrittenOption::Text(text) => (Literal::String(text), Type::String),
+                            WrittenOption::Number(number) => (Literal::Float(number), Type::Float),
+                            WrittenOption::Bool(answer) => (Literal::Bool(answer), Type::Bool),
+                            WrittenOption::Absent => continue,
+                        };
+                        let ty = self.ctx.krate.types.intern(ty);
+                        let span = self.span(argument.span().start, argument.span().end);
+                        body.push_expr(Expr {
+                            kind: ExprKind::Literal(literal),
+                            ty,
+                            span,
+                        })
+                    }
+                };
+                options.push((option, value));
             }
             return Ok(options);
         }
         self.read_options(argument, body)
     }
 
-    /// The options of a literal that names each of its properties, each an option; `None` for any other.
-    fn written_options<'e, 'src>(
-        object: &'e ObjectExpression<'src>,
-    ) -> Option<Vec<(DateFormatOption, &'e Expression<'src>)>> {
-        object
-            .properties
-            .iter()
-            .map(|property| {
-                let ObjectPropertyKind::ObjectProperty(property) = property else {
-                    return None;
-                };
-                if property.kind != PropertyKind::Init || property.method || property.computed {
-                    return None;
+    /// The options that `expression` lists: a literal that names each of its properties, each
+    /// an option, a constant that holds such a literal, or a literal that spreads one.
+    fn listed_options<'e, 'src>(
+        &self,
+        expression: &'e Expression<'src>,
+    ) -> Option<Vec<(DateFormatOption, ListedOption<'e, 'src>)>> {
+        let constant = |name: &Expression<'_>| {
+            let options = self
+                .ctx
+                .date_option_constants
+                .of(&self.module_key, name)?
+                .iter()
+                .map(|(option, value)| (*option, ListedOption::Constant(value.clone())))
+                .collect::<Vec<_>>();
+            Some(options)
+        };
+        let Expression::ObjectExpression(object) = expression.without_parentheses() else {
+            return constant(expression);
+        };
+        let mut listed = Vec::with_capacity(object.properties.len());
+        for property in &object.properties {
+            match property {
+                ObjectPropertyKind::SpreadProperty(spread) => {
+                    listed.extend(constant(&spread.argument)?);
                 }
-                let option = DateFormatOption::from_property(property.key.static_name()?.as_str()?)?;
-                Some((option, &property.value))
-            })
-            .collect()
+                ObjectPropertyKind::ObjectProperty(property) => {
+                    let (option, value) = written_option(property)?;
+                    listed.push((option, ListedOption::Here(value)));
+                }
+            }
+        }
+        Some(listed)
     }
 
     /// The options read off a value.
@@ -597,4 +638,37 @@ impl ModuleBuilder<'_> {
             .as_expression()
             .is_some_and(Self::is_undefined_expression)
     }
+}
+
+/// The value of an option in a list of them.
+enum ListedOption<'e, 'src> {
+    /// An expression of the call.
+    Here(&'e Expression<'src>),
+    /// A value written in a constant.
+    Constant(WrittenOption),
+}
+
+/// The options of a literal that names each of its properties, each an option; `None` for any other.
+pub(in crate::lowering) fn written_options<'e, 'src>(
+    object: &'e ObjectExpression<'src>,
+) -> Option<Vec<(DateFormatOption, &'e Expression<'src>)>> {
+    object
+        .properties
+        .iter()
+        .map(|property| match property {
+            ObjectPropertyKind::ObjectProperty(property) => written_option(property),
+            ObjectPropertyKind::SpreadProperty(_) => None,
+        })
+        .collect()
+}
+
+/// The option that a property of a literal names, with its value.
+fn written_option<'e, 'src>(
+    property: &'e ObjectProperty<'src>,
+) -> Option<(DateFormatOption, &'e Expression<'src>)> {
+    if property.kind != PropertyKind::Init || property.method || property.computed {
+        return None;
+    }
+    let option = DateFormatOption::from_property(property.key.static_name()?.as_str()?)?;
+    Some((option, &property.value))
 }

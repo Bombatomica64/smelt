@@ -615,6 +615,9 @@ pub struct HirCtx {
     /// What the modules of the program do with the object literals others
     /// export (`lowering::literal_record_uses`), found by the same pass.
     pub(crate) exported_literals: crate::lowering::ExportedLiterals,
+    /// The date options that the program writes as constants
+    /// (`lowering::date_option_constants`), found by the same pass.
+    pub(crate) date_option_constants: crate::lowering::DateOptionConstants,
     /// The record reads by a key nothing proves present, and the bindings that
     /// hold one (`lowering::record_reads`).
     pub record_reads: RecordReadFacts,
@@ -1131,6 +1134,7 @@ impl HirCtx {
             unassigned_module_slots: HashSet::new(),
             assignment_proofs: HashMap::new(),
             exported_literals: crate::lowering::ExportedLiterals::default(),
+            date_option_constants: crate::lowering::DateOptionConstants::default(),
             record_reads: RecordReadFacts::default(),
             own_method_fields: crate::OwnMethodFields::default(),
             void_answers: VoidAnswers::Dropped,

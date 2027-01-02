@@ -420,11 +420,26 @@ impl FunctionEmitter<'_> {
             return Ok(handle.postfix(".get_time()"));
         }
         // A concrete union (`Date | number | string` once `Date` is concrete)
-        // is a generated enum; the erased arm below reads its erased value.
-        if self.concrete_union_members(ty).is_some() {
-            let erased = self.erase_rendered(value_text, ty)?;
-            let unknown_ty = self.type_id(Type::Unknown)?;
-            return self.date_timestamp_value(&erased, unknown_ty);
+        // is a generated enum: each arm is read as a value of its own type.
+        if let Some(members) = self.concrete_union_members(ty) {
+            let enum_name = self.union_name(ty);
+            let arms = members
+                .iter()
+                .enumerate()
+                .map(|(index, member)| {
+                    let time =
+                        self.date_timestamp_value(&RustExpr::path("smelt_time"), *member)?;
+                    Ok(format!(
+                        "{enum_name}::M{index}(smelt_time) => ({time}) as f64",
+                        time = time.delimited()
+                    ))
+                })
+                .collect::<Result<Vec<_>, EmitError>>()?
+                .join(", ");
+            return Ok(RustExpr::atom(format!(
+                "match {value_text} {{ {arms} }}",
+                value_text = value_text.cloned_value().delimited()
+            )));
         }
         match self.mir.types.get(ty) {
             Some(Type::Int | Type::Float) => Ok(value_text.to_owned()),
