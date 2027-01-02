@@ -3,10 +3,10 @@
 -- A turn is a function of what the turns add to. It goes on with a new value, or it stops: by `break`,
 -- `return` or `throw`. What a turn reads besides, its place and the lists, is part of the function. A
 -- worker runs the turns of its piece on a value of its own, and the main thread joins what the pieces
--- give, in order. `split_loops.rs` decides which loops have turns as `Fits` asks.
+-- give, in order. `split_loops.rs` decides which loops have such turns: `Lets` is its rule.
 from Prim.Native.Nat use suc
 from native.Int use
-    abs, abs-add-≤, abs_nonneg, leb, leb-eq-false_iff, leb-eq-true_iff, linear, ltb, ltb-eq-false_iff, ltb-eq-true_iff, ℤ, ≤_total, 𝟘, 𝟙, ◌+◌, ◌<◌, ◌≤◌
+    abs, abs-add-≤, abs_nonneg, computes, eqb, eqb-eq-false_iff, eqb-eq-true_iff, leb, leb-eq-false_iff, leb-eq-true_iff, linear, ltb, ltb-eq-false_iff, ltb-eq-true_iff, ℤ, ≤_total, 𝟘, 𝟙, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
 from std.Bool use Bool, cond, false, true
 from std.List use List, append-nil, append_assoc, [], ◌∷◌, ◌++◌
 from std.Logic use inl, inr, ◌⊎◌, ◌≢◌
@@ -662,3 +662,553 @@ pub written_differs : {H V : Type 0} (set : Lists H V → H → List V → Lists
     → let c : Code H V (List V) = writes h ys (asks (λ zs. gives zs)) in on_slice set c m (m h) ≢ on_handle set c m h
 unfolding on_slice on_handle
 written_differs set h m ys there new same = new (same ∙ there)
+
+-- ── The rule
+-- What `split_loops.rs` and the step before the loop ask, together. A turn is code of this form. What it does
+-- next may depend on all that it read, so the values are any that the program may have when it runs. A
+-- function that it calls is part of it. `H` are the names that the source has for lists, also through a
+-- property or a list of lists, and two names may be of one list.
+pub data Code' (H V P : Type 0) : Type 0 where
+  ends : Code' H V P
+  -- `break`, `return`, `throw`, or anything that the rule does not know
+  leaves : Code' H V P
+  reads_at : H → ℤ → (Option V → Code' H V P) → Code' H V P
+  stores_at : H → ℤ → V → Code' H V P → Code' H V P
+  -- the variables, by their numbers
+  asks_var : ℤ → (V → Code' H V P) → Code' H V P
+  sets_var : ℤ → V → Code' H V P → Code' H V P
+  adds_term : P → Code' H V P → Code' H V P
+
+-- what each list has at each place, by the number of the list: nothing where it has no element
+abbrev pub Elements : Type 0 → Type 0
+Elements V = ℤ → ℤ → Option V
+
+abbrev pub Vars : Type 0 → Type 0
+Vars V = ℤ → V
+
+abbrev pub Write : Type 0 → Type 0
+Write V = ℤ × (ℤ × V)
+
+unfoldable pub put_at : {V : Type 0} → Elements V → Write V → Elements V
+put_at m w s i = cond (eqb s w.0) (cond (eqb i w.1.0) (some w.1.1) (m s i)) (m s i)
+
+unfoldable pub set_var : {V : Type 0} → Vars V → ℤ → V → Vars V
+set_var e x v y = cond (eqb y x) v (e y)
+
+unfoldable pub Has : {V : Type 0} → Option V → Type 0
+Has none = ⊥
+Has (some v) = Unit
+
+-- What the language does with a store where the list has no element: Python throws, JavaScript makes the list longer.
+abbrev pub Past : Type 0 → Type 0
+Past V = Elements V → Write V → Option (Elements V)
+
+unfoldable pub placed : {V : Type 0} → Option V → Option (Elements V) → Elements V → Option (Elements V)
+placed none beyond m = beyond
+placed (some v) beyond m = some m
+
+unfoldable pub going_on : {B C : Type 0} → Option B → Out C → (B → Out C) → Out C
+going_on none o k = o
+going_on (some b) o k = k b
+
+-- A loop: what its names are of, what the lists have when it begins, what its turns add to, and what the rule
+-- knows of the names. `apart` is asked when the loop is reached.
+pub record Loop (H V P A : Type 0) : Type 1 where
+  past : Past V
+  lead : H → ℤ
+  before : Elements V
+  fold : Fold A P
+  mix : P → P → P
+  -- the variables that a turn has for itself
+  Own : ℤ → Type 0
+  -- the names that the turns write by, and those that Python reads at the number of the turn
+  Written : H → Type 0
+  Long : H → Type 0
+  apart : (h w : H) → (Written h → ⊥) → Written w → lead h ≢ lead w
+
+abbrev pub Real : Type 0 → Type 0 → Type 0
+Real V A = Elements V × (Vars V × A)
+
+-- the turn in the ordinary loop
+unfoldable pub real : {H V P A : Type 0} → Loop H V P A → Code' H V P → Turn (Real V A)
+real l ends s = goes s
+real l leaves s = stops s
+real l (reads_at h i k) s = real l (k (s.0 (l.lead h) i)) s
+real l (stores_at h i v c) s =
+    let w : Write _ = (l.lead h, (i, v)) in
+    going_on (placed (s.0 w.0 i) (l.past s.0 w) (put_at s.0 w)) (stops s) (λ m. real l c (m, s.1))
+real l (asks_var x k) s = real l (k (s.1.0 x)) s
+real l (sets_var x v c) s = real l c (s.0, (set_var s.1.0 x v, s.1.1))
+real l (adds_term x c) s = real l c (s.0, (s.1.0, l.fold.put s.1.1 x))
+
+abbrev pub Worker : Type 0 → Type 0 → Type 0
+Worker V P = Vars V × (List (Write V) × P)
+
+-- and on a worker, which sees the lists as they were, and has variables and a sum of its own. Its writes are in
+-- the order in which it does them.
+unfoldable pub own : {H V P A : Type 0} → Loop H V P A → Code' H V P → Turn (Worker V P)
+own l ends s = goes s
+own l leaves s = stops s
+own l (reads_at h i k) s = own l (k (l.before (l.lead h) i)) s
+own l (stores_at h i v c) s = own l c (s.0, (s.1.0 ++ ((l.lead h, (i, v)) ∷ []), s.1.1))
+own l (asks_var x k) s = own l (k (s.0 x)) s
+own l (sets_var x v c) s = own l c (set_var s.0 x v, s.1)
+own l (adds_term x c) s = own l c (s.0, (s.1.0, l.mix s.1.1 x))
+
+-- The turn `n` is let through, where it has set the variables `S` so far. Nothing else is: no turn that leaves
+-- the loop, none that reads by a name that the turns write by, writes at another number than its own, or
+-- reads a variable that an earlier turn may have set.
+pub data Lets {H V P A : Type 0} (l : Loop H V P A) (n : ℤ) : (ℤ → Type 0) → Code' H V P → Type 1 where
+  lets_end : {S : ℤ → Type 0} → Lets l n S ends
+  lets_read : {S : ℤ → Type 0} {h : H} {i : ℤ} {k : Option V → Code' H V P}
+      → (l.Written h → ⊥) → ((o : Option V) → Lets l n S (k o)) → Lets l n S (reads_at h i k)
+  -- Python throws for `none`, and the turns are no more than the elements
+  lets_read_own : {S : ℤ → Type 0} {h : H} {i : ℤ} {k : Option V → Code' H V P}
+      → (l.Written h → ⊥) → l.Long h → i ≡ n → ((v : V) → Lets l n S (k (some v))) → Lets l n S (reads_at h i k)
+  lets_store : {S : ℤ → Type 0} {h : H} {i : ℤ} {v : V} {c : Code' H V P}
+      → l.Written h → i ≡ n → Lets l n S c → Lets l n S (stores_at h i v c)
+  lets_ask : {S : ℤ → Type 0} {x : ℤ} {k : V → Code' H V P}
+      → (l.Own x → ⊥) ⊎ S x → ((v : V) → Lets l n S (k v)) → Lets l n S (asks_var x k)
+  lets_set : {S : ℤ → Type 0} {x : ℤ} {v : V} {c : Code' H V P}
+      → l.Own x → Lets l n (λ y. (y ≡ x) ⊎ S y) c → Lets l n S (sets_var x v c)
+  lets_add : {S : ℤ → Type 0} {x : P} {c : Code' H V P}
+      → Joins l.fold l.mix x → Lets l n S c → Lets l n S (adds_term x c)
+
+-- What is asked when the loop is reached: the lists that are written have an element for the turn, and those
+-- that Python reads there.
+pub record Ready {H V P A : Type 0} (l : Loop H V P A) (n : ℤ) : Type 0 where
+  long : (h : H) → l.Long h → Has (l.before (l.lead h) n)
+  room : (h : H) → l.Written h → Has (l.before (l.lead h) n)
+
+-- what holds of the lists at every turn
+pub record Near {H V P A : Type 0} (l : Loop H V P A) (m : Elements V) : Type 0 where
+  same : (h : H) → (l.Written h → ⊥) → (i : ℤ) → m (l.lead h) i ≡ l.before (l.lead h) i
+  there : (s i : ℤ) → Has (l.before s i) → Has (m s i)
+
+put_far : {V : Type 0} (m : Elements V) (w : Write V) (s i : ℤ) → s ≢ w.0 → put_at m w s i ≡ m s i
+unfolding put_at
+put_far m w s i ne = ap (λ b. cond b (cond (eqb i w.1.0) (some w.1.1) (m s i)) (m s i)) ((eqb-eq-false_iff s w.0).1 ne)
+
+put_has : {V : Type 0} (m : Elements V) (w : Write V) (s i : ℤ) → Has (m s i) → Has (put_at m w s i)
+unfolding put_at Has
+put_has m w s i h = go (eqb s w.0) (eqb i w.1.0)
+  where
+    go : (b c : Bool) → Has (cond b (cond c (some w.1.1) (m s i)) (m s i))
+    go true true = tt
+    go true false = h
+    go false c = h
+
+near_put : {H V P A : Type 0} (l : Loop H V P A) (m : Elements V) (h : H) (i : ℤ) (v : V)
+    → l.Written h → Near l m → Near l (put_at m (l.lead h, (i, v)))
+near_put l m h i v w near = record {
+    same = λ g nw j. put_far m (l.lead h, (i, v)) (l.lead g) j (l.apart g h nw w) ∙ near.same g nw j;
+    there = λ s j k. put_has m (l.lead h, (i, v)) s j (near.there s j k) }
+
+same_or_not : (y z : ℤ) → (y ≡ z) ⊎ (y ≢ z)
+same_or_not y z = known (eqb y z) refl
+  where
+    known : (b : Bool) → eqb y z ≡ b → (y ≡ z) ⊎ (y ≢ z)
+    known true q = inl ((eqb-eq-true_iff y z).0 q)
+    known false q = inr ((eqb-eq-false_iff y z).0 q)
+
+set_same_var : {V : Type 0} (e : Vars V) (x : ℤ) (v : V) (y : ℤ) → y ≡ x → set_var e x v y ≡ v
+unfolding set_var
+set_same_var e x v y q = ap (λ b. cond b v (e y)) ((eqb-eq-true_iff y x).1 q)
+
+set_other_var : {V : Type 0} (e : Vars V) (x : ℤ) (v : V) (y : ℤ) → y ≢ x → set_var e x v y ≡ e y
+unfolding set_var
+set_other_var e x v y ne = ap (λ b. cond b v (e y)) ((eqb-eq-false_iff y x).1 ne)
+
+-- the numbers of the turns, and that each write is at one of them
+unfoldable pub In : ℤ → List ℤ → Type 0
+In i [] = ⊥
+In i (n ∷ ns) = (i ≡ n) ⊎ In i ns
+
+unfoldable pub Places : {V : Type 0} → List ℤ → List (Write V) → Type 0
+Places ns [] = Unit
+Places ns (w ∷ ws) = In w.1.0 ns × Places ns ws
+
+places_more : {V : Type 0} (ns : List ℤ) (ws : List (Write V)) (w : Write V) → Places ns ws → In w.1.0 ns
+    → Places ns (ws ++ (w ∷ []))
+unfolding Places
+places_more ns [] w p i = (i, tt)
+places_more ns (u ∷ ws) w p i = (p.0, places_more ns ws w p.1 i)
+
+-- Real turns and those of a worker have come to the same: the writes and the sum of the worker, put on what was
+-- there, are what the real ones have.
+record Same' {H V P A : Type 0} (l : Loop H V P A) (ns : List ℤ) (m : Elements V) (e : Vars V) (a : A)
+    (r : Out (Real V A)) (o : Out (Worker V P)) : Type 0 where
+  ws : List (Write V)
+  sum : P
+  vars : Vars V
+  vars' : Vars V
+  real_is : r ≡ goes (written put_at m ws, (vars, l.fold.put a sum))
+  own_is : o ≡ goes (vars', (ws, sum))
+  fine : l.fold.Fine sum
+  near : Near l (written put_at m ws)
+  kept : (x : ℤ) → (l.Own x → ⊥) → vars x ≡ e x
+  kept' : (x : ℤ) → (l.Own x → ⊥) → vars x ≡ vars' x
+  places : Places ns ws
+
+has_lets : {H V P A : Type 0} (l : Loop H V P A) (n : ℤ) (S : ℤ → Type 0) (k : Option V → Code' H V P) (o : Option V)
+    → Has o → ((v : V) → Lets l n S (k (some v))) → Lets l n S (k o)
+unfolding Has
+has_lets l n S k none h s = absurd h
+has_lets l n S k (some v) h s = s v
+
+has_place : {V : Type 0} (o : Option V) (b : Option (Elements V)) (m : Elements V) → Has o → placed o b m ≡ some m
+unfolding Has placed
+has_place none b m h = absurd h
+has_place (some v) b m h = refl
+
+turn_same : {H V P A : Type 0} (l : Loop H V P A) (n : ℤ) (ns : List ℤ) (S : ℤ → Type 0) (c : Code' H V P) → Lets l n S c
+    → Ready l n → In n ns → (m : Elements V) (a : A) (e e' : Vars V) (ws : List (Write V)) (p : P)
+    → Near l (written put_at m ws) → l.fold.Fine p → Places ns ws
+    → ((x : ℤ) → (l.Own x → ⊥) ⊎ S x → e x ≡ e' x)
+    → Same' l ns m e a (real l c (written put_at m ws, (e, l.fold.put a p))) (own l c (e', (ws, p)))
+unfolding real own going_on written
+turn_same l n ns S ends s ready i m a e e' ws p near fine places agree = record {
+    ws = ws; sum = p; vars = e; vars' = e'; real_is = refl; own_is = refl; fine = fine; near = near;
+    kept = λ x o. refl; kept' = λ x o. agree x (inl o); places = places }
+turn_same l n ns S leaves s ready i m a e e' ws p near fine places agree = elim s [ ]
+turn_same l n ns S (reads_at h j k) (lets_read nw s) ready i m a e e' ws p near fine places agree =
+    subst (λ o. Same' l ns m e a (real l (k o) (written put_at m ws, (e, l.fold.put a p))) (own l (k (l.before (l.lead h) j)) (e', (ws, p))))
+      (sym (near.same h nw j))
+      (turn_same l n ns S (k (l.before (l.lead h) j)) (s (l.before (l.lead h) j)) ready i m a e e' ws p near fine places agree)
+turn_same l n ns S (reads_at h j k) (lets_read_own nw long q s) ready i m a e e' ws p near fine places agree =
+    let has = subst (λ z. Has (l.before (l.lead h) z)) (sym q) (ready.long h long) in
+    subst (λ o. Same' l ns m e a (real l (k o) (written put_at m ws, (e, l.fold.put a p))) (own l (k (l.before (l.lead h) j)) (e', (ws, p))))
+      (sym (near.same h nw j))
+      (turn_same l n ns S (k (l.before (l.lead h) j)) (has_lets l n S k (l.before (l.lead h) j) has s) ready i m a e e' ws p near fine places agree)
+turn_same l n ns S (stores_at h j v c) (lets_store w q s) ready i m a e e' ws p near fine places agree =
+    let u : Write _ = (l.lead h, (j, v)) in
+    let now = written put_at m ws in
+    let has = subst (λ z. Has (now (l.lead h) z)) (sym q) (near.there (l.lead h) n (ready.room h w)) in
+    let one : put_at now u ≡ written put_at m (ws ++ (u ∷ [])) = written_then put_at m ws (u ∷ []) in
+    let rest = turn_same l n ns S c s ready i m a e e' (ws ++ (u ∷ [])) p
+        (subst (Near l) one (near_put l now h j v w near)) fine
+        (places_more ns ws u places (subst (λ z. In z ns) (sym q) i)) agree in
+    subst (λ r. Same' l ns m e a r (own l c (e', (ws ++ (u ∷ []), p))))
+      (ap (λ x. real l c (x, (e, l.fold.put a p))) (sym one)
+        ∙ ap (λ o. going_on o (stops (now, (e, l.fold.put a p))) (λ x. real l c (x, (e, l.fold.put a p))))
+            (sym (has_place (now (l.lead h) j) (l.past now u) (put_at now u) has)))
+      rest
+turn_same l n ns S (asks_var x k) (lets_ask o s) ready i m a e e' ws p near fine places agree =
+    subst (λ v. Same' l ns m e a (real l (k v) (written put_at m ws, (e, l.fold.put a p))) (own l (k (e' x)) (e', (ws, p))))
+      (sym (agree x o))
+      (turn_same l n ns S (k (e' x)) (s (e' x)) ready i m a e e' ws p near fine places agree)
+turn_same l n ns S (sets_var x v c) (lets_set o s) ready i m a e e' ws p near fine places agree =
+    let rest = turn_same l n ns (λ y. (y ≡ x) ⊎ S y) c s ready i m a (set_var e x v) (set_var e' x v) ws p near fine places
+        (λ y k. go y k (same_or_not y x)) in
+    record {
+      ws = rest.ws; sum = rest.sum; vars = rest.vars; vars' = rest.vars'; real_is = rest.real_is; own_is = rest.own_is;
+      fine = rest.fine; near = rest.near; kept' = rest.kept'; places = rest.places;
+      kept = λ y other. rest.kept y other ∙ set_other_var e x v y (λ q. other (subst l.Own (sym q) o)) }
+  where
+    go : (y : ℤ) → (l.Own y → ⊥) ⊎ ((y ≡ x) ⊎ S y) → (y ≡ x) ⊎ (y ≢ x) → set_var e x v y ≡ set_var e' x v y
+    go y k (inl q) = set_same_var e x v y q ∙ sym (set_same_var e' x v y q)
+    go y (inl other) (inr ne) = set_other_var e x v y ne ∙ agree y (inl other) ∙ sym (set_other_var e' x v y ne)
+    go y (inr (inl q)) (inr ne) = absurd (ne q)
+    go y (inr (inr k)) (inr ne) = set_other_var e x v y ne ∙ agree y (inr k) ∙ sym (set_other_var e' x v y ne)
+turn_same l n ns S (adds_term x c) (lets_add j s) ready i m a e e' ws p near fine places agree =
+    let one = j a p fine in
+    subst (λ b. Same' l ns m e a (real l c (written put_at m ws, (e, b))) (own l c (e', (ws, l.mix p x))))
+      (sym one.0)
+      (turn_same l n ns S c s ready i m a e e' ws (l.mix p x) near one.1 places agree)
+
+after_goes : {A : Type 0} {o : Out A} {s : A} (k : A → Out A) → o ≡ goes s → after o k ≡ k s
+unfolding after
+after_goes k h = ap (λ o. after o k) h
+
+-- the turns of the numbers `ns`, in the ordinary loop and on a worker
+unfoldable pub reals : {H V P A : Type 0} → Loop H V P A → (ℤ → Code' H V P) → List ℤ → List (Turn (Real V A))
+reals l t [] = []
+reals l t (n ∷ ns) = real l (t n) ∷ reals l t ns
+
+unfoldable pub owns : {H V P A : Type 0} → Loop H V P A → (ℤ → Code' H V P) → List ℤ → List (Turn (Worker V P))
+owns l t [] = []
+owns l t (n ∷ ns) = own l (t n) ∷ owns l t ns
+
+-- the rule lets each of them through, and what is asked when the loop is reached was true
+unfoldable pub Passes : {H V P A : Type 0} → Loop H V P A → (ℤ → Code' H V P) → List ℤ → Type 1
+Passes l t [] = Unit
+Passes l t (n ∷ ns) = Lets l n (λ x. ⊥) (t n) × (Ready l n × Passes l t ns)
+
+piece_same : {H V P A : Type 0} (l : Loop H V P A) (t : ℤ → Code' H V P) (all ns : List ℤ) → Passes l t ns
+    → ((i : ℤ) → In i ns → In i all) → (m : Elements V) (a : A) (e e' : Vars V) (ws : List (Write V)) (p : P)
+    → Near l (written put_at m ws) → l.fold.Fine p → Places all ws → ((x : ℤ) → (l.Own x → ⊥) → e x ≡ e' x)
+    → Same' l all m e a (run (reals l t ns) (written put_at m ws, (e, l.fold.put a p))) (run (owns l t ns) (e', (ws, p)))
+unfolding run reals owns Passes In after
+piece_same l t all [] s within m a e e' ws p near fine places agree = record {
+    ws = ws; sum = p; vars = e; vars' = e'; real_is = refl; own_is = refl; fine = fine; near = near;
+    kept = λ x o. refl; kept' = agree; places = places }
+piece_same l t all (n ∷ ns) s within m a e e' ws p near fine places agree =
+    let one = turn_same l n all (λ x. ⊥) (t n) s.0 s.1.0 (within n (inl refl)) m a e e' ws p near fine places (λ x. outside x) in
+    let rest = piece_same l t all ns s.1.1 (λ i k. within i (inr k)) m a one.vars one.vars' one.ws one.sum one.near one.fine one.places one.kept' in
+    record {
+      ws = rest.ws; sum = rest.sum; vars = rest.vars; vars' = rest.vars';
+      real_is = ap (λ o. after o (run (reals l t ns))) one.real_is ∙ rest.real_is;
+      own_is = ap (λ o. after o (run (owns l t ns))) one.own_is ∙ rest.own_is;
+      fine = rest.fine; near = rest.near; kept' = rest.kept'; places = rest.places;
+      kept = λ x o. rest.kept x o ∙ one.kept x o }
+  where
+    outside : (x : ℤ) → (l.Own x → ⊥) ⊎ ⊥ → e x ≡ e' x
+    outside x (inl other) = agree x other
+    outside x (inr k) = absurd k
+
+unfoldable pub joins : {E : Type 0} → List (List E) → List E
+joins [] = []
+joins (p ∷ ps) = p ++ joins ps
+
+reals_both : {H V P A : Type 0} (l : Loop H V P A) (t : ℤ → Code' H V P) (p q : List ℤ)
+    → reals l t (p ++ q) ≡ reals l t p ++ reals l t q
+unfolding reals
+reals_both l t [] q = refl
+reals_both l t (n ∷ p) q = ap (λ ts. real l (t n) ∷ ts) (reals_both l t p q)
+
+-- The pieces `ps`, each on a worker whose own variables hold anything, and what each came to: its writes and its sum.
+pub data Worked {H V P A : Type 0} (l : Loop H V P A) (t : ℤ → Code' H V P) (e : Vars V)
+    : List (List ℤ) → List (List (Write V)) → List P → Type 1 where
+  all_done : Worked l t e [] [] []
+  worked : {ns : List ℤ} {ps : List (List ℤ)} {ws : List (Write V)} {wss : List (List (Write V))} {q : P} {qs : List P}
+      → (e' f : Vars V) → ((x : ℤ) → (l.Own x → ⊥) → e x ≡ e' x) → Passes l t ns
+      → run (owns l t ns) (e', ([], l.fold.start)) ≡ goes (f, (ws, q)) → Worked l t e ps wss qs
+      → Worked l t e (ns ∷ ps) (ws ∷ wss) (q ∷ qs)
+
+unfoldable pub put_all : {A P : Type 0} → (A → P → A) → A → List P → A
+put_all put a [] = a
+put_all put a (q ∷ qs) = put_all put (put a q) qs
+
+near_first : {H V P A : Type 0} (l : Loop H V P A) → Near l l.before
+near_first l = record { same = λ h nw i. refl; there = λ s i k. k }
+
+-- No turn of a piece stops: a worker always comes to the end.
+pub worker_ends : {H V P A : Type 0} (l : Loop H V P A) (t : ℤ → Code' H V P) (ns : List ℤ) → Passes l t ns
+    → A → (e' : Vars V) → (o : Worker V P) × (run (owns l t ns) (e', ([], l.fold.start)) ≡ goes o)
+unfolding written Places
+worker_ends l t ns s a e' =
+    let one = piece_same l t ns ns s (λ i k. k) l.before a e' e' [] l.fold.start (near_first l) l.fold.start_fine tt (λ x o. refl) in
+    ((one.vars', (one.ws, one.sum)), one.own_is)
+
+-- what the ordinary loop comes to after all pieces
+pub record Ends {H V P A : Type 0} (l : Loop H V P A) (r : Out (Real V A)) (e : Vars V) (m : Elements V) (a : A) : Type 0 where
+  vars : Vars V
+  ends_at : r ≡ goes (m, (vars, a))
+  kept : (x : ℤ) → (l.Own x → ⊥) → vars x ≡ e x
+  near : Near l m
+
+-- Where the rule lets the turns through, and for any values, any cut into pieces and any number of them, the
+-- ordinary loop ends, throws nothing, and has the lists with the writes of the pieces and the sum with theirs.
+pub rule_sound : {H V P A : Type 0} (l : Loop H V P A) (t : ℤ → Code' H V P) (e₀ : Vars V)
+    (ps : List (List ℤ)) (wss : List (List (Write V))) (qs : List P) → Worked l t e₀ ps wss qs
+    → (m : Elements V) (e : Vars V) (a : A) → Near l m → ((x : ℤ) → (l.Own x → ⊥) → e x ≡ e₀ x)
+    → Ends l (run (reals l t (joins ps)) (m, (e, a))) e (written put_at m (joins wss)) (put_all l.fold.put a qs)
+unfolding run reals joins written put_all Places
+rule_sound l t e₀ [] [] [] all_done m e a near agree =
+    record { vars = e; ends_at = refl; kept = λ x o. refl; near = near }
+rule_sound l t e₀ [] (ws ∷ wss) qs w m e a near agree = elim w [ ]
+rule_sound l t e₀ [] [] (q ∷ qs) w m e a near agree = elim w [ ]
+rule_sound l t e₀ (ns ∷ ps) [] qs w m e a near agree = elim w [ ]
+rule_sound l t e₀ (ns ∷ ps) (ws ∷ wss) [] w m e a near agree = elim w [ ]
+rule_sound l t e₀ (ns ∷ ps) (ws ∷ wss) (q ∷ qs) (worked e' f own_agree s r w) m e a near agree =
+    let one = piece_same l t ns ns s (λ i k. k) m a e e' [] l.fold.start near l.fold.start_fine tt
+        (λ x o. agree x o ∙ own_agree x o) in
+    let same : (one.vars', (one.ws, one.sum)) ≡ (f, (ws, q)) = going (sym one.own_is ∙ r) in
+    let real_one : run (reals l t ns) (m, (e, a)) ≡ goes (written put_at m ws, (one.vars, l.fold.put a q)) =
+        subst (λ b. run (reals l t ns) (m, (e, b)) ≡ goes (written put_at m one.ws, (one.vars, l.fold.put a one.sum))) (l.fold.start_same a) one.real_is
+        ∙ ap (λ o. goes (written put_at m o.1.0, (one.vars, l.fold.put a o.1.1))) same in
+    let rest = rule_sound l t e₀ ps wss qs w (written put_at m ws) one.vars (l.fold.put a q)
+        (subst (λ o. Near l (written put_at m o.1.0)) same one.near) (λ x o. one.kept x o ∙ agree x o) in
+    record {
+      vars = rest.vars;
+      ends_at = ap (λ ts. run ts (m, (e, a))) (reals_both l t ns (joins ps))
+        ∙ cut_same (reals l t ns) (reals l t (joins ps)) (m, (e, a))
+        ∙ after_goes (run (reals l t (joins ps))) real_one
+        ∙ rest.ends_at
+        ∙ ap (λ x. goes (x, (rest.vars, put_all l.fold.put (l.fold.put a q) qs))) (written_then put_at m ws (joins wss));
+      kept = λ x o. rest.kept x o ∙ one.kept x o;
+      near = subst (Near l) (written_then put_at m ws (joins wss)) rest.near }
+
+-- ── Writes of several threads at once
+-- What the writes leave at one place: the last one there, or what was there.
+unfoldable pub last_at : {V : Type 0} → List (Write V) → ℤ → ℤ → Option V → Option V
+last_at [] s i o = o
+last_at (w ∷ ws) s i o = last_at ws s i (cond (eqb s w.0) (cond (eqb i w.1.0) (some w.1.1) o) o)
+
+written_at : {V : Type 0} (m : Elements V) (ws : List (Write V)) (s i : ℤ) → written put_at m ws s i ≡ last_at ws s i (m s i)
+unfolding written last_at put_at
+written_at m [] s i = refl
+written_at m (w ∷ ws) s i = written_at (put_at m w) ws s i
+
+last_both : {V : Type 0} (p q : List (Write V)) (s i : ℤ) (o : Option V) → last_at (p ++ q) s i o ≡ last_at q s i (last_at p s i o)
+unfolding last_at
+last_both [] q s i o = refl
+last_both (w ∷ p) q s i o = last_both p q s i (cond (eqb s w.0) (cond (eqb i w.1.0) (some w.1.1) o) o)
+
+-- no write is at the place `i` of any list
+last_none : {V : Type 0} (ns : List ℤ) (ws : List (Write V)) → Places ns ws → (s i : ℤ) → (In i ns → ⊥) → (o : Option V)
+    → last_at ws s i o ≡ o
+unfolding last_at Places
+last_none ns [] p s i far o = refl
+last_none ns (w ∷ ws) p s i far o =
+    ap (last_at ws s i) (go (eqb s w.0) (eqb i w.1.0) refl) ∙ last_none ns ws p.1 s i far o
+  where
+    go : (b c : Bool) → eqb i w.1.0 ≡ c → cond b (cond c (some w.1.1) o) o ≡ o
+    go true true q = absurd (far (subst (λ z. In z ns) (sym ((eqb-eq-true_iff i w.1.0).0 q)) p.0))
+    go true false q = refl
+    go false c q = refl
+
+-- `r` is the writes of `p` and of `q`, each in their order, in any turn
+pub data Mixed {E : Type 0} : List E → List E → List E → Type 0 where
+  mixed_end : Mixed [] [] []
+  from_first : {x : E} {p q r : List E} → Mixed p q r → Mixed (x ∷ p) q (x ∷ r)
+  from_second : {x : E} {p q r : List E} → Mixed p q r → Mixed p (x ∷ q) (x ∷ r)
+
+mixed_first : {V : Type 0} (ns : List ℤ) (p q r : List (Write V)) → Mixed p q r → Places ns q → (s i : ℤ) → (In i ns → ⊥)
+    → (o : Option V) → last_at r s i o ≡ last_at p s i o
+unfolding last_at Places
+mixed_first ns [] [] [] mixed_end there s i far o = refl
+mixed_first ns [] (x ∷ q) [] m there s i far o = elim m [ ]
+mixed_first ns (x ∷ p) q [] m there s i far o = elim m [ ]
+mixed_first ns (x ∷ p) q (y ∷ r) (from_first m) there s i far o =
+    mixed_first ns p q r m there s i far (cond (eqb s x.0) (cond (eqb i x.1.0) (some x.1.1) o) o)
+mixed_first ns p (x ∷ q) (y ∷ r) (from_second m) there s i far o =
+    ap (last_at r s i) (last_none ns (x ∷ []) (there.0, tt) s i far o) ∙ mixed_first ns p q r m there.1 s i far o
+
+mixed_turned : {E : Type 0} {p q r : List E} → Mixed p q r → Mixed q p r
+mixed_turned mixed_end = mixed_end
+mixed_turned (from_first m) = from_second (mixed_turned m)
+mixed_turned (from_second m) = from_first (mixed_turned m)
+
+in_or_not : (i : ℤ) (ns : List ℤ) → In i ns ⊎ (In i ns → ⊥)
+unfolding In
+in_or_not i [] = inr (λ k. k)
+in_or_not i (n ∷ ns) = go (same_or_not i n) (in_or_not i ns)
+  where
+    go : (i ≡ n) ⊎ (i ≢ n) → In i ns ⊎ (In i ns → ⊥) → ((i ≡ n) ⊎ In i ns) ⊎ ((i ≡ n) ⊎ In i ns → ⊥)
+    go (inl q) k = inl (inl q)
+    go (inr ne) (inl k) = inl (inr k)
+    go (inr ne) (inr far) = inr (λ k. neither k)
+      where
+        neither : (i ≡ n) ⊎ In i ns → ⊥
+        neither (inl q) = ne q
+        neither (inr k) = far k
+
+-- Two pieces that have no turn in common may write at the same time, in whatever order their writes come.
+pub mixed_sound : {V : Type 0} (ns ms : List ℤ) (p q r : List (Write V)) → Mixed p q r → Places ns p → Places ms q
+    → ((i : ℤ) → In i ns → In i ms → ⊥) → (m : Elements V) → written put_at m r ≡ written put_at m (p ++ q)
+mixed_sound ns ms p q r x there there' apart m = λ k s i. each s i k
+  where
+    each : (s i : ℤ) → written put_at m r s i ≡ written put_at m (p ++ q) s i
+    each s i =
+        written_at m r s i ∙ go (in_or_not i ns)
+        ∙ sym (written_at m (p ++ q) s i ∙ last_both p q s i (m s i))
+      where
+        go : In i ns ⊎ (In i ns → ⊥) → last_at r s i (m s i) ≡ last_at q s i (last_at p s i (m s i))
+        go (inl k) = mixed_first ms p q r x there' s i (apart i k) (m s i) ∙ sym (last_none ms q there' s i (apart i k) (last_at p s i (m s i)))
+        go (inr far) = mixed_first ns q p r (mixed_turned x) there s i far (m s i) ∙ ap (last_at q s i) (sym (last_none ns p there s i far (m s i)))
+
+-- So may any number of them: `r` is the writes of all, as they come.
+pub data Woven {V : Type 0} : List (List ℤ) → List (List (Write V)) → List (Write V) → Type 0 where
+  woven_none : Woven [] [] []
+  woven_more : {ns : List ℤ} {ps : List (List ℤ)} {p : List (Write V)} {wss : List (List (Write V))} {r r' : List (Write V)}
+      → Places ns p → ((i : ℤ) → In i ns → In i (joins ps) → ⊥) → Woven ps wss r → Mixed p r r' → Woven (ns ∷ ps) (p ∷ wss) r'
+
+in_both : (i : ℤ) (ns ms : List ℤ) → In i ns ⊎ In i ms → In i (ns ++ ms)
+unfolding In
+in_both i [] ms (inl k) = absurd k
+in_both i [] ms (inr k) = k
+in_both i (n ∷ ns) ms (inl (inl q)) = inl q
+in_both i (n ∷ ns) ms (inl (inr k)) = inr (in_both i ns ms (inl k))
+in_both i (n ∷ ns) ms (inr k) = inr (in_both i ns ms (inr k))
+
+mixed_places : {V : Type 0} (ns ms : List ℤ) (p q r : List (Write V)) → Mixed p q r → Places ns p → Places ms q → Places (ns ++ ms) r
+unfolding Places
+mixed_places ns ms p q [] m f g = tt
+mixed_places ns ms [] q (y ∷ r) (from_second m) f g = (in_both y.1.0 ns ms (inr g.0), mixed_places ns ms [] _ r m f g.1)
+mixed_places ns ms (x ∷ p) q (y ∷ r) (from_first m) f g = (in_both y.1.0 ns ms (inl f.0), mixed_places ns ms p q r m f.1 g)
+mixed_places ns ms (x ∷ p) q (y ∷ r) (from_second m) f g = (in_both y.1.0 ns ms (inr g.0), mixed_places ns ms (x ∷ p) _ r m f g.1)
+
+pub woven_sound : {V : Type 0} (ps : List (List ℤ)) (wss : List (List (Write V))) (r : List (Write V)) → Woven ps wss r
+    → ((m : Elements V) → written put_at m r ≡ written put_at m (joins wss)) × Places (joins ps) r
+unfolding joins Places
+woven_sound [] [] [] woven_none = ((λ m. refl), tt)
+woven_sound [] [] (w ∷ r) x = elim x [ ]
+woven_sound [] (p ∷ wss) r x = elim x [ ]
+woven_sound (ns ∷ ps) [] r x = elim x [ ]
+woven_sound (ns ∷ ps) (p ∷ wss) r' (woven_more {r = r} there apart rest x) =
+    let all = woven_sound ps wss r rest in
+    ((λ m. mixed_sound ns (joins ps) p r r' x there all.1 apart m
+        ∙ sym (written_then put_at m p r) ∙ all.0 (written put_at m p) ∙ written_then put_at m p (joins wss)),
+     mixed_places ns (joins ps) p r r' x there all.1)
+
+-- Either the writes leave what was there, or what they leave does not depend on it.
+last_twice : {V : Type 0} (ws : List (Write V)) (s i : ℤ)
+    → ((o : Option V) → last_at ws s i o ≡ o) ⊎ ((o u : Option V) → last_at ws s i o ≡ last_at ws s i u)
+unfolding last_at
+last_twice [] s i = inl (λ o. refl)
+last_twice (w ∷ ws) s i = go (eqb s w.0) (eqb i w.1.0) (last_twice ws s i)
+  where
+    go : (b c : Bool) → ((o : Option _) → last_at ws s i o ≡ o) ⊎ ((o u : Option _) → last_at ws s i o ≡ last_at ws s i u)
+        → ((o : Option _) → last_at ws s i (cond b (cond c (some w.1.1) o) o) ≡ o)
+          ⊎ ((o u : Option _) → last_at ws s i (cond b (cond c (some w.1.1) o) o) ≡ last_at ws s i (cond b (cond c (some w.1.1) u) u))
+    go true true k = inr (λ o u. refl)
+    go true false k = k
+    go false c k = k
+
+-- The writes once more leave what they left.
+written_twice : {V : Type 0} (m : Elements V) (ws : List (Write V)) → written put_at (written put_at m ws) ws ≡ written put_at m ws
+written_twice m ws = λ k s i. each s i k
+  where
+    each : (s i : ℤ) → written put_at (written put_at m ws) ws s i ≡ written put_at m ws s i
+    each s i = written_at (written put_at m ws) ws s i ∙ ap (last_at ws s i) (written_at m ws s i) ∙ go (last_twice ws s i) ∙ sym (written_at m ws s i)
+      where
+        go : ((o : Option _) → last_at ws s i o ≡ o) ⊎ ((o u : Option _) → last_at ws s i o ≡ last_at ws s i u)
+            → last_at ws s i (last_at ws s i (m s i)) ≡ last_at ws s i (m s i)
+        go (inl k) = k (last_at ws s i (m s i))
+        go (inr k) = k (last_at ws s i (m s i)) (m s i)
+
+-- Where the sums of the pieces are not taken, because one could have rounded, the ordinary loop does the turns
+-- again, on lists that have the writes already. It comes to the same lists and the same sum.
+pub again_sound : {H V P A : Type 0} (l : Loop H V P A) (t : ℤ → Code' H V P) (ns : List ℤ) → Passes l t ns
+    → (m : Elements V) (e : Vars V) (a : A) → Near l m → (f : Vars V) (ws : List (Write V)) (q : P)
+    → run (owns l t ns) (e, ([], l.fold.start)) ≡ goes (f, (ws, q))
+    → Ends l (run (reals l t ns) (m, (e, a))) e (written put_at m ws) (l.fold.put a q)
+      × Ends l (run (reals l t ns) (written put_at m ws, (e, a))) e (written put_at m ws) (l.fold.put a q)
+unfolding written Places
+again_sound l t ns s m e a near f ws q r =
+    let once = at m near in
+    (once, subst (λ x. Ends l (run (reals l t ns) (written put_at m ws, (e, a))) e x (l.fold.put a q)) (written_twice m ws) (at (written put_at m ws) once.near))
+  where
+    at : (m : Elements _) → Near l m → Ends l (run (reals l t ns) (m, (e, a))) e (written put_at m ws) (l.fold.put a q)
+    at m near =
+        let one = piece_same l t ns ns s (λ i k. k) m a e e [] l.fold.start near l.fold.start_fine tt (λ x o. refl) in
+        let same : (one.vars', (one.ws, one.sum)) ≡ (f, (ws, q)) = going (sym one.own_is ∙ r) in
+        record {
+          vars = one.vars;
+          ends_at = subst (λ b. run (reals l t ns) (m, (e, b)) ≡ goes (written put_at m one.ws, (one.vars, l.fold.put a one.sum))) (l.fold.start_same a) one.real_is
+            ∙ ap (λ o. goes (written put_at m o.1.0, (one.vars, l.fold.put a o.1.1))) same;
+          kept = one.kept;
+          near = subst (λ o. Near l (written put_at m o.1.0)) same one.near }
+
+unfoldable pub or_false : Option Bool → Bool
+or_false none = false
+or_false (some b) = b
+
+-- A turn that reads by the name that the turns write by is not let through, and it has to be so: here each
+-- turn writes what the one before it left. The ordinary loop leaves `true` at 2, and a piece of both `false`.
+pub reads_written_differs :
+    let l : Loop Unit Bool ℤ ℤ = record {
+      past = λ m w. none; lead = λ h. 𝟘; before = λ s i. some (eqb i 𝟘); fold = count; mix = λ p q. p + q;
+      Own = λ x. ⊥; Written = λ h. Unit; Long = λ h. ⊥; apart = λ h w k. absurd (k tt) } in
+    let t : ℤ → Code' Unit Bool ℤ = λ n. reads_at tt (n - 𝟙) (λ o. stores_at tt n (or_false o) ends) in
+    let ns : List ℤ = 𝟙 ∷ (𝟙 + 𝟙) ∷ [] in
+    (e : Vars Bool) (m : Elements Bool) (ws : List (Write Bool)) (f g : Vars Bool) (a b : ℤ)
+    → run (reals l t ns) (l.before, (e, 𝟘)) ≡ goes (m, (f, a)) → run (owns l t ns) (e, ([], 𝟘)) ≡ goes (g, (ws, b))
+    → written put_at l.before ws ≢ m
+unfolding run reals owns real own after going_on placed put_at written count or_false computes
+reads_written_differs e m ws f g a b r o same =
+    let there : some true ≡ m 𝟘 (𝟙 + 𝟙) = ap (λ x. x.0 𝟘 (𝟙 + 𝟙)) (going r) in
+    let here : some false ≡ written put_at (λ s i. some (eqb i 𝟘)) ws 𝟘 (𝟙 + 𝟙) =
+        ap (λ x. written put_at (λ s i. some (eqb i 𝟘)) x.1.0 𝟘 (𝟙 + 𝟙)) (going o) in
+    grind_qf (here ∙ ap (λ x. x 𝟘 (𝟙 + 𝟙)) same ∙ sym there)
