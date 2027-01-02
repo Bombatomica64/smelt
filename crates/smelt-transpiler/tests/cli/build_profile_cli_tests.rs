@@ -2,7 +2,11 @@
 
 use crate::common;
 
-use std::{fs, path::Path, process::Command};
+use std::{
+    fs,
+    path::Path,
+    process::{Command, Output},
+};
 
 use common::{
     TempProject, TestResult, build_generated_artifacts, ensure, ensure_eq, ensure_node_agrees,
@@ -168,70 +172,98 @@ fn avx2_changes_no_float_result() -> TestResult {
     )
 }
 
+/// A program that prints how long its arguments are, in the crate `profiled`.
+fn counting_project(root: &Path) -> TestResult {
+    write_project(
+        root,
+        "let n = 0;\nfor (const text of process.argv.slice(2)) n += text.length;\nconsole.log(n);\n",
+        "crate-name = \"profiled\"\n",
+    )
+}
+
+/// What `smelt tune` with `arguments` does for the project in `root`.
+fn tune(root: &Path, arguments: &[&str]) -> TestResult<Output> {
+    Ok(Command::new(common::smelt_bin::smelt_bin()?)
+        .current_dir(root)
+        .arg("tune")
+        .args(arguments)
+        .env_remove("CARGO_TARGET_DIR")
+        .output()?)
+}
+
+/// The program that `smelt tune` says in `messages` it built runs.
+fn tuned_program_runs(messages: &str) -> TestResult {
+    let program = messages
+        .lines()
+        .find_map(|line| line.strip_prefix("Built "))
+        .ok_or("the program is named")?;
+    let output = Command::new(program).args(["ab", "c"]).output()?;
+    ensure_eq(
+        &String::from_utf8(output.stdout)?,
+        &"3\n".to_owned(),
+        "the tuned program",
+    )
+}
+
 /// `smelt tune` records a run of the program, keeps the recording beside
-/// `Smelt.toml`, and builds from it again without a run, also when the file is
-/// of no use to the compiler.
+/// `Smelt.toml`, and builds from it again without a run.
 #[test]
 fn tune_records_a_run_and_builds_from_the_recording() -> TestResult {
     let temp = TempProject::new()?;
     let root = temp.path();
-    project(
-        root,
-        "let n = 0;\nfor (const text of process.argv.slice(2)) n += text.length;\nconsole.log(n);\n",
-        "crate-name = \"profiled\"\n",
-    )?;
-    let smelt = common::smelt_bin::smelt_bin()?;
-    let tune = |arguments: &[&str]| {
-        Command::new(smelt)
-            .current_dir(root)
-            .arg("tune")
-            .args(arguments)
-            .env_remove("CARGO_TARGET_DIR")
-            .output()
-    };
-    let recording = root.join("profiled.profdata");
-    let missing = tune(&["--recorded"])?;
+    counting_project(root)?;
+    let missing = tune(root, &["--recorded"])?;
     ensure(!missing.status.success(), "there is no recording yet")?;
     ensure(
         String::from_utf8_lossy(&missing.stderr).contains("profiled.profdata"),
         String::from_utf8_lossy(&missing.stderr),
     )?;
 
-    let recorded = tune(&["--", "one", "three"])?;
-    let errors = String::from_utf8_lossy(&recorded.stderr).into_owned();
-    if errors.contains("rustup component add llvm-tools") {
+    let recorded = tune(root, &["--", "one", "three"])?;
+    let messages = String::from_utf8_lossy(&recorded.stderr).into_owned();
+    if messages.contains("rustup component add llvm-tools") {
         return missing_prerequisite(
             "tune_records_a_run_and_builds_from_the_recording",
             "llvm-profdata",
         );
     }
-    ensure(recorded.status.success(), errors.as_str())?;
+    ensure(recorded.status.success(), messages.as_str())?;
+    ensure(!messages.contains("cannot read"), messages.as_str())?;
     ensure_eq(
         &String::from_utf8(recorded.stdout)?,
         &"8\n".to_owned(),
         "the recorded run prints to the terminal",
     )?;
-    ensure(recording.is_file(), "the recording is kept")?;
-
-    let program = errors
-        .lines()
-        .find_map(|line| line.strip_prefix("Built "))
-        .ok_or("the program is named")?
-        .to_owned();
-    let runs = || -> TestResult {
-        let output = Command::new(&program).args(["ab", "c"]).output()?;
-        ensure_eq(
-            &String::from_utf8(output.stdout)?,
-            &"3\n".to_owned(),
-            "the tuned program",
-        )
-    };
-    runs()?;
-    fs::write(&recording, "of another compiler")?;
-    let stale = tune(&["--recorded"])?;
     ensure(
-        stale.status.success(),
-        String::from_utf8_lossy(&stale.stderr),
+        root.join("profiled.profdata").is_file(),
+        "the recording is kept",
     )?;
-    runs()
+    tuned_program_runs(&messages)?;
+
+    let again = tune(root, &["--recorded"])?;
+    let messages_again = String::from_utf8_lossy(&again.stderr);
+    ensure(again.status.success(), messages_again.as_ref())?;
+    ensure(
+        !messages_again.contains("cannot read"),
+        messages_again.as_ref(),
+    )?;
+    tuned_program_runs(&messages_again)
+}
+
+/// A recording the compiler cannot read is left out with a warning, also by a
+/// compiler that ends a build on such a file (Rust 1.101).
+#[test]
+fn an_unreadable_recording_is_left_out() -> TestResult {
+    let temp = TempProject::new()?;
+    let root = temp.path();
+    counting_project(root)?;
+    fs::write(root.join("profiled.profdata"), "of another compiler")?;
+    let built = tune(root, &["--recorded"])?;
+    let messages = String::from_utf8_lossy(&built.stderr);
+    ensure(built.status.success(), messages.as_ref())?;
+    ensure(
+        messages.contains("warning: the compiler cannot read the recording"),
+        messages.as_ref(),
+    )?;
+    tuned_program_runs(&messages)
 }
