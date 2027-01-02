@@ -43,6 +43,9 @@ CAST = {"name": "a", "types": {"any": "erased", "rows": {"list": "n"}, "Row": {"
         "ask": "n", "answer": "linked"}
 COUNTED = {"name": "counter", "starts": [0, 1], "steps": [{"adds": [-1, 1], "clocks": [[0, 3]]}], "result": None}
 CASTS = [CAST, {**CAST, "name": "b", "answer": "copied"}]
+TABLES = [{"name": "asked", "uses": ["asks", "other_written"], "answer": "match"},
+          {"name": "written", "uses": ["asks", "writes"], "answer": "container"}]
+
 RELATION = {"name": "a", "pairs": {"A-B": ["all", True, "A-B"], "C-D": ["any", "A-B", False]},
             "asks": [["C-D", "relates"], ["A-B", "relates"]]}
 RELATIONS = [RELATION, {"name": "b", "pairs": {"A-B": False}, "asks": [["A-B", "refused"]]}]
@@ -136,7 +139,7 @@ def rendered(**changes):
              "installed": INSTALLED, "open": OPENED, "turns": CALLBACKS, "presence": PRESENCE,
              "loans": LOANS, "names": NAMES, "sharing": SHARED, "variants": MODES, "endless": [NEST], "receiver": [RECEIVER],
              "objects": OBJECTS, "crossed": CASTS, "counted": [COUNTED],
-             "relations": RELATIONS}
+             "constants": TABLES, "relations": RELATIONS}
     cases = {**valid, **changes}
     return check_proofs.render(*(cases.pop(name) for name in check_proofs.CASE_FILES), *cases)
 
@@ -341,6 +344,11 @@ class Render(unittest.TestCase):
             "(Counted.runs_of ((Int32.range (of_nat 0) (of_nat 3)) ∷ [])) ∷ []) ≡ none")
         with self.assertRaises(check_proofs.CaseError):
             check_proofs.render_counted({**COUNTED, "loops": 1})
+
+    def test_a_constant_case_outside_the_format_is_refused(self):
+        for change in ({"uses": ["reads"]}, {"answer": "maybe"}, {"table": "T"}):
+            with self.subTest(change), self.assertRaises((check_proofs.CaseError, KeyError)):
+                check_proofs.render_constant({**TABLES[0], **change})
 
     def test_a_relation_case_numbers_its_pairs(self):
         self.assertEqual(
