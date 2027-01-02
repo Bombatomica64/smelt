@@ -18,8 +18,10 @@
 #              together have every piece of generated code no passed program had
 #              (scripts/parity_pick.py).
 #            It says how many tests that is and why. SMELT_PARITY_SAMPLE is the most to
-#            run, if set. It exits with status 3 when something is left out: that is not
-#            checked. Run it again for the next ones, or with --all for all of them.
+#            run, if set, and SMELT_PARITY_SECONDS how long the tests may take: it then runs
+#            them in batches, in a shuffled order if only the runtime changed. It exits with
+#            status 3 when something is left out: that is not checked. Run it again for the
+#            next ones, or with --all for all of them.
 #            --list only prints the tests. CI runs every test, whatever this one says.
 #
 # The suites build from `smelt-parity-tests`, which does not depend on the compiler,
@@ -134,26 +136,57 @@ compile_runtime() {
   python3 scripts/check_runtime_needs.py --since "$work/old/$runtime" --covering "$log.checked" >&2 || return 1
   tool holders "$records" "$log.unbuilt" <target/runtime-needs/left
 }
-# Runs the named tests.
-check() {
-  [ "$#" -gt 0 ] || return 0
-  printf '%s\n' "$@" >>"$log.asked"
-  SMELT_PARITY_RECORDS=$log.records run_tests --exact "$@" | tee -a "$log.run"
+seconds=${SMELT_PARITY_SECONDS:-}
+if [ "${2:-}" = --all ]; then seconds=; fi
+size=4 unrun=0
+# How many tests to run next, by how long those before took: twice as many, if they fit.
+next_size() {
+  sed -n 's/^test result: .* finished in \([0-9.]*\)s$/\1/p' "$log.run" |
+    awk -v seconds="$seconds" -v size="$size" -v ran="$(wc -l <"$log.asked")" '
+      { used += $1 }
+      END { fits = used ? int((seconds - used) * ran / used) : seconds ? 2 * size : 0
+            # Cargo takes as long as a few tests do.
+            print fits < 4 ? 0 : fits < 2 * size ? fits : 2 * size }'
 }
-# Ends the check; says what it left out, of the $1 tests the edit concerns that it did
-# not run and of the code no program it knows has.
+# Runs the named tests. With a limit it does so in batches, since a suite runs its tests in
+# the order of their names, and stops when the time is over or a batch fails.
+check() {
+  local status=0 batch
+  while [ "$#" -gt 0 ] && [ "$status" -eq 0 ]; do
+    size=$#
+    if [ -n "$seconds" ]; then size=$(next_size); fi
+    [ "$size" -gt 0 ] || break
+    batch=("${@:1:size}")
+    shift "${#batch[@]}"
+    printf '%s\n' "${batch[@]}" >>"$log.asked"
+    SMELT_PARITY_RECORDS=$log.records run_tests --exact "${batch[@]}" | tee -a "$log.run" || status=$?
+  done
+  unrun=$((unrun + $#))
+  # Stopped by `timeout`, as a queue for builds may do: what has passed until then counts.
+  if [ "$status" -eq 124 ] && [ -n "$seconds" ] && ! grep -q '^test .* \.\.\. FAILED$' "$log.run"; then
+    unrun=$((unrun + $(printf '%s\n' "${batch[@]}" | grep -cvxFf <(passed)))) status=0 seconds=0
+  fi
+  if [ "$status" -ne 0 ] && [ "$unrun" -gt 0 ]; then echo "stopped: $unrun more tests not run" >&2; fi
+  return "$status"
+}
+passed() { sed -n 's/^test \(.*\) \.\.\. ok$/\1/p' "$log.run"; }
+# Ends the check; says what it left out, of the tests the edit concerns, $1 of which it did
+# not choose, and of the code no program it knows has.
 finish() {
-  if [ "$1" -gt 0 ] || [ -s "$log.unbuilt" ]; then
+  local left=$(($1 + unrun))
+  if [ "$left" -gt 0 ] || [ -s "$log.unbuilt" ]; then
     sed 's/^/not compiled, as no known program calls it: /' "$log.unbuilt" >&2
-    echo "NOT A FULL PASS: $1 tests the edit concerns not run, $(wc -l <"$log.unbuilt") functions not compiled; for more tests run it again, or with --all" >&2
+    echo "NOT A FULL PASS: $left tests the edit concerns not run, $(wc -l <"$log.unbuilt") functions not compiled; for more tests run it again, or with --all" >&2
     exit 3
   fi
+  echo "a full pass: no test the edit concerns is left"
   exit 0
 }
 keep() {
   [ -n "$base" ] || return 0
-  sed -n 's/^test \(.*\) \.\.\. ok$/\1/p' "$log.run" |
-    tool renew "$still" "$log.records" "$log.asked" "$work/old" "$PWD" >"$log.kept"
+  # One to build for a function that did not run loses its record, so the next run has it.
+  cat "$log.built" >>"$log.asked"
+  passed | tool renew "$still" "$log.records" "$log.asked" "$work/old" "$PWD" >"$log.kept"
   mv "$log.kept" "$kept.records"
   cp "$log.unbuilt" "$kept.unbuilt"
   echo "$tree" >"$kept.tree"
@@ -173,7 +206,7 @@ if [ -n "$only_runtime" ]; then
   if [ "${2:-}" != --all ]; then picked=("${picked[@]:0:${SMELT_PARITY_SAMPLE:-$count}}"); fi
   left=$((count - ${#picked[@]}))
   compile_runtime >"$log.built"
-  mapfile -t picked < <(printf '%s\n' "${picked[@]}" | cat - "$log.built" | sed '/^$/d' | awk '!seen[$0]++')
+  mapfile -t picked < <(printf '%s\n' "${picked[@]}" | cat "$log.built" - | sed '/^$/d' | awk '!seen[$0]++')
   still=$records status=0
   check "${picked[@]}" || status=$?
   keep
@@ -228,7 +261,7 @@ if [ "${2:-}" != --all ]; then
   after=("${after[@]:0:most-${#picked[@]}}")
 fi
 left=$((count - ${#picked[@]} - ${#after[@]}))
-mapfile -t picked < <(printf '%s\n' "${picked[@]}" | cat - "$log.built" | sed '/^$/d' | awk '!seen[$0]++')
+mapfile -t picked < <(printf '%s\n' "${picked[@]}" | cat "$log.built" - | sed '/^$/d' | awk '!seen[$0]++')
 status=0
 check "${picked[@]}" || status=$?
 if [ "$status" -eq 0 ] && [ "${#after[@]}" -gt 0 ]; then

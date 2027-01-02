@@ -121,3 +121,23 @@ fn a_test_that_failed_has_no_record() {
     let known = tests(&after, &Reach::default()).known;
     assert_eq!(known, BTreeSet::from(["functions_ran"]));
 }
+
+#[test]
+fn what_a_run_left_out_is_not_known_after_the_next_edit_either() {
+    let run = "#functions\t|Held|one\nfunctions_ran\ta1\t1\t1\tmain\n";
+    let first = Reach {
+        linked: held("one"),
+        ..Reach::default()
+    };
+    // It concerns `functions_ran` and `holds`, and the time was over after one of them.
+    let ran = BTreeSet::from(["functions_ran"]);
+    let after = renewed(RECORDS, run, &ran, &ran, &first);
+    for next in [Reach::default(), body()] {
+        assert!(!tests(&after, &next).known.contains("holds"));
+    }
+    assert_eq!(tests(&after, &body()).concerned, ran);
+    // Nor does a record come back with a run that left it out again.
+    let none = BTreeSet::new();
+    let again = renewed(&after, "", &none, &none, &Reach::default());
+    assert_eq!(again, after);
+}
