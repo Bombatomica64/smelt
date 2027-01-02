@@ -3004,6 +3004,13 @@ fn date_parts_as_numbers() -> TestResult {
     )
 }
 
+/// The texts `new Date(text)` and `Date.parse(text)` read, in a zone with summer time
+/// and in one without.
+#[test]
+fn date_texts() -> TestResult {
+    verify_node_parity_in_zones("date_texts", &[], &["Europe/Rome", "Asia/Kolkata"])
+}
+
 /// Zoned dates retain their instant and use the explicit zone for local
 /// fields, mutation and formatting in both erased and typed Date paths.
 #[test]

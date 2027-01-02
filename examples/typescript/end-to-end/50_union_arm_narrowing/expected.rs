@@ -5109,7 +5109,7 @@ impl SmeltUnknown {
             Self::Bool(value) => if *value { 1.0 } else { 0.0 },
             Self::Null | Self::Undefined | Self::Symbol(_) | Self::Array(_) | Self::Function(_) | Self::Promise(_) => f64::NAN,
         };
-        chrono::DateTime::<chrono::Utc>::from_timestamp_millis(timestamp_ms as i64).map(|date| date.to_rfc3339_opts(chrono::SecondsFormat::Millis, true)).unwrap_or_else(|| "Invalid Date".to_owned())
+        smelt_date_iso_string(timestamp_ms)
     }
     pub fn includes<T: IntoSmeltUnknown>(&self, needle: T) -> bool {
         let needle = needle.into_smelt_unknown();
@@ -6027,6 +6027,28 @@ fn smelt_first_stack(error: &SmeltObject) -> Option<SmeltUnknown> {
     let stack = SmeltUnknown::String(smelt_error_stack(&text("name"), &text("message")));
     error.insert("stack".to_owned(), stack.clone());
     Some(stack)
+}
+/// The UTC date and time of the time value `t`, and how many years before `t`
+/// it lies: `chrono` stops at the year 262142 and a `Date` at 275760, so past
+/// 8.2e15 it is the date 40 times 400 years nearer, where the calendar is the same.
+fn smelt_date_utc(t: i64) -> Option<(chrono::DateTime<chrono::Utc>, i32)> {
+    let cycles = if t.abs() > 8_200_000_000_000_000 { 40 * t.signum() as i32 } else { 0 };
+    chrono::DateTime::from_timestamp_millis(t - i64::from(cycles) * 12_622_780_800_000).map(|date| (date, cycles * 400))
+}
+/// The ISO text of `date`, which stands for the date `years` later. A year of more
+/// than four digits or before 0 has a sign and six digits.
+fn smelt_date_iso_text<Z: chrono::TimeZone>(date: &chrono::DateTime<Z>, years: i32, zulu: bool) -> String where Z::Offset: ::std::fmt::Display {
+    let text = date.to_rfc3339_opts(chrono::SecondsFormat::Millis, zulu);
+    let year = chrono::Datelike::year(date) + years;
+    if (0..=9999).contains(&year) { return text; }
+    let after_year = text.len() - if zulu { "-01-01T00:00:00.000Z".len() } else { "-01-01T00:00:00.000+00:00".len() };
+    format!("{year:+07}{}", &text[after_year..])
+}
+/// `toISOString()` of a time value, `Invalid Date` for an invalid one.
+#[allow(dead_code)]
+fn smelt_date_iso_string(t: f64) -> String {
+    let date = if t.is_finite() { smelt_date_utc(t as i64) } else { None };
+    date.map_or_else(|| "Invalid Date".to_owned(), |(date, years)| smelt_date_iso_text(&date, years, true))
 }
 /// A WHATWG form entry value: `string | File`.
 #[derive(Clone, PartialEq, Debug)]
