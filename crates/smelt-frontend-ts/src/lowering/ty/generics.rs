@@ -1362,8 +1362,13 @@ impl ModuleBuilder<'_> {
     ) -> smelt_hir::TypeId {
         let value = match self.ctx.krate.types.get(ty) {
             None => return ty,
-            // Most arms of a large union: nothing in it to substitute.
-            Some(Type::Class { args, .. }) if args.is_empty() => return ty,
+            // Most arms of a large union: nothing in it to substitute. A mentioned
+            // type goes on, for here the program spells it.
+            Some(Type::Class { args, .. })
+                if args.is_empty() && !smelt_hir::TypeInterner::is_mentioned(ty) =>
+            {
+                return ty;
+            }
             Some(value) => value.clone(),
         };
         if self.ctx.krate.types.is_closed_recursion(ty) {

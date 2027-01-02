@@ -311,16 +311,10 @@ impl ModuleBuilder<'_> {
         let may_miss = declared != present
             && self.record_read_may_miss(body, read)
             && own_type.is_none_or(|own| !own.undefined);
-        let pair = (id, declared);
-        if self.unnarrowed_reads.contains(&pair) {
+        if self.unnarrowed_reads.contains(&(id, declared)) {
             return None;
         }
-        let Some(narrowed) = self.fewer_arms(facts, id, span, declared, present) else {
-            if !self.types.has_param() {
-                self.unnarrowed_reads.insert(pair);
-            }
-            return None;
-        };
+        let narrowed = self.fewer_arms(facts, id, span, declared, present)?;
         Some(if may_miss {
             smelt_hir::type_normalize::admit_undefined(&mut self.ctx.krate.types, narrowed)
         } else {
@@ -330,6 +324,11 @@ impl ModuleBuilder<'_> {
 
     /// The arms of `declared` that the checker type `id` of the read at `span`
     /// leaves, where they are fewer. `present` is `declared` without its absence.
+    ///
+    /// That `id` is the whole of `declared` is a fact of the two types, so it is
+    /// kept for the next read (`unnarrowed_reads`), but only once `id`
+    /// lowered to exactly that. An `id` that does not lower here says nothing: it
+    /// may at a later read, in another scope or after another declaration.
     fn fewer_arms(
         &mut self,
         facts: &TsTypeFacts,
@@ -355,7 +354,8 @@ impl ModuleBuilder<'_> {
                     None => false,
                 }
         });
-        let narrowed = within.or_else(|| self.object_arms_left(facts, id, &arms))?;
+        let is_whole = is_clean && lowered.is_some_and(|ty| ty == declared || ty == present);
+        let narrowed = within.or_else(|| self.object_arms_left(facts, id, &arms));
         // An absence can be an arm of the union as well, and leaving it out alone
         // is no narrowing there either.
         let present_arms = |ty| {
@@ -364,7 +364,11 @@ impl ModuleBuilder<'_> {
                 .filter(|arm| !matches!(self.ctx.krate.types.get(*arm), Some(Type::None(_))))
                 .count()
         };
-        (present_arms(narrowed) != present_arms(present)).then_some(narrowed)
+        let fewer = narrowed.filter(|ty| present_arms(*ty) != present_arms(present));
+        if fewer.is_none() && is_whole && !self.types.has_param() {
+            self.unnarrowed_reads.insert((id, declared));
+        }
+        fewer
     }
 
     /// The read of a place declared as a class or an interface, at the class a
