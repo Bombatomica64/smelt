@@ -12,7 +12,8 @@ Details: `README.md`, "North star". When a value may be erased: `docs/zero-avoid
 - Commit and push each finished feature without being asked.
 
 ## Traps
-- At most two Cargo builds at once, counting subagents and other sessions: the machine is shared.
+- At most two Cargo builds at once, a third only with 15 GB of memory available, counting subagents and other
+  sessions: the machine is shared.
 - Locally run `scripts/check.sh` (`--ts` skips Python) and the tests near the change. Leave `--full` to CI: it takes hours here.
 - `corgi` for check, clippy and `corgi build --bin smelt`; plain `cargo test` for tests that build generated crates.
 - After a rebase, diff `crates/smelt-transpiler/tests/node_parity_tests.rs` against main: git merges tests appended at its
