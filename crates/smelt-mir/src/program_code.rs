@@ -15,7 +15,7 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use smelt_hir::{Language, Runs, Symbol, Type, TypeId, TypeInterner};
 
 mod operations;
-mod rules;
+pub(crate) mod rules;
 
 use crate::getter_names::{GetterNames, ReadKey};
 use crate::getters::Getters;

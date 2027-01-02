@@ -80,6 +80,7 @@ use smelt_hir::{
 
 use super::erased_receivers::ErasedReceivers;
 use super::operand_order::{OperandGroups, Writes, expr_at, locals_read, operand_groups};
+use crate::ObjectProtocols;
 use crate::getter_names::ReadKey;
 use crate::getters::Getters;
 use crate::program_code::{CodeRules, Given, Values};
@@ -104,13 +105,12 @@ pub(super) struct VolatileLocals {
 
 impl VolatileLocals {
     /// Computes the volatile locals of every body of `krate`, whose files are in
-    /// the language `language` names. `converting` is
-    /// [`crate::Mir::objects_convert_themselves`], and `iterating`
-    /// [`crate::Mir::objects_iterate_themselves`].
+    /// the language `language` names. `protocols` is
+    /// [`crate::Mir::object_protocols`].
     pub(super) fn of(
         krate: &smelt_hir::Crate,
         language: impl Fn(Span) -> Language,
-        [converting, iterating]: [bool; 2],
+        protocols: ObjectProtocols,
     ) -> Self {
         let bodies: HashMap<BodyId, &Body> =
             krate.bodies.iter().map(|body| (body.id, body)).collect();
@@ -141,7 +141,7 @@ impl VolatileLocals {
             .map(|body| {
                 (
                     body.id,
-                    operand_groups(&krate.types, body, &language, converting),
+                    operand_groups(&krate.types, body, &language, protocols.convert),
                 )
             })
             .collect();
@@ -150,7 +150,7 @@ impl VolatileLocals {
         let reassigned = reassigned_globals(krate);
         let code = CodeReads {
             types: &krate.types,
-            rules: CodeRules::of_hir(krate, converting, iterating),
+            rules: CodeRules::of_hir(krate, protocols),
             language: &language,
         };
         let mut replaced = HashMap::new();

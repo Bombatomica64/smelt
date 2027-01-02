@@ -1427,7 +1427,7 @@ impl FunctionEmitter<'_> {
                 _ => false,
             }
         }
-        self.mir.objects_convert_themselves
+        self.mir.object_protocols.convert
             && matches!(
                 self.mir.types.get(ty),
                 Some(Type::Dict(_, value_ty)) if may_be_function(&self.mir.types, *value_ty)

@@ -80,6 +80,27 @@ pub struct MirListSpliceItem {
     pub spread: bool,
 }
 
+/// What the runtime may call on an object of the program while it does something else.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ObjectProtocols {
+    /// Whether an object may convert itself to a primitive: some class, interface or
+    /// object literal declares a `toString`, a `valueOf` or a `[Symbol.toPrimitive]`.
+    /// Where none does, every object converts by the inherited rule and the runtime
+    /// carries no other.
+    pub convert: bool,
+    /// Whether iterating an untyped value may run code: the program has a generator, or
+    /// an object with a method that makes an iterator.
+    pub iterate: bool,
+}
+
+impl ObjectProtocols {
+    /// Whether no object has one.
+    #[must_use]
+    pub const fn is_none(&self) -> bool {
+        !self.convert && !self.iterate
+    }
+}
+
 /// The MIR representation of a crate, containing all functions, classes, and interfaces.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Mir {
@@ -155,16 +176,9 @@ pub struct Mir {
     /// [`smelt_hir::Crate::open_keyed_records`].
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub open_keyed_records: Vec<Symbol>,
-    /// Whether an object of the program may convert itself to a primitive: some
-    /// class, interface or object literal declares a `toString`, a `valueOf` or
-    /// a `[Symbol.toPrimitive]`. Where none does, every object converts by the
-    /// inherited rule and the runtime carries no other.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub objects_convert_themselves: bool,
-    /// Whether iterating an untyped value may run code of the program: it has a
-    /// generator, or an object with a method that makes an iterator.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub objects_iterate_themselves: bool,
+    /// What the runtime may call on an object of the program.
+    #[serde(default, skip_serializing_if = "ObjectProtocols::is_none")]
+    pub object_protocols: ObjectProtocols,
     /// Optional record fields whose key presence the program observes, as
     /// `(record name, field name)`, sorted by symbol id: stored as a three-state presence
     /// value instead of an `Option`; see [`crate::presence`].
@@ -303,8 +317,7 @@ impl Mir {
             setter_names: crate::GetterNames::default(),
             keyed_record_reads: Vec::new(),
             open_keyed_records: Vec::new(),
-            objects_convert_themselves: false,
-            objects_iterate_themselves: false,
+            object_protocols: ObjectProtocols::default(),
             presence_fields: Vec::new(),
             json_extras_records: Vec::new(),
             inherited_member_types: Vec::new(),

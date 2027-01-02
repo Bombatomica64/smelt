@@ -5,9 +5,9 @@ use std::collections::HashSet;
 use smelt_hir::{Conversion, Crate, Item, Language, Runs, Symbol, Type, TypeId, TypeInterner};
 use smelt_stdlib::runtime_symbols::markers::SMELT_SYMBOL_TO_PRIMITIVE;
 
-use crate::Mir;
 use crate::getter_names::ReadKey;
 use crate::getters::{Getters, makes_erased_getters, stores_getters};
+use crate::{Mir, ObjectProtocols};
 
 /// How many types deep a value is searched for one that brings its own conversion.
 const TYPE_DEPTH: usize = 8;
@@ -47,10 +47,8 @@ pub(crate) struct CodeRules {
     pub(super) erased_getters: bool,
     /// Whether an object of the program can store a getter as its own property.
     stored_getters: bool,
-    /// See [`Mir::objects_convert_themselves`].
-    objects_convert: bool,
-    /// See [`Mir::objects_iterate_themselves`].
-    objects_iterate: bool,
+    /// What the runtime may call on an object of the program.
+    protocols: ObjectProtocols,
     /// Classes and interfaces a value of which may convert itself to a primitive.
     converting_classes: HashSet<Symbol>,
     /// Classes an instance of which may answer a comparison itself.
@@ -65,17 +63,14 @@ impl CodeRules {
             getters: Getters::of_mir(mir),
             erased_getters: makes_erased_getters(mir),
             stored_getters: stores_getters(mir),
-            objects_convert: mir.objects_convert_themselves,
-            objects_iterate: mir.objects_iterate_themselves,
+            protocols: mir.object_protocols,
             converting_classes: members.with(converts),
             comparing_classes: members.with(compares),
         }
     }
 
-    /// Those of `krate`, where `objects_convert` is
-    /// [`Mir::objects_convert_themselves`] and `objects_iterate`
-    /// [`Mir::objects_iterate_themselves`].
-    pub(crate) fn of_hir(krate: &Crate, objects_convert: bool, objects_iterate: bool) -> Self {
+    /// Those of `krate`, where `protocols` is [`Mir::object_protocols`].
+    pub(crate) fn of_hir(krate: &Crate, protocols: ObjectProtocols) -> Self {
         let members = Members::of_hir(krate);
         let getters = Getters::of_hir(krate);
         let stored_getters = getters.are_stored();
@@ -87,8 +82,7 @@ impl CodeRules {
             getters,
             erased_getters: stored_getters || declares_getter,
             stored_getters,
-            objects_convert,
-            objects_iterate,
+            protocols,
             converting_classes: members.with(converts),
             comparing_classes: members.with(compares),
         }
@@ -148,7 +142,7 @@ impl CodeRules {
     /// `Map` and the other collections walk themselves, and a generator of a known type
     /// is stepped by operations of its own.
     fn iterates<V>(&self, at: &impl Values<V>, value: &V) -> bool {
-        self.objects_iterate
+        self.protocols.iterate
             && match at.given(value) {
                 Given::Constant => false,
                 Given::Typed(ty) => !is_walked_by_rule(at.types(), ty),
@@ -164,7 +158,7 @@ impl CodeRules {
         language == Language::TypeScript
             && match to {
                 Conversion::Truth => true,
-                Conversion::Primitive => !self.objects_convert,
+                Conversion::Primitive => !self.protocols.convert,
                 Conversion::Json => false,
             }
     }
@@ -176,7 +170,7 @@ impl CodeRules {
             return false;
         };
         match at.types().get(ty) {
-            Some(Type::Unknown) => self.objects_convert || !self.comparing_classes.is_empty(),
+            Some(Type::Unknown) => self.protocols.convert || !self.comparing_classes.is_empty(),
             Some(Type::Class { name, .. }) => {
                 self.converting_classes.contains(name) || self.comparing_classes.contains(name)
             }
@@ -368,10 +362,27 @@ fn compares(name: &str) -> bool {
 
 /// The members of the classes and the interfaces of a program.
 struct Members<'a> {
-    /// Each class, what it declares and what it extends or implements.
-    classes: Vec<(Symbol, Vec<&'a str>, Vec<Symbol>)>,
-    /// Each interface and what it declares.
-    interfaces: Vec<(Symbol, Vec<&'a str>)>,
+    /// The classes.
+    classes: Vec<Declared<'a>>,
+    /// The interfaces.
+    interfaces: Vec<Declared<'a>>,
+}
+
+/// One class or interface.
+struct Declared<'a> {
+    /// Its name.
+    name: Symbol,
+    /// The names of its members.
+    members: Vec<&'a str>,
+    /// What a class extends or implements.
+    parents: Vec<Symbol>,
+}
+
+impl Declared<'_> {
+    /// Whether it declares a member that `counts`.
+    fn has(&self, counts: fn(&str) -> bool) -> bool {
+        self.members.iter().any(|name| counts(name))
+    }
 }
 
 impl<'a> Members<'a> {
@@ -388,16 +399,20 @@ impl<'a> Members<'a> {
                 .chain(class.abstract_methods.iter().map(|sig| sig.name))
                 .chain(methods);
             let parents = class.base.iter().chain(&class.extra_bases);
-            (
-                class.name,
-                declared.filter_map(spelled).collect(),
-                parents.chain(&class.implements).copied().collect(),
-            )
+            Declared {
+                name: class.name,
+                members: declared.filter_map(spelled).collect(),
+                parents: parents.chain(&class.implements).copied().collect(),
+            }
         });
         let interfaces = mir.interfaces.iter().map(|interface| {
             let declared = (interface.fields.iter().map(|field| field.name))
                 .chain(interface.methods.iter().map(|sig| sig.name));
-            (interface.name, declared.filter_map(spelled).collect())
+            Declared {
+                name: interface.name,
+                members: declared.filter_map(spelled).collect(),
+                parents: Vec::new(),
+            }
         });
         Self {
             classes: classes.collect(),
@@ -428,17 +443,19 @@ impl<'a> Members<'a> {
                     .chain(methods);
                 let parents = class.program_bases().into_iter();
                 let implemented = class.implements.iter().map(|heritage| heritage.parent);
-                found.classes.push((
-                    class.name,
-                    declared.filter_map(spelled).collect(),
-                    parents.chain(implemented).collect(),
-                ));
+                found.classes.push(Declared {
+                    name: class.name,
+                    members: declared.filter_map(spelled).collect(),
+                    parents: parents.chain(implemented).collect(),
+                });
             } else if let Item::Interface(interface) = item {
                 let declared = (interface.fields.iter().map(|field| field.name))
                     .chain(interface.methods.iter().map(|sig| sig.name));
-                found
-                    .interfaces
-                    .push((interface.name, declared.filter_map(spelled).collect()));
+                found.interfaces.push(Declared {
+                    name: interface.name,
+                    members: declared.filter_map(spelled).collect(),
+                    parents: Vec::new(),
+                });
             }
         }
         found
@@ -450,27 +467,26 @@ impl<'a> Members<'a> {
     /// an instance of the class below it. An interface does not tell what else its
     /// objects have, so each counts where a class or an object type declares one.
     fn with(&self, counts: fn(&str) -> bool) -> HashSet<Symbol> {
-        let declares = |names: &[&str]| names.iter().any(|name| counts(name));
         let mut found: HashSet<Symbol> = (self.classes.iter())
-            .filter(|(_, names, _)| declares(names))
-            .map(|(class, ..)| *class)
+            .filter(|class| class.has(counts))
+            .map(|class| class.name)
             .collect();
         loop {
             let before = found.len();
-            for (class, _, parents) in &self.classes {
-                if found.contains(class) {
-                    found.extend(parents);
-                } else if parents.iter().any(|parent| found.contains(parent)) {
-                    found.insert(*class);
+            for class in &self.classes {
+                if found.contains(&class.name) {
+                    found.extend(&class.parents);
+                } else if class.parents.iter().any(|parent| found.contains(parent)) {
+                    found.insert(class.name);
                 }
             }
             if found.len() == before {
                 break;
             }
         }
-        let of_objects = (self.interfaces.iter()).any(|(_, names)| declares(names));
+        let of_objects = (self.interfaces.iter()).any(|interface| interface.has(counts));
         if of_objects || !found.is_empty() {
-            found.extend(self.interfaces.iter().map(|(name, _)| *name));
+            found.extend(self.interfaces.iter().map(|interface| interface.name));
         }
         found
     }
@@ -483,6 +499,7 @@ mod tests {
     };
 
     use super::{CodeRules, Given, Values};
+    use crate::ObjectProtocols;
     use crate::getter_names::ReadKey;
 
     /// A body whose values are their types.
@@ -515,7 +532,13 @@ mod tests {
             let mut types = TypeInterner::default();
             let (any, number) = (types.intern(Type::Unknown), types.intern(Type::Float));
             let at = Typed(types, language);
-            let rules = |convert| CodeRules::of_hir(&Crate::new(), convert, false);
+            let rules = |convert| {
+                let protocols = ObjectProtocols {
+                    convert,
+                    iterate: false,
+                };
+                CodeRules::of_hir(&Crate::new(), protocols)
+            };
             let runs = |convert, code: &[Runs<'_, TypeId>]| {
                 code.iter().any(|one| rules(convert).may_run(&at, one))
             };

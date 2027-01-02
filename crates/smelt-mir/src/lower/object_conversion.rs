@@ -9,26 +9,28 @@ use smelt_stdlib::runtime_symbols::markers::SMELT_SYMBOL_ITERATOR;
 use super::LowerError;
 use super::context::LoweringCtx;
 use crate::program_code::makes_primitive;
-use crate::{Operand, Rvalue};
+use crate::{ObjectProtocols, Operand, Rvalue};
 
-/// Whether some object of `krate` may answer `ToPrimitive` itself: a class or
+/// What the runtime may call on an object of `krate`.
+///
+/// Some object may answer `ToPrimitive` itself where a class or
 /// interface declares a `toString`, a `valueOf` or a `[Symbol.toPrimitive]`,
 /// or a string literal or a member write names one (an object literal's key,
 /// `Object.defineProperty`, `o.toString = f`).
 ///
 /// A program with none cannot tell the erased conversion from the inherited
 /// one: no object it builds has a member the conversion would call.
-pub(super) fn objects_convert_themselves(krate: &Crate) -> bool {
-    spells_member(krate, makes_primitive)
-}
-
-/// Whether iterating an untyped value of `krate` may run its code: it has a generator,
-/// or some object may have a method that makes an iterator.
-pub(super) fn objects_iterate_themselves(krate: &Crate) -> bool {
-    krate.bodies.iter().any(smelt_hir::Body::is_generator)
-        || spells_member(krate, |name| {
-            matches!(name, SMELT_SYMBOL_ITERATOR | "__iter__" | "__getitem__")
-        })
+///
+/// Iterating an untyped value may run code of `krate` where it has a generator, or
+/// where some object may have a method that makes an iterator.
+pub(super) fn object_protocols(krate: &Crate) -> ObjectProtocols {
+    ObjectProtocols {
+        convert: spells_member(krate, makes_primitive),
+        iterate: krate.bodies.iter().any(smelt_hir::Body::is_generator)
+            || spells_member(krate, |name| {
+                matches!(name, SMELT_SYMBOL_ITERATOR | "__iter__" | "__getitem__")
+            }),
+    }
 }
 
 /// Whether a class or an interface of `krate` declares a member that `counts`, or a
