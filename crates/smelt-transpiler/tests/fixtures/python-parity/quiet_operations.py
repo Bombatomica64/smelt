@@ -3,7 +3,7 @@
 # such operation is here.
 import random
 from functools import wraps
-from typing import Any, Iterator
+from typing import Any, Callable, Generator, Iterator
 
 
 class Box:
@@ -59,6 +59,33 @@ def bare() -> Exception:
     return ValueError()
 
 
+class Own(Exception):
+    def __init__(self, held: Loud) -> None:
+        super().__init__("own")
+        self.held = held
+
+
+def named(function: Callable[[Loud], Loud]) -> Callable[[Loud], Loud]:
+    @wraps(function)
+    def inner(value: Loud) -> Loud:
+        return value
+
+    return inner
+
+
+def same(value: Loud) -> Loud:
+    return value
+
+
+def bounded[A: Loud](value: A) -> None:
+    pair(o.n, same(value))
+
+
+def told() -> Generator[Loud, Any, None]:
+    yield u
+    yield u
+
+
 def steps() -> Iterator[Loud]:
     yield u
 
@@ -83,3 +110,27 @@ pair(o.n, type(bare()).__name__)
 pair(o.n, bare().__context__)
 pair(o.n, isinstance(bare(), ValueError))
 pair(o.n, steps())
+pair(o.n, named(same))
+bounded(u)
+pair(o.n, list((u, u)))
+either: int | Loud = u if o.n > 0 else 1
+pair(o.n, isinstance(either, int))
+going = told()
+next(going)
+pair(o.n, going.send(a))
+typed: Loud = a
+pair(o.n, typed)
+loose[0] = typed
+pair(o.n, loose)
+try:
+    raise Own(u)
+except Own as error:
+    pair(o.n, error.held)
+    pair(o.n, issubclass(type(error), ValueError))
+    pair(o.n, type(error))
+except Exception as other:
+    pair(o.n, other)
+try:
+    raise StopIteration(1)
+except StopIteration as stop:
+    print(o.n, stop.value)

@@ -40,7 +40,64 @@ macro_rules! quiet_operations {
 smelt_hir::for_each_op!(quiet_operations);
 
 /// Operations that the programs cannot give such an object, and why.
-const UNREACHED: &[(&str, &[&str])] = &[];
+const UNREACHED: &[(&str, &[&str])] = &[
+    (
+        "a pass of MIR lowering writes it, around a statement that has its own entry",
+        &[
+            "BindingCheck",
+            "ListCheck",
+            "MethodCheck",
+            "PropertyKept",
+            "PropertyReadCheck",
+        ],
+    ),
+    (
+        "a pass of MIR lowering writes it, and it takes a length, which is a number",
+        &["ListWithCapacity"],
+    ),
+    (
+        "a loop over a collection, which finds the next entry by its position",
+        &[
+            "CheckedCollectionNext",
+            "CollectionAt",
+            "CollectionNext",
+            "WalkGoesOn",
+        ],
+    ),
+    (
+        "a `for...in` loop, whose keys are texts and which asks an object only which it has",
+        &["EnumeratedKeyKept", "RemovalCount"],
+    ),
+    (
+        "it takes numbers",
+        &["ListFromLength", "ListRange", "ListSum"],
+    ),
+    (
+        "it takes a text",
+        &["PyStrByteLen", "PyStrCharAt", "PyStrSlice", "UrlField"],
+    ),
+    (
+        "it takes a text, as a list has `PythonListRead`",
+        &["PythonSequenceRead"],
+    ),
+    (
+        "it takes a symbol",
+        &["SymbolDescription", "SymbolKeyFor", "SymbolUnique"],
+    ),
+    (
+        "it keeps a function, which only a request or a call of the mock runs",
+        &["HttpCreateFetchServer", "HttpCreateServer", "VitestMockFn"],
+    ),
+    ("it reads a counter of the mock", &["VitestMockCalledTimes"]),
+    (
+        "it takes a request that the runtime made",
+        &["IncomingMessageOp"],
+    ),
+    (
+        "a value with no JSON form is an error, and one that has a form is no object",
+        &["PyJsonDumps"],
+    ),
+];
 
 /// Whether `ty` is or holds a value that may be an object of the program.
 fn holds_object(types: &TypeInterner, ty: TypeId, depth: usize) -> bool {

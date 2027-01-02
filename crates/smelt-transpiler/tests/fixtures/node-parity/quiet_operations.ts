@@ -68,7 +68,21 @@ pair(o.n, (([, ...rest]: [any, any, any]) => rest)(tuple));
 pair(o.n, tuple[0]);
 pair(o.n, maybe ?? u);
 pair(o.n, (({ x = u }: { x?: any }) => x)({}));
-pair(o.n, { get half() { return u; } });
+const halves: any = { get half() { return u; } };
+pair(o.n, halves);
+function through(this: any, run: (a: any) => any): void { pair(o.n, run.call(this, u)); }
+through.call(u, (a: any) => a);
+pair(o.n, ((): IteratorResult<any, any> => ({ value: u, done: true }))());
+const shelf: Record<string, any[]> = { k: list };
+const shelfKey: string = o.n > 0 ? "k" : "none";
+pair(o.n, shelf[shelfKey].slice(0, 1));
+pair(o.n, (({ x = list }: { x?: any[] }) => x)({}));
 pair(o.n, Array(3));
 pair(o.n, Held);
+let left = 2;
+const walked: IterableIterator<any> = {
+  next(): IteratorResult<any> { left--; return left > 0 ? { value: u, done: false } : { value: u, done: true }; },
+  [Symbol.iterator](): IterableIterator<any> { return this; },
+};
+for (const item of walked) pair(o.n, item);
 export {};

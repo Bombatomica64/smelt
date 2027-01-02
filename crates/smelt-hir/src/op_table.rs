@@ -2853,7 +2853,7 @@ macro_rules! op_group_transcribed {
                 change: [$crate::PropertyChange],
                 // The operands of the change.
                 args: many,
-            } changes(nothing)
+            } runs(args.first().map(|key| Runs::Names(object, key)).into_iter().collect())
                 fallible(true)
                 call("@object_integrity_guard".to_owned())
                 moves(Some(Moves::new(&[READ, READ], READ)))
@@ -3542,7 +3542,7 @@ macro_rules! op_group_transcribed {
                 receiver: one @READ,
                 // The member's key.
                 key: one @READ,
-            } changes(nothing)
+            } runs(vec![Runs::Names(receiver, key)])
                 moves(Some(Moves::new(&[READ, READ], READ)))
                 fallible(true)
                 call("@property_write_check".to_owned())
