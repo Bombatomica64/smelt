@@ -27,6 +27,19 @@ mod _ {Place S : Type 0} (Entry : Place → S → Type 0) (Edge : Place → Plac
   invariant Inv start keep b τ (follow {a = a} {σ = σ} r e) =
       keep a b σ τ e (invariant Inv start keep a σ r)
 
+  -- `related.rs` of the integer range pass: what is known at a place leaves out the locals that nothing reads
+  -- from there on. `Ever` is that such a local is in the range of all its values. Every step keeps it, given
+  -- what is known where the step starts, so it holds at every place beside what is known there.
+  pub ever : (Inv : Place → S → Type 0) (Ever : S → Type 0)
+      → ((a : Place) (σ : S) → Entry a σ → Inv a σ × Ever σ)
+      → ((a b : Place) (σ τ : S) → Edge a b σ τ → Inv a σ → Inv b τ)
+      → ((a b : Place) (σ τ : S) → Edge a b σ τ → Inv a σ → Ever σ → Ever τ)
+      → (a : Place) (σ : S) → Reached a σ
+      → Inv a σ × Ever σ
+  ever Inv Ever start keep hold =
+      invariant (λ a σ. Inv a σ × Ever σ) start
+        λ a b σ τ e h. (keep a b σ τ e h.0, hold a b σ τ e h.0 h.1)
+
 -- does the point p give every bound of the table w?
 unfoldable pub cell : Point → ℕ → ℕ → Bound → Bool
 cell p i j none = true

@@ -1053,10 +1053,7 @@ fn collect_view_flow_triggers(mir: &Mir, references: &mut HashSet<Symbol>) {
         if !seen.insert(name) {
             continue;
         }
-        let interface = mir
-            .interfaces
-            .iter()
-            .find(|interface| interface.name == name);
+        let interface = mir.interface_named(name);
         let fields = match (interface, mir.class_named(name)) {
             (Some(shape), _) => crate::classes::effective_interface_fields(mir, shape),
             (None, Some(class)) => crate::classes::effective_class_fields(mir, class),
@@ -1383,12 +1380,7 @@ pub(crate) fn fixed_typeof(mir: &Mir, ty: smelt_hir::TypeId) -> Option<&'static 
 pub(crate) fn record_property(mir: &Mir, record: Symbol, key: &str) -> Option<smelt_mir::MirField> {
     let fields = match crate::classes::find_class(mir, record) {
         Some(class) => crate::classes::effective_class_fields(mir, class),
-        None => crate::classes::effective_interface_fields(
-            mir,
-            mir.interfaces
-                .iter()
-                .find(|interface| interface.name == record)?,
-        ),
+        None => crate::classes::effective_interface_fields(mir, mir.interface_named(record)?),
     };
     fields.into_iter().find(|candidate| {
         mir.names

@@ -284,11 +284,7 @@ fn is_one_closure(blocks: &[BasicBlock], operand: &Operand) -> bool {
 /// value supplies: `name: string`, `length: number`, or optional members
 /// (the shapes `function_record_expr` builds).
 fn is_function_shaped_record(mir: &Mir, name: Symbol) -> bool {
-    let Some(interface) = mir
-        .interfaces
-        .iter()
-        .find(|interface| interface.name == name)
-    else {
+    let Some(interface) = mir.interface_named(name) else {
         return false;
     };
     if !interface.type_params.is_empty()

@@ -198,30 +198,27 @@ impl FunctionEmitter<'_> {
     /// index-signature store (`x.dynamicName`). The synthesized store field
     /// itself is not treated as a named member here.
     pub(super) fn class_has_named_field(&self, ty: TypeId, field: Symbol) -> bool {
+        self.class_named_field_ty(ty, field).is_some()
+    }
+
+    /// The declared type of the named field [`Self::class_has_named_field`] asks for.
+    ///
+    /// A shape (interface / synthetic object-literal shape) is a record type
+    /// in exactly the same sense a class is, so its declared fields answer
+    /// here too; the reference-record field paths in `place` rely on it.
+    pub(super) fn class_named_field_ty(&self, ty: TypeId, field: Symbol) -> Option<TypeId> {
         let Some(Type::Class { name, .. }) = self.mir.types.get(ty) else {
-            return false;
+            return None;
         };
-        // A shape (interface / synthetic object-literal shape) is a record type
-        // in exactly the same sense a class is, so its declared fields answer
-        // here too; the reference-record field paths in `place` rely on it.
-        let named = |candidate: &MirField| {
-            candidate.name == field
-                && self
-                    .symbol_source_name(candidate.name)
-                    .is_ok_and(|source| source != smelt_hir::CLASS_INDEX_STORE_FIELD)
-        };
-        if let Some(class) = crate::classes::find_class(self.mir, *name) {
-            return self.class_layout(class).field(field).is_some_and(named);
+        let source = self.symbol_source_name(field).ok()?;
+        if source == smelt_hir::CLASS_INDEX_STORE_FIELD {
+            return None;
         }
-        self.mir
-            .interfaces
-            .iter()
-            .find(|interface| interface.name == *name)
-            .is_some_and(|interface| {
-                crate::classes::effective_interface_fields(self.mir, interface)
-                    .iter()
-                    .any(named)
-            })
+        if let Some(class) = crate::classes::find_class(self.mir, *name) {
+            return self.class_layout(class).field(field).map(|own| own.ty);
+        }
+        let interface = self.mir.interface_named(*name)?;
+        crate::classes::interface_field(interface, field).map(|own| own.ty)
     }
 
     /// Returns whether a type is a callable-interface struct.

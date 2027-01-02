@@ -47,9 +47,7 @@ fn record_params(mir: &Mir, record: Symbol) -> &[TypeParamDef] {
     if let Some(class) = crate::classes::find_class(mir, record) {
         return &class.type_params;
     }
-    mir.interfaces
-        .iter()
-        .find(|interface| interface.name == record)
+    mir.interface_named(record)
         .map_or(&[], |interface| interface.type_params.as_slice())
 }
 

@@ -1,8 +1,11 @@
 # `compile_scaling` measures how compile time grows, one shape at a time. Under
-# nextest each test is its own process, so its in-process lock holds nothing.
+# nextest each test is its own process, so its in-process lock holds nothing. It gets the
+# machine for itself, and what it measured is shown also when it passes.
 [test-groups]
 timing = { max-threads = 1 }
 
 [[profile.default.overrides]]
 filter = "binary_id(smelt-codegen-rust::compile_scaling)"
 test-group = "timing"
+threads-required = "num-test-threads"
+success-output = "final"

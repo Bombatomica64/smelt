@@ -368,7 +368,7 @@ jobs:
     env: {SMELT_REQUIRE_SANDBOX: "1"}
     strategy: {matrix: {shard: [ 1, 2 ]}}
     steps:
-      - run: cargo nextest run $NEXTEST_META --partition slice:${{ matrix.shard }}/2 --no-fail-fast
+      - run: cargo nextest run $NEXTEST_META --partition hash:${{ matrix.shard }}/2 --no-fail-fast
       - if: ${{ github.event_name == 'pull_request' && needs.build.outputs.full == 'false' }}
         run: echo "SMELT_PARITY_MANIFEST_READ=target/parity/manifest.txt" >> "$GITHUB_ENV"
       - uses: actions/cache/restore@v6
@@ -623,6 +623,21 @@ class CiGates(unittest.TestCase):
                 found = check_ci_gates.workflow_violations("ci.yml", GOOD_CI.replace(old, new, 1))
                 self.assertEqual(len(found), 1, found)
                 self.assertIn(said, found[0])
+
+    def test_kept_programs_outside_their_conditions_are_refused(self):
+        store = (f"  package:\n    steps:\n      - {check_ci_gates.MANIFEST_SAVE_IF}\n"
+                 "        uses: actions/upload-artifact@v7\n        with: {name: kept-programs-1}\n"
+                 f"      - {check_ci_gates.KEPT_FETCH_IF}\n"
+                 "        run: python3 scripts/kept_programs.py fetch kept-programs-1\n")
+        good = GOOD_CI.replace("  package:\n    steps:\n", store, 1)
+        self.assertEqual(check_ci_gates.workflow_violations("ci.yml", good), [])
+        for old, new, said in (
+                (check_ci_gates.MANIFEST_SAVE_IF, "if: ${{ always() }}", "outside a push to main"),
+                (check_ci_gates.KEPT_FETCH_IF, "if: ${{ always() }}", "compiles everything")):
+            with self.subTest(said=said):
+                (found,) = check_ci_gates.workflow_violations("ci.yml", store.replace(old, new, 1).join(
+                    good.split(store)))
+                self.assertIn(said, found)
 
     def test_literal_pins_are_refused(self):
         for text in ("run: npm install --global typescript@5.9.3\n",

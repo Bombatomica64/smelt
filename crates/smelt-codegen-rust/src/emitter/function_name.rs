@@ -413,10 +413,15 @@ impl FunctionEmitter<'_> {
         self.local_binding(local)
             .map_or(true, |binding| binding.shared_cell().is_some())
             || self
-                .context
-                .shared_locals
-                .get_or_init(|| smelt_mir::opt::shared_locals::SharedLocals::of(self.mir))
-                .is_written_by_closures(self.mir, &self.function.blocks, local)
+                .caches
+                .written_by_closures
+                .get_or_init(|| {
+                    self.context
+                        .shared_locals
+                        .get_or_init(|| smelt_mir::opt::shared_locals::SharedLocals::of(self.mir))
+                        .written_by_closures(self.mir, &self.function.blocks)
+                })
+                .contains(&local)
     }
 
     /// The value of the one assignment writing a function local.

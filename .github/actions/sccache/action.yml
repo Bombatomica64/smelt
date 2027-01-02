@@ -34,12 +34,18 @@ runs:
     # crate here reads either variable at compile time. The wrapper drops them
     # from rustc's environment, so identical compiles in different target
     # directories share one entry; everything else stays in the key.
+    #
+    # It never keeps an executable. Where a job sets SMELT_KEPT_PROGRAMS, the
+    # one of a generated program comes from scripts/kept_programs.py.
     - name: Configure sccache
       shell: bash
       run: |
         wrapper="$RUNNER_TEMP/sccache-rustc-wrapper"
-        printf '#!/bin/sh\nunset CARGO_TARGET_DIR CARGO_BUILD_BUILD_DIR\nexec "%s" "$@"\n' \
-          "$(command -v sccache)" > "$wrapper"
+        {
+          echo '#!/bin/bash'
+          echo "sccache=$(command -v sccache) kept=$GITHUB_WORKSPACE/scripts/kept_programs.py"
+          cat "$GITHUB_ACTION_PATH/rustc-wrapper.sh"
+        } > "$wrapper"
         chmod +x "$wrapper"
         cat "$wrapper"
         {

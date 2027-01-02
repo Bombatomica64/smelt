@@ -197,8 +197,11 @@ pub(super) fn solve(bodies: &[Body<'_>], known: &Known) -> Vec<Solution> {
                     .and_then(|position| bodies.get(position))
                     .map_or(&[][..], |callee| &callee.prepared.thresholds);
                 *entry = if *round > WIDEN_AFTER {
-                    super::widen_state(&Some(entry.clone()), &Some(joined), thresholds)
-                        .unwrap_or_default()
+                    entry
+                        .iter()
+                        .zip(joined)
+                        .map(|(old, next)| super::widen_value(*old, next, thresholds))
+                        .collect()
                 } else {
                     joined
                 };
