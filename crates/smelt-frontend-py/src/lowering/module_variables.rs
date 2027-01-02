@@ -287,6 +287,13 @@ impl ModuleBuilder<'_> {
         {
             return None;
         }
+        // `key = itemgetter(column())` is a function (`made_operator`).
+        if let Stmt::Assign(assign) = stmt
+            && let Expr::Call(call) = assign.value.as_ref()
+            && let Some(lambda) = self.made_operator(call)
+        {
+            return (!Self::has_plain_parameters(&lambda)).then(|| self.any_lambda_type(&lambda, false));
+        }
         let spelling = self.resolved_types.module_binding_type_at(stmt.start())?.to_owned();
         self.resolved_spelling_to_hir(&with_callables_written(&spelling).unwrap_or(spelling))
     }

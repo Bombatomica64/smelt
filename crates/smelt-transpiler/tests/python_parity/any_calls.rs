@@ -50,3 +50,10 @@ fn any_counters_and_fields() -> TestResult {
 fn any_method_of_a_later_module() -> TestResult {
     verified_modules("any_method_of_a_later_module")
 }
+
+/// Behaviour, against `CPython`: a lambda or a function of `operator` with no written type
+/// takes values of any type, in a dictionary, a list, a tuple, a conditional and a module variable.
+#[test]
+fn functions_of_any_values() -> TestResult {
+    verify_python_parity("functions_of_any_values")
+}
