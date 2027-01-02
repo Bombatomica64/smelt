@@ -793,7 +793,7 @@ impl Plan {
         let uncapped = prepared.analysis(blocks, &solution.entry);
         let (mut hulls, mut forms) = uncapped.definition_hulls(&solution.states, definitions, None);
         let counted = {
-            let unbounded = counters::Unbounded {
+            let unbounded = counters::Found {
                 states: &solution.states,
                 hulls: &hulls,
             };
@@ -812,7 +812,16 @@ impl Plan {
         let depths = loops::depths(blocks, &graph.predecessors(), &graph.reverse_post_order());
         let stepped = stepped_locals(blocks, definitions, &depths);
         let related = if related::is_wanted(&indexed, prepared, &accepted)
-            && let Some(settled) = related::settle(body, types, prepared, &analysis, states, &hulls)
+            && let Some(settled) = related::settle(
+                body,
+                types,
+                prepared,
+                &analysis,
+                &counters::Found {
+                    states,
+                    hulls: &hulls,
+                },
+            )
             && settled.accepted.len() > accepted.len()
         {
             (hulls, forms, accepted) = (settled.hulls, settled.forms, settled.accepted);
@@ -2939,7 +2948,7 @@ mod tests {
     /// still what its definition gives.
     #[test]
     fn index_below_a_length_beside_many_constants_is_usize() {
-        let constants: Vec<String> = (1..=24).map(|k| format!("{k}00 + held")).collect();
+        let constants: Vec<String> = (1..=24_u8).map(|k| format!("{k}00 + held")).collect();
         let output = optimized(&format!(
             "function f(rows: number[], held: number): number[] {{ \
              for (const row of rows) {{ console.log(row); }} return [{}]; }}",

@@ -187,8 +187,8 @@ fn within(value: Value, range: Range) -> Value {
     Value::number(known.at_least(Some(range.lo)).at_most(Some(range.hi)))
 }
 
-/// What the analysis finds before any counter is bounded.
-pub(super) struct Unbounded<'found> {
+/// What the analysis finds without a rule that goes further.
+pub(super) struct Found<'found> {
     /// The state on entry to each block.
     pub(super) states: &'found [State],
     /// Per local, the range of all its definitions.
@@ -210,7 +210,7 @@ pub(super) fn settle(
     types: &TypeInterner,
     prepared: &Prepared,
     analysis: &Analysis<'_>,
-    unbounded: &Unbounded<'_>,
+    unbounded: &Found<'_>,
 ) -> Option<Settled> {
     let mut waiting: Vec<LocalId> = prepared
         .candidates

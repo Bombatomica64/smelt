@@ -22,9 +22,10 @@
 use smelt_hir::TypeInterner;
 
 use super::super::index_bounds::{Assumed, Facts, Relations};
+use super::counters::Found;
 use super::{
-    Analysis, BodyMut, Forms, Hulls, Interval, LocalSet, MAX_LENGTH, Prepared, State, Value,
-    Values, accepted_locals,
+    Analysis, BodyMut, Forms, Hulls, Interval, LocalSet, MAX_LENGTH, Prepared, Value, Values,
+    accepted_locals,
 };
 use crate::{LocalId, Statement};
 
@@ -152,14 +153,13 @@ pub(super) fn is_wanted(indexed: &LocalSet, prepared: &Prepared, accepted: &Loca
 }
 
 /// The largest set of candidates it finds that are integers if all of them are.
-/// `ranges` are those the candidates have without it.
+/// `found` is what the candidates hold without it.
 pub(super) fn settle(
     body: &BodyMut<'_>,
     types: &TypeInterner,
     prepared: &Prepared,
     analysis: &Analysis<'_>,
-    states: &[State],
-    ranges: &Hulls,
+    found: &Found<'_>,
 ) -> Option<Settled> {
     let mut integers: LocalSet = prepared.candidates.locals.iter().copied().collect();
     for _ in 0..MAX_ROUNDS {
@@ -176,10 +176,10 @@ pub(super) fn settle(
         let related = Related {
             integers,
             relations,
-            ranges: ranges.clone(),
+            ranges: found.hulls.clone(),
         };
         let (hulls, mut forms) =
-            analysis.definition_hulls(states, &prepared.definitions, Some(&related));
+            analysis.definition_hulls(found.states, &prepared.definitions, Some(&related));
         let accepted = accepted_locals(
             body.blocks,
             &prepared.definitions,
