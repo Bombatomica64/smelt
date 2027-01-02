@@ -78,14 +78,19 @@ impl ModuleBuilder<'_> {
             // `null` and `undefined` are one absence in Rust, where the body
             // may tell them apart (`typeof null`): such an argument keeps the
             // bound.
+            // So is one that the body reads inside of (`decls/read_params.rs`), also where
+            // its type names a type parameter, which the argument then binds.
+            let by_argument = overload.by_argument.contains(&index);
             if let Some(&argument) = arguments.get(index)
-                && !self.mentions_type_params(*declared, &overload.type_params)
-                && (overload.by_argument.contains(&index)
-                    || self.checker_type_is_open_bound(*resolved))
                 && !self.checker_type_is_absence(argument)
             {
-                *resolved = argument;
-                *declared = self.unknown_type(NotNewErasure::ErasedUpstream);
+                let is_closed = !self.mentions_type_params(*declared, &overload.type_params);
+                if by_argument || is_closed && self.checker_type_is_open_bound(*resolved) {
+                    *resolved = argument;
+                    if is_closed {
+                        *declared = self.unknown_type(NotNewErasure::ErasedUpstream);
+                    }
+                }
             }
             let (declared, resolved) = (&*declared, &*resolved);
             let open = self.mentions_type_params(*declared, &overload.type_params)

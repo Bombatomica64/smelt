@@ -15,7 +15,9 @@
 //!
 //! A type says what every value of it is, and `undefined` is none of them. So the
 //! answer is for values that are there: a variable that may hold a missing
-//! element starts as one nothing is known of ([`crate::held_values`]).
+//! element starts as one nothing is known of, or as one of its type or missing where
+//! it takes the elements of a typed list ([`crate::held_values`]). A constant that holds
+//! a test (`const isCallback = typeof key === "function"`) is as the test says.
 //!
 //! What a type does not say is not known. An object may hold more properties
 //! than its type declares, so reading one the type does not declare is not
@@ -27,7 +29,7 @@ use std::collections::HashMap;
 use crate::{
     BinOp, BlockId, Body, Crate, ExprId, ExprKind, FunctionOwner, Item, ItemId, Literal, LocalId,
     Pattern, PrimitiveCastOp, Stmt, Symbol, Type, TypeId, UnaryOp, UnknownKind,
-    held_values::typed_locals,
+    held_values::{Held, HeldValues},
 };
 
 /// How many calls deep a test is followed.
@@ -108,6 +110,8 @@ const STRING_MEMBERS: &[&str] = &[
 enum Known {
     /// It is of this type.
     Of(TypeId),
+    /// It is of this type, or `undefined`.
+    OrMissing(TypeId),
     /// It is truthy, or falsy.
     Truth(bool),
     /// It is `undefined`.
@@ -143,25 +147,37 @@ impl Outcome {
 
 /// The truth of the condition `cond` of `body`, when it is the same for every
 /// value the types admit. Of a variable that may hold a missing value nothing is
-/// known ([`typed_locals`]).
+/// known, but for one that takes elements of a typed list ([`HeldValues`]).
 #[must_use]
 pub fn decide(krate: &Crate, body: &Body, cond: ExprId) -> Option<bool> {
-    let there = typed_locals(krate, body);
-    let types = body
-        .locals
-        .iter()
-        .zip((0_u32..).map(LocalId))
+    let values = HeldValues::of(krate, body);
+    let mut locals: HashMap<LocalId, Known> = (body.locals.iter().zip((0_u32..).map(LocalId)))
         .map(|(local, id)| {
-            let known = if there.contains(&id) {
-                Known::Of(local.ty)
-            } else {
-                Known::Any
+            let known = match values.held.get(&id) {
+                Some(Held::Typed) => Known::Of(local.ty),
+                Some(Held::OrMissing) => Known::OrMissing(local.ty),
+                None => Known::Any,
             };
             (id, known)
         })
         .collect();
     let tests = Tests { krate };
-    tests.truth(tests.expr(body, cond, &types, 0)?)
+    // A constant may hold a test of another one: each round settles one more, or is the last.
+    let mut waiting = values.constants;
+    loop {
+        let before = waiting.len();
+        waiting.retain(|(local, value)| {
+            let truth = (tests.expr(body, *value, &locals, 0)).and_then(|known| tests.truth(known));
+            if let Some(truth) = truth {
+                locals.insert(*local, Known::Truth(truth));
+            }
+            truth.is_none()
+        });
+        if waiting.len() == before {
+            break;
+        }
+    }
+    tests.truth(tests.expr(body, cond, &locals, 0)?)
 }
 
 /// The truth of what the function `item` gives, called with arguments of the
@@ -425,6 +441,8 @@ impl Tests<'_> {
             Known::Undefined => Some(false),
             Known::Function => Some(true),
             Known::Any => None,
+            // `undefined` is falsy.
+            Known::OrMissing(ty) => self.truth(Known::Of(ty)).filter(|truth| !truth),
             Known::Of(ty) => match self.kind(ty)? {
                 Type::None(_) => Some(false),
                 Type::List(_)
@@ -458,7 +476,7 @@ impl Tests<'_> {
                 Type::String => return Some(Self::string_member(name)),
                 _ => return None,
             },
-            Known::Truth(_) | Known::Undefined | Known::Any => return None,
+            Known::Truth(_) | Known::Undefined | Known::OrMissing(_) | Known::Any => return None,
         };
         Some(if own.contains(&name) || is_inherited {
             Known::Function
@@ -495,6 +513,11 @@ impl Tests<'_> {
             Known::Undefined => UnknownKind::Undefined,
             Known::Function => UnknownKind::Function,
             Known::Truth(_) | Known::Any => return None,
+            // `undefined` is of its own kind alone.
+            Known::OrMissing(ty) => {
+                let is_own = matches!(kind, UnknownKind::Undefined);
+                return (self.is_kind(Known::Of(ty), kind)).filter(|found| !found && !is_own);
+            }
             Known::Of(ty) => match self.kind(ty)? {
                 Type::Float => UnknownKind::Number,
                 Type::Bool => UnknownKind::Bool,

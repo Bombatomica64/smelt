@@ -37,6 +37,14 @@
     {"name": "no_way_is_missing", "of": "list", "definitions": [["row", "given"], ["it", {"either": ["row", "given"]}]],
      "test": "it", "answer": true},
     {"name": "assigned_a_missing_one", "of": "list", "definitions": [["it", "given"], ["it", "read"]], "test": "it", "answer": null},
-    {"name": "assigned_two_arguments", "of": "list", "definitions": [["it", "given"], ["it", "given"]], "test": "it", "answer": true}
+    {"name": "assigned_two_arguments", "of": "list", "definitions": [["it", "given"], ["it", "given"]], "test": "it", "answer": true},
+    {"name": "an_element_is_no_function", "of": "string", "definitions": [["it", "part"]], "test": {"kind": "it"}, "answer": false},
+    {"name": "an_element_may_be_past_the_end", "of": "function", "definitions": [["it", "part"]], "test": {"kind": "it"}, "answer": null},
+    {"name": "an_element_that_is_there_is_truthy", "of": "list", "definitions": [["it", "part"]], "test": "it", "answer": null},
+    {"name": "a_value_read_elsewhere_may_be_a_function", "of": "string", "definitions": [["it", "read"]], "test": {"kind": "it"}, "answer": null},
+    {"name": "a_copy_of_an_element_is_no_function", "of": "number", "definitions": [["key", "part"], ["it", "key"]], "test": {"kind": "it"}, "answer": false},
+    {"name": "an_element_or_an_argument_is_no_function", "of": "string", "definitions": [["it", {"either": ["part", "given"]}]], "test": {"not": {"kind": "it"}}, "answer": true},
+    {"name": "an_element_or_one_read_elsewhere", "of": "string", "definitions": [["it", "part"], ["it", "read"]], "test": {"kind": "it"}, "answer": null},
+    {"name": "a_property_of_an_element", "of": "number", "definitions": [["it", "part"]], "test": {"member": ["it", "then"]}, "answer": null}
   ]
 }

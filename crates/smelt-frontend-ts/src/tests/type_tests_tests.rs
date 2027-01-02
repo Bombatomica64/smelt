@@ -102,7 +102,9 @@ fn taken_from(source: &Value) -> Result<String, String> {
     }
     Ok(match source.as_str().ok_or("a source is a name")? {
         "given" => "given".to_owned(),
-        "read" => "items[at]".to_owned(),
+        // What a function of the program answers may be anything that is missing or not.
+        "read" => "answered(items, at)".to_owned(),
+        "part" => "items[at]".to_owned(),
         name => format!("{name}Held"),
     })
 }
@@ -149,7 +151,7 @@ fn the_tests_decided_are_those_of_the_shared_cases() -> Result<(), String> {
         let of = spelled(part("of")?.as_str().ok_or("a type has a name")?)?;
         let (statements, tested) = defined(case, of)?;
         let source = format!(
-            "{}export function use(given: {of}, items: ({of})[], at: number): number {{\n{statements}if ({asked}({tested})) {{ return 1; }} return 2; }}\n",
+            "function answered<E>(of: E[], at: number): E {{ return of[at]; }}\n{}export function use(given: {of}, items: ({of})[], at: number): number {{\n{statements}if ({asked}({tested})) {{ return 1; }} return 2; }}\n",
             written.source
         );
         let found = decided_in_use(&source)?;
@@ -259,6 +261,47 @@ fn a_captured_parameter_answers_as_a_parameter() -> Result<(), String> {
             })
             .ok_or("the closure has an `if`")?;
         let found = type_tests::decide(&ctx.krate, body, condition);
+        ensure!(found == answer, "{found:?} for\n{source}");
+    }
+    Ok(())
+}
+
+/// A constant that holds a test answers as the test does, and so does the test of an item
+/// a loop visits where a missing one answers alike. A variable that is assigned again, and
+/// a list whose items may be functions, are not decided.
+///
+/// Planted defect: the first value of a variable taken for all its values decides the third
+/// case, and an item taken for a text the last.
+#[test]
+fn a_test_held_by_a_constant_is_decided() -> Result<(), String> {
+    for (statements, answer) in [
+        (
+            "const key = keys[at]; const isCall = typeof key === 'function'; if (isCall) { return 1; }",
+            Some(false),
+        ),
+        (
+            "const key = keys[at]; const isCall = typeof key === 'function'; const isName = !isCall; if (isName) { return 1; }",
+            Some(true),
+        ),
+        (
+            "const key = keys[at]; let isCall = typeof key === 'function'; isCall = at > 0; if (isCall) { return 1; }",
+            None,
+        ),
+        (
+            "for (const key of keys) { if (typeof key === 'function') { return 1; } }",
+            Some(false),
+        ),
+        ("const key = keys[at]; if (key) { return 1; }", None),
+        (
+            "const key = either[at]; const isCall = typeof key === 'function'; if (isCall) { return 1; }",
+            None,
+        ),
+    ] {
+        let source = format!(
+            "export function use(keys: string[], either: (string | (() => number))[], at: number): number {{\n\
+             {statements} return 2; }}\n"
+        );
+        let found = decided_in_use(&source)?;
         ensure!(found == answer, "{found:?} for\n{source}");
     }
     Ok(())

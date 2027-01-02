@@ -468,7 +468,7 @@ def render_type_test(case):
     names = {name: number for number, (name, _) in enumerate(definitions)}
 
     def source(value):
-        if value in ("given", "read"):
+        if value in ("given", "read", "part"):
             return f"HeldValues.{value}"
         if isinstance(value, str):
             return f"(HeldValues.name {names[value]})"

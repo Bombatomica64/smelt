@@ -8,6 +8,7 @@
 -- the table says. An object type says nothing of a property that it does not declare.
 from Prim.Native.Nat use ℕ
 from std.Bool use Bool, cond, false, not, true
+from std.Logic use inl, inr, ◌⊎◌
 from std.Option use Option, none, some
 from std.Path use refl, subst, sym, ◌∙◌, ◌≡◌
 
@@ -32,6 +33,11 @@ pub data Known : Type 0 where
   any : Known
   truth : Bool → Known
   typed : ℕ → Known
+  maybe : ℕ → Known  -- of this type, or missing: an element that may lie past the end of its list
+
+-- `undefined`, which has no property and is of no kind
+unfoldable pub missing : Value
+missing = flag false
 
 -- a function of one value
 pub data Test : Type 0 where
@@ -62,20 +68,28 @@ run (within t b) v = run b (run t v)
 pub data Facts : Type 0 where
   facts : (ℕ → Option Bool) → (ℕ → ℕ → Known) → (ℕ → ℕ → Option Bool) → Facts
 
+-- an answer that a missing value gives too: that it is falsy, or not of a kind
+unfoldable pub also_missing : Option Bool → Option Bool
+also_missing none = none
+also_missing (some b) = cond b none (some false)
+
 unfoldable pub truth_of : Facts → Known → Option Bool
 truth_of f any = none
 truth_of f (truth b) = some b
 truth_of (facts t m k) (typed ty) = t ty
+truth_of (facts t m k) (maybe ty) = also_missing (t ty)
 
 unfoldable pub member_of : Facts → Known → ℕ → Known
 member_of f any x = any
 member_of f (truth b) x = any
 member_of (facts t m k) (typed ty) x = m ty x
+member_of f (maybe ty) x = any
 
 unfoldable pub kind_of : Facts → Known → ℕ → Option Bool
 kind_of f any x = none
 kind_of f (truth b) x = none
 kind_of (facts t m k) (typed ty) x = k ty x
+kind_of (facts t m k) (maybe ty) x = also_missing (k ty x)
 
 unfoldable pub told : Option Bool → Known
 told none = any
@@ -126,6 +140,7 @@ unfoldable pub Holds : (ℕ → Value → Type 0) → Known → Value → Type 0
 Holds Has any v = Unit
 Holds Has (truth b) v = truthy v ≡ b
 Holds Has (typed ty) v = Has ty v
+Holds Has (maybe ty) v = Has ty v ⊎ (v ≡ missing)
 
 pub data Sound (Has : ℕ → Value → Type 0) : Facts → Type 0 where
   sound : {t : ℕ → Option Bool} {m : ℕ → ℕ → Known} {k : ℕ → ℕ → Option Bool}
@@ -143,12 +158,23 @@ agree_true true b e = sym e
 agree_true false true e = absurd (grind_qf e)
 agree_true false false e = refl
 
+-- where the answer is given, it is no, and the type gives it
+also_sound : (o : Option Bool) (b : Bool) → also_missing o ≡ some b → (o ≡ some false) × (b ≡ false)
+unfolding also_missing
+also_sound none b e = absurd (grind_qf e)
+also_sound (some true) b e = absurd (grind_qf e)
+also_sound (some false) b e = (refl, sym (same_some false b e))
+
 pub truth_sound : (Has : ℕ → Value → Type 0) (f : Facts) → Sound Has f
     → (k : Known) (v : Value) (b : Bool) → Holds Has k v → truth_of f k ≡ some b → truthy v ≡ b
-unfolding truth_of Holds
+unfolding truth_of Holds truthy missing
 truth_sound Has f s any v b h e = absurd (grind_qf e)
 truth_sound Has f s (truth a) v b h e = h ∙ same_some a b e
 truth_sound Has (facts t m k) (sound p q r) (typed ty) v b h e = p ty v b h e
+truth_sound Has (facts t m k) (sound p q r) (maybe ty) v b (inl h) e =
+    let w = also_sound (t ty) b e in p ty v false h w.0 ∙ sym w.1
+truth_sound Has (facts t m k) (sound p q r) (maybe ty) v b (inr h) e =
+    subst (λ z. truthy z ≡ b) (sym h) (sym (also_sound (t ty) b e).1)
 
 member_sound : (Has : ℕ → Value → Type 0) (f : Facts) → Sound Has f
     → (k : Known) (v : Value) (x : ℕ) → Holds Has k v → Holds Has (member_of f k x) (get v x)
@@ -156,13 +182,18 @@ unfolding member_of Holds
 member_sound Has f s any v x h = tt
 member_sound Has f s (truth a) v x h = tt
 member_sound Has (facts t m k) (sound p q r) (typed ty) v x h = q ty v x h
+member_sound Has f s (maybe ty) v x h = tt
 
 kind_sound : (Has : ℕ → Value → Type 0) (f : Facts) → Sound Has f
     → (k : Known) (v : Value) (x : ℕ) (b : Bool) → Holds Has k v → kind_of f k x ≡ some b → is v x ≡ b
-unfolding kind_of Holds
+unfolding kind_of Holds is missing
 kind_sound Has f s any v x b h e = absurd (grind_qf e)
 kind_sound Has f s (truth a) v x b h e = absurd (grind_qf e)
 kind_sound Has (facts t m k) (sound p q r) (typed ty) v x b h e = r ty v x b h e
+kind_sound Has (facts t m k) (sound p q r) (maybe ty) v x b (inl h) e =
+    let w = also_sound (k ty x) b e in r ty v x false h w.0 ∙ sym w.1
+kind_sound Has (facts t m k) (sound p q r) (maybe ty) v x b (inr h) e =
+    subst (λ z. is z x ≡ b) (sym h) (sym (also_sound (k ty x) b e).1)
 
 told_sound : (Has : ℕ → Value → Type 0) (o : Option Bool) (b : Bool)
     → ((c : Bool) → o ≡ some c → b ≡ c) → Holds Has (told o) (flag b)
@@ -286,5 +317,5 @@ decide_sound Has f s t ty b e v h =
 
 -- to unfold this is to unfold the operations
 unfoldable pub runs : Unit {0}
-unfolding agree truth_of member_of kind_of told opposite join second pick_either pick known decide
+unfolding agree also_missing truth_of member_of kind_of told opposite join second pick_either pick known decide
 runs = tt

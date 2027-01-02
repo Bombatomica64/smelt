@@ -12,15 +12,17 @@
 --
 -- `read` stands for every source the Rust does not know, so one it cannot follow is one that may be missing: what is read
 -- out of a property, a list or a `Map`, an item a loop visits, what a function answers, one that captured the value and is
--- called later included. `given` is the assumption: an argument is of the type of its parameter, and what a function
+-- called later included. `part` is an element read out of a typed list: a value of the element type, or `undefined`
+-- past the end. A variable that takes only such values and ones of its type is of its type or missing, which decides
+-- a test that both answer alike: no text and no missing value is a function. `given` is the assumption: an argument is of the type of its parameter, and what a function
 -- given as one answers is of the type of its result. The Rust backend makes only the first half of it.
 from Prim.Native.Nat use suc, zero, ℕ
 from native.Bool use eqb, eqb-eq-true_iff
 from smelt.Default use In
-from smelt.TypeTests use Facts, Holds, Known, Sound, Test, Value, any, known, known_sound, run, truth_of, truth_sound, truthy, typed
+from smelt.TypeTests use Facts, Holds, Known, Sound, Test, Value, any, known, maybe, missing, known_sound, run, truth_of, truth_sound, truthy, typed
 from std.Bool use Bool, cond, false, not, true, ◌&&◌, ◌||◌
 from std.List use List, [], ◌∷◌
-from std.Logic use inl, inr
+from std.Logic use inl, inr, ◌⊎◌
 from std.Option use Option, none, some
 from std.Path use refl, subst, sym, ◌≡◌
 
@@ -28,6 +30,7 @@ from std.Path use refl, subst, sym, ◌≡◌
 pub data Source : Type 0 where
   given : Source                      -- a value of the declared type: an argument, a list the program builds
   read : Source                       -- an element or a key that may not be there
+  part : Source                       -- an element of a typed list, which may lie past its end
   name : ℕ → Source                   -- what a variable holds
   either : Source → Source → Source   -- one of the two
 
@@ -42,6 +45,8 @@ State = ℕ → Option Value
 pub data Gives (Has : ℕ → Value → Type 0) (D : ℕ → ℕ) (σ : State) (ty : ℕ) : Source → Option Value → Type 0 where
   argument : {v : Value} → Has ty v → Gives Has D σ ty given (some v)
   element : {v : Value} → Gives Has D σ ty read (some v)
+  inside : {v : Value} → Has ty v → Gives Has D σ ty part (some v)
+  past : Gives Has D σ ty part (some missing)
   held : {x : ℕ} → D x ≡ ty → Gives Has D σ ty (name x) (σ x)
   first : {a b : Source} {o : Option Value} → Gives Has D σ ty a o → Gives Has D σ ty (either a b) o
   second : {a b : Source} {o : Option Value} → Gives Has D σ ty b o → Gives Has D σ ty (either a b) o
@@ -59,6 +64,7 @@ pub data Runs (Has : ℕ → Value → Type 0) (D : ℕ → ℕ) (p : Program) :
 unfoldable pub gives_typed : (ℕ → Bool) → Source → Bool
 gives_typed s given = true
 gives_typed s read = false
+gives_typed s part = false
 gives_typed s (name x) = s x
 gives_typed s (either a b) = gives_typed s a && gives_typed s b
 
@@ -78,9 +84,22 @@ left (suc n) p x = left n p x && kept (left n p) p x
 unfoldable pub holds_typed : ℕ → Program → ℕ → Bool
 holds_typed n p x = left n p x && closed (left n p) p
 
+-- the program where an element of a typed list counts as one of its type: for whether a variable is that or missing
+unfoldable pub loose : Source → Source
+loose given = given
+loose read = read
+loose part = given
+loose (name x) = name x
+loose (either a b) = either (loose a) (loose b)
+
+unfoldable pub loosened : Program → Program
+loosened [] = []
+loosened (d ∷ ds) = (d.0, loose d.1) ∷ loosened ds
+
 -- what a test of the variable x starts from
 unfoldable pub start_of : ℕ → Program → (ℕ → ℕ) → ℕ → Known
-start_of n p D x = cond (holds_typed n p x) (typed (D x)) any
+start_of n p D x =
+    cond (holds_typed n p x) (typed (D x)) (cond (holds_typed n (loosened p) x) (maybe (D x)) any)
 
 -- the answer of a test of x, `none` where it is not the same for every value x can hold
 unfoldable pub decide_held : Facts → Test → ℕ → Program → (ℕ → ℕ) → ℕ → Option Bool
@@ -119,6 +138,8 @@ gives_sound : (Has : ℕ → Value → Type 0) (D : ℕ → ℕ) (s : ℕ → Bo
 unfolding gives_typed Fine
 gives_sound Has D s σ ty i m o f (argument h) = h
 gives_sound Has D s σ ty i m o f element = absurd (grind_qf f)
+gives_sound Has D s σ ty i m o f (inside h) = absurd (grind_qf f)
+gives_sound Has D s σ ty i m o f past = absurd (grind_qf f)
 gives_sound Has D s σ ty i m o f (held {x = x} e) = subst (λ t. Fine Has t (σ x)) e (i x f)
 gives_sound Has D s σ ty i m o f (first {a = a} {b = b} g) =
     gives_sound Has D s σ ty i a o (split (gives_typed s a) (gives_typed s b) f).0 g
@@ -148,6 +169,41 @@ held_sound Has D n p x h σ r v e =
     let q = split (left n p x) (closed (left n p) p) h in
     subst (λ o. Fine Has (D x) o) e (invariant Has D (left n p) p q.1 σ r x q.0)
 
+-- a value of the type ty, or a missing one
+unfoldable pub OrMissing : (ℕ → Value → Type 0) → ℕ → Value → Type 0
+OrMissing Has ty v = Has ty v ⊎ (v ≡ missing)
+
+gives_loose : (Has : ℕ → Value → Type 0) (D : ℕ → ℕ) (σ : State) (ty : ℕ) (m : Source) (o : Option Value)
+    → Gives Has D σ ty m o → Gives (OrMissing Has) D σ ty (loose m) o
+unfolding loose OrMissing
+gives_loose Has D σ ty m o (argument h) = argument (inl h)
+gives_loose Has D σ ty m o element = element
+gives_loose Has D σ ty m o (inside h) = argument (inl h)
+gives_loose Has D σ ty m o past = argument (inr refl)
+gives_loose Has D σ ty m o (held e) = held e
+gives_loose Has D σ ty m o (first {a = a} g) = first (gives_loose Has D σ ty a o g)
+gives_loose Has D σ ty m o (second {b = b} g) = second (gives_loose Has D σ ty b o g)
+
+in_loosened : (p : Program) (x : ℕ) (m : Source) → In (x, m) p → In (x, loose m) (loosened p)
+unfolding loosened
+in_loosened [] x m i = absurd i
+in_loosened (d ∷ ds) x m (inl e) =
+    inl (subst (λ z. ◌≡◌ {A = ℕ × Source} (d.0, loose d.1) (z.0, loose z.1)) e refl)
+in_loosened (d ∷ ds) x m (inr i) = inr (in_loosened ds x m i)
+
+runs_loose : (Has : ℕ → Value → Type 0) (D : ℕ → ℕ) (p : Program) (σ : State)
+    → Runs Has D p σ → Runs (OrMissing Has) D (loosened p) σ
+runs_loose Has D p σ start = start
+runs_loose Has D p σ (assign {σ = τ} {x = x} {m = m} {o = o} r i g) =
+    assign (runs_loose Has D p τ r) (in_loosened p x m i) (gives_loose Has D τ (D x) m o g)
+
+-- where the answer is yes for the loosened program, it is of its type or missing
+pub maybe_sound : (Has : ℕ → Value → Type 0) (D : ℕ → ℕ) (n : ℕ) (p : Program) (x : ℕ)
+    → holds_typed n (loosened p) x ≡ true → (σ : State) → Runs Has D p σ → (v : Value) → σ x ≡ some v
+    → OrMissing Has (D x) v
+maybe_sound Has D n p x h σ r v e =
+    held_sound (OrMissing Has) D n (loosened p) x h σ (runs_loose Has D p σ r) v e
+
 -- The same asked in two halves, as `Search::reached` in missing_elements.rs does. A missing value is left by this
 -- program or by a function its caller gave it. `p` has the definitions with what such a function leaves taken for
 -- given, and `q` those with what the program leaves taken for given. `A` holds of a value that is not missing by the
@@ -165,16 +221,20 @@ halves_sound A B Has both D n p q x h k σ r w v e =
 pub decide_held_sound : (Has : ℕ → Value → Type 0) (f : Facts) → Sound Has f
     → (t : Test) (D : ℕ → ℕ) (n : ℕ) (p : Program) (x : ℕ) (b : Bool) → decide_held f t n p D x ≡ some b
     → (σ : State) → Runs Has D p σ → (v : Value) → σ x ≡ some v → truthy (run t v) ≡ b
-unfolding decide_held start_of Holds
+unfolding decide_held start_of Holds OrMissing
 decide_held_sound Has f s t D n p x b e σ r v q =
     truth_sound Has f s (known f t (start_of n p D x)) (run t v) b
       (known_sound Has f s t (start_of n p D x) v (go (holds_typed n p x) refl)) e
   where
-    go : (c : Bool) → holds_typed n p x ≡ c → Holds Has (cond c (typed (D x)) any) v
-    go false h = tt
+    or_missing : (c : Bool) → holds_typed n (loosened p) x ≡ c → Holds Has (cond c (maybe (D x)) any) v
+    or_missing false h = tt
+    or_missing true h = maybe_sound Has D n p x h σ r v q
+    go : (c : Bool) → holds_typed n p x ≡ c
+        → Holds Has (cond c (typed (D x)) (cond (holds_typed n (loosened p) x) (maybe (D x)) any)) v
+    go false h = or_missing (holds_typed n (loosened p) x) refl
     go true h = held_sound Has D n p x h σ r v q
 
 -- to unfold this is to unfold the operations
 unfoldable pub runs : Unit {0}
-unfolding gives_typed closed kept left holds_typed start_of decide_held
+unfolding gives_typed closed kept left holds_typed loose loosened start_of decide_held
 runs = tt
