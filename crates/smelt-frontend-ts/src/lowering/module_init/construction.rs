@@ -134,6 +134,7 @@ impl<'ctx> ModuleBuilder<'ctx> {
             literal_record_uses: super::super::literal_record_uses::LiteralRecordUses::default(),
             empty_literal_lowering: super::super::EmptyLiteralLowering::OpenType,
             recursive_literals,
+            unnarrowed_reads: HashSet::new(),
             type_origin: super::super::TypeOrigin::Module,
             spelled_declarations: super::super::checker_types::SpelledDeclarations::default(),
             open_intersections: Vec::new(),

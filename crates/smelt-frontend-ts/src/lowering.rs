@@ -2027,6 +2027,10 @@ struct ModuleBuilder<'ctx> {
     /// The object types and intersections of this module on the cycle of a
     /// recursive alias, by where they start and end (`crate::recursive_aliases`).
     recursive_literals: HashMap<(u32, u32), crate::recursive_aliases::RecursiveLiteral>,
+    /// The checker types that leave a union every arm it has, by the type and the
+    /// union, found where no type parameter is in scope: the same type of a
+    /// later read says the same (`checker_types::checker_narrowed_arms`).
+    unnarrowed_reads: HashSet<(smelt_ts_model::TsTypeId, smelt_hir::TypeId)>,
     /// Where the type being lowered is written.
     type_origin: TypeOrigin,
     /// The types of the crate that text being lowered names, where it spells a

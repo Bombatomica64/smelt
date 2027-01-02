@@ -326,6 +326,9 @@ impl ModuleBuilder<'_> {
                 .clone();
             Some(self.instantiate_signature(&method.function_type(), &class_substitutions))
         });
+        if let Some(ty) = class_field.or(sidecar_field).or(sidecar_method) {
+            return Ok(Some(ty));
+        }
         // The one member read, not a copy of the interface: this runs for each
         // property of a literal.
         let interface = self.find_interface(name).map(|interface| {
@@ -352,6 +355,9 @@ impl ModuleBuilder<'_> {
                 .ok()?;
             Some(self.instantiate_signature(&method.function_type(), &substitutions))
         });
+        if let Some(ty) = interface_field.or(interface_method) {
+            return Ok(Some(ty));
+        }
         // The one field read, not a copy of every field: this runs
         // for each member a literal or read names (#571).
         let field_data = self
@@ -374,13 +380,7 @@ impl ModuleBuilder<'_> {
                 self.instantiate_field_type(ty, optional, &class_substitutions)
             })
         };
-        if let Some(ty) = class_field
-            .or(sidecar_field)
-            .or(sidecar_method)
-            .or(interface_field)
-            .or(interface_method)
-            .or(alias_field)
-        {
+        if let Some(ty) = alias_field {
             return Ok(Some(ty));
         }
         if let Some(ty) = self.builtin_class_field_type(name, field) {

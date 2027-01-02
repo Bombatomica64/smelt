@@ -293,10 +293,9 @@ impl ModuleBuilder<'_> {
         let declared = Self::expr_ty(body, read);
         let (present, ..) =
             smelt_hir::type_normalize::peel_optional(&self.ctx.krate.types, declared);
-        let arms = match self.ctx.krate.types.get(present) {
-            Some(Type::Union(arms)) => arms.clone(),
-            _ => return None,
-        };
+        if !matches!(self.ctx.krate.types.get(present), Some(Type::Union(_))) {
+            return None;
+        }
         let facts = self.ts_facts?;
         // A tuple changed as an array can hold another arm there, which this use takes.
         if facts.tuple_read(&self.path, span.end) == Some(TupleRead::Anything) {
@@ -312,6 +311,34 @@ impl ModuleBuilder<'_> {
         let may_miss = declared != present
             && self.record_read_may_miss(body, read)
             && own_type.is_none_or(|own| !own.undefined);
+        let pair = (id, declared);
+        if self.unnarrowed_reads.contains(&pair) {
+            return None;
+        }
+        let Some(narrowed) = self.fewer_arms(facts, id, span, declared, present) else {
+            if !self.types.has_param() {
+                self.unnarrowed_reads.insert(pair);
+            }
+            return None;
+        };
+        Some(if may_miss {
+            smelt_hir::type_normalize::admit_undefined(&mut self.ctx.krate.types, narrowed)
+        } else {
+            narrowed
+        })
+    }
+
+    /// The arms of `declared` that the checker type `id` of the read at `span`
+    /// leaves, where they are fewer. `present` is `declared` without its absence.
+    fn fewer_arms(
+        &mut self,
+        facts: &TsTypeFacts,
+        id: TsTypeId,
+        span: oxc::span::Span,
+        declared: TypeId,
+        present: TypeId,
+    ) -> Option<TypeId> {
+        let arms = self.arms_of(present);
         let records_before = self.ctx.krate.erasures.len();
         let lowered = self.respell_and_lower(facts, id, span.start, span.end);
         let is_clean = self.ctx.krate.erasures.len() == records_before;
@@ -337,14 +364,7 @@ impl ModuleBuilder<'_> {
                 .filter(|arm| !matches!(self.ctx.krate.types.get(*arm), Some(Type::None(_))))
                 .count()
         };
-        if present_arms(narrowed) == present_arms(present) {
-            return None;
-        }
-        Some(if may_miss {
-            smelt_hir::type_normalize::admit_undefined(&mut self.ctx.krate.types, narrowed)
-        } else {
-            narrowed
-        })
+        (present_arms(narrowed) != present_arms(present)).then_some(narrowed)
     }
 
     /// The read of a place declared as a class or an interface, at the class a
