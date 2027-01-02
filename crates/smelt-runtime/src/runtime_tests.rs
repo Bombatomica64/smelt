@@ -1359,6 +1359,22 @@ mod regexp_family {
         ::std::thread::spawn(move || LAST.set(Some(links().0))).join().expect("the thread ends");
     }
 
+    /// A chain of wide tuples, each holding the next one in a list, is freed in a thread with a
+    /// stack of 256 KB.
+    #[test]
+    fn wide_nested_values_are_freed_on_a_small_stack() {
+        struct Row(Option<SmeltNested<(::std::rc::Rc<()>, [Option<String>; 8], [u64; 32], SmeltList<Self>)>>);
+        let free = || {
+            let mark = ::std::rc::Rc::new(());
+            let text = || ::std::array::from_fn(|at| Some(at.to_string()));
+            let rows = (0..20_000).fold(Row(None), |row, _| Row(Some(SmeltNested::new((mark.clone(), text(), [0; 32], SmeltList::from(vec![row]))))));
+            drop(rows);
+            ::std::rc::Rc::strong_count(&mark)
+        };
+        let worker = ::std::thread::Builder::new().stack_size(256 << 10).spawn(free).expect("a thread starts");
+        assert_eq!(worker.join().expect("the stack is enough"), 1, "every row is freed");
+    }
+
     /// `source` and `flags` read back as JavaScript spells them.
     #[test]
     fn a_pattern_reads_back_as_a_literal_spells_it() {
