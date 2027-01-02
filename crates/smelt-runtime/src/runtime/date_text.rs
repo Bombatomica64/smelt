@@ -39,7 +39,8 @@ fn smelt_date_from_text(text: impl SmeltJsText) -> f64 {
 /// The numbers of a day (up to 3) or of a time of day (up to 4) in reading order.
 struct SmeltDateNumbers<const N: usize> { numbers: [i64; N], count: usize }
 
-impl<const N: usize> SmeltDateNumbers<N> {
+//~ In braces, since a class of the program can have the name `N`.
+impl<const N: usize> SmeltDateNumbers<{ N }> {
     //~ None read yet; one never read keeps the value `missing`.
     const fn new(missing: i64) -> Self { Self { numbers: [missing; N], count: 0 } }
     //~ Adds a number, `None` when there are `N` already.
