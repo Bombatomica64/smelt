@@ -690,8 +690,11 @@ impl RuntimeDemand {
             Rvalue::PyJsonLoads { .. } => {
                 self.add(Need::PyJsonLoads);
             }
-            Rvalue::PyExceptionArgs { .. } | Rvalue::PyExceptionValue { .. } => {
+            Rvalue::PyExceptionArgs { .. } => {
                 self.add(Need::PyException);
+            }
+            Rvalue::PyExceptionValue { .. } => {
+                self.add(Need::PyExceptionValues);
             }
             Rvalue::PyExceptionContext { .. } | Rvalue::PyExceptionHandling { .. } => {
                 self.add(Need::PyExceptionContext);

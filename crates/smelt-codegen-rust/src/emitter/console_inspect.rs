@@ -92,7 +92,7 @@ type Judged<'scope> = HashSet<(TypeId, ItemParams<'scope>)>;
 /// `SmeltPyRepr` for how each is stored. The one list every question about
 /// printing asks, so a scalar added here is printed bare, in an optional, and
 /// inside every list, record and class alike.
-pub(super) const fn is_printed_scalar(ty: &Type) -> bool {
+pub(crate) const fn is_printed_scalar(ty: &Type) -> bool {
     matches!(
         ty,
         Type::Bool
@@ -932,12 +932,14 @@ impl FunctionEmitter<'_> {
         reason = "a walk names the types it is about"
     )]
     pub(super) fn type_has_py_repr_where(&self, ty: TypeId, params: &[Symbol]) -> bool {
+        // The bound of every type parameter then says so.
+        let writes_all = self.context.demand().has(Need::PyTextParams);
         !self.mir.types.search(ty, |part, kind| match kind {
-            Type::TypeParam { name } => Step::found(!params.contains(name)),
+            Type::TypeParam { name } => Step::found(!writes_all && !params.contains(name)),
             Type::PyInt | Type::PyValue => Step::Past,
             scalar if is_printed_scalar(scalar) => Step::Past,
             Type::Optional(..) | Type::List(_) | Type::Set(_) | Type::Dict(..) => Step::Into,
-            Type::Tuple(items) => Step::found_or_into(items.len() > 6),
+            Type::Tuple(items) => Step::found_or_into(items.len() > 12),
             Type::Union(members) => {
                 let is_printed = self.concrete_union_members(part).is_some()
                     && (crate::stdlib::is_python(self.mir)

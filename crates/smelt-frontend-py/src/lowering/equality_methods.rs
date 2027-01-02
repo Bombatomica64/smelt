@@ -364,10 +364,10 @@ impl ProgramClasses {
 
     /// Whether the `__eq__` for an operand of `family` is all its classes say:
     /// none takes another kind of value for equal, and the program names no
-    /// `__eq__`. The one a generic class (`is_generic`) writes for any object
-    /// cannot say what the items of `other` are, so naming it gives none.
+    /// `__eq__`. Instances of a generic class (`is_generic`) at other type arguments are
+    /// of another type, which only the `__eq__` for any object takes.
     fn asks_only_relatives(&self, family: &EqualityFamily, is_generic: bool) -> bool {
-        (is_generic || !self.names_equality)
+        (if is_generic { !family.classes.iter().any(|class| self.is_compared_apart(class)) } else { !self.names_equality })
             && family.classes.iter().filter_map(|class| self.sketches.get(class)).all(|sketch| self.own_never_equals_another(sketch.own_equality().as_ref(), family))
     }
 }

@@ -61,22 +61,22 @@ impl SmeltPyShutil {
     fn copyfile<D: AsRef<::std::path::Path> + SmeltPyRepr + ToOwned + ?Sized>(src: &(impl AsRef<::std::path::Path> + SmeltPyRepr + ?Sized), dst: &D, follow_symlinks: bool) -> Result<D::Owned, Box<dyn ::std::error::Error>> { Self::contents(src, dst, follow_symlinks)?; Ok(dst.to_owned()) }
     fn copymode(src: impl AsRef<::std::path::Path>, dst: impl AsRef<::std::path::Path>) -> Result<(), Box<dyn ::std::error::Error>> { Self::attributes(src.as_ref(), dst.as_ref(), false) }
     fn copystat(src: impl AsRef<::std::path::Path>, dst: impl AsRef<::std::path::Path>) -> Result<(), Box<dyn ::std::error::Error>> { Self::attributes(src.as_ref(), dst.as_ref(), true) }
-    //~ Into a folder the copy has the file's own name, and the answer is a text.
-    fn copied<D: AsRef<::std::path::Path> + SmeltPyRepr + ToOwned<Owned: SmeltPyTyped> + ?Sized>(src: &(impl AsRef<::std::path::Path> + SmeltPyRepr + ?Sized), dst: &D, follows: bool, times: bool) -> Result<SmeltPyValue, Box<dyn ::std::error::Error>> {
+    //~ Into a folder the copy has the file's own name, and the answer is its path as a text.
+    fn copied<D: AsRef<::std::path::Path> + SmeltPyRepr + ?Sized>(src: &(impl AsRef<::std::path::Path> + SmeltPyRepr + ?Sized), dst: &D, follows: bool, times: bool) -> Result<Option<String>, Box<dyn ::std::error::Error>> {
         let from = src.as_ref();
         let is_link = !follows && from.is_symlink();
         if dst.as_ref().is_dir() {
             let inside = Self::text(dst.as_ref().join(from.file_name().unwrap_or_default()));
             Self::contents(src, &inside, follows)?;
             if !is_link { Self::attributes(from, inside.as_ref(), times)?; }
-            return Ok(SmeltPyValue::Str(inside));
+            return Ok(Some(inside));
         }
         Self::contents(src, dst, follows)?;
         if !is_link { Self::attributes(from, dst.as_ref(), times)?; }
-        Ok(dst.to_owned().into_py_value())
+        Ok(None)
     }
-    fn copy<D: AsRef<::std::path::Path> + SmeltPyRepr + ToOwned<Owned: SmeltPyTyped> + ?Sized>(src: &(impl AsRef<::std::path::Path> + SmeltPyRepr + ?Sized), dst: &D, follow_symlinks: bool) -> Result<SmeltPyValue, Box<dyn ::std::error::Error>> { Self::copied(src, dst, follow_symlinks, false) }
-    fn copy2<D: AsRef<::std::path::Path> + SmeltPyRepr + ToOwned<Owned: SmeltPyTyped> + ?Sized>(src: &(impl AsRef<::std::path::Path> + SmeltPyRepr + ?Sized), dst: &D, follow_symlinks: bool) -> Result<SmeltPyValue, Box<dyn ::std::error::Error>> { Self::copied(src, dst, follow_symlinks, true) }
+    fn copy<D: AsRef<::std::path::Path> + SmeltPyRepr + ?Sized>(src: &(impl AsRef<::std::path::Path> + SmeltPyRepr + ?Sized), dst: &D, follow_symlinks: bool) -> Result<Option<String>, Box<dyn ::std::error::Error>> { Self::copied(src, dst, follow_symlinks, false) }
+    fn copy2<D: AsRef<::std::path::Path> + SmeltPyRepr + ?Sized>(src: &(impl AsRef<::std::path::Path> + SmeltPyRepr + ?Sized), dst: &D, follow_symlinks: bool) -> Result<Option<String>, Box<dyn ::std::error::Error>> { Self::copied(src, dst, follow_symlinks, true) }
 
     fn tree(src: &::std::path::Path, dst: &::std::path::Path, how: SmeltPyTreeCopy, ignore: Option<SmeltPyIgnore<'_>>, errors: &mut Vec<(String, String, String)>) -> Result<(), Box<dyn ::std::error::Error>> {
         let names = Self::done(::std::fs::read_dir(src).and_then(|entries| entries.map(|entry| Ok(Self::text(entry?.file_name()))).collect::<::std::io::Result<Vec<_>>>()), src)?;
@@ -104,7 +104,7 @@ impl SmeltPyShutil {
         let mut errors = Vec::new();
         Self::tree(src, dst, how, ignore, &mut errors)?;
         if errors.is_empty() { return Ok(()); }
-        Err(SmeltPyException::new(&["Error", "OSError", "Exception", "BaseException"], vec![SmeltPyException::arg(&SmeltList::new(errors))]).into_error())
+        Err(SmeltPyException::new(&["Error", "OSError", "Exception", "BaseException"], vec![SmeltPyException::typed_arg(&SmeltList::new(errors))]).into_error())
     }
     fn copytree<D: AsRef<::std::path::Path> + ToOwned + ?Sized>(src: impl AsRef<::std::path::Path>, dst: &D, symlinks: bool, ignore_dangling_symlinks: bool, dirs_exist_ok: bool) -> Result<D::Owned, Box<dyn ::std::error::Error>> {
         Self::whole_tree(src.as_ref(), dst.as_ref(), SmeltPyTreeCopy { keeps_links: symlinks, ignores_dangling: ignore_dangling_symlinks, dirs_exist_ok }, None)?;
@@ -147,12 +147,12 @@ impl SmeltPyShutil {
         match ::std::fs::remove_dir(folder) { Err(error) if !ignore_errors => Err(given(&error)), _ => Ok(()) }
     }
 
-    fn moved<D: AsRef<::std::path::Path> + ToOwned<Owned: SmeltPyTyped> + ?Sized>(src: impl AsRef<::std::path::Path>, dst: &D) -> Result<SmeltPyValue, Box<dyn ::std::error::Error>> {
+    fn moved<D: AsRef<::std::path::Path> + ?Sized>(src: impl AsRef<::std::path::Path>, dst: &D) -> Result<Option<String>, Box<dyn ::std::error::Error>> {
         let (from, to) = (src.as_ref(), dst.as_ref());
         let (place, answer) = if to.is_dir() && (from.is_symlink() || !Self::is_same(from, to)) {
             let place = to.join(from.components().next_back().map(|last| last.as_os_str().to_owned()).unwrap_or_default());
             if place.symlink_metadata().is_ok() { return Err(Self::failed(&format!("Destination path '{}' already exists", place.display()))); }
-            let answer = SmeltPyValue::Str(Self::text(&place));
+            let answer = Self::text(&place);
             (place, Some(answer))
         } else {
             (to.to_owned(), None)
@@ -169,7 +169,7 @@ impl SmeltPyShutil {
                 Self::done(::std::fs::remove_file(from), from)?;
             }
         }
-        Ok(answer.unwrap_or_else(|| dst.to_owned().into_py_value()))
+        Ok(answer)
     }
 
     fn which(cmd: &str) -> Option<String> { Self::which_in(cmd, &SmeltPyOs::getenv_or("PATH", "/bin:/usr/bin")) }

@@ -32,12 +32,12 @@ pub(super) const ROWS: &[PyLibraryRow] = &[
     ),
     asks(
         "shutil.copy",
-        "(src: StrPath, dst: GivenPath, *, follow_symlinks: bool = True) -> object",
+        "(src: StrPath, dst: GivenPath, *, follow_symlinks: bool = True) -> str | GivenPath",
         "SmeltPyShutil::copy",
     ),
     asks(
         "shutil.copy2",
-        "(src: StrPath, dst: GivenPath, *, follow_symlinks: bool = True) -> object",
+        "(src: StrPath, dst: GivenPath, *, follow_symlinks: bool = True) -> str | GivenPath",
         "SmeltPyShutil::copy2",
     ),
     asks(
@@ -70,7 +70,7 @@ pub(super) const ROWS: &[PyLibraryRow] = &[
     ),
     asks(
         "shutil.move",
-        "(src: StrPath, dst: GivenPath) -> object",
+        "(src: StrPath, dst: GivenPath) -> str | GivenPath",
         "SmeltPyShutil::moved",
     ),
     asks(

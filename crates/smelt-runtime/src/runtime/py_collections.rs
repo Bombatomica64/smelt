@@ -410,7 +410,7 @@ impl<K: Clone + SmeltKey> SmeltPyCounter<K> {
     //~ `c.copy()`.
     fn copy(&self) -> Self { Self::from_map(self.store.borrow().clone()) }
     //~ `c.pop(k)`: remove `k` and return its count; `KeyError` when missing.
-    fn pop(&self, key: &K) -> Result<SmeltPyInt, Box<dyn ::std::error::Error>> where K: SmeltPyRepr {
+    fn pop(&self, key: &K) -> Result<SmeltPyInt, Box<dyn ::std::error::Error>> where K: SmeltPyErrorKey {
         self.store.borrow_mut().shift_remove(key).ok_or_else(|| smelt_py_key_error(key))
     }
     //~ `c1 + c2`: the summed counts, keeping only positive ones (`self`'s keys
@@ -523,11 +523,11 @@ impl<K: Clone + SmeltKey, V: Clone> SmeltPyDefaultDict<K, V> {
     //~ `d.get(k, default)`.
     fn get_or(&self, key: &K, default: V) -> V { self.store.borrow().get(key).cloned().unwrap_or(default) }
     //~ `del d[k]`: `KeyError` when missing.
-    fn delete(&self, key: &K) -> Result<(), Box<dyn ::std::error::Error>> where K: SmeltPyRepr {
+    fn delete(&self, key: &K) -> Result<(), Box<dyn ::std::error::Error>> where K: SmeltPyErrorKey {
         self.store.borrow_mut().shift_remove(key).map(|_removed| ()).ok_or_else(|| smelt_py_key_error(key))
     }
     //~ `d.pop(k)`: `KeyError` when missing.
-    fn pop(&self, key: &K) -> Result<V, Box<dyn ::std::error::Error>> where K: SmeltPyRepr {
+    fn pop(&self, key: &K) -> Result<V, Box<dyn ::std::error::Error>> where K: SmeltPyErrorKey {
         self.store.borrow_mut().shift_remove(key).ok_or_else(|| smelt_py_key_error(key))
     }
     //~ `d.pop(k, default)`.
@@ -552,7 +552,7 @@ impl<K: Clone + SmeltKey, V: Clone> SmeltPyDefaultDict<K, V> {
     fn equals(&self, other: &Self) -> bool where V: PartialEq {
         let left = self.store.borrow();
         let right = other.store.borrow();
-        left.len() == right.len() && left.iter().all(|(key, value)| right.get(key) == Some(value))
+        left.len() == right.len() && left.iter().all(|(key, value)| Some(value) == right.get(key))
     }
 }
 
@@ -625,7 +625,7 @@ impl<K: Clone + SmeltKey, V: Clone> SmeltPyOrderedDict<K, V> {
     //~ `OrderedDict(pairs)`.
     fn new(pairs: SmeltList<(K, V)>) -> Self { Self::from_map(pairs.into_vec().into_iter().collect()) }
     //~ `od[k]`: `KeyError` when missing.
-    fn get_item(&self, key: &K) -> Result<V, Box<dyn ::std::error::Error>> where K: SmeltPyRepr {
+    fn get_item(&self, key: &K) -> Result<V, Box<dyn ::std::error::Error>> where K: SmeltPyErrorKey {
         self.store.borrow().get(key).cloned().ok_or_else(|| smelt_py_key_error(key))
     }
     //~ `od[k] = v`: a new key goes to the end, an existing one keeps its place.
@@ -637,11 +637,11 @@ impl<K: Clone + SmeltKey, V: Clone> SmeltPyOrderedDict<K, V> {
     //~ `od.get(k, default)`.
     fn get_or(&self, key: &K, default: V) -> V { self.store.borrow().get(key).cloned().unwrap_or(default) }
     //~ `del od[k]`: `KeyError` when missing.
-    fn delete(&self, key: &K) -> Result<(), Box<dyn ::std::error::Error>> where K: SmeltPyRepr {
+    fn delete(&self, key: &K) -> Result<(), Box<dyn ::std::error::Error>> where K: SmeltPyErrorKey {
         self.change(|store| store.shift_remove(key)).map(|_removed| ()).ok_or_else(|| smelt_py_key_error(key))
     }
     //~ `od.pop(k)`: `KeyError` when missing.
-    fn pop(&self, key: &K) -> Result<V, Box<dyn ::std::error::Error>> where K: SmeltPyRepr {
+    fn pop(&self, key: &K) -> Result<V, Box<dyn ::std::error::Error>> where K: SmeltPyErrorKey {
         self.change(|store| store.shift_remove(key)).ok_or_else(|| smelt_py_key_error(key))
     }
     //~ `od.pop(k, default)`.
@@ -653,7 +653,7 @@ impl<K: Clone + SmeltKey, V: Clone> SmeltPyOrderedDict<K, V> {
     }
     //~ `od.move_to_end(k, last)`: move `k` to the end (or, for `last=False`,
     //~ the front); `KeyError` when missing.
-    fn move_to_end(&self, key: &K, last: bool) -> Result<(), Box<dyn ::std::error::Error>> where K: SmeltPyRepr {
+    fn move_to_end(&self, key: &K, last: bool) -> Result<(), Box<dyn ::std::error::Error>> where K: SmeltPyErrorKey {
         if self.move_present(key, last) { Ok(()) } else { Err(smelt_py_key_error(key)) }
     }
     //~ The move, or `false` for a missing key.

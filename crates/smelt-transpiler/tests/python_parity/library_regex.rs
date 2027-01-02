@@ -76,3 +76,10 @@ fn library_regex_names_put_together() -> TestResult {
 fn library_regex_scanner() -> TestResult {
     verified_program("library_regex_scanner").map(drop)
 }
+
+/// Behaviour, against `CPython`: 1,500 patterns put together at random, each on eight
+/// texts of which some are not ASCII, by every way to search.
+#[test]
+fn library_regex_random() -> TestResult {
+    verified_program("library_regex_random").map(drop)
+}

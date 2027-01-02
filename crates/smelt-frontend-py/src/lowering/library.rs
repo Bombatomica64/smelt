@@ -55,6 +55,11 @@ fn is_given_path(annotation: &Expr) -> bool {
     matches!(annotation, Expr::Name(name) if name.id.as_str() == "GivenPath")
 }
 
+/// Whether a signature says that a call answers a text or the path it was given.
+fn is_text_or_given_path(annotation: &Expr) -> bool {
+    matches!(annotation, Expr::BinOp(union) if is_given_path(&union.right))
+}
+
 impl LibraryParameter {
     /// What `annotation` asks.
     fn of(annotation: &Expr) -> Self {
@@ -396,7 +401,18 @@ impl ModuleBuilder<'_> {
         if let Expr::Call(call) = expr {
             let groups = self.call_pattern_groups(&functions, call).ok().flatten();
             let bound = self.library_overload(&functions, call, groups.as_ref(), body)?;
-            return self.library_type(&bound.answer);
+            if !is_given_path(&bound.answer) && !is_text_or_given_path(&bound.answer) {
+                return self.library_type(&bound.answer);
+            }
+            let given = &bound.arguments.iter().find(|argument| is_given_path(&argument.annotation))?.value;
+            let text = self.intern_type(Type::PyStr);
+            let ty = if Self::is_text_expression(given) { text } else { self.static_receiver_type(given, body)? };
+            // Any other value is passed as the text of its path.
+            let path = self.library_class_of(ty).map_or(text, |_| ty);
+            if is_given_path(&bound.answer) {
+                return Some(path);
+            }
+            return self.union_from_types(vec![text, path], self.span(call.range())).ok();
         }
         functions.iter().find_map(|function| self.library_type(library_declaration(function.row().signature)?.returns.as_deref()?))
     }
@@ -505,10 +521,13 @@ impl ModuleBuilder<'_> {
         };
         let answer = bound.answer.clone();
         let function = bound.function;
+        let may_answer_path = is_text_or_given_path(&answer);
+        let is_used = self.scope.unused_call != Some(call.range());
         // The arguments run in the order the call writes them, which keywords
         // may change.
         let block = body.push_block(span);
         let mut is_held = false;
+        let mut answer_local = None;
         let written = |value: &Expr| value.range().start();
         let is_borrowed = |argument: &LibraryArgument<'_>| matches!(argument.value, std::borrow::Cow::Borrowed(_));
         let starts: Vec<_> = bound.arguments.iter().filter(|argument| is_borrowed(argument)).map(|argument| written(&argument.value)).collect();
@@ -540,23 +559,41 @@ impl ModuleBuilder<'_> {
             // A written text is passed as it is, which a slot that may hold `None`
             // does not take.
             let optional = self.library_type(&argument.annotation).filter(|ty| argument.value.is_string_literal_expr() && matches!(self.ctx.krate.types.get(*ty), Some(Type::Optional(..))));
-            if optional.is_some() || (!starts.is_sorted() && is_borrowed(argument)) {
+            // A given path that may be the answer is read again after the call.
+            let is_answer = may_answer_path && is_used && is_given_path(&argument.annotation);
+            if optional.is_some() || is_answer || (!starts.is_sorted() && is_borrowed(argument)) {
                 is_held = true;
                 let ty = optional.unwrap_or_else(|| Self::expr_ty(body, value));
                 let local = body.push_local(self.synthetic_local("__smelt_operand", ty, false, span));
                 let pat = body.push_pattern(HirPattern::Binding(local));
                 body.push_stmt_to_block(block, HirStmt::Let { pat, ty, value: Some(value) });
                 value = body.push_expr(HirExpr { kind: ExprKind::Local(local), ty, span });
+                if is_answer {
+                    answer_local = Some(local);
+                }
             }
             if let Some(slot) = args.get_mut(at) {
                 *slot = Some(value);
             }
         }
-        let returned = bound.arguments.iter().zip(&args).find(|(argument, _)| is_given_path(&argument.annotation)).and_then(|(_, value)| *value).filter(|_| is_given_path(&answer)).map(|value| Self::expr_ty(body, value));
+        let given_path = bound.arguments.iter().zip(&args).find(|(argument, _)| is_given_path(&argument.annotation)).and_then(|(_, value)| *value);
         let operands = receiver_first.into_iter().chain(args.into_iter().flatten()).collect();
-        let answered = match returned {
-            Some(ty) => body.push_expr(HirExpr { kind: ExprKind::PyLibraryCall { function, args: operands }, ty, span }),
-            None => self.library_op(function, operands, &answer, span, body)?,
+        let answered = match given_path {
+            Some(path) if is_given_path(&answer) => {
+                let ty = Self::expr_ty(body, path);
+                body.push_expr(HirExpr { kind: ExprKind::PyLibraryCall { function, args: operands }, ty, span })
+            }
+            Some(path) if may_answer_path => {
+                let members = vec![self.intern_type(Type::PyStr), self.intern_type(Type::UNDEFINED)];
+                let ty = self.union_from_types(members, span)?;
+                let text = body.push_expr(HirExpr { kind: ExprKind::PyLibraryCall { function, args: operands }, ty, span });
+                let Some(held_path) = answer_local else {
+                    return Self::block_result(is_held.then_some(block), text, body);
+                };
+                let read = body.push_expr(HirExpr { kind: ExprKind::Local(held_path), ty: Self::expr_ty(body, path), span });
+                self.template_value_of("__smelt_path if __smelt_text is None else __smelt_text", None, &[("__smelt_text", text), ("__smelt_path", read)], call.range(), body)?
+            }
+            _ => self.library_op(function, operands, &answer, span, body)?,
         };
         Self::block_result(is_held.then_some(block), answered, body)
     }

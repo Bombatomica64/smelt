@@ -508,7 +508,7 @@ impl ModuleBuilder<'_> {
     ) -> Result<(), SmeltError> {
         let steps_ty = Self::expr_ty(body, raw_iter);
         if let Some(item) = self.iter_item_type(steps_ty, self.span(for_stmt.range))?
-            && let Some(plain) = self.with_assigned_target(for_stmt, item)?
+            && let Some(plain) = self.with_assigned_target(for_stmt, item, body)?
         {
             return self.for_loop(&plain, raw_iter, body, block);
         }

@@ -134,6 +134,7 @@ pub(crate) mod names;
 mod object_text;
 mod options;
 mod packed_calls;
+mod param_bounds;
 pub(crate) mod param_scopes;
 mod parted_containers;
 pub(crate) mod place_types;

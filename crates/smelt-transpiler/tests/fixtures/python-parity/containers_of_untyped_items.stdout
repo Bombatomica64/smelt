@@ -1,0 +1,3 @@
+Counter({'a': 2, 'b': 1}) Counter({'a': 2, 'b': 1}) deque(['a', 'b', 'a']) ['a', 'b'] ['a', 'b', 'a']
+deque(['x', 'y']) deque([]) Counter({'["x", "y"]': 1, 'b': 1}) deque([0, 1, 2])
+deque(['k']) deque([]) Counter({'b': 1, '{"k": 1}': 1}) deque([])

@@ -135,8 +135,8 @@ impl SmeltPyProcessError {
 
     fn raised(self) -> Box<dyn ::std::error::Error> {
         let (classes, args): (&'static [&'static str], _) = match (&self.limit, self.status) {
-            (Some((_, seconds)), _) => (&["TimeoutExpired", "SubprocessError", "Exception", "BaseException"], vec![SmeltPyException::arg(&self.command), SmeltPyException::arg(seconds)]),
-            (None, status) => (&["CalledProcessError", "SubprocessError", "Exception", "BaseException"], vec![SmeltPyException::arg(&SmeltPyInt::from(i64::from(status.unwrap_or(0)))), SmeltPyException::arg(&self.command)]),
+            (Some((_, seconds)), _) => (&["TimeoutExpired", "SubprocessError", "Exception", "BaseException"], vec![SmeltPyException::typed_arg(&self.command), SmeltPyException::typed_arg(seconds)]),
+            (None, status) => (&["CalledProcessError", "SubprocessError", "Exception", "BaseException"], vec![SmeltPyException::typed_arg(&SmeltPyInt::from(i64::from(status.unwrap_or(0)))), SmeltPyException::typed_arg(&self.command)]),
         };
         SmeltPyException { process: Some(::std::rc::Rc::new(self)), ..SmeltPyException::new(classes, args) }.into_error()
     }

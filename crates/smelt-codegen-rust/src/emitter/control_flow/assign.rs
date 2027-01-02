@@ -773,16 +773,10 @@ impl FunctionEmitter<'_> {
         match self.mir.types.get(base_ty) {
             Some(Type::Dict(key, item)) => {
                 let rendered_value = self.rvalue_expr_for_dest(value, *item)?;
-                let key_text = if self.mir.types.get(*key).is_some_and(Type::is_text) {
-                    let index_ty = self.operand_ty(index)?;
-                    if index_ty == *key {
-                        self.value_at_type(index, *key)?
-                    } else {
-                        let index_text = self.operand_expr(index)?;
-                        self.property_key_to_string_expr(&index_text, index_ty)?
-                    }
-                } else {
+                let key_text = if self.operand_ty(index)? == *key {
                     self.value_at_type(index, *key)?
+                } else {
+                    self.stored_key_expr(index, *key)?
                 };
                 out.push_str(&format!(
                     "    {};\n",

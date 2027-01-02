@@ -10,3 +10,10 @@ use crate::verify_python_parity;
 fn float_repr_sweep() -> TestResult {
     verify_python_parity("float_repr_sweep")
 }
+
+/// `round(x, n)` of 300,000 floats, against `CPython`: ties, halves, cents and every
+/// size, to between two places before the point and six after it.
+#[test]
+fn round_of_many_floats() -> TestResult {
+    verify_python_parity("round_of_many_floats")
+}

@@ -11,3 +11,7 @@ try:
     shutil.rmtree("no such folder")
 except FileNotFoundError as error:
     print(error)
+try:
+    shutil.copy("no such file", "a copy")
+except FileNotFoundError as error:
+    print(error)

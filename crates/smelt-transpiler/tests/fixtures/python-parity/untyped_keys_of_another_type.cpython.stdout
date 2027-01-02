@@ -1,0 +1,72 @@
+{1: 1}
+changed KeyError 1
+appended KeyError 1
+{1: 1}
+{1: 1}
+{1: 1}
+{1: 1}
+{1}
+{1: 1}
+{2.5: 1}
+changed KeyError 2.5
+appended KeyError 2.5
+{2.5: 1}
+{2.5: 1}
+{2.5: 1}
+{2.5: 1}
+{2.5}
+{2.5: 1}
+{True: 1}
+changed KeyError True
+appended KeyError True
+{True: 1}
+{True: 1}
+{True: 1}
+{True: 1}
+{True}
+{True: 1}
+{None: 1}
+changed KeyError None
+appended KeyError None
+{None: 1}
+{None: 1}
+{None: 1}
+{None: 1}
+{None}
+{None: 1}
+{('a', 1): 1}
+changed KeyError ('a', 1)
+appended KeyError ('a', 1)
+{('a', 1): 1}
+{('a', 1): 1}
+{('a', 1): 1}
+{('a', 1): 1}
+{('a', 1)}
+{('a', 1): 1}
+item TypeError cannot use 'list' as a dict key (unhashable type: 'list')
+changed TypeError cannot use 'list' as a dict key (unhashable type: 'list')
+appended TypeError cannot use 'list' as a dict key (unhashable type: 'list')
+display TypeError cannot use 'list' as a dict key (unhashable type: 'list')
+default TypeError cannot use 'list' as a dict key (unhashable type: 'list')
+default_dict TypeError cannot use 'list' as a dict key (unhashable type: 'list')
+counter TypeError cannot use 'list' as a dict key (unhashable type: 'list')
+added TypeError cannot use 'list' as a set element (unhashable type: 'list')
+updated TypeError cannot use 'list' as a dict key (unhashable type: 'list')
+item TypeError cannot use 'dict' as a dict key (unhashable type: 'dict')
+changed TypeError cannot use 'dict' as a dict key (unhashable type: 'dict')
+appended TypeError cannot use 'dict' as a dict key (unhashable type: 'dict')
+display TypeError cannot use 'dict' as a dict key (unhashable type: 'dict')
+default TypeError cannot use 'dict' as a dict key (unhashable type: 'dict')
+default_dict TypeError cannot use 'dict' as a dict key (unhashable type: 'dict')
+counter TypeError cannot use 'dict' as a dict key (unhashable type: 'dict')
+added TypeError cannot use 'dict' as a set element (unhashable type: 'dict')
+updated TypeError cannot use 'dict' as a dict key (unhashable type: 'dict')
+item TypeError cannot use 'set' as a dict key (unhashable type: 'set')
+changed TypeError cannot use 'set' as a dict key (unhashable type: 'set')
+appended TypeError cannot use 'set' as a dict key (unhashable type: 'set')
+display TypeError cannot use 'set' as a dict key (unhashable type: 'set')
+default TypeError cannot use 'set' as a dict key (unhashable type: 'set')
+default_dict TypeError cannot use 'set' as a dict key (unhashable type: 'set')
+counter TypeError cannot use 'set' as a dict key (unhashable type: 'set')
+added TypeError cannot use 'set' as a set element (unhashable type: 'set')
+updated TypeError cannot use 'set' as a dict key (unhashable type: 'set')

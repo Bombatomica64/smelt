@@ -2,7 +2,7 @@
 
 // @smelt:item SmeltPyPattern when py_re
 /// How the engine is asked to match.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[allow(dead_code)]
 enum SmeltPySearch {
     /// Anywhere from the position on.
@@ -20,7 +20,7 @@ struct SmeltPyPatternState {
     source: String,
     given: u32,
     text: SmeltPyPatternText,
-    programs: ::std::cell::RefCell<::std::collections::HashMap<(SmeltPyTextNeeds, SmeltPySearch), ::std::rc::Rc<fancy_regex::Regex>>>,
+    programs: [::std::cell::OnceCell<fancy_regex::Regex>; 12],
 }
 
 /// An `re.Pattern`.
@@ -80,34 +80,39 @@ impl SmeltPyPattern {
 
     fn read(source: &str, flags: u32) -> Result<Self, SmeltPyPatternError> {
         let text = SmeltPyPatternReader::read(source, flags, SmeltPyTextNeeds::default())?;
-        let pattern = Self(::std::rc::Rc::new(SmeltPyPatternState { source: source.to_owned(), given: flags, text, programs: ::std::cell::RefCell::default() }));
+        let pattern = Self(::std::rc::Rc::new(SmeltPyPatternState { source: source.to_owned(), given: flags, text, programs: ::std::default::Default::default() }));
         pattern.program(SmeltPyTextNeeds::default(), SmeltPySearch::Anywhere)?;
         Ok(pattern)
     }
 
-    fn program(&self, needs: SmeltPyTextNeeds, search: SmeltPySearch) -> Result<::std::rc::Rc<fancy_regex::Regex>, SmeltPyPatternError> {
-        if let Some(program) = self.0.programs.borrow().get(&(needs, search)) { return Ok(::std::rc::Rc::clone(program)); }
+    fn program(&self, needs: SmeltPyTextNeeds, search: SmeltPySearch) -> Result<&fancy_regex::Regex, SmeltPyPatternError> {
+        let kind = match search { SmeltPySearch::Anywhere | SmeltPySearch::Here => 0, SmeltPySearch::PastEmpty => 1, SmeltPySearch::Whole => 2 };
+        let place = &self.0.programs[kind * 4 + usize::from(needs.last_newline) * 2 + usize::from(needs.wide_words)];
+        if let Some(program) = place.get() { return Ok(program); }
         let SmeltPyPatternText { engine: text, ascii_references, .. } = SmeltPyPatternReader::read(&self.0.source, self.0.given, needs)?;
         let text = match search {
-            SmeltPySearch::Anywhere => text,
+            SmeltPySearch::Anywhere | SmeltPySearch::Here => text,
             SmeltPySearch::PastEmpty => format!("(?:{text})(?!\\G)"),
-            SmeltPySearch::Here => format!("\\G(?:{text})"),
-            SmeltPySearch::Whole => format!("\\G(?:{text})\\z"),
+            SmeltPySearch::Whole => format!("(?:{text})\\z"),
         };
         //~ Python compares the small letters, where the engine would fold the case.
         let lower: fn(char) -> char = if ascii_references { |letter| letter.to_ascii_lowercase() } else { |letter| letter.to_lowercase().next().unwrap_or(letter) };
-        let program = fancy_regex::RegexBuilder::new(&text).backtrack_limit(usize::MAX).delegate_size_limit(SMELT_PY_PATTERN_SIZE_LIMIT).backref_fold(Some(lower)).build();
-        let program = ::std::rc::Rc::new(program.map_err(|error| SmeltPyPatternError::Engine(error.to_string()))?);
-        self.0.programs.borrow_mut().insert((needs, search), ::std::rc::Rc::clone(&program));
-        Ok(program)
+        let program = fancy_regex::RegexBuilder::new(&text).backtrack_limit(usize::MAX).delegate_size_limit(SMELT_PY_PATTERN_SIZE_LIMIT).backref_fold(Some(lower)).seek(true).build();
+        let program = program.map_err(|error| SmeltPyPatternError::Engine(error.to_string()))?;
+        Ok(place.get_or_init(|| program))
     }
 
     /// Where the first match from `start` on is.
     fn spans(&self, text: &str, is_ascii: bool, start: usize, search: SmeltPySearch) -> Result<Option<SmeltPySpans>, Box<dyn ::std::error::Error>> {
         let needs = SmeltPyTextNeeds { last_newline: text.ends_with('\n'), wide_words: !is_ascii };
         let program = self.program(needs, search).map_err(|error| error.raised(&self.0.source))?;
-        let found = program.captures_from_pos(text, start).map_err(|error| SmeltPyPatternError::Engine(error.to_string()).raised(&self.0.source))?;
-        Ok(found.map(|groups| (0..groups.len()).map(|group| groups.get(group).map(|part| (part.start(), part.end()))).collect()))
+        let input = fancy_regex::RegexInput::new(text).from_pos(start).anchored(matches!(search, SmeltPySearch::Here | SmeltPySearch::Whole));
+        let found = if self.0.text.names.is_empty() {
+            program.find_input(input).map(|found| found.map(|part| vec![Some((part.start(), part.end()))]))
+        } else {
+            program.captures_input(input).map(|found| found.map(|groups| (0..groups.len()).map(|group| groups.get(group).map(|part| (part.start(), part.end()))).collect()))
+        };
+        found.map_err(|error| SmeltPyPatternError::Engine(error.to_string()).raised(&self.0.source))
     }
 
     fn first(&self, text: &str, pos: &SmeltPyInt, endpos: &SmeltPyInt, search: SmeltPySearch) -> Result<Option<SmeltPyMatch>, Box<dyn ::std::error::Error>> {
@@ -432,7 +437,7 @@ impl SmeltKey for SmeltPyPattern { fn same_key(&self, other: &Self) -> bool { se
 impl SmeltKey for SmeltPyMatch { fn same_key(&self, other: &Self) -> bool { self == other } fn key_hash(&self) -> Option<u64> { Some(smelt_js_hash_one(self)) } }
 // @smelt:end
 //~ What a variable holds before its first store.
-impl Default for SmeltPyPattern { fn default() -> Self { Self(::std::rc::Rc::new(SmeltPyPatternState { source: String::new(), given: 0, text: SmeltPyPatternText::default(), programs: ::std::cell::RefCell::default() })) } }
+impl Default for SmeltPyPattern { fn default() -> Self { Self(::std::rc::Rc::new(SmeltPyPatternState { source: String::new(), given: 0, text: SmeltPyPatternText::default(), programs: ::std::default::Default::default() })) } }
 impl Default for SmeltPyMatch { fn default() -> Self { Self::new(&SmeltPyPattern::default(), &SmeltPySubject::of(""), vec![Some((0, 0))], &SmeltPyPart::whole("")) } }
 // @smelt:if unknown
 // @smelt:if py_value

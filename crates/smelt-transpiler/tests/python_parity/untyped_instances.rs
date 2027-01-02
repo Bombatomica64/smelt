@@ -95,3 +95,30 @@ fn generic_functions_held_at_any() -> TestResult {
 fn untyped_call_with_unpacked_arguments() -> TestResult {
     verified_program("untyped_call_with_unpacked_arguments").map(drop)
 }
+
+/// Behaviour, against `CPython`: after `isinstance(x, Box)` of an `object`, `x.n` is an
+/// attribute of the generic class, whatever its type argument is. It was refused.
+#[test]
+fn generic_classes_read_in_objects() -> TestResult {
+    verified_program("generic_classes_read_in_objects").map(drop)
+}
+
+/// Behaviour, against `CPython`: a class pattern takes an instance of a generic class from
+/// an `object` at any type argument. It used to raise `expected Pair, got Pair`.
+#[test]
+fn generic_classes_matched_in_objects() -> TestResult {
+    verified_program("generic_classes_matched_in_objects").map(drop)
+}
+
+/// Behaviour, against `CPython`: `Box[int]` and `Box[str]` compare by the `__eq__` their
+/// class writes, the one of the lower class first, and by the fields of a dataclass.
+#[test]
+fn equality_at_other_type_arguments() -> TestResult {
+    verified_program("equality_at_other_type_arguments").map(drop)
+}
+
+/// The same of two that are each in a union.
+#[test]
+fn generic_classes_in_two_unions() -> TestResult {
+    verified_program("generic_classes_in_two_unions").map(drop)
+}

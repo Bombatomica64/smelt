@@ -660,13 +660,7 @@ impl<'mir> FunctionEmitter<'mir> {
                         )
                     }
                     Some(Type::Dict(key_ty, _)) => {
-                        let key_text = if self.mir.types.get(*key_ty).is_some_and(Type::is_text) {
-                            let source_key = self.operand_ty(index)?;
-                            let index_text = self.operand_expr(index)?;
-                            self.property_key_to_string_expr(&index_text, source_key)?
-                        } else {
-                            self.value_at_type(index, *key_ty)?
-                        };
+                        let key_text = self.stored_key_expr(index, *key_ty)?;
                         Ok(PlaceTarget::Direct(RustExpr::from(format!(
                             "*{}.get_mut({key_text}).expect(\"index out of bounds\")",
                             self.local_mut_value(*base)?.tight(),
@@ -771,13 +765,7 @@ impl<'mir> FunctionEmitter<'mir> {
         index: &Operand,
     ) -> Result<RustExpr, EmitError> {
         let base_text = &base.read_in_place();
-        let key_text = if self.mir.types.get(key_ty).is_some_and(Type::is_text) {
-            let source_key = self.operand_ty(index)?;
-            let index_text = self.operand_expr(index)?;
-            self.property_key_to_string_expr(&index_text, source_key)?
-        } else {
-            self.value_at_type(index, key_ty)?
-        };
+        let key_text = self.stored_key_expr(index, key_ty)?;
         let default_value = self.default_value(value_ty)?;
         // A missing key answers `undefined`, which only a value
         // type that RENDERS as `SmeltUnknown` can hold. A union

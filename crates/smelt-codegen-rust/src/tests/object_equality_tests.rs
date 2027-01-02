@@ -144,3 +144,22 @@ fn two_objects_compare_as_the_proof_says() {
     let all = ["never", "object", "asks", "itself", "differs"];
     assert_eq!(answers, HashSet::from(all));
 }
+
+/// `==` of one object twice asks an `__eq__` that the program writes, which Rust's `==`
+/// of its class does not: a type parameter of such a program carries Python's own.
+#[test]
+fn a_written_equality_keeps_the_bound_of_python() {
+    let program = |written: &str| {
+        source_for_py(&format!(
+            "class Size:\n    def __init__(self, n: int) -> None:\n        self.n = n\n{written}\n\ndef same[T](left: T, right: T) -> bool:\n    return left == right\n\n\nsize = Size(1)\nprint(same(size, size))\n"
+        ))
+    };
+    let bound = "fn same<T: Clone + Default + PartialEq + 'static>";
+    let silent = program("");
+    assert!(silent.contains(bound), "{silent}");
+    let written = program(
+        "\n    def __eq__(self, other: \"Size\") -> bool:\n        return self.n != other.n\n",
+    );
+    assert!(!written.contains(bound), "{written}");
+    assert!(written.contains(".smelt_eq("), "{written}");
+}

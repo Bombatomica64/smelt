@@ -438,6 +438,8 @@ struct FnScope {
     check_before_call: Option<smelt_hir::BlockId>,
     /// The calls whose arguments are let go (`lowering/let_go.rs`).
     letting_go: LettingGo,
+    /// The call whose answer the statement being lowered leaves unused.
+    unused_call: Option<TextRange>,
 }
 
 /// What the `break`s of a loop being lowered tell the code after it.
@@ -811,8 +813,10 @@ impl<'ctx> ModuleBuilder<'ctx> {
         let checked = structured.as_ref().unwrap_or(imported);
         let aliased = with_methods_written(checked, &self.ctx.program_classes.dataclass_fields);
         let methodical = aliased.as_ref().unwrap_or(checked);
-        let declining = self.with_declining_methods(methodical);
-        let run = declining.as_ref().unwrap_or(methodical);
+        let initialized = self.with_base_initializers(methodical);
+        let constructed = initialized.as_ref().unwrap_or(methodical);
+        let declining = self.with_declining_methods(constructed);
+        let run = declining.as_ref().unwrap_or(constructed);
         let described = self.without_overload_forms(run);
         let implemented = described.as_ref().unwrap_or(run);
         let memoized = self.memoized_module(implemented)?;
@@ -1096,6 +1100,8 @@ include!("lowering/operator_methods.rs");
 include!("lowering/method_aliases.rs");
 // The orders of `@total_ordering`.
 include!("lowering/total_ordering.rs");
+// `Base.__init__(self)` where that is `super().__init__()`.
+include!("lowering/base_initializers.rs");
 // The methods that may answer `NotImplemented`.
 include!("lowering/declined_operators.rs");
 // `type(x) is type(y)` and `type(x) is C`.

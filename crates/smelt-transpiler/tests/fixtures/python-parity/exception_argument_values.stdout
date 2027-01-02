@@ -1,0 +1,37 @@
+[(1, 'end')] ['None']
+n
+None (2, 'end') (1, 'end')
+None True ()
+4 (3, 4)
+4 ('at most 3', 3) ('at most 3', 3) 2
+at most 4 True
+True ('zz',)
+True ('zz',)
+(2, 'b') True
+3.5
+DIVISION BY ZERO
+2 No such file or directory 2
+4 5
+0 2 ('bad', 3) ['str', 'int']
+   bad False
+   3 True
+1 2 (7, 'late') ['int', 'str']
+   7 True
+   late False
+2 2 (Point(x=1), [1, 2]) ['Point', 'list']
+   Point(x=1) False
+   [1, 2] False
+3 1 (5,) ['int']
+   5 True
+4 1 ('list index out of range',) ['str']
+   list index out of range False
+5 1 ('zz',) ['str']
+   zz False
+6 1 ("invalid literal for int() with base 10: 'x'",) ['str']
+   invalid literal for int() with base 10: 'x' False
+7 0 () []
+8 0 () []
+True True True True
+BAD 4 6 ('bad',)
+4 bad False
+True 1 [1, 2]

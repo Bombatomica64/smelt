@@ -91,6 +91,7 @@ impl<S: SmeltPyTyped + SmeltPyFrozenMembers> SmeltPyTyped for SmeltPyFrozenSet<S
             // @smelt:end
             // @smelt:if py_value_methods
             methods: Some(smelt_py_frozen_method),
+            item: None,
             // @smelt:end
             // @smelt:if py_wide
             wide: None,

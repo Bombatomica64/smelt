@@ -3866,13 +3866,16 @@ macro_rules! op_group_transcribed {
                 flush: [bool],
             }
                 => (format!("py_write {text}, stderr {stderr}, flush {flush}"));
-            // `e.value` of a `StopIteration`: its first argument, or `None`,
-            // as the runtime's `SmeltPyExceptionArg`.
+            // The arguments of an exception as dynamic values: the first, or
+            // `None`, which is `e.value` of a `StopIteration`, or the list of
+            // them, for `e.args`.
             PyExceptionValue {
                 // The exception.
                 exception: one,
+                // Whether it is the list of all.
+                all: [bool],
             }
-                => (format!("py_exception_value {exception}"));
+                => (format!("py_exception_value{} {exception}", if *all { "s" } else { "" }));
             // Whether an `except` clause naming `classes` catches `exception`.
             PyExceptionCaughtBy {
                 // The caught exception.

@@ -117,9 +117,15 @@ impl ModuleBuilder<'_> {
     fn untyped_attribute(&mut self, receiver: smelt_hir::ExprId, attr: &ruff_python_ast::ExprAttribute, body: &mut Body) -> Result<smelt_hir::ExprId, SmeltError> {
         let (span, name) = (self.span(attr.range), attr.attr.as_str());
         self.require_asked_attribute(name, span)?;
+        Ok(self.untyped_read(receiver, name, span, body))
+    }
+
+    /// The attribute `name`, one that the classes have methods for, of `receiver`, a value
+    /// of no static type.
+    fn untyped_read(&mut self, receiver: smelt_hir::ExprId, name: &str, span: Span, body: &mut Body) -> smelt_hir::ExprId {
         let kind = ExprKind::PyValueMethod { receiver, method: format!("{READS}{name}"), names: Vec::new(), args: Vec::new() };
         let ty = self.intern_type(Type::PyValue);
-        Ok(body.push_expr(HirExpr { kind, ty, span }))
+        body.push_expr(HirExpr { kind, ty, span })
     }
 
     /// Whether Python may call a value of type `ty`.

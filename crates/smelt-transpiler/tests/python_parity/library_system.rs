@@ -200,3 +200,11 @@ struct CommandLine {
     /// The standard error.
     stderr: String,
 }
+
+/// The answers of `shutil.copy`, `copy2` and `move`: the path they were given, or
+/// the text of the place inside a folder, each of its own type. They were untyped,
+/// so a program could not use one as a `str`.
+#[test]
+fn library_shutil_places() -> TestResult {
+    verified_program("library_shutil_places").map(drop)
+}

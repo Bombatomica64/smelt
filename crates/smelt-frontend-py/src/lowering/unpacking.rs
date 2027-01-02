@@ -337,12 +337,17 @@ impl ModuleBuilder<'_> {
         let (Some(Type::Tuple(held)), Some(Type::Tuple(wanted))) = (self.ctx.krate.types.get(ty).cloned(), self.ctx.krate.types.get(target).cloned()) else {
             return Err(SmeltError::unsupported(span, "internal error: expected two tuple types"));
         };
+        let at = |item: smelt_hir::ExprId, slot: TypeId, within: &mut Body| if Self::expr_ty(within, item) == slot { item } else { within.push_expr(HirExpr { kind: ExprKind::TypeAssert { value: item }, ty: slot, span }) };
+        if let Some(ExprKind::TupleLit(items)) = Self::expr_kind(body, value).cloned() {
+            let parts = items.into_iter().zip(wanted).map(|(item, slot)| at(item, slot, body)).collect();
+            return Ok(body.push_expr(HirExpr { kind: ExprKind::TupleLit(parts), ty: target, span }));
+        }
         let block = body.push_block(span);
         let tuple = self.bind_temporary(value, span, body, block);
         let items = held.into_iter().zip(wanted).enumerate().map(|(index, (item, slot))| {
             let whole = body.push_expr(HirExpr { kind: ExprKind::Local(tuple), ty, span });
             let read = body.push_expr(HirExpr { kind: ExprKind::TupleIndex { tuple: whole, index }, ty: item, span });
-            if item == slot { read } else { body.push_expr(HirExpr { kind: ExprKind::TypeAssert { value: read }, ty: slot, span }) }
+            at(read, slot, body)
         });
         let parts = items.collect::<Vec<_>>();
         let whole = body.push_expr(HirExpr { kind: ExprKind::TupleLit(parts), ty: target, span });
@@ -441,8 +446,8 @@ impl ModuleBuilder<'_> {
     /// `for_stmt` with a plain name as its target, assigned to the written one
     /// at the start of the body. `None` when the loop itself stores items of
     /// type `item` in the target.
-    fn with_assigned_target(&self, for_stmt: &StmtFor, item: TypeId) -> Result<Option<StmtFor>, SmeltError> {
-        if Self::binds_names(&for_stmt.target) && self.unpacks_by_pattern(&for_stmt.target, item) {
+    fn with_assigned_target(&mut self, for_stmt: &StmtFor, item: TypeId, body: &Body) -> Result<Option<StmtFor>, SmeltError> {
+        if Self::binds_names(&for_stmt.target) && self.unpacks_by_pattern(&for_stmt.target, item) && !self.is_rebound(&for_stmt.target, item, body) {
             return Ok(None);
         }
         let range = for_stmt.target.range();
@@ -455,6 +460,26 @@ impl ModuleBuilder<'_> {
         *plain.target = name_expr(&name, range);
         plain.body.insert(0, assign);
         Ok(Some(plain))
+    }
+
+    /// Whether a name in `target`, which takes a value of type `item`, has a value from an
+    /// assignment: it keeps that one where the loop has no item. A name that only loops
+    /// bind is made by each of them, and so is one of a type that cannot hold the item.
+    fn is_rebound(&mut self, target: &Expr, item: TypeId, body: &Body) -> bool {
+        let targets = match target {
+            Expr::Name(name) => {
+                let is_assigned = self.scope.puts.get(name.id.as_str()).is_some_and(|puts| puts.iter().any(|put| matches!(put, Put::Whole(_))));
+                let bound = self.scope.locals.get(name.id.as_str()).filter(|_| is_assigned);
+                return bound.copied().is_some_and(|local| self.is_stored_as(item, Self::local_ty(body, local)));
+            }
+            Expr::Tuple(tuple) => &tuple.elts,
+            Expr::List(list) => &list.elts,
+            _ => return false,
+        };
+        let Some(Type::Tuple(items)) = self.ctx.krate.types.get(item).cloned() else {
+            return false;
+        };
+        targets.iter().zip(items).any(|(each, part)| self.is_rebound(each, part, body))
     }
 
     /// Whether `target` is a name or, at every level, a tuple of names.
@@ -512,8 +537,9 @@ impl ModuleBuilder<'_> {
                 Ok(())
             }
             Expr::Name(_) => {
-                let pat = self.binding_pattern_from_target(element, body, Some(item_ty))?;
-                body.push_stmt_to_block(block, HirStmt::Let { pat, ty: item_ty, value: Some(item) });
+                let ty = self.rebound_items(element, (None, item_ty));
+                let pat = self.binding_pattern_from_target(element, body, Some(ty))?;
+                body.push_stmt_to_block(block, HirStmt::Let { pat, ty, value: Some(item) });
                 Ok(())
             }
             Expr::Subscript(sub) if !self.typed_dicts_of(&sub.value, body).is_empty() || self.answers_item_method(&sub.value, "__setitem__", body) => {

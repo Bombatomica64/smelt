@@ -283,7 +283,9 @@ impl FunctionEmitter<'_> {
             return Ok(None);
         };
         let container = self.operand_ty(receiver)?;
-        Ok(self.may_hold_strays(container).then_some(read))
+        // The typed read of a dictionary of any values gives each as it is.
+        let answers_any = matches!(self.mir.types.get(container), Some(Type::Dict(_, held)) if self.is_python_value(*held));
+        Ok((self.may_hold_strays(container) && !answers_any).then_some(read))
     }
 
     /// The text of `value`, an item read, where the destination takes any value.

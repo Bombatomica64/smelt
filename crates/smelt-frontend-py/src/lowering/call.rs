@@ -1313,9 +1313,11 @@ impl ModuleBuilder<'_> {
             return Ok(None);
         };
         let callback_meta = self.scope.local_callbacks.get(name).cloned().or_else(|| self.described_callback(local_ty, call, body));
-        let defaults = callback_meta
-            .as_ref()
-            .map_or_else(|| self.omitted_values(&function.params, self.span(call.range()), body), |callback| callback.defaults.clone());
+        let defaults = match &callback_meta {
+            // An expression is evaluated where it first stands, and each call is a place of its own.
+            Some(callback) => callback.defaults.iter().map(|default| Some(Self::expression_again((*default)?, body))).collect(),
+            None => self.omitted_values(&function.params, self.span(call.range()), body),
+        };
         let names = callback_meta.as_ref().map(|callback| callback.names.as_slice()).filter(|names| names.len() == function.params.len());
         let callee = self.identifier_expression(name, call.func.range(), body)?;
         if callback_meta.as_ref().is_none_or(|callback| callback.shape.is_none())

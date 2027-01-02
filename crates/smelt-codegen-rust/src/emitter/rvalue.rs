@@ -420,10 +420,9 @@ impl FunctionEmitter<'_> {
                     written.delimited()
                 )))
             }
-            Rvalue::PyExceptionValue { exception } => {
-                let exception_text = self.operand_expr(exception)?;
-                Ok(exception_text.postfix(".value()"))
-            }
+            Rvalue::PyExceptionValue { exception, all } => Ok(self
+                .operand_borrow_expr(exception)?
+                .postfix(if *all { ".values()" } else { ".value()" })),
             Rvalue::PyExceptionClassOf { exception } => {
                 Ok(self.operand_borrow_expr(exception)?.postfix(".class()"))
             }

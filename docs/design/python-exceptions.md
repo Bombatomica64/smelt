@@ -41,8 +41,9 @@ Only the builtin part of its ancestry is special:
 
 - The topmost user class of a chain (its base is a builtin exception class, the *exception root*) has no HIR base.
   It gets what `BaseException` contributes, as real members:
-  - the instance field `args`, typed as the runtime's `SmeltPyExceptionArgs` (`tuple[Any, ...]` has no static
-    element type; the value only offers its `str`/`repr`, as before);
+  - the instance field `args`, typed as the runtime's `SmeltPyExceptionArgs`, the `str`/`repr` of each argument;
+    where the program reads `args` or a `StopIteration`'s `value` as more than text, each argument itself too, as
+    the `Any` it is declared (`ExceptionArgumentReads`, `Need::PyExceptionValues`);
   - `__str__` and `__repr__` methods implementing `BaseException.__str__`/`__repr__`
     (`ExprKind::PyExceptionDefaultText`), unless the root defines its own. A subclass's `__str__` overrides them by
     the ordinary override rule, and `super().__str__()` in a subclass reaches them, as in CPython.
