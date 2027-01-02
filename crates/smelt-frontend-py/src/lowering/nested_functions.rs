@@ -50,6 +50,16 @@ impl<'a> FreeNames<'a> {
         names.read.retain(|name| declared.contains(name) || !stored.contains_key(name) && !parameters.includes(name));
         names.read
     }
+
+    /// Add the names that the comprehension `expr`, of `generators`, reads and does not bind.
+    fn comprehension(&mut self, expr: &'a Expr, generators: &'a [ruff_python_ast::Comprehension]) {
+        use ruff_python_ast::visitor::Visitor as _;
+        let (mut inner, bound) = (Self::default(), comprehension_names(generators));
+        ruff_python_ast::visitor::walk_expr(&mut inner, expr);
+        self.read.extend(inner.read.into_iter().filter(|name| !bound.contains(name)));
+        // The first iterable is read outside: `[row for row in row]`.
+        generators.iter().take(1).for_each(|generator| self.visit_expr(&generator.iter));
+    }
 }
 
 impl<'a> ruff_python_ast::visitor::Visitor<'a> for FreeNames<'a> {
@@ -60,15 +70,68 @@ impl<'a> ruff_python_ast::visitor::Visitor<'a> for FreeNames<'a> {
             function.decorator_list.iter().for_each(|decorator| self.visit_expr(&decorator.expression));
             self.read.extend(Self::of(&function.parameters, &function.body));
         } else {
+            // `size += 1` reads it too.
+            if let Stmt::AugAssign(update) = stmt {
+                self.read.extend(expr_simple_name(&update.target));
+            }
             ruff_python_ast::visitor::walk_stmt(self, stmt);
         }
     }
 
     fn visit_expr(&mut self, expr: &'a Expr) {
-        if let Expr::Name(name) = expr {
-            self.read.insert(name.id.as_str());
+        match expr {
+            Expr::Name(name) if name.ctx.is_store() => {}
+            Expr::Name(name) => {
+                self.read.insert(name.id.as_str());
+            }
+            Expr::Lambda(lambda) => {
+                let (mut inner, parameters) = (Self::default(), lambda.parameters.as_deref());
+                parameters.into_iter().flat_map(|all| all.iter_non_variadic_params()).filter_map(|param| param.default.as_deref()).for_each(|default| self.visit_expr(default));
+                inner.visit_expr(&lambda.body);
+                self.read.extend(inner.read.into_iter().filter(|name| !parameters.is_some_and(|all| all.includes(name))));
+            }
+            Expr::ListComp(listed) => self.comprehension(expr, &listed.generators),
+            Expr::SetComp(made) => self.comprehension(expr, &made.generators),
+            Expr::DictComp(made) => self.comprehension(expr, &made.generators),
+            Expr::Generator(made) => self.comprehension(expr, &made.generators),
+            _ => ruff_python_ast::visitor::walk_expr(self, expr),
         }
-        ruff_python_ast::visitor::walk_expr(self, expr);
+    }
+}
+
+/// The names that a comprehension of `generators` binds.
+fn comprehension_names(generators: &[ruff_python_ast::Comprehension]) -> Vec<&str> {
+    let mut names = Vec::new();
+    for generator in generators {
+        take_names(&generator.target, &mut names);
+    }
+    names
+}
+
+/// The functions that the statements of a body define, its blocks included, each with
+/// whether anything before its `def` names it.
+#[derive(Default)]
+struct Definitions<'a> {
+    /// The names read so far.
+    before: FreeNames<'a>,
+    /// The functions, in source order.
+    functions: Vec<(&'a StmtFunctionDef, bool)>,
+}
+
+impl<'a> ruff_python_ast::visitor::Visitor<'a> for Definitions<'a> {
+    fn visit_stmt(&mut self, stmt: &'a Stmt) {
+        match stmt {
+            Stmt::FunctionDef(func) => {
+                self.functions.push((func, self.before.read.contains(func.name.as_str())));
+                self.before.visit_stmt(stmt);
+            }
+            Stmt::ClassDef(_) => self.before.visit_stmt(stmt),
+            _ => ruff_python_ast::visitor::walk_stmt(self, stmt),
+        }
+    }
+
+    fn visit_expr(&mut self, expr: &'a Expr) {
+        self.before.visit_expr(expr);
     }
 }
 
@@ -200,14 +263,17 @@ impl ModuleBuilder<'_> {
         local
     }
 
-    /// Declare the functions among `stmts` that a statement before their `def`
-    /// names, so that a function written earlier captures them.
+    /// Declare the functions among `stmts`, or in a block of one, that a statement
+    /// before their `def` names, so that a function written earlier captures them.
     fn declare_forward_functions(&mut self, stmts: &[Stmt], body: &mut Body) -> Result<(), SmeltError> {
         use ruff_python_ast::visitor::Visitor as _;
-        let mut before = FreeNames::default();
-        for stmt in stmts {
-            if let Stmt::FunctionDef(func) = stmt
-                && before.read.contains(func.name.as_str())
+        let mut found = Definitions::default();
+        found.visit_body(stmts);
+        for &(func, is_read) in &found.functions {
+            // One variable holds them all, so a name of several functions needs one type.
+            let is_only = found.functions.iter().filter(|(other, _)| other.name == func.name).count() == 1;
+            if is_read
+                && (is_only || stmts.iter().any(|stmt| stmt.range() == func.range))
                 && !self.scope.locals.contains_key(func.name.as_str())
                 && func.returns.is_some()
             {
@@ -226,7 +292,6 @@ impl ModuleBuilder<'_> {
                 self.nested_local(func.name.as_str(), ty, self.span(func.range), body);
                 self.scope.local_callbacks.insert(func.name.as_str().to_owned(), signature.callback);
             }
-            before.visit_stmt(stmt);
         }
         Ok(())
     }
@@ -370,6 +435,7 @@ is_async: result.is_async,
             this.scope.named_values = Self::named_values(&param_names, &func.body);
             this.scope.own_names = Self::own_names(&param_names, &func.body);
             this.scope.puts = puts_of(&func.body);
+            this.scope.kept_loop_names = kept_loop_names(&func.body);
             this.scope.local_callbacks = callbacks;
             this.scope.returned = Some(result.returned);
             this.scope.generator = result.generator;

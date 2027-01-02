@@ -306,7 +306,7 @@ macro_rules! define_rvalue_runs_source_code {
                 unused_variables,
                 reason = "each arm binds every field; a fact reads the ones it needs"
             )]
-            pub const fn runs_source_code(&self) -> bool {
+            pub fn runs_source_code(&self) -> bool {
                 match self {
                     $(
                         Self::$name $({ $($field,)* })? => {

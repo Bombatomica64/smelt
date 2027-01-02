@@ -112,7 +112,12 @@ impl LoweringCtx<'_> {
             }
             ExprKind::GlobalGet { item } => {
                 let global = self.global_index(*item, expr.span)?;
-                self.assign_temp(expr.ty, expr.span, Rvalue::GlobalGet { global })?
+                let read = Rvalue::GlobalGet { global };
+                if self.may_be_unbound(*item) {
+                    self.place_source_call_op(expr.ty, expr.span, read)?
+                } else {
+                    self.assign_temp(expr.ty, expr.span, read)?
+                }
             }
             ExprKind::GlobalSet { item, value } => {
                 let global = self.global_index(*item, expr.span)?;
@@ -1211,6 +1216,15 @@ impl LoweringCtx<'_> {
         Ok(self
             .drops_absence(self.mir_local(stored)?.ty, arg_expr.ty)
             .then_some(Operand::Copy(Place::Local(stored))))
+    }
+
+    /// Whether a read of the global `item` may raise Python's `NameError`.
+    fn may_be_unbound(&self, item: smelt_hir::ItemId) -> bool {
+        matches!(
+            self.hir_item(item),
+            Ok(smelt_hir::Item::MutableGlobal(global))
+                if matches!(global.init, smelt_hir::MutableGlobalInit::Unbound)
+        )
     }
 
     /// Resolve a mutable-global HIR item to its `Mir::globals` index.

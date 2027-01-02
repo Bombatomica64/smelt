@@ -388,16 +388,10 @@ impl FunctionEmitter<'_> {
             Rvalue::PyRepr { value: text_of } => self.py_text_expr(text_of, true),
             Rvalue::PyJsonDumps {
                 value: json_value,
-                indent,
-                sort_keys,
-                ensure_ascii,
+                options,
+                given,
                 refusable: _,
-            } => self.py_json_dumps_expr(
-                json_value,
-                indent.as_ref(),
-                [sort_keys.as_ref(), ensure_ascii.as_ref()],
-                false,
-            ),
+            } => self.py_json_dumps_expr(json_value, (options, given), false),
             Rvalue::PyExceptionArgs { exception } => {
                 let exception_text = self.operand_expr(exception)?;
                 Ok(exception_text.postfix(".args()"))

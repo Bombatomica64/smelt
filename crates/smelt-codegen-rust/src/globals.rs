@@ -88,6 +88,10 @@ pub(crate) fn emit_mutable_globals(mir: &Mir, context: &EmitContext) -> Result<S
                     RustExpr::atom(function_name).postfix("()")
                 }
             }
+            MirGlobalInit::Unbound => RustExpr::atom(format!(
+                "smelt_py_unbound_global({:?})",
+                mir.symbols.get(global.name).unwrap_or_default()
+            )),
         };
         // A Copy primitive uses `Cell`, which needs no borrow bookkeeping and
         // can be `const`-initialized from a literal. Everything else — a

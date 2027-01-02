@@ -226,8 +226,8 @@ pub struct MirGlobal {
 /// How a mutable global's cell is initialized in generated Rust.
 ///
 /// A `thread_local!` initializer is an arbitrary Rust expression evaluated once
-/// per thread on first access, so both forms below are legal there; the split
-/// only records whether the value is a constant or has to be computed.
+/// per thread on first access, so every form below is legal there; the split
+/// only records whether the value is a constant, has to be computed or is missing.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum MirGlobalInit {
     /// A constant, emitted inline (and inside a `const` block where the type
@@ -236,6 +236,8 @@ pub enum MirGlobalInit {
     /// A call to the synthesized nullary initializer function the frontend
     /// built from the binding's initializer expression.
     Call(FuncId),
+    /// Nothing: a read before the first store raises Python's `NameError`.
+    Unbound,
 }
 
 /// The value of a generic function item with no type argument chosen. No body

@@ -1216,7 +1216,7 @@ impl Evaluator<'_> {
         let timeless = match global.init {
             MutableGlobalInit::Literal(_) => true,
             MutableGlobalInit::Initializer(item) => self.makes_timeless_value(item),
-            MutableGlobalInit::Pending => false,
+            MutableGlobalInit::Unbound | MutableGlobalInit::Pending => false,
         };
         let is_lowered = |file: &FileId| {
             self.krate

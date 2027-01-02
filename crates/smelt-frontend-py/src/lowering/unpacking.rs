@@ -337,7 +337,7 @@ impl ModuleBuilder<'_> {
         let (Some(Type::Tuple(held)), Some(Type::Tuple(wanted))) = (self.ctx.krate.types.get(ty).cloned(), self.ctx.krate.types.get(target).cloned()) else {
             return Err(SmeltError::unsupported(span, "internal error: expected two tuple types"));
         };
-        let at = |item: smelt_hir::ExprId, slot: TypeId, body: &mut Body| if Self::expr_ty(body, item) == slot { item } else { body.push_expr(HirExpr { kind: ExprKind::TypeAssert { value: item }, ty: slot, span }) };
+        let at = |item: smelt_hir::ExprId, slot: TypeId, owner: &mut Body| if Self::expr_ty(owner, item) == slot { item } else { owner.push_expr(HirExpr { kind: ExprKind::TypeAssert { value: item }, ty: slot, span }) };
         if let Some(ExprKind::TupleLit(items)) = Self::expr_kind(body, value).cloned() {
             let parts = items.into_iter().zip(wanted).map(|(item, slot)| at(item, slot, body)).collect();
             return Ok(body.push_expr(HirExpr { kind: ExprKind::TupleLit(parts), ty: target, span }));
@@ -456,20 +456,22 @@ impl ModuleBuilder<'_> {
         if let Stmt::Assign(statement) = &mut assign {
             statement.targets = vec![Expr::clone(&for_stmt.target)];
         }
+        self.forget_narrower(&for_stmt.target, item, body);
         let mut plain = for_stmt.clone();
         *plain.target = name_expr(&name, range);
         plain.body.insert(0, assign);
         Ok(Some(plain))
     }
 
-    /// Whether a name in `target`, which takes a value of type `item`, has a value from an
-    /// assignment: it keeps that one where the loop has no item. A name that only loops
-    /// bind is made by each of them, and so is one of a type that cannot hold the item.
+    /// Whether a name in `target`, which takes a value of type `item`, keeps the value it
+    /// has where the loop has no item: a variable of the module, which functions read, and
+    /// one that is read after the loop ([`kept_loop_names`]). The loop makes another
+    /// variable of any other name, and of one of a type that cannot hold the item.
     fn is_rebound(&mut self, target: &Expr, item: TypeId, body: &Body) -> bool {
         let targets = match target {
+            Expr::Name(name) if self.written_module_variable(name.id.as_str()).is_some() => return true,
             Expr::Name(name) => {
-                let is_assigned = self.scope.puts.get(name.id.as_str()).is_some_and(|puts| puts.iter().any(|put| matches!(put, Put::Whole(_))));
-                let bound = self.scope.locals.get(name.id.as_str()).filter(|_| is_assigned);
+                let bound = self.scope.locals.get(name.id.as_str()).filter(|_| self.scope.kept_loop_names.contains(&name.start()));
                 return bound.copied().is_some_and(|local| self.is_stored_as(item, Self::local_ty(body, local)));
             }
             Expr::Tuple(tuple) => &tuple.elts,
@@ -480,6 +482,20 @@ impl ModuleBuilder<'_> {
             return false;
         };
         targets.iter().zip(items).any(|(each, part)| self.is_rebound(each, part, body))
+    }
+
+    /// Leave the locals that names of the loop target `target` have, where an item of type
+    /// `item` does not fit in: the loop makes another variable of that name, as it does
+    /// where it binds them all.
+    fn forget_narrower(&mut self, target: &Expr, item: TypeId, body: &Body) {
+        if let Expr::Name(name) = target {
+            let held = self.scope.locals.get(name.id.as_str()).copied();
+            if held.is_some_and(|local| !self.is_stored_as(item, Self::local_ty(body, local))) {
+                self.scope.locals.remove(name.id.as_str());
+            }
+        } else if let (Some(parts), Some(Type::Tuple(items))) = (display_parts(target), self.ctx.krate.types.get(item).cloned()) {
+            parts.iter().zip(items).for_each(|(each, part)| self.forget_narrower(each, part, body));
+        }
     }
 
     /// Whether `target` is a name or, at every level, a tuple of names.
@@ -533,9 +549,8 @@ impl ModuleBuilder<'_> {
                 let ty = declared.ty;
                 if self.scope.kind == FnKind::Module
                     && let Some(variable) = self.module_variables.get_mut(name.id.as_str())
-                    && !std::mem::replace(&mut variable.reached, true)
                 {
-                    self.unbound_initializer(name.id.as_str(), global, ty, name.range)?;
+                    variable.reached = true;
                 }
                 let value = self.at_dynamic_slot(item, ty, body)?;
                 let set = body.push_expr(HirExpr { kind: ExprKind::GlobalSet { item: global, value }, ty, span });

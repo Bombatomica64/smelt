@@ -147,16 +147,15 @@ fn unsupported_json_dumps_forms_reject() -> TestResult {
         py!(r"
 import json
 values: list[int] = [1, 2]
-text: str = json.dumps(values, skipkeys=True)
+text: str = json.dumps(values, check_circular=False)
 "),
         &mut ctx,
     )?;
-    // `indent=`, `sort_keys=` and `ensure_ascii=` are supported
-    // (`json_dumps_options`); a keyword the lowering does not model is still refused.
+    // The others are supported (`json_dumps_keywords`).
     ensure(
         first_error(&keyword)?
             .message
-            .contains("the keywords `ensure_ascii`, `indent` and `sort_keys`"),
+            .contains("except `cls` and `check_circular`"),
         "expected json.dumps keyword diagnostic",
     )
 }

@@ -5,6 +5,7 @@
 //! new op does not compile until it says what it needs.
 
 use super::{Need, RuntimeDemand};
+use smelt_hir::PyJsonOption;
 use smelt_mir::{Constant, Operand, Rvalue};
 
 impl RuntimeDemand {
@@ -687,24 +688,20 @@ impl RuntimeDemand {
                 self.add(Need::PyRepr);
             }
             Rvalue::PyJsonDumps {
-                indent,
-                sort_keys,
-                ensure_ascii,
-                refusable,
-                ..
+                options, refusable, ..
             } => {
                 self.add(Need::PyJsonDumps);
-                if sort_keys.is_some() || ensure_ascii.is_some() {
+                if !options.is_empty() {
                     self.add(Need::PyJsonOptions);
                 }
                 // A key of no static type is asked how it compares.
-                if sort_keys.is_some() && *refusable {
+                if options.contains(&PyJsonOption::SortKeys) && *refusable {
                     self.add(Need::PyValueOps);
                 }
-                self.add(Need::PyRepr);
-                if indent.is_some() {
-                    self.add(Need::PyJsonIndent);
+                if options.contains(&PyJsonOption::Default) {
+                    self.add(Need::PyJsonDefault);
                 }
+                self.add(Need::PyRepr);
             }
             Rvalue::PyJsonLoads { .. } => {
                 self.add(Need::PyJsonLoads);

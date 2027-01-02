@@ -23,7 +23,7 @@
 
 use std::collections::HashSet;
 
-use smelt_hir::{PyArithmeticOp, PyCallStep, PyValueOp, Symbol, Type, TypeId};
+use smelt_hir::{PyArithmeticOp, PyCallStep, PyJsonOption, PyValueOp, Symbol, Type, TypeId};
 
 use crate::stray_properties::{PropertyKey, untyped_writes};
 use crate::{BodyOwner, HirOrigin, LocalId, Mir, MirBody, MirClass, Operand, Rvalue};
@@ -168,6 +168,10 @@ fn see_dynamic<'mir>(
             step: PyCallStep::Held,
             ..
         } => found.push(pass(None)),
+        // `default` is given what has no JSON form.
+        Rvalue::PyJsonDumps { options, .. } if options.contains(&PyJsonOption::Default) => {
+            found.push(pass(None));
+        }
         Rvalue::PyCallBinding {
             step: PyCallStep::Method { method },
             args,

@@ -98,7 +98,11 @@ impl ClassSketch {
                     let names = if value.is_some() { &mut sketch.valued } else { &mut sketch.declared };
                     names.extend(expr_simple_name(target).map(ToOwned::to_owned));
                 }
-                Stmt::Assign(assign) => sketch.valued.extend(assign.targets.iter().filter_map(expr_simple_name).map(ToOwned::to_owned)),
+                Stmt::Assign(assign) => {
+                    let mut names = Vec::new();
+                    assign.targets.iter().for_each(|target| _ = take_names(target, &mut names));
+                    sketch.valued.extend(names.into_iter().map(ToOwned::to_owned));
+                }
                 Stmt::FunctionDef(function) => sketch.functions.push(function.clone()),
                 _ => {}
             }

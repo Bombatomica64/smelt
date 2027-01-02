@@ -753,6 +753,7 @@ fn lower_globals(
                 };
                 crate::MirGlobalInit::Call(*func_id)
             }
+            smelt_hir::MutableGlobalInit::Unbound => crate::MirGlobalInit::Unbound,
             smelt_hir::MutableGlobalInit::Pending => {
                 errors.push(LowerError {
                     message: "mutable global initializer expression was never lowered".to_owned(),

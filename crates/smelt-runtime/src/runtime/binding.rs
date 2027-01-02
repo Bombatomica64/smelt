@@ -50,3 +50,9 @@ fn smelt_py_unbound_free_error(name: &str) -> Box<dyn ::std::error::Error> { Sme
 fn smelt_py_name_error(name: &str) -> Box<dyn ::std::error::Error> { SmeltPyException::new(&["NameError", "Exception", "BaseException"], vec![SmeltPyException::arg(&format!("name '{name}' is not defined"))]).into_error() }
 
 // @smelt:item-end
+// @smelt:item smelt_py_unbound_global when py_unbound_global
+/// What the cell of a module's name starts with where no statement has bound it yet:
+/// a read raises the `NameError`, and the next one asks again.
+fn smelt_py_unbound_global<T>(name: &str) -> T { smelt_panic_throw(smelt_py_name_error(name)) }
+
+// @smelt:item-end

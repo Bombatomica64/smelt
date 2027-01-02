@@ -3752,28 +3752,23 @@ macro_rules! op_group_transcribed {
             PyJsonDumps {
                 // The JSON-compatible value.
                 value: one @READ,
-                // `indent=`: the `str` one nesting level indents by (an
-                // `int` indent is already spelled as that many spaces), or
-                // none for the one-line form.
-                indent: opt @READ,
-                // `sort_keys=`, unless it is false.
-                sort_keys: opt @READ,
-                // `ensure_ascii=`, unless it is true.
-                ensure_ascii: opt @READ,
-                // Whether the value may hold one with no JSON form, which
-                // raises `TypeError`: a part of no static type.
+                // Which keyword each of `given` is for.
+                options: [Vec<$crate::PyJsonOption>],
+                // The values of the keywords, in the order they are written.
+                given: many @READ,
+                // Whether the call may raise: for a value with no JSON form, where
+                // a part has no static type, or for what a keyword asks.
                 refusable: [bool],
             }
-                moves(Some(Moves::new(&[READ, READ, READ, READ], READ)))
+                moves((!options.contains(&$crate::PyJsonOption::Default)).then_some(Moves::new(&[READ, READ], READ)))
+                side_effect(options.contains(&$crate::PyJsonOption::Default))
                 fallible(*refusable)
                 call("@py_json_dumps".to_owned())
                 => (
                     {
                         let refusable = if *refusable { " (refusable)" } else { "" };
-                        let indent = indent.map_or_else(String::new, |text| format!(", indent {text}"));
-                        let option = |name: &str, given: Option<String>| given.map_or_else(String::new, |flag| format!(", {name} {flag}"));
-                        let (sort_keys, ensure_ascii) = (option("sort_keys", sort_keys.map(|flag| flag.to_string())), option("ensure_ascii", ensure_ascii.map(|flag| flag.to_string())));
-                        format!("py_json_dumps{refusable} {value}{indent}{sort_keys}{ensure_ascii}")
+                        let keywords: String = options.iter().zip(given).map(|(option, text)| format!(", {} {text}", option.name())).collect();
+                        format!("py_json_dumps{refusable} {value}{keywords}")
                     }
                 );
             // Python's `json.loads(text)` decoded into the expression's own

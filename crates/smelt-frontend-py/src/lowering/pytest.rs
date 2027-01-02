@@ -328,6 +328,7 @@ impl ModuleBuilder<'_> {
             this.scope.named_values = Self::named_values(&param_names, &func.body);
             this.scope.own_names = Self::own_names(&param_names, &func.body);
             this.scope.puts = puts_of(&func.body);
+            this.scope.kept_loop_names = kept_loop_names(&func.body);
             let deferred = this.lower_or_defer_statements(func, &mut fn_body)?;
             Ok((fn_body, params, variadics, deferred))
         })?;

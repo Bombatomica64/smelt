@@ -61,12 +61,15 @@ struct Fact {
     /// Whether a call that may run the program's own code came after it: that
     /// code may have stored `None` in an attribute or a module variable.
     is_doubtful: bool,
+    /// Whether the fact ends there instead: a module variable of several types may hold
+    /// any of them once other code ran.
+    ends_in_doubt: bool,
 }
 
 impl Fact {
     /// What a test or a store just proved.
     const fn sure(ty: TypeId) -> Self {
-        Self { ty, is_doubtful: false }
+        Self { ty, is_doubtful: false, ends_in_doubt: false }
     }
 }
 
@@ -92,6 +95,7 @@ impl Facts {
 
     /// Notes that code ran which may have stored to what the facts are about.
     fn doubt(&mut self) {
+        self.0.retain(|_, fact| !fact.ends_in_doubt);
         self.0.values_mut().for_each(|fact| fact.is_doubtful = true);
     }
 
@@ -100,6 +104,7 @@ impl Facts {
         self.0.retain(|key, fact| {
             other.0.get(key).is_some_and(|found| {
                 fact.is_doubtful |= found.is_doubtful;
+                fact.ends_in_doubt |= found.ends_in_doubt;
                 found.ty == fact.ty
             })
         });
@@ -515,11 +520,12 @@ impl ModuleBuilder<'_> {
         };
         let fact = match self.ctx.krate.types.get(slot) {
             Some(&Type::Optional(present, _)) => self.is_present(value, body).then_some(present),
-            Some(Type::Union(members)) if matches!(key, NarrowKey::Local(local) if !self.is_shared_local(local)) => self.stored_member(value, members, body),
+            Some(Type::Union(members)) if matches!(key, NarrowKey::Global(_)) || matches!(key, NarrowKey::Local(local) if !self.is_shared_local(local)) => self.stored_member(value, members, body),
             _ => None,
         };
         if let Some(ty) = fact {
-            self.scope.narrowed.prove(&[(key, Fact::sure(ty))]);
+            let ends_in_doubt = matches!((key, self.ctx.krate.types.get(slot)), (NarrowKey::Global(_), Some(Type::Union(_))));
+            self.scope.narrowed.prove(&[(key, Fact { ends_in_doubt, ..Fact::sure(ty) })]);
         }
     }
 
@@ -557,7 +563,7 @@ impl ModuleBuilder<'_> {
         let is_value_present = match &global.init {
             smelt_hir::MutableGlobalInit::Literal(literal) => !matches!(literal, Literal::None),
             smelt_hir::MutableGlobalInit::Initializer(function) => self.initial_value(*function).is_some_and(|(value, body)| self.is_present(value, body)),
-            smelt_hir::MutableGlobalInit::Pending => false,
+            smelt_hir::MutableGlobalInit::Unbound | smelt_hir::MutableGlobalInit::Pending => false,
         };
         global.span == span && is_value_present
     }

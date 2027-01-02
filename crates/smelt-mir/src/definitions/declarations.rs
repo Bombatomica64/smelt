@@ -73,6 +73,7 @@ impl<'mir> Definitions<'mir> {
                         self.places.meet(Way::Given, &made.into(), &place);
                     }
                 }
+                MirGlobalInit::Unbound => {}
             }
         }
         self.inherit(mir);

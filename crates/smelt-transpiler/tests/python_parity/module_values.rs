@@ -36,3 +36,31 @@ fn a_module_variable_assigned_in_a_block_first() -> TestResult {
 fn module_names_from_an_unpacking() -> TestResult {
     verify_python_parity("module_names_from_an_unpacking")
 }
+
+/// Behaviour, against `CPython`: a name of the module that is read before a statement
+/// binds it raises a `NameError` that a `try` catches, by the read itself and by the
+/// function that does it.
+#[test]
+fn names_bound_late() -> TestResult {
+    verify_python_parity("names_bound_late")
+}
+
+/// Behaviour, against `CPython`: a name that gets values of several types holds the one
+/// it got last, where a loop over nothing gives it none, and where a function reads it.
+#[test]
+fn names_of_several_types() -> TestResult {
+    verify_python_parity("names_of_several_types")
+}
+
+/// Behaviour, against `CPython`: a parameter, an annotated name, one of an unpacking and
+/// one of an earlier loop keep their value where a loop over nothing gives them none.
+#[test]
+fn names_kept_by_loops() -> TestResult {
+    verify_python_parity("names_kept_by_loops")
+}
+
+/// Behaviour, against `CPython`: a class takes the parts of one value, which is made once.
+#[test]
+fn class_unpacking() -> TestResult {
+    verify_python_parity("class_unpacking")
+}

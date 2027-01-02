@@ -154,6 +154,9 @@ impl ModuleBuilder<'_> {
             return Ok(None);
         };
         let receiver_ty = Self::expr_ty(body, receiver);
+        if matches!(self.ctx.krate.types.get(receiver_ty), Some(Type::List(_) | Type::PyStr)) && self.has_open_bound(slice, body) {
+            return self.open_slice(slice, receiver, body).map(Some);
+        }
         let lower = slice
             .lower
             .as_deref()
@@ -245,6 +248,28 @@ impl ModuleBuilder<'_> {
                 "slicing requires a list, string, or tuple receiver",
             )),
         }
+    }
+
+    /// Whether a bound of `slice` is not known to be an `int`: it has no static type, or
+    /// may be `None`.
+    fn has_open_bound(&mut self, slice: &ruff_python_ast::ExprSlice, body: &Body) -> bool {
+        let bounds = [&slice.lower, &slice.upper, &slice.step];
+        bounds.into_iter().flatten().any(|bound| {
+            let ty = if bound.is_none_literal_expr() { Some(self.intern_type(Type::UNDEFINED)) } else { self.static_receiver_type(bound, body) };
+            ty.is_some_and(|open| matches!(self.ctx.krate.types.get(open), Some(Type::PyValue | Type::Optional(..) | Type::None(_))))
+        })
+    }
+
+    /// The `slice` of `receiver`, a list or a `str`, where the run says what its bounds
+    /// are: that of the same value without a static type, which has the type it had.
+    fn open_slice(&mut self, slice: &ruff_python_ast::ExprSlice, receiver: smelt_hir::ExprId, body: &mut Body) -> Result<smelt_hir::ExprId, SmeltError> {
+        let (span, target) = (self.span(slice.range), Self::expr_ty(body, receiver));
+        let any = self.intern_type(Type::PyValue);
+        let held = self.at_dynamic_slot(receiver, any, body)?;
+        let args = self.dynamic_arguments(&Expr::Slice(slice.clone()), body)?;
+        let kind = ExprKind::PyValueMethod { receiver: held, method: "__getitem__".to_owned(), names: Vec::new(), args };
+        let value = body.push_expr(HirExpr { kind, ty: any, span });
+        Ok(body.push_expr(HirExpr { kind: ExprKind::PyValueRead { value, target, can_fail: false }, ty: target, span }))
     }
 
     /// The places that `slice`, which has a step, takes of `len` items. `None`

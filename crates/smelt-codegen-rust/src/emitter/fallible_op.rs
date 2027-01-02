@@ -993,15 +993,13 @@ impl FunctionEmitter<'_> {
             ),
             Rvalue::PyJsonDumps {
                 value,
-                indent,
-                sort_keys,
-                ensure_ascii,
+                options,
+                given,
                 ..
             } => (
                 RenderedCall::propagating(self.py_json_dumps_expr(
                     value,
-                    indent.as_ref(),
-                    [sort_keys.as_ref(), ensure_ascii.as_ref()],
+                    (options, given),
                     true,
                 )?),
                 self.type_id(Type::PyStr)?,

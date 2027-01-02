@@ -384,9 +384,9 @@ impl ModuleBuilder<'_> {
     /// `first`, from the values that `puts` give it later: with `size = 1` in one branch
     /// and `size = "all"` in another it holds either. After `best = None`, which says
     /// nothing of what comes later, a value that `ty` has no type for makes it an `Any`.
-    fn rebound_type(&mut self, (value, first): (Option<&Expr>, TypeId), puts: Option<&Vec<Put>>, span: Span) -> TypeId {
-        let Some(puts) = puts else { return first };
-        let written = value.and_then(|value| self.display_item_type(value));
+    fn rebound_type(&mut self, (value, first): (Option<&Expr>, TypeId), given: Option<&Vec<Put>>, span: Span) -> TypeId {
+        let Some(puts) = given else { return first };
+        let written = value.and_then(|stored| self.display_item_type(stored));
         let is_none = matches!(self.ctx.krate.types.get(first), Some(Type::None(_)));
         let mut held = vec![first];
         let is_straight = value.is_some_and(|stored| self.scope.straight_stores.contains(&stored.range()));
@@ -395,12 +395,9 @@ impl ModuleBuilder<'_> {
             if is_straight && put.name_value().is_some_and(|earlier| earlier.start().to_u32() < span.start) {
                 continue;
             }
-            let later = match put {
-                Put::Whole(later) => later,
-                Put::Part(later) if is_none => later,
-                _ => continue,
-            };
-            if value.is_some_and(|value| later.range() == value.range()) {
+            let Some(later) = put.name_value() else { continue };
+            // That is the value itself, or the name that is given it here.
+            if span.start <= later.start().to_u32() && later.end().to_u32() <= span.end {
                 continue;
             }
             let known = self.display_item_type(later).or_else(|| self.comprehension_type(later, span)).or_else(|| is_none.then(|| self.put_unknown(span)));

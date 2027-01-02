@@ -9,7 +9,7 @@
 //! what it converts or compares [`super::rvalue_converted_operands`]'s and
 //! [`rvalue_compared_operands`]'s.
 
-use smelt_hir::{BinOp, Symbol};
+use smelt_hir::{BinOp, PyJsonOption, Symbol};
 
 use crate::list_escape::rvalue_called_operands;
 use crate::{Operand, Rvalue};
@@ -97,6 +97,9 @@ impl<'v> Runs<'v> {
             Rvalue::PyCollectionOp { method, .. } => Self::anything_if(method.has_effect()),
             Rvalue::PyLibraryCall { function, .. } => Self::anything_if(function.has_effect()),
             Rvalue::AsyncOp { args, .. } if args.is_empty() => Self::Anything,
+            Rvalue::PyJsonDumps { options, .. } => {
+                Self::anything_if(options.contains(&PyJsonOption::Default))
+            }
             Rvalue::JsonStringify {
                 replacer: Some(_), ..
             } => Self::Anything,
@@ -397,7 +400,6 @@ impl<'v> Runs<'v> {
             | Rvalue::PyExceptionNew { .. }
             | Rvalue::PyStr { .. }
             | Rvalue::PyRepr { .. }
-            | Rvalue::PyJsonDumps { .. }
             | Rvalue::PyJsonLoads { .. }
             | Rvalue::PyExceptionArgs { .. }
             | Rvalue::PyExceptionTypeName { .. }

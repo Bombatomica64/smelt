@@ -45,3 +45,31 @@ fn numbers_of_any() -> TestResult {
 fn small_python_gaps() -> TestResult {
     verify_python_parity("small_python_gaps")
 }
+
+/// Behaviour, against `CPython`: every keyword of `json.dumps`, evaluated in the order
+/// written, and the error each one may raise.
+#[test]
+fn json_dumps_keywords() -> TestResult {
+    verify_python_parity("json_dumps_keywords")
+}
+
+/// Behaviour, against `CPython`: a slice of a `str` or a list asks a bound of no static type
+/// what it is.
+#[test]
+fn untyped_slice_bounds() -> TestResult {
+    verify_python_parity("untyped_slice_bounds")
+}
+
+/// Behaviour, against `CPython`: a lambda in a tuple, a list or a dictionary that does not
+/// say what it takes is a function of any values.
+#[test]
+fn lambdas_in_displays() -> TestResult {
+    verify_python_parity("lambdas_in_displays")
+}
+
+/// Behaviour, against `CPython`: an inner function calls one that a loop or a branch
+/// defines later, and raises `NameError` where none did.
+#[test]
+fn inner_functions_in_blocks() -> TestResult {
+    verify_python_parity("inner_functions_in_blocks")
+}

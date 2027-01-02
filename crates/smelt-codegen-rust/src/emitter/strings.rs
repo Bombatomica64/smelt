@@ -222,10 +222,7 @@ impl FunctionEmitter<'_> {
         let needle_read = needle_text
             .string_literal_token()
             .filter(|_| is_python)
-            .map_or_else(
-                || needle_text.looked_at().delimited().into(),
-                str::to_owned,
-            );
+            .map_or_else(|| needle_text.looked_at().delimited().into(), str::to_owned);
         Ok(haystack_text
             .read_in_place()
             .postfix(format!(".{method_name}({needle_read})")))

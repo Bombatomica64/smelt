@@ -125,73 +125,89 @@ impl ModuleBuilder<'_> {
         if self.stdlib_call_rule(call) != Some(RuleId::PyJsonDumps) {
             return Ok(None);
         }
-        if call.arguments.args.len() != 1
-            || call.arguments.keywords.iter().any(|keyword| keyword.arg.as_ref().is_none_or(|name| !["ensure_ascii", "indent", "sort_keys"].contains(&name.as_str())))
-        {
-            return Err(SmeltError::unsupported(
-                self.span(call.range()),
-                "json.dumps() supports one value argument and the keywords `ensure_ascii`, `indent` and `sort_keys`",
-            ));
-        }
-        let given = self.expression(&call.arguments.args[0], body)?;
-        let keyword = |name: &str| call.arguments.keywords.iter().find(|keyword| keyword.arg.as_ref().is_some_and(|arg| arg.as_str() == name)).map(|found| &found.value);
-        let indent = match keyword("indent") {
-            Some(written) => self.json_indent_text(written, body)?,
-            None => None,
+        let span = self.span(call.range());
+        let ([written], Some(keywords)) = (call.arguments.args.as_ref(), call.arguments.keywords.iter().map(|keyword| Some((json_option(keyword.arg.as_ref()?)?, &keyword.value))).collect::<Option<Vec<_>>>()) else {
+            return Err(SmeltError::unsupported(span, "json.dumps() supports one value argument and the keywords of `json.dumps` except `cls` and `check_circular`"));
         };
-        // A keyword that says what is so without it is left out.
-        let mut option = |name: &str, default: bool| match keyword(name) {
-            None => Ok(None),
-            Some(Expr::BooleanLiteral(flag)) if flag.value == default => Ok(None),
-            Some(written) => {
-                let flag = self.expression(written, body)?;
-                self.python_truth(flag, self.span(written.range()), body).map(Some)
-            }
-        };
-        let (sort_keys, ensure_ascii) = (option("sort_keys", false)?, option("ensure_ascii", true)?);
-        let value_ty = Self::expr_ty(body, given);
+        let value = self.expression(written, body)?;
+        let value_ty = Self::expr_ty(body, value);
         // Of any other type, what the value holds is asked when it is written: a
         // key or a part that JSON has no text for raises `TypeError` there.
-        let value = if self.is_json_serializable_type(value_ty) && !self.holds_typed_dict(value_ty) {
-            given
-        } else {
-            let any = self.python_value(smelt_hir::ErasureReason::SourceUnknown, self.span(call.arguments.args[0].range()), "json.dumps");
-            self.at_dynamic_slot(given, any, body)?
-        };
-        if self.contains_set_type(value_ty) {
+        let is_known = self.is_json_serializable_type(value_ty) && !self.holds_typed_dict(value_ty) && !self.contains_set_type(value_ty);
+        let (mut options, mut given) = (Vec::new(), Vec::new());
+        for (option, keyword) in keywords {
+            // `default` is never asked about a value of a known type.
+            if option == PyJsonOption::Default && is_known && !self.holds_python_value(value_ty) && matches!(keyword, Expr::Name(_) | Expr::Lambda(_)) {
+                continue;
+            }
+            if let Some(told) = self.json_option_value(option, keyword, body)? {
+                options.push(option);
+                given.push(told);
+            }
+        }
+        if self.contains_set_type(value_ty) && !options.contains(&PyJsonOption::Default) {
             // CPython raises `TypeError: Object of type set is not JSON
             // serializable`; encoding it as an array printed a value CPython
             // never produces.
-            return Err(SmeltError::unsupported(
-                self.span(call.arguments.args[0].range()),
-                "json.dumps() of a set raises TypeError in CPython",
-            ));
+            return Err(SmeltError::unsupported(self.span(written.range()), "json.dumps() of a set raises TypeError in CPython"));
         }
-        let refusable = self.holds_python_value(Self::expr_ty(body, value));
+        let held = if is_known {
+            value
+        } else {
+            let any = self.python_value(smelt_hir::ErasureReason::SourceUnknown, self.span(written.range()), "json.dumps");
+            self.at_dynamic_slot(value, any, body)?
+        };
+        let refusable = options.contains(&PyJsonOption::AllowNan) || self.holds_python_value(Self::expr_ty(body, held));
         let ty = self.intern_type(Type::PyStr);
-        Ok(Some(body.push_expr(HirExpr {
-            kind: ExprKind::PyJsonDumps { value, indent, sort_keys, ensure_ascii, refusable },
-            ty,
-            span: self.span(call.range()),
-        })))
+        Ok(Some(body.push_expr(HirExpr { kind: ExprKind::PyJsonDumps { value: held, options, given, refusable }, ty, span })))
+    }
+
+    /// What the keyword `option` of `json.dumps`, `written` in the source, tells the
+    /// runtime, or `None` where it says what is so without it.
+    fn json_option_value(&mut self, option: PyJsonOption, written: &Expr, body: &mut Body) -> Result<Option<smelt_hir::ExprId>, SmeltError> {
+        let span = self.span(written.range());
+        match option {
+            PyJsonOption::Indent | PyJsonOption::Separators | PyJsonOption::Default if matches!(written, Expr::NoneLiteral(_)) => Ok(None),
+            PyJsonOption::Indent => self.json_indent_text(written, body).map(Some),
+            PyJsonOption::Separators => {
+                let text = self.intern_type(Type::PyStr);
+                let pair = self.intern_type(Type::Tuple(vec![text, text]));
+                let value = self.expression_with_hint(written, body, Some(pair))?;
+                if Self::expr_ty(body, value) != pair {
+                    return Err(SmeltError::unsupported(span, "json.dumps() separators must be a tuple of two str or None"));
+                }
+                Ok(Some(value))
+            }
+            PyJsonOption::Default => {
+                let any = self.python_value(smelt_hir::ErasureReason::SourceUnknown, span, "json.dumps(default=)");
+                // `default=str` calls it with the one value it is asked about.
+                let called = self.callable_reference(written, 1, body).map(|reference| Expr::Lambda(reference.lambda));
+                let function = self.dynamic_argument(called.as_ref().unwrap_or(written), body)?;
+                self.at_dynamic_slot(function, any, body).map(Some)
+            }
+            PyJsonOption::SortKeys | PyJsonOption::SkipKeys | PyJsonOption::EnsureAscii | PyJsonOption::AllowNan => {
+                let usual = matches!(option, PyJsonOption::EnsureAscii | PyJsonOption::AllowNan);
+                if matches!(written, Expr::BooleanLiteral(flag) if flag.value == usual) {
+                    return Ok(None);
+                }
+                let flag = self.expression(written, body)?;
+                self.python_truth(flag, span, body).map(Some)
+            }
+        }
     }
 
     /// `json.dumps(..., indent=x)`'s indent as the `str` one level indents
-    /// by, as `CPython`'s encoder reads it: `None` is the one-line form, an
-    /// `int` is that many spaces (`" " * n`, empty when `n <= 0`, which still
+    /// by, as `CPython`'s encoder reads it: an `int` is that many spaces (`" " * n`, empty when `n <= 0`, which still
     /// breaks lines), a `str` is used as given.
     fn json_indent_text(
         &mut self,
         indent: &Expr,
         body: &mut Body,
-    ) -> Result<Option<smelt_hir::ExprId>, SmeltError> {
-        if matches!(indent, Expr::NoneLiteral(_)) {
-            return Ok(None);
-        }
+    ) -> Result<smelt_hir::ExprId, SmeltError> {
         let span = self.span(indent.range());
         let value = self.expression(indent, body)?;
         match self.ctx.krate.types.get(Self::expr_ty(body, value)) {
-            Some(Type::PyStr) => Ok(Some(value)),
+            Some(Type::PyStr) => Ok(value),
             Some(Type::PyInt) => {
                 let str_ty = self.intern_type(Type::PyStr);
                 let space = body.push_expr(HirExpr {
@@ -199,7 +215,7 @@ impl ModuleBuilder<'_> {
                     ty: str_ty,
                     span,
                 });
-                self.python_arithmetic(crate::lowering::PythonArithmetic::Plain(smelt_hir::BinOp::Mul), space, value, span, body).map(Some)
+                self.python_arithmetic(crate::lowering::PythonArithmetic::Plain(smelt_hir::BinOp::Mul), space, value, span, body)
             }
             _ => Err(SmeltError::unsupported(span, "json.dumps() indent must be an int, a str or None")),
         }
@@ -420,4 +436,10 @@ impl ModuleBuilder<'_> {
     }
 
     // JSON type compatibility lives in `stdlib_types.rs`.
+}
+
+/// The keyword `name` of `json.dumps`.
+fn json_option(name: &str) -> Option<PyJsonOption> {
+    use PyJsonOption::{AllowNan, Default, EnsureAscii, Indent, Separators, SkipKeys, SortKeys};
+    [Indent, SortKeys, EnsureAscii, Separators, AllowNan, SkipKeys, Default].into_iter().find(|option| option.name() == name)
 }

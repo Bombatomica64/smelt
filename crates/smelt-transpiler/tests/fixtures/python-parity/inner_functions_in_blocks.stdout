@@ -1,0 +1,6 @@
+[1, 11, 21]
+NameError: cannot access free variable 'step' where it is not associated with a value in enclosing scope
+WORD!
+NameError: cannot access free variable 'step' where it is not associated with a value in enclosing scope
+NameError: cannot access free variable 'step' where it is not associated with a value in enclosing scope
+[30, 30, 30, 30]

@@ -1434,7 +1434,7 @@ macro_rules! define_list_facts {
             unused_variables,
             reason = "each arm binds every field; a fact reads the ones it needs"
         )]
-        const fn rvalue_states_side_effect(value: &Rvalue) -> bool {
+        fn rvalue_states_side_effect(value: &Rvalue) -> bool {
             match value {
                 $(
                     Rvalue::$name $({ $($field,)* })? => {

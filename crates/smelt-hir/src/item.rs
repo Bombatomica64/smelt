@@ -684,6 +684,9 @@ pub enum MutableGlobalInit {
     /// A synthesized nullary [`Item::Function`] returning the binding's
     /// initializer expression.
     Initializer(ItemId),
+    /// Nothing, in Python: a name that may be read before any statement has bound
+    /// it. Such a read raises `NameError`, and every binding of the name stores.
+    Unbound,
     /// The binding's initializer is an expression that has not been lowered
     /// yet.
     ///

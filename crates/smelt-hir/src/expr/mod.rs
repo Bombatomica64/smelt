@@ -29,12 +29,12 @@ pub use ops::{
     IncomingMessageOp, IntegrityOp, ListCallbackOp, ListProjectionOp, ListSearchOp, ListWalk,
     NumericExtremaOp, NumericFormatMethod, NumericPredicateOp, NumericRoundOp, NumericUnaryFuncOp,
     PathOp, PrimitiveCastOp, PropertyChange, PyArithmeticOp, PyHandlingStep, PyInstanceTarget,
-    PyMemoCache, PyNumericOp, PyStrOp, PyValueMeasure, PyValueOp, PythonDivisionOp, RecordMerge,
-    RegexReplaceArg, RequestInitMember, RequestOp, ResponseOp, ServerResponseOp, SetBinaryOp,
-    SetProjectionOp, SetRelationOp, SetRemoveOp, SqliteOp, StringAffixOp, StringCaseOp,
-    StringNormalizeForm, StringPadOp, StringPredicateOp, StringReplaceOp, StringSearchOp,
-    StringSliceKind, StringTrimSide, TextCodeKind, TextDecoderOp, TextEncoderOp, UnboundRead,
-    UriTranscodeOp, UrlField, UrlOp, UrlSearchParamsOp, regex_replace_args_text,
+    PyJsonOption, PyMemoCache, PyNumericOp, PyStrOp, PyValueMeasure, PyValueOp, PythonDivisionOp,
+    RecordMerge, RegexReplaceArg, RequestInitMember, RequestOp, ResponseOp, ServerResponseOp,
+    SetBinaryOp, SetProjectionOp, SetRelationOp, SetRemoveOp, SqliteOp, StringAffixOp,
+    StringCaseOp, StringNormalizeForm, StringPadOp, StringPredicateOp, StringReplaceOp,
+    StringSearchOp, StringSliceKind, StringTrimSide, TextCodeKind, TextDecoderOp, TextEncoderOp,
+    UnboundRead, UriTranscodeOp, UrlField, UrlOp, UrlSearchParamsOp, regex_replace_args_text,
 };
 pub use py_call_binding::{PyCallShape, PyCallStep};
 pub use py_collection_ops::{PyCollectionCtor, PyCollectionMethod};

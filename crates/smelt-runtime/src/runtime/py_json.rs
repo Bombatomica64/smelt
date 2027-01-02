@@ -1,5 +1,4 @@
-// Python's `json.loads` into a statically typed value, and `json.dumps` with
-// an `indent`.
+// Python's `json.loads` into a statically typed value.
 //
 // `json.loads` reads the text the way CPython's scanner does (`Lib/json/
 // decoder.py`, `Modules/_json.c`): an integer literal is a Python `int` at any
@@ -348,47 +347,5 @@ impl SmeltPyJsonReader<'_> {
             if self.chars.get(at) == Some(&']') { return Err(("Illegal trailing comma before end of array", comma)); }
         }
     }
-}
-// @smelt:item-end
-
-// @smelt:item smelt_py_json_indent when py_json_indent
-/// `json.dumps(value, indent=indent)`'s layout over the default compact text
-/// (`", "` and `": "` separators): every item on its own line, one `indent`
-/// deeper than its container, `,` ending a line (`CPython` switches the item
-/// separator to `","` once `indent` is given), `": "` after a key, and an
-/// empty `[]`/`{}` kept whole. Unlike JavaScript, an empty `indent` (or
-/// `indent=0`) still breaks lines. Strings are copied untouched.
-#[allow(dead_code)]
-fn smelt_py_json_indent(text: &str, indent: &str) -> String {
-    let chars: Vec<char> = text.chars().collect();
-    let mut out = String::with_capacity(text.len() * 2);
-    let mut depth = 0_usize;
-    let mut in_string = false;
-    let mut escaped = false;
-    let mut index = 0_usize;
-    let newline = |out: &mut String, depth: usize| { out.push('\n'); for _ in 0..depth { out.push_str(indent); } };
-    while index < chars.len() {
-        let ch = chars[index];
-        index += 1;
-        if in_string {
-            out.push(ch);
-            if escaped { escaped = false; } else if ch == '\\' { escaped = true; } else if ch == '"' { in_string = false; }
-            continue;
-        }
-        match ch {
-            '"' => { in_string = true; out.push(ch); }
-            '{' | '[' => {
-                let close = if ch == '{' { '}' } else { ']' };
-                out.push(ch);
-                if chars.get(index) == Some(&close) { out.push(close); index += 1; continue; }
-                depth += 1;
-                newline(&mut out, depth);
-            }
-            '}' | ']' => { depth = depth.saturating_sub(1); newline(&mut out, depth); out.push(ch); }
-            ',' => { out.push(','); newline(&mut out, depth); if chars.get(index) == Some(&' ') { index += 1; } }
-            _ => out.push(ch),
-        }
-    }
-    out
 }
 // @smelt:item-end

@@ -238,7 +238,7 @@ fn bare_lambda_without_hint_is_rejected_with_actionable_message() -> TestResult 
     // than the generic "unsupported expression: lambda".
     let source = py!(r"
 def run() -> int:
-    handlers = [lambda x: x]
+    print((lambda x: x) is None)
     return 0
 ");
     let mut ctx = HirCtx::new();

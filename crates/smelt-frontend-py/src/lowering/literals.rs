@@ -886,6 +886,12 @@ impl ModuleBuilder<'_> {
         self.note_item_use(item, slot);
         let value = if displays {
             self.callable_operand(item, body, slot)?
+        } else if let Expr::Lambda(lambda) = item
+            && slot.is_none_or(|wanted| self.dynamic_slot(wanted).is_some())
+        {
+            // Nothing says what it takes: any value.
+            let taken = self.any_lambda_type(lambda);
+            self.expression_with_hint(item, body, Some(taken))?
         } else {
             self.expression_with_hint(item, body, slot.filter(|_| calls || empty_tuple))?
         };

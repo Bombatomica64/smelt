@@ -797,7 +797,7 @@ impl ModuleBuilder<'_> {
                 };
                 Some((literal.clone(), value.ty, ty))
             }
-            smelt_hir::MutableGlobalInit::Pending => None,
+            smelt_hir::MutableGlobalInit::Unbound | smelt_hir::MutableGlobalInit::Pending => None,
         }
     }
 

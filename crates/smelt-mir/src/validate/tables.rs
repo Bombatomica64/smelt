@@ -105,7 +105,7 @@ fn validate_global_initializers(mir: &Mir, errors: &mut Vec<ValidationError>) {
                     )));
                 }
             }
-            MirGlobalInit::Constant(_) => {}
+            MirGlobalInit::Constant(_) | MirGlobalInit::Unbound => {}
         }
     }
 }

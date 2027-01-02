@@ -7,7 +7,7 @@
 //! a checked downcast (`docs/design/python-exceptions.md`).
 
 use crate::rust::RustExpr;
-use smelt_hir::{Step, Symbol, Type, TypeId};
+use smelt_hir::{PyJsonOption, Step, Symbol, Type, TypeId};
 use smelt_mir::Operand;
 
 use super::{EmitError, FunctionEmitter, Need};
@@ -99,33 +99,15 @@ impl FunctionEmitter<'_> {
 
     /// `json.dumps(value)`: the runtime's `SmeltPyJson` encoding of the value
     /// at its own static type (`runtime/py_repr.rs`), never through the
-    /// erased carrier, which cannot tell an `int` from a `float`. With an
-    /// `indent`, the one-line text is laid out by `smelt_py_json_indent`.
-    /// `options` are `sort_keys=` and `ensure_ascii=`, where they are not the
-    /// default. A `refusable` value gives a `Result`.
+    /// erased carrier, which cannot tell an `int` from a `float`. Each keyword
+    /// is a method of the text being written, named as the keyword. A
+    /// `refusable` value gives a `Result`.
     pub(super) fn py_json_dumps_expr(
         &self,
         value: &Operand,
-        indent: Option<&Operand>,
-        options: [Option<&Operand>; 2],
+        (options, given): (&[PyJsonOption], &[Operand]),
         refusable: bool,
     ) -> Result<RustExpr, EmitError> {
-        let option = |given: Option<&Operand>, default: &str| {
-            given.map_or_else(
-                || Ok(default.to_owned()),
-                |flag| Ok::<_, EmitError>(self.operand_expr(flag)?.delimited().into()),
-            )
-        };
-        let encoder = match (options, refusable) {
-            ([None, None], true) => "smelt_py_json_try_dumps".to_owned(),
-            ([None, None], false) => "smelt_py_json_dumps".to_owned(),
-            ([sort_keys, ensure_ascii], _) => format!(
-                "SmeltPyJsonText::with({}, {}).{}",
-                option(sort_keys, "false")?,
-                option(ensure_ascii, "true")?,
-                if refusable { "try_dumps" } else { "dumps" }
-            ),
-        };
         let ty = self.operand_ty(value)?;
         if !self.type_has_py_json(ty) {
             return Err(EmitError::new(format!(
@@ -133,23 +115,32 @@ impl FunctionEmitter<'_> {
                 self.rendered_type(ty)?
             )));
         }
-        let text = self.operand_borrow_expr(value)?;
-        let dumped = format!("{encoder}({text})", text = text.looked_at().delimited());
-        let Some(indent_operand) = indent else {
-            return Ok(RustExpr::atom(dumped));
+        let mut dumps = match (options, refusable) {
+            ([], true) => "smelt_py_json_try_dumps".to_owned(),
+            ([], false) => "smelt_py_json_dumps".to_owned(),
+            _ => "SmeltPyJsonText::new()".to_owned(),
         };
-        let levels = self.operand_borrow_expr(indent_operand)?;
-        Ok(RustExpr::atom(if refusable {
-            format!(
-                "{dumped}.map(|smelt_text| smelt_py_json_indent(&smelt_text, {indent}))",
-                indent = levels.looked_at().delimited()
-            )
-        } else {
-            format!(
-                "smelt_py_json_indent(&{dumped}, {indent})",
-                indent = levels.looked_at().delimited()
-            )
-        }))
+        for (option, operand) in options.iter().zip(given) {
+            let borrowed = self.operand_borrow_expr(operand)?;
+            let argument = match option {
+                PyJsonOption::Indent | PyJsonOption::Separators | PyJsonOption::Default => {
+                    borrowed.looked_at().delimited().to_owned()
+                }
+                PyJsonOption::SortKeys
+                | PyJsonOption::EnsureAscii
+                | PyJsonOption::AllowNan
+                | PyJsonOption::SkipKeys => self.operand_expr(operand)?.delimited().to_owned(),
+            };
+            dumps = format!("{dumps}.{}({argument})", option.name());
+        }
+        if !options.is_empty() {
+            dumps.push_str(if refusable { ".try_dumps" } else { ".dumps" });
+        }
+        let text = self.operand_borrow_expr(value)?;
+        Ok(RustExpr::atom(format!(
+            "{dumps}({text})",
+            text = text.looked_at().delimited()
+        )))
     }
 
     /// Whether `ty` is a union whose enum gets a `SmeltPyJson` impl: a program

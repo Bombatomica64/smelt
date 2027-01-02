@@ -503,12 +503,12 @@ declare_needs! {
     PyLruCache,
     /// Python's `json.dumps`, whose trait a union of the program implements.
     PyJsonDumps,
-    /// `sort_keys=` and `ensure_ascii=` of `json.dumps`.
+    /// The keywords of `json.dumps`.
     PyJsonOptions,
+    /// `json.dumps(default=..)`, which calls a function of the program.
+    PyJsonDefault,
     /// Python's typed `json.loads` (`py_json.rs`).
     PyJsonLoads,
-    /// `json.dumps(indent=..)`'s layout (`py_json.rs`).
-    PyJsonIndent,
     /// `SmeltBinding`, the storage of a source binding that can be read
     /// before its first assignment.
     Binding,
@@ -516,6 +516,8 @@ declare_needs! {
     BindingTdz,
     /// The `UnboundLocalError`/`NameError` of a Python name read unbound.
     BindingPy,
+    /// A name of a Python module that may be read before it is bound.
+    PyUnboundGlobal,
     /// The shared, ordered `SmeltRecord` dict and its property store.
     Record,
     /// A Python program: dicts keep plain insertion order.
@@ -1014,7 +1016,12 @@ const REQUIRES: &[(Need, &[Need])] = &[
         Need::PyDictView,
         &[Need::PyRepr, Need::SmeltList, Need::PyWalk],
     ),
-    (Need::PyJsonOptions, &[Need::PySort]),
+    (Need::PyUnboundGlobal, &[Need::BindingPy, Need::PanicRoute]),
+    (Need::PyJsonOptions, &[Need::PySort, Need::PyException]),
+    (
+        Need::PyJsonDefault,
+        &[Need::PyJsonOptions, Need::PyValueMethods],
+    ),
     (Need::PyJsonLoads, &[Need::PyException, Need::PyInt]),
     // `format` of an `int` reads a `SmeltPyInt`, of a `float` its `repr`.
     (
@@ -1838,6 +1845,12 @@ impl RuntimeDemand {
                 .any(|ty| matches!(ty, Type::Union(_)));
         if has_python_union || !crate::object_text::object_text_classes(mir).is_empty() {
             demand.add(Need::PyRepr);
+        }
+        let is_unbound = |global: &smelt_mir::MirGlobal| {
+            matches!(global.init, smelt_mir::MirGlobalInit::Unbound)
+        };
+        if mir.globals.iter().any(is_unbound) {
+            demand.add(Need::PyUnboundGlobal);
         }
         // A class's `__str__`/`__repr__` is called through its `SmeltPyRepr`
         // impl, which cannot answer an error; a raising one re-raises through

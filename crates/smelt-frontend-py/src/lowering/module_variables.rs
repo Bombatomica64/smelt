@@ -25,8 +25,9 @@ struct ModuleVariable {
     /// Whether the module body has reached the binding's first assignment.
     reached: bool,
     /// Whether a loop, a branch or another block binds the name before the
-    /// top-level statement that declares it does. No one statement computes
-    /// its first value then, so every assignment stores.
+    /// top-level statement that declares it does, or the name may be read before
+    /// it. No one statement computes its first value then, so every assignment
+    /// stores, and the name starts unbound.
     bound_in_a_block: bool,
 }
 
@@ -35,8 +36,9 @@ struct ModuleVariable {
 /// `all` holds every such name; `other` the ones some statement binds
 /// otherwise than as the single name target of an assignment, annotated
 /// assignment or augmented assignment (a `for` or `with` target, an
-/// unpacking, a walrus, a `del`). Only the plain forms write a module global,
-/// so a name in `other` is never made one.
+/// unpacking, a walrus, a `del`). Only the plain forms have a value of their own,
+/// so a name in `other` is made a module global only where a function reads it and
+/// each of its stores is known ([`ModuleBuilder::widely_bound_types`]).
 #[derive(Default)]
 struct ModuleStores<'a> {
     /// Every name bound at module level.
@@ -47,6 +49,11 @@ struct ModuleStores<'a> {
     plain: HashMap<&'a str, Vec<&'a Stmt>>,
     /// Every name of an unpacking (`a, b = value`), in source order.
     unpacked: std::collections::BTreeMap<&'a str, Vec<TextRange>>,
+    /// Every name of a `for` target that binds names alone.
+    looped: HashMap<&'a str, Vec<TextRange>>,
+    /// The names bound in a way that says nothing of the value: a `with`, a walrus, a
+    /// `del`, an `except`.
+    unread: HashSet<&'a str>,
 }
 
 /// The names that a lambda or a generator reads, maybe after a later store.
@@ -65,6 +72,20 @@ impl<'a> ruff_python_ast::visitor::Visitor<'a> for HeldNames<'a> {
 }
 
 impl<'a> ModuleStores<'a> {
+    /// Record the names of `target`, of a `for`, which binds names alone.
+    fn take_loop_target(&mut self, target: &'a Expr) {
+        match target {
+            Expr::Tuple(tuple) => tuple.elts.iter().for_each(|each| self.take_loop_target(each)),
+            Expr::List(list) => list.elts.iter().for_each(|each| self.take_loop_target(each)),
+            Expr::Name(name) => {
+                self.all.insert(name.id.as_str());
+                self.other.insert(name.id.as_str());
+                self.looped.entry(name.id.as_str()).or_default().push(name.range);
+            }
+            _ => {}
+        }
+    }
+
     /// Record the names of the unpacking target `target`, which binds names alone.
     fn unpack(&mut self, target: &'a Expr) {
         match target {
@@ -111,8 +132,22 @@ impl<'a> ruff_python_ast::visitor::Visitor<'a> for ModuleStores<'a> {
                 }
                 self.visit_expr(&aug.value);
             }
+            Stmt::For(looped) if !looped.is_async && ModuleBuilder::binds_names(&looped.target) => {
+                self.take_loop_target(&looped.target);
+                self.visit_expr(&looped.iter);
+                self.visit_body(&looped.body);
+                self.visit_body(&looped.orelse);
+            }
             _ => ruff_python_ast::visitor::walk_stmt(self, stmt),
         }
+    }
+
+    fn visit_except_handler(&mut self, handler: &'a ExceptHandler) {
+        let ExceptHandler::ExceptHandler(except) = handler;
+        if let Some(name) = &except.name {
+            self.unread.insert(name.as_str());
+        }
+        ruff_python_ast::visitor::walk_except_handler(self, handler);
     }
 
     fn visit_expr(&mut self, expr: &'a Expr) {
@@ -121,6 +156,7 @@ impl<'a> ruff_python_ast::visitor::Visitor<'a> for ModuleStores<'a> {
         {
             self.all.insert(name.id.as_str());
             self.other.insert(name.id.as_str());
+            self.unread.insert(name.id.as_str());
         }
         ruff_python_ast::visitor::walk_expr(self, expr);
     }
@@ -152,11 +188,14 @@ impl ModuleBuilder<'_> {
         for stmt in &module.body {
             ruff_python_ast::visitor::Visitor::visit_stmt(&mut stores, stmt);
         }
+        let early = names_read_early(&module.body);
         self.module_rebound = Self::rebound_names(&stores, &module.body);
+        self.module_rebound.extend(early.iter().map(|name| (*name).to_owned()));
         let unpacked = self.unpacked_variable_types(&stores, &module.body);
         stores.other.extend(stores.unpacked.keys().filter(|name| !unpacked.contains_key(*name)));
         let puts = puts_of(&module.body);
         self.scope.puts.clone_from(&puts);
+        self.scope.kept_loop_names = kept_loop_names(&module.body);
         // Such a store may make another variable: nothing that runs later reads the first.
         let mut held = HeldNames::default();
         ruff_python_ast::visitor::Visitor::visit_body(&mut held, &module.body);
@@ -258,12 +297,21 @@ impl ModuleBuilder<'_> {
                 declared.extend(stores.unpacked.get(name).and_then(|ranges| ranges.first()).map(|range| (name, ty, None, *range)));
             }
         }
+        let known = declared.iter().map(|(name, ..)| *name).chain(constants).chain(defined).collect::<HashSet<_>>();
+        for (name, ty, range) in self.widely_bound_types(&stores, &known, &module.body) {
+            stores.looped.entry(name).or_default().insert(0, range);
+            declared.push((name, ty, None, range));
+        }
         declared.sort_by_key(|(.., range)| range.start());
         for (name, ty, literal, range) in declared {
             let first_plain = stores.plain.get(name).and_then(|bindings| bindings.first()).map(|first| first.range());
             let is_unpacked_before = stores.unpacked.get(name).and_then(|ranges| ranges.first()).is_some_and(|first| first.start() <= range.start());
-            let bound_in_a_block = is_unpacked_before || first_plain.is_some_and(|first| first != range);
-            let init = literal.filter(|_| !bound_in_a_block).map_or(smelt_hir::MutableGlobalInit::Pending, smelt_hir::MutableGlobalInit::Literal);
+            let bound_in_a_block = is_unpacked_before || stores.looped.contains_key(name) || early.contains(name) || first_plain.is_some_and(|first| first != range);
+            let init = if bound_in_a_block {
+                smelt_hir::MutableGlobalInit::Unbound
+            } else {
+                literal.map_or(smelt_hir::MutableGlobalInit::Pending, smelt_hir::MutableGlobalInit::Literal)
+            };
             let span = self.span(range);
             let name_sym = self.intern_name(name);
             let item = self.ctx.krate.push_item(Item::MutableGlobal(smelt_hir::MutableGlobalItem {
@@ -277,6 +325,55 @@ impl ModuleBuilder<'_> {
             self.exports.insert(name.to_owned(), item);
             hir_module.items.push(item);
             self.module_variables.insert(name.to_owned(), ModuleVariable { item, reached: false, bound_in_a_block });
+        }
+    }
+
+    /// The type of each name that a function or a class reads, or declares `global`, and
+    /// that is none of `known`: the values of its stores have several types, or no one
+    /// statement makes the first. It holds any of them, with the place of the first store.
+    /// A name with a store that says nothing of the value is left out.
+    fn widely_bound_types<'a>(&mut self, stores: &ModuleStores<'a>, known: &HashSet<&str>, body: &'a [Stmt]) -> Vec<(&'a str, TypeId, TextRange)> {
+        use ruff_python_ast::visitor::Visitor as _;
+        let mut inner = FreeNames::default();
+        body.iter().filter(|stmt| matches!(stmt, Stmt::FunctionDef(_) | Stmt::ClassDef(_))).for_each(|stmt| inner.visit_stmt(stmt));
+        inner.read.extend(Self::name_stores(body).1);
+        let mut found = Vec::new();
+        for &name in &inner.read {
+            if !stores.all.contains(name) || known.contains(name) || stores.unread.contains(name) || self.module_variables.contains_key(name) || self.items.contains_key(name) || name.starts_with("__") {
+                continue;
+            }
+            let (updates, plain): (Vec<&Stmt>, Vec<&Stmt>) = stores.plain.get(name).into_iter().flatten().partition(|stmt| stmt.is_aug_assign_stmt());
+            let parts = [stores.unpacked.get(name), stores.looped.get(name)].into_iter().flatten().flatten().collect::<Vec<_>>();
+            // What the one statement of a name gives it has a type already, or none that a
+            // value has: `T = TypeVar("T")`.
+            let is_made_once = parts.is_empty() && plain.len() == 1 && body.iter().any(|stmt| stmt.range() == plain[0].range());
+            if is_made_once || plain.iter().any(|stmt| type_param_declaration_name(stmt).is_some()) {
+                continue;
+            }
+            let mut given = plain.into_iter().map(|stmt| (stmt.range(), self.module_store_type(stmt, name))).collect::<Vec<_>>();
+            given.extend(parts.into_iter().map(|range| (*range, self.recorded_item_type(range.start()))));
+            let Some(first) = given.iter().map(|(range, _)| *range).min_by_key(Ranged::start) else { continue };
+            let Some(types) = given.into_iter().map(|(_, ty)| ty).collect::<Option<Vec<_>>>() else { continue };
+            // `size += 1` makes an `int` of the one it was.
+            if !updates.into_iter().all(|update| types.iter().any(|ty| self.rebind_keeps_type(update, *ty))) {
+                continue;
+            }
+            found.extend(self.put_union(types, self.span(first)).map(|ty| (name, ty, first)));
+        }
+        found
+    }
+
+    /// The type of the value that `stmt`, a plain store of the module's `name`, gives it.
+    fn module_store_type(&mut self, stmt: &Stmt, name: &str) -> Option<TypeId> {
+        match stmt {
+            Stmt::Assign(assign) if !assign.value.is_lambda_expr() => {
+                let puts = self.scope.puts.get(name).cloned();
+                self.display_item_type(&assign.value)
+                    .or_else(|| self.resolved_binding_type(stmt))
+                    .or_else(|| self.empty_container_type(&assign.value, puts.as_ref()))
+            }
+            Stmt::AnnAssign(ann) => self.annotation_to_hir(&ann.annotation).ok(),
+            _ => None,
         }
     }
 
@@ -440,7 +537,7 @@ impl ModuleBuilder<'_> {
 
     /// The type that `ty` found for the item of a display, or the name given a part of
     /// a value, that starts at `offset`.
-    fn recorded_item_type(&mut self, offset: ruff_text_size::TextSize) -> Option<TypeId> {
+    fn recorded_item_type(&mut self, offset: TextSize) -> Option<TypeId> {
         let spelling = self.resolved_types.display_item_type_at(offset)?.to_owned();
         self.resolved_spelling_to_hir(&with_callables_written(&spelling).unwrap_or(spelling))
     }
@@ -599,7 +696,7 @@ impl ModuleBuilder<'_> {
     /// initializer becomes that initializer, touched here so it runs in source
     /// order; every other write stores with `GlobalSet`. The first one in a
     /// block (`for n in ns: made = Made(n)`) may run again or not at all, so
-    /// it stores too, and the initializer is what reading the name unbound does.
+    /// it stores too.
     #[expect(clippy::too_many_arguments, reason = "the binding, its value and where the write goes")]
     fn module_variable_assign(
         &mut self,
@@ -620,15 +717,9 @@ impl ModuleBuilder<'_> {
             if let Some(variable) = self.module_variables.get_mut(name) {
                 variable.reached = true;
             }
-            if self.module_variables.get(name).is_some_and(|variable| variable.bound_in_a_block) {
-                if let Err(error) = self.unbound_initializer(name, item, ty, stmt_range) {
-                    return Some(Err(error));
-                }
-            } else if !pending {
-                // The literal initializer already is the value.
-                return Some(Ok(()));
-            } else {
-                return Some(self.module_variable_initializer(name, item, ty, value, span, body, block));
+            if !self.module_variables.get(name).is_some_and(|variable| variable.bound_in_a_block) {
+                // A literal initializer already is the value.
+                return Some(if pending { self.module_variable_initializer(name, item, ty, value, span, body, block) } else { Ok(()) });
             }
         }
         let stored = match self.expression_with_hint(value, body, Some(ty)) {
@@ -660,16 +751,6 @@ impl ModuleBuilder<'_> {
         let unit = self.intern_type(Type::UNDEFINED);
         let touch = body.push_expr(HirExpr { kind: ExprKind::GlobalGet { item }, ty: unit, span });
         body.push_stmt_to_block(block, HirStmt::Expr(touch));
-        Ok(())
-    }
-
-    /// Give a global no statement initializes the initializer that raises
-    /// `NameError`: it runs when the name is read before any store.
-    fn unbound_initializer(&mut self, name: &str, item: ItemId, ty: TypeId, range: TextRange) -> Result<(), SmeltError> {
-        let mut init_body = Body::new(None, self.span(range));
-        let raise = synthesized_statements(&format!("raise NameError(\"name '{name}' is not defined\")"), range);
-        self.with_fn_scope(FnKind::Sync, |this| raise.iter().try_for_each(|stmt| this.statement(stmt, &mut init_body)))?;
-        self.set_initializer(name, item, ty, init_body);
         Ok(())
     }
 
@@ -739,7 +820,7 @@ impl ModuleBuilder<'_> {
         let held = body.push_expr(HirExpr { kind: ExprKind::GlobalGet { item }, ty, span });
         // One proved present is changed as what it holds.
         let key = NarrowKey::Global(item);
-        let current = self.scope.narrowed.get(key).map_or(held, |present| self.present_read(held, (key, present), span, body));
+        let current = self.scope.narrowed.get(key).map_or(held, |proved| self.stored_read(held, (key, proved), span, body));
         if let Some(value) = self.augmented_value((current, what), aug, body, block)? {
             let set = body.push_expr(HirExpr { kind: ExprKind::GlobalSet { item, value }, ty, span });
             body.push_stmt_to_block(block, HirStmt::Expr(set));

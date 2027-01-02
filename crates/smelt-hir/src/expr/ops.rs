@@ -508,6 +508,43 @@ pub enum PyHandlingStep {
     Ends,
 }
 
+/// A keyword of Python's `json.dumps`, by what the runtime is told.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum PyJsonOption {
+    /// `indent=`: the `str` one nesting level indents by. An `int` indent is
+    /// already spelled as that many spaces.
+    Indent,
+    /// `sort_keys=`, a `bool`.
+    SortKeys,
+    /// `ensure_ascii=`, a `bool`.
+    EnsureAscii,
+    /// `separators=`: the `str` after an item and the `str` after a key.
+    Separators,
+    /// `allow_nan=`, a `bool`.
+    AllowNan,
+    /// `skipkeys=`, a `bool`.
+    SkipKeys,
+    /// `default=`: a dynamic value, the function asked for what stands for a
+    /// value that JSON has no form for.
+    Default,
+}
+
+impl PyJsonOption {
+    /// The keyword as Python spells it, which is also the runtime's name.
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Indent => "indent",
+            Self::SortKeys => "sort_keys",
+            Self::EnsureAscii => "ensure_ascii",
+            Self::Separators => "separators",
+            Self::AllowNan => "allow_nan",
+            Self::SkipKeys => "skipkeys",
+            Self::Default => "default",
+        }
+    }
+}
+
 /// What a Python builtin asks of one value whose type argument or run-time
 /// type answers it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

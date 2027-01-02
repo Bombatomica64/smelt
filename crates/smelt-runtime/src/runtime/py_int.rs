@@ -1024,9 +1024,9 @@ impl SmeltPyJson for SmeltPyInt {
         }
         // @smelt:end
         // @smelt:if int_members
-        out.push_str(&self.plain().to_string());
+        out.number(&self.plain());
         // @smelt:else
-//=         out.push_str(&self.to_string());
+//=         out.number(self);
         // @smelt:end
     }
 }
@@ -1042,9 +1042,9 @@ impl SmeltPyJsonKey for SmeltPyInt {
         }
         // @smelt:end
         // @smelt:if int_members
-        out.push_str(&self.plain().to_string());
+        out.number(&self.plain());
         // @smelt:else
-//=         out.push_str(&self.to_string());
+//=         out.number(self);
         // @smelt:end
         out.push('"');
     }

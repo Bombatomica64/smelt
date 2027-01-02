@@ -19,7 +19,7 @@ use ruff_python_ast::{
     StmtAugAssign, StmtClassDef, StmtFor, StmtFunctionDef, StmtIf, StmtImport, StmtImportFrom,
     StmtMatch, StmtTry, StmtWith, UnaryOp as RuffUnaryOp,
 };
-use ruff_text_size::{Ranged, TextRange};
+use ruff_text_size::{Ranged, TextRange, TextSize};
 use smelt_hir::instances::{
     Definition, Given, GivenParameter, InstanceId, InstanceKey, Outcome, ParameterKind, Unresolved,
 };
@@ -411,6 +411,8 @@ struct FnScope {
     own_names: HashSet<String>,
     /// What its statements put in each container.
     puts: Puts,
+    /// Where the loop names are written that keep their value when the loop has no item.
+    kept_loop_names: HashSet<TextSize>,
     /// The values that statements of the module itself, in no block, give a name: one of
     /// a type that the name's variable does not hold makes another variable.
     straight_stores: HashSet<TextRange>,
@@ -1150,6 +1152,9 @@ include!("lowering/function.rs");
 include!("lowering/deferred_bodies.rs");
 include!("lowering/every_error.rs");
 include!("lowering/empty_containers.rs");
+// The names of a module that it may read before it binds them.
+include!("lowering/early_names.rs");
+include!("lowering/kept_loop_names.rs");
 // Pytest-specific lowering helpers.
 include!("lowering/pytest.rs");
 // Type annotation lowering helpers.

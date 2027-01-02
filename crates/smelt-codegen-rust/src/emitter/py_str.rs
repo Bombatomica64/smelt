@@ -107,15 +107,30 @@ impl FunctionEmitter<'_> {
                 )
             }
             PyStrOp::StartsWith | PyStrOp::EndsWith => {
-                let method = if op == PyStrOp::StartsWith { "starts_with" } else { "ends_with" };
+                let method = if op == PyStrOp::StartsWith {
+                    "starts_with"
+                } else {
+                    "ends_with"
+                };
                 let affix = arg(1)?;
-                let has = if matches!(self.mir.types.get(self.operand_ty(affix)?), Some(Type::List(_))) {
+                let has = if matches!(
+                    self.mir.types.get(self.operand_ty(affix)?),
+                    Some(Type::List(_))
+                ) {
                     let affixes = list_read_expr(&self.operand_borrow_expr(affix)?);
-                    format!("{}.iter().any(|smelt_affix| smelt_part.{method}(smelt_affix.as_str()))", affixes.tight())
+                    format!(
+                        "{}.iter().any(|smelt_affix| smelt_part.{method}(smelt_affix.as_str()))",
+                        affixes.tight()
+                    )
                 } else {
                     format!("smelt_part.{method}({})", text(1)?)
                 };
-                format!("smelt_py_str_part({}, {}, {}).is_some_and(|smelt_part| {has})", text(0)?, number(2)?, number(3)?)
+                format!(
+                    "smelt_py_str_part({}, {}, {}).is_some_and(|smelt_part| {has})",
+                    text(0)?,
+                    number(2)?,
+                    number(3)?
+                )
             }
             PyStrOp::Count => format!(
                 "smelt_py_str_count({}, {}, {}, {})",

@@ -317,7 +317,7 @@ macro_rules! define_expr_runs_code_or_stores {
                 unused_variables,
                 reason = "each arm binds every field; a fact reads the ones it needs"
             )]
-            pub const fn runs_code_or_stores(&self) -> bool {
+            pub fn runs_code_or_stores(&self) -> bool {
                 match self {
                     $(
                         Self::$name $({ $($field,)* })? => {

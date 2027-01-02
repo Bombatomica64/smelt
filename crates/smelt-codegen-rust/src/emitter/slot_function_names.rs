@@ -339,7 +339,8 @@ impl SlotFunctions {
                 MirGlobalInit::Call(function) => {
                     slots.answers.get(&BodyOwner::Function(*function)).cloned()
                 }
-                MirGlobalInit::Constant(Constant::Undefined | Constant::None) => Some(Vec::new()),
+                MirGlobalInit::Constant(Constant::Undefined | Constant::None)
+                | MirGlobalInit::Unbound => Some(Vec::new()),
                 MirGlobalInit::Constant(_) => None,
             };
             let slot = FunctionSlot::Global(index);
