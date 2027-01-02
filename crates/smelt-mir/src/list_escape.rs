@@ -1425,45 +1425,6 @@ macro_rules! define_list_facts {
             }
         }
 
-        /// Whether the op table states that evaluating `value` runs source code
-        /// it is not handed as an operand, or stores somewhere its `mutates`
-        /// operand does not name (`side_effect(true)`). Every hand-written
-        /// variant answers `false` here; [`rvalue_runs_source_code`] adds them.
-        #[must_use]
-        #[expect(
-            unused_variables,
-            reason = "each arm binds every field; a fact reads the ones it needs"
-        )]
-        const fn rvalue_states_side_effect(value: &Rvalue) -> bool {
-            match value {
-                $(
-                    Rvalue::$name $({ $($field,)* })? => {
-                        smelt_hir::op_side_effect!($($fact $fact_value)*)
-                    }
-                )*
-                Rvalue::Use(..)
-                | Rvalue::StoreBack(..)
-                | Rvalue::DictEntryPush { .. }
-                | Rvalue::GeneratorYield { .. }
-                | Rvalue::List(..)
-                | Rvalue::Set(..)
-                | Rvalue::Dict(..)
-                | Rvalue::Tuple(..)
-                | Rvalue::Binary { .. }
-                | Rvalue::Unary { .. }
-                | Rvalue::UnionMethod { .. }
-                | Rvalue::BoundMethod { .. }
-                | Rvalue::BoundField { .. }
-                | Rvalue::Struct { .. }
-                | Rvalue::ExternalClassInstance { .. }
-                | Rvalue::Closure { .. }
-                | Rvalue::GlobalGet { .. }
-                | Rvalue::GlobalSet { .. }
-                | Rvalue::GlobalTextPush { .. }
-                | Rvalue::Await(..) => false,
-            }
-        }
-
         /// The role of each operand this rvalue reads, for operands the analysis models.
         ///
         /// Returned as `(&Operand, role)` pairs so [`BodyWalk::visit_rvalue`] can match them
@@ -1633,26 +1594,6 @@ pub fn rvalue_called_operands(value: &Rvalue) -> Vec<&Operand> {
         .filter(|(_, role)| matches!(role, OperandRole::Escapes(EscapeReason::CallArgument)))
         .map(|(operand, _)| operand)
         .collect()
-}
-
-/// Whether evaluating `value` may run source code.
-///
-/// It may when it calls something it is handed (`@CALLED` operands), the op table states a side effect (a
-/// constructor, an awaited operation), or it is one of the hand-written forms
-/// that dispatch, suspend or run a getter (`UnionMethod`, `BoundMethod`,
-/// `BoundField`, `ExternalClassInstance`, `Await`, `GeneratorYield`).
-#[must_use]
-pub fn rvalue_runs_source_code(value: &Rvalue) -> bool {
-    matches!(
-        value,
-        Rvalue::UnionMethod { .. }
-            | Rvalue::BoundMethod { .. }
-            | Rvalue::BoundField { .. }
-            | Rvalue::ExternalClassInstance { .. }
-            | Rvalue::Await(..)
-            | Rvalue::GeneratorYield { .. }
-    ) || rvalue_states_side_effect(value)
-        || !rvalue_called_operands(value).is_empty()
 }
 
 /// What an rvalue does with a whole value it reads as an operand.

@@ -2309,7 +2309,10 @@ impl FunctionEmitter<'_> {
                 self.keyed_entry_write(*member, (key_ty, item_ty), written)?
             } else {
                 let object = RustExpr::reference("smelt_union_arm");
-                self.keyed_field_write_match((*member, &object), written, &record_key, |field| {
+                let receiver = (*member, &object);
+                let accessors =
+                    self.keyed_accessor_arms(receiver, self.operand_ty(written)?, &record_key)?;
+                self.keyed_field_write_match(receiver, written, &record_key, accessors, |field| {
                     self.union_arm_write_target(*member, field)
                 })?
             };

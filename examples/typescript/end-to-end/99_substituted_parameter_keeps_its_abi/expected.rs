@@ -1067,14 +1067,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let _ = { smelt_console_log(format_args!("{}", smelt_console_number(_smelt_tmp_4.0.borrow().value))); };
     _smelt_tmp_7 = ({ let smelt_field = numbers.0.borrow().advance.clone(); smelt_field })(&7.0);
     let _ = { smelt_console_log(format_args!("{}", smelt_console_number(_smelt_tmp_7.0.borrow().value))); };
-    _smelt_tmp_9 = JsString::join(({ let smelt_field = numbers.0.borrow().seen.clone(); smelt_field }).borrow().iter().map(|smelt_item| JsString::from({ if smelt_is_number_hole(*smelt_item) { String::new() } else { smelt_number_to_string(*smelt_item) } })), smelt_text!(","));
+    _smelt_tmp_9 = JsString::join(numbers.0.borrow().seen.borrow().iter().map(|smelt_item| JsString::from({ if smelt_is_number_hole(*smelt_item) { String::new() } else { smelt_number_to_string(*smelt_item) } })), smelt_text!(","));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_9)); };
     let _smelt_tmp_11: Chain<JsString> = Chain::new(smelt_text!("a").clone());
     words = _smelt_tmp_11;
     _smelt_tmp_13 = ({ let smelt_field = words.0.borrow().advance.clone(); smelt_field })(smelt_text!("b"));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_13.0.borrow().value.clone())); };
     _smelt_tmp_16 = ({ let smelt_field = words.0.borrow().advance.clone(); smelt_field })(smelt_text!("c"));
-    _smelt_tmp_17 = JsString::join(({ let smelt_field = _smelt_tmp_16.0.borrow().seen.clone(); smelt_field }).borrow().iter(), smelt_text!("|"));
+    _smelt_tmp_17 = JsString::join(_smelt_tmp_16.0.borrow().seen.borrow().iter(), smelt_text!("|"));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_17)); };
     return Ok(());
 }

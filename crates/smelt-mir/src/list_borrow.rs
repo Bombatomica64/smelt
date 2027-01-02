@@ -99,7 +99,6 @@ mod captured_reads;
 mod collection_walk;
 mod list_writes;
 mod method_walk;
-mod operation_code;
 mod record_stores;
 mod spread_reads;
 
@@ -108,22 +107,19 @@ pub use collection_walk::{CollectionStep, collection_walks_that_write, enumerati
 pub(crate) use list_writes::{ListWrites, looked_up_in};
 pub use method_walk::{MethodWalk, method_walks_that_write};
 
-pub(crate) use operation_code::Runs;
-use operation_code::{rvalue_compared_operands, rvalue_property_key};
 use record_stores::{RecordStores, StoredReads, members};
-use smelt_hir::{Language, PrimitiveCastOp, Symbol, Type, TypeId};
+use smelt_hir::{Language, Symbol, Type, TypeId};
 pub(crate) use spread_reads::{SpreadRead, Taking, record_name, spread_reads};
 
-use crate::getter_names::ReadKey;
-use crate::getters::{Getters, makes_erased_getters, stores_getters};
 use crate::list_escape::{
     BodyKey, ListLocalClass, ReadOnlyArguments, analyze_list_escapes, overridable_methods,
     rvalue_called_operands, rvalue_mints_fresh_list, rvalue_mutated_list_operands,
-    rvalue_passed_through_operands, rvalue_runs_source_code,
+    rvalue_passed_through_operands,
 };
+use crate::program_code::{ProgramCode, Runs, Scope, may_be_callable};
 use crate::{
-    BasicBlock, BuiltinFn, Callee, ClosureId, Constant, FuncId, GlobalProjection, LocalDecl,
-    LocalId, LocalKind, Mir, MirField, Operand, Place, Read, Rvalue, Statement, Terminator,
+    BasicBlock, BuiltinFn, Callee, ClosureId, FuncId, GlobalProjection, LocalDecl, LocalId,
+    LocalKind, Mir, Operand, Place, Read, Rvalue, Statement, Terminator,
 };
 
 /// How codegen may read an element of one list local in one body.
@@ -429,6 +425,8 @@ enum LocalTarget {
 struct BodyFacts<'mir> {
     /// Which body.
     key: BodyKey,
+    /// The language it is written in.
+    language: Language,
     /// Local declarations.
     locals: &'mir [LocalDecl],
     /// Blocks.
@@ -447,6 +445,8 @@ struct BodyFacts<'mir> {
 struct BodyParts<'mir> {
     /// Which body.
     key: BodyKey,
+    /// The language it is written in.
+    language: Language,
     /// Parameter locals, in order.
     params: &'mir [LocalId],
     /// Capture target locals, in capture order.
@@ -468,6 +468,7 @@ impl<'mir> BodyFacts<'mir> {
     ) -> Self {
         let BodyParts {
             key,
+            language,
             params,
             captures,
             locals,
@@ -557,6 +558,7 @@ impl<'mir> BodyFacts<'mir> {
         made.retain(|local, _| is_temp(local) && !held.contains(local));
         Self {
             key,
+            language,
             locals,
             blocks,
             origins,
@@ -821,21 +823,10 @@ struct Analysis<'mir> {
     dynamic_entry: HashSet<usize>,
     /// `(class, field)` pairs read through a getter ([`accessors`]).
     accessors: Accessors,
-    /// Every member read that can run a getter.
-    getters: Getters,
-    /// Whether an erased record of the program can hold a getter.
-    erased_getters: bool,
-    /// Whether an object of the program can store a getter as its own property.
-    stored_getters: bool,
+    /// What an operation can run without naming it.
+    code: ProgramCode,
     /// The classes and interfaces no list is an instance of.
     not_lists: HashSet<Symbol>,
-    /// The declared type of every `(class or interface, field)`, inherited
-    /// ones included.
-    field_types: HashMap<Member, TypeId>,
-    /// Classes an instance of which may convert itself to a primitive.
-    converting_classes: HashSet<Symbol>,
-    /// Classes an instance of which may answer a comparison itself.
-    comparing_classes: HashSet<Symbol>,
     /// Which static call arguments a callee only reads and keeps no handle on.
     read_only: ReadOnlyArguments,
     /// Every body's effect, at the current fixpoint iteration.
@@ -897,6 +888,7 @@ impl<'mir> Analysis<'mir> {
             let key = BodyKey::Function(function.id);
             let parts = BodyParts {
                 key,
+                language: function.language,
                 params: &function.params,
                 captures: Vec::new(),
                 locals: &function.locals,
@@ -913,6 +905,7 @@ impl<'mir> Analysis<'mir> {
             let key = BodyKey::Closure(closure.id);
             let parts = BodyParts {
                 key,
+                language: closure.language,
                 params: &closure.params,
                 captures: closure
                     .captures
@@ -936,13 +929,8 @@ impl<'mir> Analysis<'mir> {
             unresolvable,
             dynamic_entry,
             accessors: accessors(mir),
-            getters: Getters::of_mir(mir),
-            erased_getters: makes_erased_getters(mir),
-            stored_getters: stores_getters(mir),
+            code: ProgramCode::of(mir),
             not_lists: not_lists(mir),
-            field_types: field_types(mir),
-            converting_classes: classes_with(mir, &CONVERSION_MEMBERS),
-            comparing_classes: classes_with(mir, &COMPARISON_MEMBERS),
             read_only: ReadOnlyArguments::compute(mir),
             effects: HashMap::new(),
         }
@@ -994,7 +982,11 @@ impl<'mir> Analysis<'mir> {
             let frame = Frame::root(body);
             for_each_site(body.blocks, |_, statement, terminator| {
                 let effect = self.site_effect(frame, statement, terminator);
-                if effect.is_empty() && !site_runs_code(statement, terminator) {
+                if effect.is_empty()
+                    && !self
+                        .code
+                        .site_may_run(self.scope(body), statement, terminator)
+                {
                     return;
                 }
                 for list in self.element_reads(body, statement, terminator) {
@@ -1219,7 +1211,14 @@ impl<'mir> Analysis<'mir> {
         }
         let converted = site_value(statement_at, terminator_at)
             .into_iter()
-            .flat_map(rvalue_converted_operands)
+            .flat_map(Runs::by)
+            .flat_map(|code| {
+                if let Runs::Converts(read) = code {
+                    read
+                } else {
+                    Vec::new()
+                }
+            })
             .filter_map(Operand::local)
             .filter(|local| self.is_list(body, *local));
         for list in converted {
@@ -1504,7 +1503,7 @@ impl<'mir> Analysis<'mir> {
     /// A read of a field stored as an accessor runs its getter.
     fn getter_read(&self, frame: Frame<'_, '_>, operand: &Operand, effect: &mut Effect) {
         if let Some(place) = operand.place()
-            && self.key_runs_code(frame.body, place)
+            && self.code.key_runs_code(self.scope(frame.body), place)
         {
             effect.top.insert(HazardRoute::Dynamic);
         }
@@ -1524,65 +1523,24 @@ impl<'mir> Analysis<'mir> {
     /// getter behind an interface, or behind a class that has subclasses, is one
     /// ([`Getters`]) that is not known.
     fn accessor(&self, body: &BodyFacts<'_>, place: &Place) -> Option<Accessor> {
-        let (base, key) = match place {
-            Place::Field { base, field } => (*base, ReadKey::Named(*field)),
-            Place::Index { base, index, .. } => (
-                *base,
-                ReadKey::of_operand(&self.mir.types, index, |local| body.local_ty(local)),
-            ),
-            Place::Local(_) | Place::Global { .. } => return None,
-        };
-        let ty = body.local_ty(base)?;
-        let receiver = self.mir.types.get(ty);
-        if matches!(receiver, Some(Type::Dict(..))) && !self.erased_getters {
-            return None;
-        }
-        let declared = match (receiver, key.name()) {
-            (Some(Type::Class { name, .. }), Some(field)) => {
-                self.accessors.get(&(*name, field)).copied()
-            }
-            _ => None,
+        let declared = if let Place::Field { base, field } = place
+            && let Some(Type::Class { name, .. }) =
+                body.local_ty(*base).and_then(|ty| self.mir.types.get(ty))
+        {
+            self.accessors.get(&(*name, *field)).copied()
+        } else {
+            None
         };
         declared.or_else(|| {
-            self.getters
-                .read_may_run(&self.mir.types, ty, key)
+            self.code
+                .getter_may_run(self.scope(body), place)
                 .then_some(Accessor::Unknown)
         })
     }
 
-    /// Whether the key of `place` is an object that says itself which property it
-    /// names. TypeScript lets no other object than an untyped one be a key.
-    fn key_runs_code(&self, body: &BodyFacts<'_>, place: &Place) -> bool {
-        let (Place::Index { index, .. }
-        | Place::Global {
-            projection: GlobalProjection::Index { index, .. },
-            ..
-        }) = place
-        else {
-            return false;
-        };
-        self.is_own_key(body, index)
-    }
-
-    /// Whether `key`, made the name of a property, may run a conversion the source
-    /// wrote.
-    fn is_own_key(&self, body: &BodyFacts<'_>, key: &Operand) -> bool {
-        let Some(place) = key.place() else {
-            return false;
-        };
-        let ty = self.place_ty(body, place);
-        match ty.and_then(|known| self.mir.types.get(known)) {
-            Some(Type::Unknown) => true,
-            Some(Type::Class { name, .. }) => {
-                self.converting_classes.contains(name) || self.comparing_classes.contains(name)
-            }
-            _ => false,
-        }
-    }
-
     /// The write a projected assignment makes.
     fn place_write(&self, frame: Frame<'_, '_>, place: &Place, effect: &mut Effect) {
-        if self.key_runs_code(frame.body, place) {
+        if self.code.store_may_run(self.scope(frame.body), place) {
             effect.top.insert(HazardRoute::Dynamic);
         }
         match place {
@@ -1628,224 +1586,32 @@ impl<'mir> Analysis<'mir> {
             // The target may be the erased form of any record.
             effect.top.insert(HazardRoute::SharedState);
         }
-        let converts_in_source = !self.converts_by_rule(frame.body, value)
-            && rvalue_converted_operands(value)
-                .into_iter()
-                .any(|operand| self.converts_in_source(frame.body, operand));
-        let compares_in_source = !self.comparing_classes.is_empty()
-            && rvalue_compared_operands(value)
-                .into_iter()
-                .any(|operand| self.compares_in_source(frame.body, operand));
-        // A `Map` takes its keys as they are.
-        let is_map = |operand: &Operand| {
-            let ty = self.operand_ty(frame.body, operand);
-            matches!(
-                ty.and_then(|known| self.mir.types.get(known)),
-                Some(Type::JsMap(..))
-            )
-        };
-        let names_in_source = rvalue_property_key(value)
-            .is_some_and(|(object, key)| !is_map(object) && self.is_own_key(frame.body, key));
-        if converts_in_source || compares_in_source || names_in_source {
-            // An object's own `toString`, `valueOf`, `toJSON`, `__str__` or
-            // `__eq__`: the value picks it at run time.
-            effect.top.insert(HazardRoute::Dynamic);
-        }
-        let types = &self.mir.types;
-        let runs_unnamed = match Runs::by(value) {
-            Runs::Nothing => false,
-            Runs::Invokes(callee, args) => {
+        for code in Runs::by(value) {
+            if let Runs::Invokes(callee, args) = code {
                 let bound = args.map(|given| Bound {
                     frame: &frame,
                     args: given,
                 });
                 self.invoke(frame, callee, bound, effect);
-                false
-            }
-            Runs::Calls(called) => {
+            } else if let Runs::Calls(called) = code {
                 for operand in called {
-                    if self.may_be_callable(frame.body, operand) {
+                    if may_be_callable(self.scope(frame.body), operand) {
                         self.invoke(frame, operand, None, effect);
                     }
                 }
-                false
+            } else if self.code.is_run(self.scope(frame.body), value, &code) {
+                effect.top.insert(HazardRoute::Dynamic);
             }
-            Runs::OwnGetters(read) => self.stored_getters && self.is_object(frame.body, &read),
-            Runs::Spreads(sources) => sources.iter().any(|source| {
-                self.operand_ty(frame.body, source)
-                    .is_none_or(|ty| self.getters.spread_may_run(self.mir, ty))
-            }),
-            Runs::Accessors(read) => self.erased_getters && self.is_object(frame.body, &read),
-            Runs::Member(receiver, field) => self
-                .operand_ty(frame.body, receiver)
-                .is_none_or(|ty| self.getters.read_may_run(types, ty, ReadKey::Named(field))),
-            Runs::Element(receiver, index) => {
-                let key = ReadKey::of_operand(types, index, |local| frame.body.local_ty(local));
-                self.operand_ty(frame.body, receiver)
-                    .is_none_or(|ty| self.getters.read_may_run(types, ty, key))
-            }
-            Runs::Anything => true,
-        };
-        if runs_unnamed {
-            effect.top.insert(HazardRoute::Dynamic);
         }
     }
 
-    /// The type of `operand`; `None` where it is not known.
-    fn operand_ty(&self, body: &BodyFacts<'_>, operand: &Operand) -> Option<TypeId> {
-        self.place_ty(body, operand.place()?)
-    }
-
-    /// Whether one of `operands` may be an object with properties of its own.
-    fn is_object(&self, body: &BodyFacts<'_>, operands: &[&Operand]) -> bool {
-        operands.iter().any(|operand| {
-            operand.place().is_some_and(|place| {
-                let ty = self.place_ty(body, place);
-                !matches!(
-                    ty.and_then(|known| self.mir.types.get(known)),
-                    Some(
-                        Type::Bool
-                            | Type::Int
-                            | Type::PyInt
-                            | Type::Float
-                            | Type::FixedInt(_)
-                            | Type::BigInt
-                            | Type::String
-                            | Type::PyStr
-                            | Type::Symbol
-                            | Type::PropKey
-                            | Type::None(_)
-                    )
-                )
-            })
-        })
-    }
-
-    /// Whether comparing `operand` may run a comparison the source wrote.
-    fn compares_in_source(&self, body: &BodyFacts<'_>, operand: &Operand) -> bool {
-        operand.place().is_some_and(|place| {
-            self.place_ty(body, place)
-                .is_none_or(|known| self.type_runs(known, &self.comparing_classes, 0))
-        })
-    }
-
-    /// Whether the conversion `value` makes runs no program code, whatever is converted: a
-    /// truth value in JavaScript, and a number where no object of the program converts itself.
-    /// Python's `bool(x)` may call `x.__bool__`.
-    fn converts_by_rule(&self, body: &BodyFacts<'_>, value: &Rvalue) -> bool {
-        let language = match body.key {
-            BodyKey::Function(id) => self.mir.functions.get(id.index()).map(|own| own.language),
-            BodyKey::Closure(id) => self.mir.closures.get(id.index()).map(|own| own.language),
-        };
-        let Rvalue::PrimitiveCast { op, .. } = value else {
-            return false;
-        };
-        (*op == PrimitiveCastOp::ToBool && language == Some(Language::TypeScript))
-            || (*op == PrimitiveCastOp::ToJsNumber && !self.mir.objects_convert_themselves)
-    }
-
-    /// Whether converting `operand` to a primitive may run a conversion the
-    /// source wrote.
-    fn converts_in_source(&self, body: &BodyFacts<'_>, operand: &Operand) -> bool {
-        match operand {
-            Operand::Const(_) => false,
-            Operand::Copy(place) | Operand::Move(place) => self
-                .place_ty(body, place)
-                .is_none_or(|known| self.type_runs(known, &self.converting_classes, 0)),
+    /// The types of `body`.
+    const fn scope(&self, body: &BodyFacts<'mir>) -> Scope<'mir> {
+        Scope {
+            types: &self.mir.types,
+            locals: body.locals,
+            language: body.language,
         }
-    }
-
-    /// The declared type of the value `place` reads, when it has one.
-    #[expect(
-        clippy::wildcard_enum_match_arm,
-        reason = "only a type that holds values gives one to a read into it"
-    )]
-    fn place_ty(&self, body: &BodyFacts<'_>, place: &Place) -> Option<TypeId> {
-        let base_ty = |base: &LocalId| body.local_ty(*base).and_then(|ty| self.mir.types.get(ty));
-        match place {
-            Place::Local(local) => body.local_ty(*local),
-            Place::Index { base, index, .. } => match base_ty(base)? {
-                Type::List(item) | Type::Dict(_, item) => Some(*item),
-                Type::Tuple(items) => {
-                    if let Operand::Const(Constant::Int(position)) = **index {
-                        let at = usize::try_from(position).ok()?;
-                        items.get(at).copied()
-                    } else {
-                        None
-                    }
-                }
-                _ => None,
-            },
-            Place::Field { base, field } => match base_ty(base)? {
-                Type::Class { name, .. } => self.field_types.get(&(*name, *field)).copied(),
-                Type::Dict(_, item) => Some(*item),
-                _ => None,
-            },
-            Place::Global { .. } => None,
-        }
-    }
-
-    /// Whether a value of type `ty`, or one it holds, may bring its own
-    /// conversion or comparison: a dynamic or generic value, or an instance of one
-    /// of `classes`, which have such a method in their hierarchy.
-    fn type_runs(&self, ty: TypeId, classes: &HashSet<Symbol>, depth: usize) -> bool {
-        let inner = |item: &TypeId| self.type_runs(*item, classes, depth.saturating_add(1));
-        if depth > RESOLUTION_DEPTH {
-            return true;
-        }
-        match self.mir.types.get(ty) {
-            Some(
-                Type::Bool
-                | Type::Int
-                | Type::PyInt
-                | Type::Float
-                | Type::FixedInt(_)
-                | Type::BigInt
-                | Type::String
-                | Type::Variants(_)
-                | Type::PyStr
-                | Type::Symbol
-                | Type::PropKey
-                | Type::None(_)
-                | Type::Never
-                | Type::Function(_),
-            ) => false,
-            Some(Type::List(item) | Type::Set(item) | Type::Optional(item, _)) => inner(item),
-            Some(Type::Dict(key, value) | Type::JsMap(key, value)) => inner(key) || inner(value),
-            Some(Type::Tuple(items) | Type::Union(items)) => items.iter().any(inner),
-            Some(Type::Class { name, .. }) => classes.contains(name),
-            _ => true,
-        }
-    }
-
-    /// Whether `operand` may hold a function value: anything but a scalar,
-    /// a string or a collection.
-    fn may_be_callable(&self, body: &BodyFacts<'_>, operand: &Operand) -> bool {
-        let Some(local) = operand.local() else {
-            return false;
-        };
-        !matches!(
-            body.local_ty(local).and_then(|ty| self.mir.types.get(ty)),
-            Some(
-                Type::Bool
-                    | Type::Int
-                    | Type::PyInt
-                    | Type::Float
-                    | Type::FixedInt(_)
-                    | Type::BigInt
-                    | Type::String
-                    | Type::Variants(_)
-                    | Type::PyStr
-                    | Type::Symbol
-                    | Type::PropKey
-                    | Type::None(_)
-                    | Type::List(_)
-                    | Type::Set(_)
-                    | Type::Dict(..)
-                    | Type::JsMap(..)
-                    | Type::Tuple(_)
-            )
-        )
     }
 
     /// A builtin's effect: console output reads; the erased write-back writes
@@ -2510,58 +2276,6 @@ fn accessors(mir: &Mir) -> Accessors {
     found
 }
 
-/// The fields a class or an interface declares, and what it extends.
-type FieldsAndBases<'mir> = (&'mir [MirField], Vec<Symbol>);
-
-/// The declared type of each field, by class or interface and field name. An
-/// inherited field has the type that the nearest base declares.
-fn field_types(mir: &Mir) -> HashMap<Member, TypeId> {
-    let classes = mir
-        .classes
-        .iter()
-        .map(|class| (class.name, (class.fields.as_slice(), class.program_bases())));
-    let interfaces = mir.interfaces.iter().map(|interface| {
-        let parents = interface.extends.iter().map(|heritage| heritage.parent);
-        (
-            interface.name,
-            (interface.fields.as_slice(), parents.collect()),
-        )
-    });
-    let declared: HashMap<Symbol, FieldsAndBases<'_>> = classes.chain(interfaces).collect();
-    let mut found = HashMap::new();
-    for owner in declared.keys() {
-        let mut seen = HashSet::new();
-        let mut open = VecDeque::from([*owner]);
-        while let Some(name) = open.pop_front() {
-            if !seen.insert(name) {
-                continue;
-            }
-            if let Some((fields, bases)) = declared.get(&name) {
-                for field in *fields {
-                    found.entry((*owner, field.name)).or_insert(field.ty);
-                }
-                open.extend(bases);
-            }
-        }
-    }
-    found
-}
-
-/// The names of the members JavaScript and Python convert an object with.
-const CONVERSION_MEMBERS: [&str; 6] = [
-    "toString",
-    "valueOf",
-    "toJSON",
-    "__str__",
-    "__repr__",
-    "__format__",
-];
-
-/// The names of the members Python compares and looks up an object with.
-const COMPARISON_MEMBERS: [&str; 7] = [
-    "__eq__", "__ne__", "__lt__", "__le__", "__gt__", "__ge__", "__hash__",
-];
-
 /// The classes and interfaces that no list is an instance of: a class of the
 /// program that extends none from outside it, and an interface that requires a
 /// member an array does not have.
@@ -2622,102 +2336,6 @@ fn not_lists(mir: &Mir) -> HashSet<Symbol> {
         .map(|interface| interface.name);
     let classes = declared.iter().copied().filter(of_program);
     requires_other.chain(with_methods).chain(classes).collect()
-}
-
-/// The classes an instance of which may run source code by one of `members`:
-/// those that declare one (a method, or a field holding one)
-/// and every class related to one by inheritance, since a value of a base
-/// type may be an instance of the class below it.
-fn classes_with(mir: &Mir, members: &[&str]) -> HashSet<Symbol> {
-    let converts = |name: Symbol| {
-        mir.symbols
-            .source(name)
-            .is_some_and(|text| members.contains(&text))
-    };
-    let mut found: HashSet<Symbol> = mir
-        .classes
-        .iter()
-        .filter(|class| {
-            class.fields.iter().any(|field| converts(field.name))
-                || class.abstract_methods.iter().any(|sig| converts(sig.name))
-                || class.methods.iter().any(|method| {
-                    usize::try_from(method.0)
-                        .ok()
-                        .and_then(|position| mir.functions.get(position))
-                        .is_none_or(|function| converts(function.name))
-                })
-        })
-        .map(|class| class.name)
-        .collect();
-    loop {
-        let before = found.len();
-        for class in &mir.classes {
-            let parents = || {
-                class
-                    .base
-                    .iter()
-                    .chain(&class.extra_bases)
-                    .chain(&class.implements)
-            };
-            if found.contains(&class.name) {
-                found.extend(parents());
-            } else if parents().any(|parent| found.contains(parent)) {
-                found.insert(class.name);
-            }
-        }
-        if found.len() == before {
-            return found;
-        }
-    }
-}
-
-/// The operands `value` converts to a primitive, or walks converting what they
-/// hold (`String(x)`, `xs.join()`, `JSON.stringify(x)`, `a + b`, `f"{x}"`).
-#[expect(
-    clippy::wildcard_enum_match_arm,
-    reason = "the values that convert are listed; the others convert nothing"
-)]
-fn rvalue_converted_operands(value: &Rvalue) -> Vec<&Operand> {
-    match value {
-        Rvalue::PrimitiveCast { operand, .. } => vec![operand],
-        Rvalue::StringJoin { items, .. } => vec![items],
-        Rvalue::ListSort {
-            list,
-            comparator: None,
-            key: None,
-            ..
-        }
-        | Rvalue::ListSorted {
-            list, key: None, ..
-        } => vec![list],
-        Rvalue::GlobalTextPush { piece, .. } => vec![piece],
-        Rvalue::JsonStringify {
-            value: converted, ..
-        }
-        | Rvalue::ConsoleText {
-            value: converted, ..
-        }
-        | Rvalue::PyStr { value: converted }
-        | Rvalue::PyRepr { value: converted }
-        | Rvalue::PyFormat {
-            value: converted, ..
-        }
-        | Rvalue::PyFormatDynamic {
-            value: converted, ..
-        } => vec![converted],
-        Rvalue::Binary { op, lhs, rhs } => match op {
-            smelt_hir::BinOp::Eq
-            | smelt_hir::BinOp::NotEq
-            | smelt_hir::BinOp::StrictEq
-            | smelt_hir::BinOp::StrictNotEq
-            | smelt_hir::BinOp::JsStrictEq
-            | smelt_hir::BinOp::JsStrictNotEq
-            | smelt_hir::BinOp::And
-            | smelt_hir::BinOp::Or => Vec::new(),
-            _ => vec![lhs, rhs],
-        },
-        _ => Vec::new(),
-    }
 }
 
 /// One statement that reads a list and runs source code.
@@ -2826,23 +2444,6 @@ const fn operand_target(operand: &Operand) -> LocalTarget {
         }
         Operand::Copy(_) | Operand::Move(_) | Operand::Const(_) => LocalTarget::Any,
     }
-}
-
-/// Whether a statement or terminator runs source code at all.
-fn site_runs_code(statement: Option<&Statement>, terminator: Option<&Terminator>) -> bool {
-    let statement_runs = statement
-        .and_then(Statement::value)
-        .is_some_and(rvalue_runs_source_code);
-    let terminator_runs = match terminator {
-        Some(Terminator::Call { callee, .. }) => match callee {
-            Callee::Builtin(_) => false,
-            Callee::Op(value, _) => rvalue_runs_source_code(value),
-            Callee::Static(_, _) | Callee::Indirect(_) | Callee::BaseInit(_) => true,
-        },
-        Some(Terminator::Await { .. }) => true,
-        _ => false,
-    };
-    statement_runs || terminator_runs
 }
 
 /// `target`, a list of `body`, as `body`'s callers name it.
