@@ -59,3 +59,25 @@ fn receiver_call_arguments() -> TestResult {
         format!("a function with a receiver is erased in:\n{program}"),
     )
 }
+
+/// Behaviour, against Node: a function read from a field, a list or a record is the one
+/// that is there when it is read, whatever a later operand puts in its place. Passed on,
+/// stored and called; an absent one; before an `await`.
+#[test]
+fn functions_read_in_turn() -> TestResult {
+    verified_program("functions_read_in_turn", &[]).map(drop)
+}
+
+/// The same where the function that was read throws: the enclosing `catch` and `finally`
+/// of the call and of its caller see the error.
+#[test]
+fn functions_read_in_turn_that_throw() -> TestResult {
+    verified_program("functions_read_in_turn_that_throw", &[]).map(drop)
+}
+
+/// Behaviour, against Node: a field read before a generator of the program is stepped,
+/// drained or taken from, or before an `abort` runs its listeners, keeps its value.
+#[test]
+fn operand_before_generators_and_abort() -> TestResult {
+    verified_program("operand_before_generators_and_abort", &[]).map(drop)
+}

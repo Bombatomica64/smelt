@@ -1,0 +1,7 @@
+next 1 1 11
+collect 11 2 121
+from 121 1,2 231
+spread 231 12 341
+take 1 351
+abort 351 undefined 7
+dispatch 7 true 70
