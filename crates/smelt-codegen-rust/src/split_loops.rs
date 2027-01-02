@@ -22,6 +22,9 @@ pub(crate) fn decide(mir: &Mir, context: &EmitContext) -> SplitLoops {
     let mut found = SplitLoops::of(mir, &|record| is_direct(mir, context, record));
     found.refused.append(&mut found.unbuilt);
     found
+        .refused
+        .sort_by_key(|one| (one.mark.file.0, one.mark.start));
+    found
 }
 
 /// Whether a record of the type `record` is stored in the variable or list that has it,

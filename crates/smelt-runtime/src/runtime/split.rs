@@ -8,6 +8,7 @@
 /// What a counted loop goes up by one from, and to.
 trait SmeltCounter { fn turns(self, end: Self) -> Option<::std::ops::Range<usize>>; }
 impl SmeltCounter for usize { #[inline] fn turns(self, end: Self) -> Option<::std::ops::Range<usize>> { Some(self..end) } }
+impl SmeltCounter for i64 { #[inline] fn turns(self, end: Self) -> Option<::std::ops::Range<usize>> { (self >= 0).then(|| self as usize..end.max(0) as usize) } }
 impl SmeltCounter for f64 {
     //~ A whole number counts exactly up to 2^53.
     #[inline]
@@ -108,23 +109,27 @@ mod split_tests {
         }
     }
 
-    /// What is not worth other threads is left to the loop, from the next turn on.
+    /// What is not worth other threads is left to the loop, or runs here. So few turns are
+    /// not even timed.
     #[test]
     fn a_short_rest_is_left_to_the_loop() {
-        let (parts, next) = smelt_split(3..1_003, 64, false, (), |turns, ()| turns.collect::<Vec<usize>>());
-        assert!(next < 1_003, "these turns take no 2 ms");
-        assert_eq!(parts.concat(), (3..next).collect::<Vec<usize>>(), "none is missing");
+        let split = |to_end| smelt_split(3..1_003, 64_000, to_end, (), |turns, ()| turns.len());
+        assert_eq!(split(false), (vec![], 3), "the loop runs them");
+        assert_eq!(split(true), (vec![1_000], 1_003), "they run here");
     }
 
     /// A float counts turns as an integer does, from a whole number on.
     #[test]
-    fn a_float_counts_its_turns() {
+    fn a_counter_gives_its_turns() {
         assert_eq!(smelt_many_turns(2.0, 9.5, 7), Some(2..10), "8 turns are more than 7");
         assert_eq!(smelt_many_turns(2.0, 9.5, 8), None, "and not more than 8");
         for (from, end) in [(0.5, 9.0), (-1.0, 9.0), (f64::NAN, 9.0), (0.0, f64::NAN), (0.0, f64::INFINITY)] {
             assert_eq!(smelt_many_turns(from, end, 0), None, "{from} to {end}");
         }
         assert_eq!(smelt_many_turns(9_usize, 3, 0), None, "no turn left");
+        assert_eq!(smelt_many_turns(2_i64, 9, 0), Some(2..9), "a signed counter");
+        assert_eq!(smelt_many_turns(2_i64, -9, 0), None, "an end below zero");
+        assert_eq!(smelt_many_turns(-2_i64, 9, 0), None, "a start below zero");
     }
 
     /// The sum is given only where no step of the loop could round.

@@ -74,7 +74,7 @@ pub(super) fn of(
     let ty = |local: LocalId| mir.types.get(body.local_decl(local)?.ty);
     let counts = matches!(
         ty(counter),
-        Some(Type::Float | Type::FixedInt(IntWidth::Usize))
+        Some(Type::Float | Type::FixedInt(IntWidth::Usize | IntWidth::I64))
     );
     if !matches!(body.owner, BodyOwner::Function(_))
         || lhs.local() != Some(counter)

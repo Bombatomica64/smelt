@@ -130,14 +130,13 @@ impl FunctionEmitter<'_> {
         ));
         self.emit_piece(piece, slices, &sums, &stores, out)?;
         out.push_str("    })\n    };\n");
-        let next = if self.counts_whole(piece)? {
-            "smelt_next"
-        } else {
-            "smelt_next as f64"
+        let next = match self.counter_type(piece)?.as_str() {
+            "usize" => "smelt_next".to_owned(),
+            other => format!("smelt_next as {other}"),
         };
         let mut wholes = Vec::new();
         let mut names = Vec::new();
-        let mut stored = Vec::new();
+        let mut sets = Vec::new();
         for (position, sum) in sums.iter().enumerate() {
             let name = self.local_name(*sum)?;
             wholes.push(if self.is_float(*sum)? {
@@ -146,7 +145,7 @@ impl FunctionEmitter<'_> {
                 format!("Some(smelt_parts.iter().fold({name}, |sum, part| sum.wrapping_add(part.{position}.0))),")
             });
             names.push(format!("Some(smelt_sum_{position}),"));
-            stored.push(format!("{name} = smelt_sum_{position}; "));
+            sets.push(format!("{name} = smelt_sum_{position}; "));
         }
         if sums.is_empty() {
             out.push_str(&format!(
@@ -157,7 +156,7 @@ impl FunctionEmitter<'_> {
                 "    if let ({}) = ({}) {{ {}{counter} = {next}; }}\n",
                 names.join(" "),
                 wholes.join(" "),
-                stored.concat(),
+                sets.concat(),
             ));
         }
         out.push_str("    }\n");
@@ -248,7 +247,9 @@ impl FunctionEmitter<'_> {
         }
         let counter = self.local_name(piece.counter)?;
         let mut turns = "smelt_turns".to_owned();
-        let mut turn = if self.counts_whole(piece)? {
+        let counter_type = self.counter_type(piece)?;
+        let is_turn = counter_type == "usize";
+        let mut turn = if is_turn {
             counter.to_string()
         } else {
             "smelt_turn".to_owned()
@@ -259,8 +260,10 @@ impl FunctionEmitter<'_> {
             turn = format!("({turn}, smelt_at_{name})");
         }
         out.push_str(&format!("    for {turn} in {turns} {{\n"));
-        if !self.counts_whole(piece)? {
-            out.push_str(&format!("    let {counter} = smelt_turn as f64;\n"));
+        if !is_turn {
+            out.push_str(&format!(
+                "    let {counter} = smelt_turn as {counter_type};\n"
+            ));
         }
         self.piece.replace(Some(Written {
             counter: piece.counter,
@@ -362,9 +365,10 @@ impl FunctionEmitter<'_> {
         }
     }
 
-    /// Whether the counter of `piece` is an integer in Rust.
-    fn counts_whole(&self, piece: &Piece) -> Result<bool, EmitError> {
-        Ok(!self.is_float(piece.counter)?)
+    /// The Rust type of the counter of `piece`.
+    fn counter_type(&self, piece: &Piece) -> Result<String, EmitError> {
+        let ty = self.local_decl(piece.counter)?.ty;
+        Ok(self.rendered_type(ty)?.to_string())
     }
 
     /// Whether `local` is a float in Rust.

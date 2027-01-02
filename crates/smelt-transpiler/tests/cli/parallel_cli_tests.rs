@@ -25,7 +25,7 @@ console.log(floats([1, 2]), called([3]).length, nothing);
 
 /// What is said of [`REFUSED`], a line for each mark.
 const SAID: [&str; 3] = [
-    "3:4: the loop at 4:3 stays on one core: `total` adds numbers that may not be whole, and such a sum depends on the order; a count or a largest value can be split (",
+    "3:6: the loop at 4:3 stays on one core: `total` adds numbers that may not be whole, and such a sum depends on the order; a count or a largest value can be split (",
     "9:5: the loop at 10:60 stays on one core: it calls `squareSum`, and there a turn writes `seen`, a variable of the module (",
     "11:4: there is no loop below this mark",
 ];
@@ -148,7 +148,6 @@ print(f([1.0, 2.0], [\"abc\"]))
     let (_project, _, said) = run("main.py", main, &["build"])?;
     let found = warnings(&said);
     let reasons = [
-        "main.py:3:7: the loop at 4:5 stays on one core: such a loop cannot be split yet",
         "main.py:7:7: the loop at 8:12 stays on one core: ",
         "main.py:9:7: the loop at 10:11 stays on one core: such a loop cannot be split yet",
         "main.py:11:7: the loop at 12:11 stays on one core: a sort gains nothing on several cores",

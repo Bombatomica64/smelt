@@ -130,6 +130,7 @@ const fn called(value: &Rvalue) -> Option<&Operand> {
         Rvalue::ListCallback { callback, .. } | Rvalue::ListReduce { callback, .. } => {
             Some(callback)
         }
+        Rvalue::ClosureCall { callee, .. } => Some(callee),
         _ => None,
     }
 }
@@ -456,7 +457,10 @@ impl<'mir, 'ask> Reading<'mir, 'ask> {
 
     /// Whether `step` may run on any thread.
     fn step(&mut self, scope: &Scope<'mir>, step: &Step<'mir>) -> Result<(), Found> {
-        let called = step.value().and_then(called);
+        let called = match step.act {
+            Act::Call(Callee::Indirect(own), ..) => Some(own),
+            _ => step.value().and_then(called),
+        };
         let mut answer = Ok(());
         step.reads(|operand| {
             let is_thrown = matches!(step.act, Act::End(Terminator::Throw(_)));

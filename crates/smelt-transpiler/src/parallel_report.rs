@@ -86,8 +86,10 @@ pub(crate) fn unbuilt_warnings(
 pub(crate) fn print(found: &[ManifestDiagnostic]) {
     let mut stderr = std::io::stderr().lock();
     for one in found {
-        let place = [one.line, one.column].into_iter().flatten();
-        let place: String = place.map(|part| format!(":{part}")).collect();
+        let place = match (one.line, one.column) {
+            (Some(line), Some(column)) => format!(":{line}:{column}"),
+            _ => String::new(),
+        };
         let _ignored = writeln!(
             stderr,
             "warning[{CODE}]: {}{place}: {}",
