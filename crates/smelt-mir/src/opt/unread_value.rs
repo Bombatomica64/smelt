@@ -78,8 +78,8 @@ use crate::flow_graph::LocalSet;
 use crate::flow_graph::liveness::{Liveness, Point};
 use crate::stored_fields::StoredFields;
 use crate::{
-    BasicBlock, BodyOwner, Constant, LocalDecl, LocalId, LocalInit, LocalKind, Mir, Operand, Place,
-    Rvalue, Statement,
+    BasicBlock, BodyOwner, Constant, LocalDecl, LocalId, LocalInit, LocalKind, Mir, MirBody,
+    MirClosure, Operand, Place, Rvalue, Statement,
 };
 
 /// Drops the unread assignments of one body. Returns whether there were any;
@@ -223,7 +223,11 @@ impl Uses {
 }
 
 /// What computing a value does, in one body.
-pub(super) struct Effects<'a> {
+#[expect(
+    clippy::redundant_pub_crate,
+    reason = "read by `footprint`, outside this private module"
+)]
+pub(crate) struct Effects<'a> {
     /// The type table.
     pub(super) types: &'a TypeInterner,
     /// The program's names.
@@ -235,7 +239,7 @@ pub(super) struct Effects<'a> {
     /// The body's locals.
     pub(super) locals: &'a [LocalDecl],
     /// The body's language.
-    pub(super) language: Language,
+    pub(crate) language: Language,
     /// The body.
     pub(super) owner: BodyOwner,
 }
@@ -257,10 +261,7 @@ pub(super) fn for_each_body(
         ..
     } = mir;
     let fields = StoredFields::of(classes, interfaces, accessor_fields);
-    let captures: Vec<Vec<TypeId>> = closures
-        .iter()
-        .map(|closure| closure.captures.iter().map(|capture| capture.ty).collect())
-        .collect();
+    let captures = capture_types(closures);
     let effects = |locals, language, owner| Effects {
         types,
         symbols,
@@ -295,6 +296,41 @@ pub(super) fn for_each_body(
     changed
 }
 
+/// By position in `closures`, the types of their captures.
+#[expect(
+    clippy::redundant_pub_crate,
+    reason = "read by `footprint`, outside this private module"
+)]
+pub(crate) fn capture_types(closures: &[MirClosure]) -> Vec<Vec<TypeId>> {
+    let types = |closure: &MirClosure| closure.captures.iter().map(|capture| capture.ty).collect();
+    closures.iter().map(types).collect()
+}
+
+impl<'a> Effects<'a> {
+    /// What computing a value does in `body` of `mir`, whose closures have the
+    /// `captures` ([`capture_types`]) and whose classes store the `fields`.
+    pub(crate) fn of_body(
+        mir: &'a Mir,
+        body: MirBody<'a>,
+        captures: &'a [Vec<TypeId>],
+        fields: &'a StoredFields,
+    ) -> Self {
+        Self {
+            types: &mir.types,
+            symbols: &mir.symbols,
+            captures,
+            fields,
+            locals: body.locals,
+            language: match body.owner {
+                BodyOwner::Function(id) => mir.function(id).map(|it| it.language),
+                BodyOwner::Closure(id) => mir.closure(id).map(|it| it.language),
+            }
+            .unwrap_or(Language::Python),
+            owner: body.owner,
+        }
+    }
+}
+
 impl Effects<'_> {
     /// Whether assigning `value` to `dest` does nothing but write `dest`: it
     /// cannot throw, suspend or run source code. See the module docs.
@@ -302,7 +338,7 @@ impl Effects<'_> {
         clippy::wildcard_enum_match_arm,
         reason = "an allowlist: a value not proven to do nothing stays"
     )]
-    pub(super) fn none(&self, dest: LocalId, value: &Rvalue) -> bool {
+    pub(crate) fn none(&self, dest: LocalId, value: &Rvalue) -> bool {
         let Some(decl) = self.local(dest) else {
             return false;
         };
@@ -464,7 +500,7 @@ impl Effects<'_> {
 
     /// Whether `operand` is a JavaScript number, string, boolean or absent
     /// value, on which no operator throws or runs source code.
-    fn is_js_scalar(&self, operand: &Operand) -> bool {
+    pub(crate) fn is_js_scalar(&self, operand: &Operand) -> bool {
         if let Operand::Const(constant) = operand {
             return match constant {
                 Constant::Bool(_)

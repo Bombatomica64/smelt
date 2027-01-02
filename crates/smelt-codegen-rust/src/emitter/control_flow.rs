@@ -440,6 +440,10 @@ impl FunctionEmitter<'_> {
         {
             return Ok(());
         }
+        // It is written where the list is used (`emitter::list_chain`).
+        if statement.defs().is_some_and(|it| self.is_passed_on(it)) {
+            return Ok(());
+        }
         let _reads = self.enter_statement(statement.defs());
         match statement {
             Statement::Assign { dest, value } => {

@@ -6324,10 +6324,10 @@ pub(crate) fn count_strings<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnk
 }
 
 pub(crate) fn keep_defined<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(items: &SmeltList<T>) -> SmeltList<T> {
-    let _smelt_tmp_2: SmeltList<T> = Into::<SmeltList<_>>::into({ let smelt_callback = ::std::rc::Rc::new(|closure_arg_0: &T, _arg0: f64, _arg1: &SmeltList<T>| {
+    let _smelt_tmp_2: SmeltList<T> = Into::<SmeltList<_>>::into({ let smelt_callback = ::std::rc::Rc::new(|closure_arg_0: &T| {
     let _smelt_tmp_1: bool = !closure_arg_0.smelt_is_nullish();
     _smelt_tmp_1
-    }); let smelt_array = items; let smelt_value = smelt_array.borrow().iter().enumerate().filter_map(|(smelt_index, smelt_item)| if (smelt_callback)(smelt_item, smelt_index as f64, &smelt_array) { Some(smelt_item.clone()) } else { None }).collect::<Vec<_>>(); smelt_value });
+    }); items.borrow().iter().enumerate().filter_map(|(smelt_index, smelt_item)| if (smelt_callback)(smelt_item) { Some(smelt_item.clone()) } else { None }).collect::<Vec<_>>() });
     return _smelt_tmp_2;
 }
 

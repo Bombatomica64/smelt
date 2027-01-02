@@ -185,11 +185,14 @@ function nested(groups: number[][], limit: number): boolean[] {
     );
 
     assert!(source.contains(".iter().enumerate().map"), "{source}");
-    // `filter` and `some` over a `number[]` skip its holes (JavaScript never
-    // calls their callback for one), after `enumerate()` so indices hold.
-    let skip = ".iter().enumerate().filter(|smelt_entry| !smelt_is_number_hole(*smelt_entry.1))";
-    assert!(source.contains(&format!("{skip}.filter_map")), "{source}");
-    assert!(source.contains(&format!("{skip}.any")), "{source}");
+    // `filter` over a `number[]` skips its holes (JavaScript never calls its callback
+    // for one), so that `some`, in the same loop, meets none.
+    assert!(
+        source.contains(
+            "closure_arg_0.borrow().iter().filter(|&smelt_item| !smelt_is_number_hole(*smelt_item)).filter(|&smelt_item| (smelt_step_1)(smelt_item.clone())).enumerate().any("
+        ),
+        "{source}"
+    );
     // A number needs no copy: `move` copies it.
     assert!(!source.contains("limit.clone()"), "{source}");
     assert!(!source.contains("smelt_array.clone().clone()"), "{source}");

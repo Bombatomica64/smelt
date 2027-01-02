@@ -110,3 +110,16 @@ try {
 const later = (): number => shared.length + shared[0].wind;
 record("third");
 console.log(later());
+
+// List methods in a row, from such a list and over records that are made on the way.
+console.log(all.map((one) => one.rain * 2).filter((rain) => rain > 1).map((rain, i) => rain + i).join());
+console.log(all.map((one) => one.wind).some((wind) => wind > 2), all.map((one) => one.note).filter((note) => note !== "a").length);
+console.log([1, 2, 3].map((n): Reading => ({ station: n, rain: n / 4, wind: n, note: "m" + n, tags: ["t"], gust: n })).map((one) => one.note + one.wind).join());
+console.log([1, 2, 3].map((n): Reading => ({ station: n, rain: n / 4, wind: n, note: "m" + n, tags: ["t"], gust: n })).every((one, i) => one.wind === i + 1), [4, 5].map((n): Reading => ({ station: n, rain: n / 4, wind: n, note: "m" + n, tags: ["t"], gust: n })).reduce((sum, one) => sum + one.rain, 1));
+let blown = "";
+for (const one of [1, 2, 3].map((n): Reading => ({ station: n, rain: n / 4, wind: n, note: "m" + n, tags: ["t"], gust: n }))) blown += one.note + one.tags.length + one.wind;
+[6, 7].map((n): Reading => ({ station: n, rain: n / 4, wind: n, note: "m" + n, tags: ["t"], gust: n })).forEach((one) => { blown += one.note; });
+console.log(blown);
+const growing = readings(3);
+growing.forEach((one) => { growing.push({ station: one.wind, rain: one.wind / 4, wind: one.wind, note: "m" + one.wind, tags: ["t"], gust: one.wind }); });
+console.log(growing.map((one) => { if (growing.length < 9) growing.push({ station: one.wind, rain: one.wind / 4, wind: one.wind, note: "m" + one.wind, tags: ["t"], gust: one.wind }); return one.wind; }).filter((wind) => wind >= 0).length, growing.length);

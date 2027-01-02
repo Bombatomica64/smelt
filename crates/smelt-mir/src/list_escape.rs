@@ -272,6 +272,15 @@ impl From<BodyKey> for BodyOwner {
     }
 }
 
+impl From<BodyOwner> for BodyKey {
+    fn from(owner: BodyOwner) -> Self {
+        match owner {
+            BodyOwner::Function(id) => Self::Function(id),
+            BodyOwner::Closure(id) => Self::Closure(id),
+        }
+    }
+}
+
 /// The list-escape facts for one MIR body.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BodyListEscape {

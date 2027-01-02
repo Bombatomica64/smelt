@@ -6938,7 +6938,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut _smelt_tmp_101: SmeltList<f64>;
     let mut _smelt_tmp_102: JsString;
     let mut _smelt_tmp_104: SmeltList<(JsString, f64)>;
-    let mut _smelt_tmp_106: SmeltList<JsString>;
     let mut _smelt_tmp_107: JsString;
     let mut _smelt_tmp_109: SmeltList<JsString>;
     let mut _smelt_tmp_110: JsString;
@@ -7071,15 +7070,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     _smelt_tmp_102 = JsString::join(_smelt_tmp_101.borrow().iter().map(|smelt_item| JsString::from({ if smelt_is_number_hole(*smelt_item) { String::new() } else { smelt_number_to_string(*smelt_item) } })), smelt_text!(","));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_102)); };
     _smelt_tmp_104 = SmeltList::new(wide.to_elements().into_iter().enumerate().map(|(smelt_index, smelt_element)| (JsString::from(smelt_index.to_string()), smelt_element)).collect::<Vec<_>>());
-    _smelt_tmp_106 = Into::<SmeltList<_>>::into({ let smelt_callback = ::std::rc::Rc::new(|closure_arg_0: (JsString, f64), _arg0: f64, _arg1: &SmeltList<(JsString, f64)>| {
+    _smelt_tmp_107 = { let smelt_step_1 = ::std::rc::Rc::new(|closure_arg_0: (JsString, f64)| {
     let key: JsString = closure_arg_0.0;
     let value: f64 = closure_arg_0.1;
     let _smelt_tmp_5: JsString = smelt_text!("").clone() + &key;
     let _smelt_tmp_6: JsString = _smelt_tmp_5 + smelt_text!("=");
     let _smelt_tmp_7: JsString = _smelt_tmp_6 + &JsString::from(smelt_number_to_string(value));
     _smelt_tmp_7
-    }); let smelt_array = &_smelt_tmp_104; let smelt_value = smelt_array.borrow().iter().enumerate().map(|(smelt_index, smelt_item)| { (smelt_callback)(smelt_item.clone(), smelt_index as f64, &smelt_array) }).collect::<Vec<_>>(); smelt_value });
-    _smelt_tmp_107 = JsString::join(_smelt_tmp_106.borrow().iter(), smelt_text!(","));
+    }); JsString::join(_smelt_tmp_104.borrow().iter().map(|smelt_item| { (smelt_step_1)(smelt_item.clone()) }), smelt_text!(",")) };
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_107)); };
     _smelt_tmp_109 = SmeltList::new((0..wide.length() as usize).map(|smelt_index| JsString::from(smelt_index.to_string())).collect::<Vec<_>>());
     _smelt_tmp_110 = JsString::join(_smelt_tmp_109.borrow().iter(), smelt_text!(","));

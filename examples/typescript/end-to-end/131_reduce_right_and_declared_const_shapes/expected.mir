@@ -8,7 +8,7 @@ fn param_index_map (FuncId(0)) -> Dict<String, Float>
     %5 temp: Dict<String, Float>
     %6 temp: (Float, List<(String, Float)>)
     %7 temp: List<(String, Float)>
-    %8 temp: fn(Dict<String, Float>, (String, Float), usize, List<(String, Float)>) -> Dict<String, Float>
+    %8 temp: fn(Dict<String, Float>, (String, Float), usize) -> Dict<String, Float>
     %9 temp: Dict<String, Float>
   bb0:
     %3 = global_get #0
@@ -23,7 +23,7 @@ fn param_index_map (FuncId(0)) -> Dict<String, Float>
 fn visit_order (FuncId(1)) -> String
   locals
     %0 param items: List<String>
-    %1 temp: fn(String, String, Float, List<String>) -> String
+    %1 temp: fn(String, String, Float) -> String
     %2 temp: String
   bb0:
     %1 = closure ClosureId(1) []
@@ -33,7 +33,7 @@ fn visit_order (FuncId(1)) -> String
 fn forward_order (FuncId(2)) -> String
   locals
     %0 param items: List<String>
-    %1 temp: fn(String, String, Float, List<String>) -> String
+    %1 temp: fn(String, String, Float) -> String
     %2 temp: String
   bb0:
     %1 = closure ClosureId(2) []
@@ -43,7 +43,7 @@ fn forward_order (FuncId(2)) -> String
 fn last_minus_rest (FuncId(3)) -> Float
   locals
     %0 param values: List<Float>
-    %1 temp: fn(Float, Float, Float, List<Float>) -> Float
+    %1 temp: fn(Float, Float) -> Float
     %2 temp: Float
   bb0:
     %1 = closure ClosureId(3) []
@@ -112,7 +112,7 @@ fn main (FuncId(7)) -> None
     %17 temp: None
     %18 temp: Float
     %19 temp: None
-    %20 temp: fn(Float, Float, List<Float>) -> Float
+    %20 temp: fn(Float, Float) -> Float
     %21 temp: List<Float>
     %22 temp: String
     %23 temp: None

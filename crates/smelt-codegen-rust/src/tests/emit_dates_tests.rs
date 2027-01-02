@@ -347,11 +347,11 @@ let _smelt_tmp_3: SmeltList<SmeltUnknown>;
 let _ = smelt_check_set__values();
 _smelt_tmp_2 = smelt_global_object();
 _smelt_tmp_3 = Into::<SmeltList<_>>::into(smelt_untyped_items(smelt_not_null(smelt_get_unknown_field(&_smelt_tmp_2, "values"), "array").into_smelt_unknown(), usize::MAX));
-iso_values = Into::<SmeltList<_>>::into({ let smelt_callback = ::std::rc::Rc::new(|closure_arg_0: &SmeltUnknown, _arg0: f64, _arg1: &SmeltList<SmeltUnknown>| {
+iso_values = Into::<SmeltList<_>>::into({ let smelt_callback = ::std::rc::Rc::new(|closure_arg_0: &SmeltUnknown| {
 let _smelt_tmp_1: () = smelt_check_method(&closure_arg_0, "toISOString", "value.toISOString");
 let _smelt_tmp_2: JsString = JsString::from((closure_arg_0).to_iso_string());
 _smelt_tmp_2
-}); let smelt_array = &_smelt_tmp_3; let smelt_value = smelt_array.borrow().iter().enumerate().map(|(smelt_index, smelt_item)| { (smelt_callback)(smelt_item, smelt_index as f64, &smelt_array) }).collect::<Vec<_>>(); smelt_value });
+}); _smelt_tmp_3.borrow().iter().enumerate().map(|(smelt_index, smelt_item)| { (smelt_callback)(smelt_item) }).collect::<Vec<_>>() });
 return;
 }"#
     );

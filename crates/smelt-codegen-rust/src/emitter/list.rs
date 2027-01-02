@@ -409,6 +409,16 @@ impl FunctionEmitter<'_> {
                 "list-to-set destination must be set of the list item type",
             ));
         }
+        if let Some(chain) = self.chain_of(list)? {
+            let items = chain.owned_items();
+            return Ok(
+                chain.answering(&if self.type_is_hash_set_key_safe(set_item_ty) {
+                    format!("{items}.collect::<SmeltPrimSet<_>>()")
+                } else {
+                    format!("SmeltJsSet::from_slice(&{items}.collect::<Vec<_>>())")
+                }),
+            );
+        }
         // A JS Set can choose its membership index from the whole slice.
         // Keep the original element type and first-appearance order for
         // both representations, including generics instantiated at numbers.

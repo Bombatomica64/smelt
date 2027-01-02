@@ -5,6 +5,7 @@ pub mod Called
 pub mod Calls
 pub mod Captures
 pub mod Cases
+pub mod Chain
 pub mod Closure
 pub mod Compared
 pub mod Complete

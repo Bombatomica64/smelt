@@ -6208,7 +6208,6 @@ pub(crate) fn describe(slot: SmeltUnion4) -> JsString {
     let _smelt_tmp_3: JsString;
     let _smelt_tmp_4: JsString;
     let _smelt_tmp_5: SmeltList<(JsString, f64)>;
-    let _smelt_tmp_7: SmeltList<JsString>;
     let _smelt_tmp_8: JsString;
     let _smelt_tmp_9: JsString;
     let _smelt_tmp_1: bool = matches!(&slot, SmeltUnion4::M0(_));
@@ -6219,15 +6218,14 @@ pub(crate) fn describe(slot: SmeltUnion4) -> JsString {
     return _smelt_tmp_4;
     } else {
     _smelt_tmp_5 = Into::<SmeltList<_>>::into(match slot { SmeltUnion4::M1(value) => value, SmeltUnion4::M0(_) => smelt_throw_union_arm("array", "number") });
-    _smelt_tmp_7 = Into::<SmeltList<_>>::into({ let smelt_callback = ::std::rc::Rc::new(|closure_arg_0: (JsString, f64), _arg0: f64, _arg1: &SmeltList<(JsString, f64)>| {
+    _smelt_tmp_8 = { let smelt_step_1 = ::std::rc::Rc::new(|closure_arg_0: (JsString, f64)| {
     let _smelt_tmp_1: JsString = closure_arg_0.0;
     let _smelt_tmp_2: JsString = _smelt_tmp_1 + smelt_text!("=");
     let _smelt_tmp_3: f64 = closure_arg_0.1;
     let _smelt_tmp_4: JsString = JsString::from(smelt_number_to_string(_smelt_tmp_3));
     let _smelt_tmp_5: JsString = _smelt_tmp_2 + &_smelt_tmp_4;
     _smelt_tmp_5
-    }); let smelt_array = &_smelt_tmp_5; let smelt_value = smelt_array.borrow().iter().enumerate().map(|(smelt_index, smelt_item)| { (smelt_callback)(smelt_item.clone(), smelt_index as f64, &smelt_array) }).collect::<Vec<_>>(); smelt_value });
-    _smelt_tmp_8 = JsString::join(_smelt_tmp_7.borrow().iter(), smelt_text!(","));
+    }); JsString::join(_smelt_tmp_5.borrow().iter().map(|smelt_item| { (smelt_step_1)(smelt_item.clone()) }), smelt_text!(",")) };
     _smelt_tmp_9 = smelt_text!("pairs:").clone() + &_smelt_tmp_8;
     return _smelt_tmp_9;
     }

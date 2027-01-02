@@ -1242,12 +1242,12 @@ pub(crate) fn captured(xs: &SmeltList<f64>) -> f64 {
     if !(_smelt_tmp_4) { break; }
     _smelt_tmp_6 = { let smelt_callback = ::std::rc::Rc::new({
     let smelt_capture_seen = smelt_capture_seen.clone();
-    move |_arg0: f64, _arg1: f64, _arg2: &SmeltList<f64>| {
+    move || {
     let _smelt_tmp_2: f64 = (*smelt_capture_seen.borrow()) + 1.0;
     (*smelt_capture_seen.borrow_mut()) = _smelt_tmp_2;
     ()
     }
-}); let smelt_array = xs; smelt_array.borrow().iter().enumerate().filter(|smelt_entry| !smelt_is_number_hole(*smelt_entry.1)).for_each(|(smelt_index, smelt_item)| { let _ = (smelt_callback)(smelt_item.clone(), smelt_index as f64, &smelt_array); }); () };
+}); xs.borrow().iter().enumerate().filter(|smelt_entry| !smelt_is_number_hole(*smelt_entry.1)).for_each(|(smelt_index, smelt_item)| { let _ = (smelt_callback)(); }); () };
     i = i + 1;
     }
     return (*smelt_capture_seen.borrow());

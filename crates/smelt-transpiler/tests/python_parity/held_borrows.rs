@@ -10,3 +10,10 @@ use crate::verified_program;
 fn field_used_in_place() -> TestResult {
     verified_program("field_used_in_place").map(drop)
 }
+
+/// Behaviour, against `CPython`: a list read out of an object, a list or a dictionary is
+/// walked to its end while a method that is called writes what it was read from.
+#[test]
+fn lists_walked_while_their_object_changes() -> TestResult {
+    verified_program("lists_walked_while_their_object_changes").map(drop)
+}

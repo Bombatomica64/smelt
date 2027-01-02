@@ -6755,13 +6755,13 @@ impl Registry {
     fn tagged(&self, prefix: SmeltList<JsString>) -> SmeltList<JsString> {
     let _smelt_tmp_3: SmeltList<JsString> = Into::<SmeltList<_>>::into({ let smelt_callback = ::std::rc::Rc::new({
     let smelt_self = self.clone();
-    move |closure_arg_0: JsString, _arg0: f64, _arg1: &SmeltList<JsString>| {
+    move |closure_arg_0: JsString| {
     let _smelt_tmp_2: JsString = closure_arg_0 + smelt_text!(":");
     let _smelt_tmp_3: JsString = smelt_self.__smelt_get_first().unwrap_or_else(|error| smelt_panic_throw(error));
     let _smelt_tmp_4: JsString = _smelt_tmp_2 + &_smelt_tmp_3;
     _smelt_tmp_4
     }
-}); let smelt_array = &prefix; let smelt_value = smelt_array.borrow().iter().enumerate().map(|(smelt_index, smelt_item)| { (smelt_callback)(smelt_item.clone(), smelt_index as f64, &smelt_array) }).collect::<Vec<_>>(); smelt_value });
+}); prefix.borrow().iter().enumerate().map(|(smelt_index, smelt_item)| { (smelt_callback)(smelt_item.clone()) }).collect::<Vec<_>>() });
     return _smelt_tmp_3;
     }
     /// Prototype-carried members of this class, as receiver-bound erased functions.

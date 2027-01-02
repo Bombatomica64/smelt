@@ -33,9 +33,11 @@ mod present_once;
 mod proven_unwrap;
 mod repeated_test;
 mod rest_call_fusion;
+mod running_total;
 pub mod shared_locals;
 mod temp_copy_forwarding;
 mod tuple_parts;
+mod undeclared_arguments;
 mod unobserved_receiver_bind;
 mod unread_value;
 
@@ -62,9 +64,12 @@ pub use present_once::PresentOnce;
 pub use proven_unwrap::ProvenUnwrap;
 pub use repeated_test::RepeatedTest;
 pub use rest_call_fusion::RestCallFusion;
+pub use running_total::RunningTotal;
 pub use temp_copy_forwarding::TempCopyForwarding;
 pub use tuple_parts::TupleParts;
+pub use undeclared_arguments::UndeclaredArguments;
 pub use unobserved_receiver_bind::UnobservedReceiverBind;
+pub(crate) use unread_value::{Effects, capture_types};
 
 /// A MIR optimization pass that transforms the MIR.
 ///
@@ -181,10 +186,11 @@ fn fixpoint_passes() -> Vec<Box<dyn Pass>> {
 
 /// Optimizes the MIR.
 ///
-/// [`MethodWalkBound`] runs once, on the loops as lowering builds them,
+/// [`UndeclaredArguments`] runs once, on the callbacks, and
+/// [`MethodWalkBound`] once, on the loops, both as lowering builds them,
 /// [`ProvenUnwrap`] and [`PresentOnce`] once, on the reads as the source wrote
 /// them, [`TupleParts`] once, so that the rest sees the parts as locals, the
-/// fixpoint passes until a round changes nothing, then
+/// fixpoint passes until a round changes nothing, then [`RunningTotal`],
 /// [`OverwrittenUndefined`], [`AppendInPlace`], [`IntegerRange`],
 /// [`CapturedOperands`], [`OwnedOnOneSide`], [`MoveOnLastUse::settled`],
 /// [`InBoundsReads`] and [`EmptyTests`] once each.
@@ -318,11 +324,13 @@ fn run_pipeline(mir: &mut Mir, budget: &mut PassBudget) -> Result<(), OptimizeEr
     check_after(mir, "lowering")?;
     // Part of what the MIR means, not an optimization, so no budget skips it.
     run_checked(mir, "int_bools", crate::int_bools::settle)?;
+    budget.run_pass(mir, &UndeclaredArguments)?;
     budget.run_pass(mir, &MethodWalkBound)?;
     budget.run_pass(mir, &ProvenUnwrap)?;
     budget.run_pass(mir, &PresentOnce)?;
     budget.run_pass(mir, &TupleParts)?;
     run_fixpoint(mir, &fixpoint_passes(), budget)?;
+    budget.run_pass(mir, &RunningTotal)?;
     budget.run_pass(mir, &OverwrittenUndefined)?;
     // Reads the definitions of texts before the next pass appends to them in place.
     budget.run_pass(mir, &PlainText)?;

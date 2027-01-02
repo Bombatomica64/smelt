@@ -138,11 +138,12 @@ impl FunctionEmitter<'_> {
     }
 
     /// The element `smelt_item` of a walk over a list as its callback takes it: the row
-    /// itself while the list is borrowed, a row of the copy where it is not.
+    /// itself while the list is borrowed, a row of the copy, or of a reference to it,
+    /// where it is not.
     pub(super) const fn walked_row(borrow: ElementBorrow) -> &'static str {
         match borrow {
             ElementBorrow::Hold => "smelt_item",
-            ElementBorrow::Release => "::soa_rs::AsSoaRef::as_soa_ref(&smelt_item)",
+            ElementBorrow::Release => "{ use ::soa_rs::AsSoaRef as _; smelt_item.as_soa_ref() }",
         }
     }
 }
