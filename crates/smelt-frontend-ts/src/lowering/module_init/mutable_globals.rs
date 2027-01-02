@@ -833,8 +833,8 @@ impl ModuleBuilder<'_> {
     ) {
         let body_id = self.ctx.krate.push_body(init_body);
         // The synthesized name is derived from the binding and a number, so two
-        // modules' same-named globals get distinct initializers, and is interned exactly so no later name-keyed lookup
-        // can collide with a source function.
+        // modules' same-named globals get distinct initializers, and is interned
+        // exactly so no later name-keyed lookup can collide with a source function.
         //
         // A number, not the module PATH: the path is absolute, so putting it in
         // a symbol both leaked a build-machine filesystem path into every

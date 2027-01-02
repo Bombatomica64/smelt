@@ -17,8 +17,9 @@
 //!
 //! No write is dropped. A key that names no field (`JSON.parse(text) as keyof Row`) adds a
 //! property in JavaScript. A live object (`emitter::live_view`) keeps it beside its
-//! fields, where its views and a read at a computed key find it. Any other object has no
-//! place for it, and the write throws a `TypeError`.
+//! fields, where its views and a read at a computed key find it. An object with a call
+//! signature is none: it has no place for the property, and the write throws a
+//! `TypeError`.
 //!
 //! A field is a candidate when the value can be one the field holds: the same
 //! type, a function value stored into a callable-interface field (a record

@@ -2782,7 +2782,7 @@ impl RuntimeDemand {
         };
         // The object keeps what its type does not declare as an erased value.
         if let Statement::AssignPlace { place, .. } = statement
-            && class_with_a_text_key(mir, locals, place)
+            && object_at_a_text_key(mir, locals, place).is_some()
         {
             self.add(Need::KeptKeys);
         }
@@ -3785,19 +3785,22 @@ fn logs_a_value_where(
     })
 }
 
-/// Whether `place` is a property of a declared object at a text key that no set of texts
-/// bounds.
-fn class_with_a_text_key(mir: &Mir, locals: &[LocalDecl], place: &Place) -> bool {
+/// The type of the declared object that `place` is a property of, where its key is a text
+/// that no set of texts bounds.
+pub(crate) fn object_at_a_text_key<'mir>(
+    mir: &'mir Mir,
+    locals: &[LocalDecl],
+    place: &Place,
+) -> Option<&'mir Type> {
     let Place::Index { base, index, .. } = place else {
-        return false;
+        return None;
     };
     let held = |local: LocalId| local_type(locals, local).and_then(|ty| mir.types.get(ty));
-    let key = index.local().and_then(held);
-    matches!(held(*base), Some(Type::Class { .. } | Type::Union(_)))
-        && matches!(
-            key,
-            Some(Type::String | Type::PropKey | Type::TypeParam { .. })
-        )
+    let is_text = matches!(
+        index.local().and_then(held),
+        Some(Type::String | Type::PropKey | Type::TypeParam { .. })
+    );
+    held(*base).filter(|ty| is_text && matches!(ty, Type::Class { .. } | Type::Union(_)))
 }
 
 /// Whether `place` reads a class value with a run-time string key

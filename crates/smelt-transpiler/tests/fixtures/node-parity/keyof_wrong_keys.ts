@@ -22,4 +22,10 @@ function inside(row: Row, key: keyof Row): boolean {
   return read(row, key) === 9;
 }
 console.log(inside(row, keys[0]), inside(row, keys[1]), row.id);
+// A record with a type parameter keeps it too.
+interface Pair<T> { a: T; b: T }
+function put<T>(pair: Pair<T>, key: keyof Pair<T>, value: T): void { pair[key] = value; }
+const pair: Pair<number> = { a: 1, b: 2 };
+for (const key of JSON.parse('["a","c"]') as (keyof Pair<number>)[]) put(pair, key, 7);
+console.log(JSON.stringify(pair), Object.keys(pair).join());
 export {};

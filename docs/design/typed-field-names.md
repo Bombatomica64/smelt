@@ -85,8 +85,9 @@ In a function that is not generic there is one body, so the read and the write a
 
 - A read gives `undefined` where its type has room for it. Where it has none it throws a
   `TypeError`; Node reads `undefined` there.
-- A write is never dropped. An object that can hold undeclared properties keeps the value. A
-  plain struct has no place for it, so the write throws a `TypeError`; Node adds the property.
+- A write is never dropped. The object keeps the value, also where its type has type
+  parameters (`Pair<T>`). Only an object with a call signature (`{ (n: number): number; level:
+  number }`) has no place for it, so the write throws a `TypeError`; Node adds the property.
 - A write of a value that the named field cannot hold throws a `TypeError`; Node stores it.
 
 ## What does not change

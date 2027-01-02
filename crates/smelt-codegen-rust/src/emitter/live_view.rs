@@ -56,7 +56,8 @@
 //! - A **generic** record no value of which is also a typed dictionary keeps
 //!   the snapshot view in an `unknown` slot, and its typed comparisons. One
 //!   that is (passed as `Record<string, T>`, or built from one) is live, as is one
-//!   with properties its type does not declare (`crate::json_extras`), and its
+//!   with properties its type does not declare (`crate::json_extras`) and one that
+//!   the program writes at a text key, which may add such a property. Its
 //!   impl carries the declaration's type parameters.
 //! - A shape with a **getter-backed property** hands its getter and setter out
 //!   as the accessor they are (`crate::accessor_prelude`), which the erased object
@@ -68,7 +69,7 @@
 use crate::structural_views::cases;
 use smelt_hir::{Absence, Symbol, Type, TypeId};
 use smelt_mir::int_bools::operand_ty;
-use smelt_mir::{Mir, MirBody, Operand, Place, Rvalue};
+use smelt_mir::{Mir, MirBody, Operand, Place, Rvalue, Statement};
 
 use super::field_entry::FieldEntry;
 use super::keyed_record::NamedArms;
@@ -78,7 +79,7 @@ use crate::rust::{Lending, RustExpr};
 
 /// The live records of a program (see the module docs): every non-generic
 /// object shape among `reference_classes`, and every generic one a value of
-/// which is also a typed dictionary or owns properties its type does not declare,
+/// which is also a typed dictionary or may own properties its type does not declare,
 /// in a program that carries the erased runtime and JavaScript strings its views
 /// are written in.
 pub(crate) fn live_records(
@@ -93,12 +94,14 @@ pub(crate) fn live_records(
     let flows = crate::dict_adoption::record_flows(mir);
     dictionaries.extend(flows.adopters);
     dictionaries.extend(flows.read_as_dictionaries);
+    let written = written_at_a_text_key(mir);
     mir.interfaces
         .iter()
         .filter(|interface| {
             (interface.type_params.is_empty()
                 || crate::json_extras::keeps_extras(mir, interface.name)
                 || dictionaries.contains(&interface.name)
+                || written.contains(&interface.name)
                 || crate::classify::class_has_index_store(mir, interface.name))
                 && reference_classes.contains(&interface.name)
                 && crate::classes::find_class(mir, interface.name).is_none()
@@ -106,6 +109,32 @@ pub(crate) fn live_records(
         })
         .map(|interface| interface.name)
         .collect()
+}
+
+/// The classes and object shapes that `mir` writes at a text key, which may name no field
+/// of theirs (`emitter::class_keyed_write`).
+fn written_at_a_text_key(mir: &Mir) -> std::collections::HashSet<Symbol> {
+    let mut written = std::collections::HashSet::new();
+    for body in mir.bodies() {
+        for statement in body.blocks.iter().flat_map(|block| &block.statements) {
+            let Statement::AssignPlace { place, .. } = statement else {
+                continue;
+            };
+            let object = crate::runtime_demand::object_at_a_text_key(mir, body.locals, place);
+            let arms = match object {
+                Some(Type::Union(arms)) => {
+                    arms.iter().filter_map(|arm| mir.types.get(*arm)).collect()
+                }
+                Some(object) => vec![object],
+                None => Vec::new(),
+            };
+            written.extend(arms.into_iter().filter_map(|arm| match arm {
+                Type::Class { name, .. } => Some(*name),
+                _ => None,
+            }));
+        }
+    }
+    written
 }
 
 /// The classes whose erased instances are live views of the instance: every
