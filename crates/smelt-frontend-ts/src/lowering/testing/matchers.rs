@@ -234,10 +234,7 @@ impl ModuleBuilder<'_> {
         body: &mut Body,
     ) -> smelt_hir::ExprId {
         let span = self.span(span.start, span.end);
-        let unknown_ty = self.erase_with(ErasureReason::TestHarness, "asymmetric equality");
         let bool_ty = self.ctx.krate.types.intern(Type::Bool);
-        let actual = Self::erase_to_unknown(actual, unknown_ty, span, body);
-        let expected = Self::erase_to_unknown(expected, unknown_ty, span, body);
         body.push_expr(Expr {
             kind: ExprKind::VitestAsymmetricEqual {
                 actual,
@@ -1039,13 +1036,14 @@ impl ModuleBuilder<'_> {
         } else {
             (actual, expected)
         };
-        let (actual, expected) = if matches!(matcher, TestMatcher::Equal | TestMatcher::StrictEqual)
-            && !uses_asymmetric_matcher
-        {
-            self.deep_equality_operands(actual, expected, site.span, body)
-        } else {
-            (actual, expected)
-        };
+        let (actual, expected, walks) =
+            if matches!(matcher, TestMatcher::Equal | TestMatcher::StrictEqual)
+                && !uses_asymmetric_matcher
+            {
+                self.deep_equality_operands(matcher, actual, expected, site.span, body)
+            } else {
+                (actual, expected, uses_asymmetric_matcher)
+            };
         // Vitest compares primitive numbers with `Object.is` under every
         // equality matcher, not just `toBe`. Only `toBe` additionally treats
         // objects and arrays by reference, so the identity rule stays gated on
@@ -1070,7 +1068,7 @@ impl ModuleBuilder<'_> {
         });
         let loose_erased_equal =
             !use_strict_identity && matches!(matcher, TestMatcher::Equal) && erased_operand;
-        let mut failed = if uses_asymmetric_matcher || loose_erased_equal {
+        let mut failed = if walks || loose_erased_equal {
             let strict = matches!(matcher, TestMatcher::StrictEqual);
             let holds =
                 self.vitest_asymmetric_equal_expr(actual, expected, strict, site.span, body);
@@ -2088,8 +2086,8 @@ impl ModuleBuilder<'_> {
         )
     }
 
-    /// Route a DEEP-equality comparison of class-typed operands through the
-    /// erased structural comparison.
+    /// The operands of a DEEP-equality comparison, and whether the harness's walk
+    /// over the values of both compares them instead of their types.
     ///
     /// Vitest's `toEqual`/`toStrictEqual` compare own enumerable properties, not
     /// identity — only `toBe` is identity. A Smelt class with reference
@@ -2099,9 +2097,7 @@ impl ModuleBuilder<'_> {
     /// was unsatisfiable by construction, and so was every other deep assertion
     /// about a class instance.
     ///
-    /// Erasing both operands makes the comparison `SmeltUnknown`'s
-    /// `PartialEq` — `smelt_unknown_structural_eq`, the structural walk that is
-    /// what the matcher means. It is applied only when a class type is involved:
+    /// The walk is what the matcher means. It is applied only when a class type is involved:
     /// every other operand type already compares structurally, and rerouting
     /// those through erasure would trade correct typed comparisons (float leaves,
     /// tuples, lists) for a slower erased one.
@@ -2110,26 +2106,26 @@ impl ModuleBuilder<'_> {
     /// such operands of one type compare typed, down to each record; a union does
     /// not, since its arms compare as `===` does. Two of different types do not
     /// either: `{ a: 1, s: "x" }` read as a `Pair` would lose the `a` that makes the
-    /// two differ.
+    /// two differ. Two collections meet element by element already; `toEqual` alone
+    /// walks them, as it skips the keys that hold `undefined`.
     fn deep_equality_operands(
         &mut self,
+        matcher: TestMatcher,
         actual: smelt_hir::ExprId,
         expected: smelt_hir::ExprId,
         span: oxc::span::Span,
         body: &mut Body,
-    ) -> (smelt_hir::ExprId, smelt_hir::ExprId) {
+    ) -> (smelt_hir::ExprId, smelt_hir::ExprId, bool) {
         let actual_ty = self.type_param_constraint_or_self(Self::expr_ty(body, actual));
         let expected_ty = self.type_param_constraint_or_self(Self::expr_ty(body, expected));
         let types = &self.ctx.krate.types;
+        let loose = matches!(matcher, TestMatcher::Equal);
         let is_class = |ty| matches!(types.get(ty), Some(Type::Class { .. }));
         let holds_class = |ty| {
-            types.search(ty, |_, held| match held {
-                Type::Class { .. } => Step::Found,
-                Type::Optional(..)
-                | Type::Union(_)
-                | Type::List(_)
-                | Type::Tuple(_)
-                | Type::Dict(..) => Step::Into,
+            types.search(ty, |part, held| match held {
+                Type::Class { .. } if self.declared_class_type(part) => Step::Found,
+                Type::Optional(..) | Type::Union(_) => Step::Into,
+                Type::List(_) | Type::Tuple(_) | Type::Dict(..) if loose => Step::Into,
                 _ => Step::Past,
             })
         };
@@ -2158,7 +2154,7 @@ impl ModuleBuilder<'_> {
                 || !(holds_class(actual_ty) || holds_class(expected_ty))
                 || (actual_ty == expected_ty && !holds_union_of_class(actual_ty)))
         {
-            return (actual, expected);
+            return (actual, expected, false);
         }
         // Two values of one object-literal record type compare typed: the
         // emitted `!=` on a record is its property-by-property comparison
@@ -2173,7 +2169,14 @@ impl ModuleBuilder<'_> {
         };
         let holds = |slot: smelt_hir::TypeId, ty: smelt_hir::TypeId| matches!(self.ctx.krate.types.get(slot), Some(Type::Optional(inner, _)) if *inner == ty);
         if is_record(actual_ty) && actual_ty == expected_ty {
-            return (actual, expected);
+            return (actual, expected, false);
+        }
+        // One that is an arm of the other's union is compared with that arm.
+        let is_arm = |union: smelt_hir::TypeId, ty: smelt_hir::TypeId| matches!(self.ctx.krate.types.get(union), Some(Type::Union(arms)) if arms.contains(&ty));
+        if (is_record(actual_ty) && is_arm(expected_ty, actual_ty))
+            || (is_record(expected_ty) && is_arm(actual_ty, expected_ty))
+        {
+            return (actual, expected, false);
         }
         let present = |value: smelt_hir::ExprId, slot: smelt_hir::TypeId, target: &mut Body| {
             let span = self.span(span.start, span.end);
@@ -2184,29 +2187,12 @@ impl ModuleBuilder<'_> {
             })
         };
         if is_record(expected_ty) && holds(actual_ty, expected_ty) {
-            return (actual, present(expected, actual_ty, body));
+            return (actual, present(expected, actual_ty, body), false);
         }
         if is_record(actual_ty) && holds(expected_ty, actual_ty) {
-            return (present(actual, expected_ty, body), expected);
+            return (present(actual, expected_ty, body), expected, false);
         }
-        let unknown_ty = self.erase_with(ErasureReason::TestHarness, "deep equality operands");
-        let span = self.span(span.start, span.end);
-        let erase = |value: smelt_hir::ExprId, ty: smelt_hir::TypeId, body: &mut Body| {
-            if ty == unknown_ty {
-                return value;
-            }
-            body.push_expr(Expr {
-                kind: ExprKind::UnknownCast {
-                    value,
-                    target: unknown_ty,
-                },
-                ty: unknown_ty,
-                span,
-            })
-        };
-        let actual = erase(actual, actual_ty, body);
-        let expected = erase(expected, expected_ty, body);
-        (actual, expected)
+        (actual, expected, true)
     }
 
     /// Build the boolean expression that means a supported matcher has failed.
