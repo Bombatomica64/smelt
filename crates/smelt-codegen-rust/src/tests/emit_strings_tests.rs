@@ -210,11 +210,9 @@ let left: ::num_bigint::BigInt;
 let right: ::num_bigint::BigInt;
 let pivot: usize;
 let number_left: f64;
-let number_right: i64;
+let number_right: f64;
 let _smelt_tmp_9: usize;
-let _smelt_tmp_12: i64;
-let _smelt_tmp_15: f64;
-let _smelt_tmp_16: f64;
+let _smelt_tmp_14: f64;
 let _smelt_tmp_6: JsString = smelt_bigint_to_string_radix(&::num_bigint::BigInt::from(10_i64), 2.0).map(JsString::from).map(JsString::from)?;
 binary = _smelt_tmp_6;
 let _smelt_tmp_7: ::num_bigint::BigInt = smelt_bigint_shl(&::num_bigint::BigInt::from(1_i64), &::num_bigint::BigInt::from(8_i64))?;
@@ -224,11 +222,9 @@ right = _smelt_tmp_8;
 _smelt_tmp_9 = 14;
 pivot = _smelt_tmp_9 >> 1;
 number_left = ((({ let smelt_int32_v = (1.0 as f64).trunc(); if smelt_int32_v.is_finite() { smelt_int32_v.rem_euclid(4294967296.0) as u32 as i32 } else { 0_i32 } }).wrapping_shl({ let smelt_uint32_v = (31.0 as f64).trunc(); if smelt_uint32_v.is_finite() { smelt_uint32_v.rem_euclid(4294967296.0) as u32 } else { 0_u32 } } & 31)) as f64);
-_smelt_tmp_12 = -8;
-number_right = _smelt_tmp_12 >> 1;
-_smelt_tmp_15 = pivot as f64;
-_smelt_tmp_16 = number_right as f64;
-let _ = { smelt_console_log(format_args!("{} {} {}", smelt_console_number(_smelt_tmp_15), smelt_console_number(number_left), smelt_console_number(_smelt_tmp_16))); };
+number_right = ((({ let smelt_int32_v = ((-8.0) as f64).trunc(); if smelt_int32_v.is_finite() { smelt_int32_v.rem_euclid(4294967296.0) as u32 as i32 } else { 0_i32 } }).wrapping_shr({ let smelt_uint32_v = (1.0 as f64).trunc(); if smelt_uint32_v.is_finite() { smelt_uint32_v.rem_euclid(4294967296.0) as u32 } else { 0_u32 } } & 31)) as f64);
+_smelt_tmp_14 = pivot as f64;
+let _ = { smelt_console_log(format_args!("{} {} {}", smelt_console_number(_smelt_tmp_14), smelt_console_number(number_left), smelt_console_number(number_right))); };
 return Ok(());
 }"#
     );
@@ -287,9 +283,8 @@ return _smelt_tmp_1;
 }
 
 fn split_negative(value: &JsString) -> SmeltList<JsString> {
-let _smelt_tmp_1: f64 = -1.0;
-let _smelt_tmp_2: SmeltList<JsString> = Into::<SmeltList<_>>::into({ let mut smelt_parts = { let smelt_haystack = value; smelt_haystack.split(smelt_text!(","), usize::MAX) }; let smelt_limit = _smelt_tmp_1 as f64; if !smelt_limit.is_finite() || smelt_limit == 0.0 { smelt_parts.truncate(0); } else if smelt_limit.is_sign_positive() { smelt_parts.truncate(smelt_limit.floor() as usize); } smelt_parts });
-return _smelt_tmp_2;
+let _smelt_tmp_1: SmeltList<JsString> = Into::<SmeltList<_>>::into({ let mut smelt_parts = { let smelt_haystack = value; smelt_haystack.split(smelt_text!(","), usize::MAX) }; let smelt_limit = (-1.0) as f64; if !smelt_limit.is_finite() || smelt_limit == 0.0 { smelt_parts.truncate(0); } else if smelt_limit.is_sign_positive() { smelt_parts.truncate(smelt_limit.floor() as usize); } smelt_parts });
+return _smelt_tmp_1;
 }"#
     );
 }

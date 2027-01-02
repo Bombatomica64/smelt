@@ -515,6 +515,11 @@ impl FunctionEmitter<'_> {
                         Some(Type::None(_))
                     )
                 {
+                    // A constant table has no initializer to run.
+                    if self.context.constant_tables().get(*global).is_some() {
+                        self.mark_local_declared(*dest);
+                        return Ok(());
+                    }
                     out.push_str(&format!(
                         "    {};\n",
                         self.global_touch_expr(*global).delimited()

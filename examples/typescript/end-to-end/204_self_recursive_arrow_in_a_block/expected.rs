@@ -6447,7 +6447,6 @@ pub(crate) fn in_block(flag: bool) -> Result<f64, Box<dyn std::error::Error>> {
     let smelt_capture_fact: ::std::rc::Rc<::std::cell::RefCell<SmeltBinding<::std::rc::Rc<dyn Fn(f64) -> Result<f64, Box<dyn std::error::Error>>>>>> = ::std::rc::Rc::new(::std::cell::RefCell::new(SmeltBinding::unbound()));
     let _smelt_tmp_2: ::std::rc::Rc<dyn Fn(f64) -> Result<f64, Box<dyn std::error::Error>>>;
     let _smelt_tmp_3: f64;
-    let _smelt_tmp_4: f64;
     if flag {
     _smelt_tmp_2 = ::std::rc::Rc::new({
     let smelt_capture_fact = ::std::rc::Rc::downgrade(&smelt_capture_fact);
@@ -6471,7 +6470,6 @@ pub(crate) fn in_block(flag: bool) -> Result<f64, Box<dyn std::error::Error>> {
     _smelt_tmp_3 = { let smelt_callable = ::std::clone::Clone::clone(&(*(*smelt_capture_fact.borrow()).bound())); (smelt_callable)(5.0) }?;
     return Ok(_smelt_tmp_3);
     } else {
-    _smelt_tmp_4 = -1.0;
-    return Ok(_smelt_tmp_4);
+    return Ok(-1.0);
     }
 }

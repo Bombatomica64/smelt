@@ -156,6 +156,7 @@ mod blob;
 mod callable_moves;
 mod console_format;
 mod console_inspect;
+mod constant_literal;
 mod construct;
 mod container_moves;
 mod container_view;
@@ -448,6 +449,9 @@ pub(crate) struct EmitContext {
     /// element; empty until the representation plan is made
     /// ([`smelt_mir::sharing`]).
     references: std::rc::Rc<smelt_mir::sharing::References>,
+    /// The module tables that are a `match`; empty until the representation plan is
+    /// made ([`smelt_mir::constant_tables`]).
+    constant_tables: std::rc::Rc<smelt_mir::constant_tables::ConstantTables>,
     /// How lists of records are stored ([`crate::columns`]); all as rows until the
     /// representation plan is made.
     columns: std::rc::Rc<crate::columns::ListStorage>,
@@ -846,6 +850,7 @@ impl EmitContext {
             map_key_bounds: map_key_bounds::plan(mir).params,
             body_analyses: std::rc::Rc::default(),
             references: std::rc::Rc::default(),
+            constant_tables: std::rc::Rc::default(),
             columns: std::rc::Rc::default(),
             call_decisions: None,
             absences: std::rc::Rc::default(),
@@ -1265,6 +1270,11 @@ impl EmitContext {
     /// Whether `function` takes `param` as a `&T`.
     pub(crate) fn is_lent(&self, function: FuncId, param: LocalId) -> bool {
         self.references.lent.contains(&(function, param))
+    }
+
+    /// The module tables that are a `match`.
+    pub(crate) fn constant_tables(&self) -> &smelt_mir::constant_tables::ConstantTables {
+        &self.constant_tables
     }
 
     /// The locals of `body` that may be views of a list element.
