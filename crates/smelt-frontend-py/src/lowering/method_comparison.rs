@@ -71,6 +71,10 @@ impl ModuleBuilder<'_> {
     /// Whether a value of type `ty` may be an instance of a class whose `==`
     /// runs a method.
     fn is_compared_by_method(&self, ty: TypeId) -> bool {
+        // Asked at each comparison, and a union has many arms.
+        if !self.program_classes.has_equality_families() {
+            return false;
+        }
         match self.ctx.krate.types.get(ty) {
             Some(Type::Class { .. }) => self.compared_family(ty).is_some(),
             Some(Type::Optional(inner, _)) => self.is_compared_by_method(*inner),

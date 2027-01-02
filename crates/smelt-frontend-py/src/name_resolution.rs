@@ -42,6 +42,7 @@
 )]
 
 use std::collections::{BTreeSet, HashMap};
+use std::rc::Rc;
 
 use ruff_python_ast::visitor::{self, Visitor};
 use ruff_python_ast::{ExceptHandler, Expr, ExprContext, Pattern, Stmt};
@@ -408,10 +409,12 @@ impl Target {
 ///
 /// A name absent from `names` may have any target in `others`: `Unbound` at
 /// the start of a scope, plus a `Star` entry per star import seen since.
+///
+/// Each class statement keeps a copy, so the copies share the names and their targets.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Flow {
     /// Names bound at least once on some path to this point.
-    names: HashMap<String, BTreeSet<Target>>,
+    names: HashMap<Rc<str>, Rc<BTreeSet<Target>>>,
     /// Targets of every other name.
     others: BTreeSet<Target>,
 }
@@ -428,12 +431,12 @@ impl Default for Flow {
 impl Flow {
     /// The targets `name` may have here.
     fn lookup(&self, name: &str) -> &BTreeSet<Target> {
-        self.names.get(name).unwrap_or(&self.others)
+        self.names.get(name).map_or(&self.others, |targets| targets)
     }
 
     /// Bind `name` on every path through this point.
     fn bind(&mut self, name: &str, target: Target) {
-        self.names.insert(name.to_owned(), BTreeSet::from([target]));
+        self.names.insert(Rc::from(name), Rc::new(BTreeSet::from([target])));
     }
 
     /// Record a `from module import *`, which may bind any name.
@@ -444,21 +447,21 @@ impl Flow {
             reason = "inserts one target into every set"
         )]
         for targets in self.names.values_mut() {
-            targets.insert(star.clone());
+            Rc::make_mut(targets).insert(star.clone());
         }
         self.others.insert(star);
     }
 
     /// Merge the paths of `other` into this point (control-flow join).
     fn join(&mut self, other: &Self) {
-        let joined: HashMap<String, BTreeSet<Target>> = self
+        let joined = self
             .names
             .keys()
             .chain(other.names.keys())
             .map(|name| {
                 let mut targets = self.lookup(name).clone();
                 targets.extend(other.lookup(name).iter().cloned());
-                (name.clone(), targets)
+                (Rc::clone(name), Rc::new(targets))
             })
             .collect();
         self.names = joined;

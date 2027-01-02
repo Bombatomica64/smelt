@@ -233,6 +233,8 @@ fn net(time: Duration, baseline: Duration) -> Duration {
 struct Growth {
     /// `t(SCALE·n) / t(n)`, net of the size-1 baseline.
     time: f64,
+    /// The same ratio of the time of `to_hir` alone.
+    frontend: f64,
     /// The same ratio of the time of `emit_source` alone.
     codegen: f64,
     /// The same ratio of emitted bytes, net of the size-1 program's.
@@ -287,6 +289,7 @@ fn measure_growth(
         above(large) / above(small)
     };
     let ratio = ratio_of(Phases::total);
+    let frontend = ratio_of(|phases| phases.frontend);
     let codegen = ratio_of(|phases| phases.codegen);
     let bytes = |phases: Phases| {
         f64::from(
@@ -296,7 +299,7 @@ fn measure_growth(
     let output_growth = bytes(large) / bytes(small).max(1.0);
     eprintln!(
         "{shape}: n={n} baseline={baseline:?} t(n)={:?} t({SCALE}n)={:?} growth={ratio:.2} \
-         codegen-growth={codegen:.2} output-growth={output_growth:.2} \
+         frontend-growth={frontend:.2} codegen-growth={codegen:.2} output-growth={output_growth:.2} \
          [frontend {:?} -> {:?}, mir {:?} -> {:?}, codegen {:?} -> {:?}]",
         small.total(),
         large.total(),
@@ -309,6 +312,7 @@ fn measure_growth(
     );
     Growth {
         time: ratio,
+        frontend,
         codegen,
         output: output_growth,
     }
@@ -688,13 +692,14 @@ fn discriminated_object_union_scales_linearly() {
 /// Whether a union compares and hashes by the types of its arms is asked at every
 /// use of it, and the answer looks at every arm.
 ///
-/// The time of codegen is held to the bound by itself too: the frontend's hid that it grew
-/// 13 times.
+/// The times of the frontend and of codegen are held to the bound by themselves too: what
+/// one takes hides how fast the other grows.
 #[test]
 fn dataclass_union_scales_linearly() {
     let shape = "union of dataclasses";
     let growth = growth(shape, 64, MAX_N, lower_python, dataclass_union);
     assert_growth_is_linear(shape, growth.time);
+    assert_growth_is_linear("frontend of the union of dataclasses", growth.frontend);
     assert_growth_is_linear("codegen of the union of dataclasses", growth.codegen);
 }
 

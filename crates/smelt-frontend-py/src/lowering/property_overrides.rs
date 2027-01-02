@@ -30,9 +30,14 @@ impl ProgramClasses {
     /// Whether a class of the program has the member `name`, in its body or
     /// stored by a method.
     fn has_member(&self, name: &str) -> bool {
-        self.sketches.values().any(|sketch| {
-            sketch.functions.iter().any(|function| function.name.as_str() == name) || [&sketch.declared, &sketch.valued, &sketch.stored].iter().any(|names| names.contains(name))
-        })
+        let members = self.members.get_or_init(|| {
+            let named = |sketch: &ClassSketch| {
+                let functions = sketch.functions.iter().map(|function| function.name.to_string());
+                functions.chain([&sketch.declared, &sketch.valued, &sketch.stored].into_iter().flatten().cloned()).collect::<Vec<_>>()
+            };
+            self.sketches.values().flat_map(named).collect()
+        });
+        members.contains(name)
     }
 
     /// Whether a class of the program writes a method `name`, in whatever module

@@ -89,12 +89,16 @@ pub struct ProgramClasses {
     hierarchy: std::cell::OnceCell<ClassHierarchy>,
     /// The answer of [`Self::method_init_classes`].
     method_init: std::cell::OnceCell<HashSet<String>>,
+    /// The names [`Self::has_member`] finds.
+    members: std::cell::OnceCell<HashSet<String>>,
     /// The answer of [`Self::is_asked_of_protocols`] for each attribute.
     asked_of_protocols: std::cell::OnceCell<HashSet<String>>,
     /// The answers of [`Self::may_be_unset`] so far, by class and attribute.
     unset: std::cell::RefCell<HashMap<(String, String), bool>>,
     /// The answers of [`Self::equality_family`] so far, by class.
     families: std::cell::RefCell<HashMap<String, Option<std::rc::Rc<EqualityFamily>>>>,
+    /// The answer of [`Self::has_equality_families`].
+    any_family: std::cell::OnceCell<bool>,
     /// What each dataclass lowered so far declares itself, by its class.
     dataclass_members: std::cell::RefCell<HashMap<Symbol, Vec<DataclassMember>>>,
     /// The fields each dataclass declares, for the orders they give it.

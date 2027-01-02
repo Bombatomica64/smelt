@@ -519,7 +519,7 @@ impl ModuleBuilder<'_> {
                 let widens = self.number_part(target, *arm).is_some() && target_ty != Type::Float;
                 !widens && self.is_value_of(*arm, target)
             }),
-            (Type::Union(arms), _) => arms.iter().any(|arm| self.is_value_of(value, *arm)),
+            (Type::Union(arms), _) => arms.contains(&value) || arms.iter().any(|arm| self.is_value_of(value, *arm)),
             // The object a type parameter's bound says it is ([`Self::at_class_bound`]).
             (_, Type::TypeParam { .. }) => self.bound_of(value).is_some_and(|bound| self.is_value_of(bound, target) || self.structurally_conforms(target, bound)),
             // A call that never returns has a value of any type.
