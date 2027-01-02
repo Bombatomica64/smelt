@@ -31,7 +31,7 @@
 /// for an Invalid Date).
 //~ Cloning aliases the same date.
 #[derive(Clone)]
-pub struct SmeltDate { id: usize, time: ::std::rc::Rc<::std::cell::Cell<f64>> /*@if date_timezone_context*/, zone: Option<chrono_tz::Tz> /*@end*/}
+pub struct SmeltDate { id: usize, time: ::std::rc::Rc<::std::cell::Cell<f64>> /*@if date_timezone_context*/, zone: Option<::std::rc::Rc<SmeltZone>> /*@end*/}
 
 //~ Structural equality over the time value is what `expect(a).toEqual(b)`
 //~ observes on two dates; `===` compares `id()` (see `binary_ops`).
@@ -49,9 +49,9 @@ impl SmeltDate {
     pub fn new(time_ms: f64) -> Self { Self { id: smelt_next_object_id(), time: ::std::rc::Rc::new(::std::cell::Cell::new(Self::clip(time_ms))) /*@if date_timezone_context*/, zone: None /*@end*/} }
 // @smelt:if date_timezone_context
     //~ A fresh date whose local fields use the given time zone.
-    fn with_zone(time_ms: f64, zone: chrono_tz::Tz) -> Self { Self { zone: Some(zone), ..Self::new(time_ms) } }
+    fn with_zone(time_ms: f64, zone: ::std::rc::Rc<SmeltZone>) -> Self { Self { zone: Some(zone), ..Self::new(time_ms) } }
     //~ Its explicit local time zone, if it has one.
-    const fn zone(&self) -> Option<chrono_tz::Tz> { self.zone }
+    fn zone(&self) -> Option<::std::rc::Rc<SmeltZone>> { self.zone.clone() }
 // @smelt:end
     //~ `TimeClip`: a non-finite or out-of-range time value is `NaN`.
     fn clip(time_ms: f64) -> f64 { if time_ms.is_finite() && time_ms.abs() <= 8.64e15 && time_ms != i64::MIN as f64 { time_ms.trunc() + 0.0 } else { f64::NAN } }
@@ -64,7 +64,7 @@ impl SmeltDate {
     //~ by every erased view of it.
     pub fn id(&self) -> usize { self.id }
     //~ `toISOString()`, `Invalid Date` for an invalid time value.
-    pub fn to_iso_string(&self) -> String { let time_ms = self.get_time(); /*@if date_timezone_context*/if let Some(zone) = self.zone() { return smelt_date_context_iso(time_ms, zone); } /*@end*/ smelt_date_iso_string(time_ms) }
+    pub fn to_iso_string(&self) -> String { let time_ms = self.get_time(); /*@if date_timezone_context*/if let Some(zone) = self.zone() { return smelt_date_context_iso(time_ms, &zone); } /*@end*/ smelt_date_iso_string(time_ms) }
 }
 
 //~ Emit `DateLike`, the trait a `D extends Date` parameter lifts to
@@ -113,7 +113,7 @@ impl IntoSmeltUnknown for SmeltDate {
         if let Some(zone) = self.zone() {
             let object = SmeltObject::with_id(self.id, Vec::from([
                 ("__smelt_date".to_owned(), SmeltUnknown::Number(self.get_time())),
-                ("__smelt_timezone".to_owned(), SmeltUnknown::String(zone.name().into())),
+                ("__smelt_timezone".to_owned(), SmeltUnknown::String(zone.name.as_str().into())),
             ]));
             return smelt_with_host_origin(SmeltUnknown::Object(object), smelt_host_origin);
         }
@@ -191,27 +191,23 @@ fn smelt_date_utc_string(t: f64) -> String {
 // @smelt:item smelt_date_local_offset when date_local_time
 /// The local time zone's offset from UTC, in seconds, at the time value `t`
 /// (`LocalTZA(t, true)`); `None` past chrono's range.
-fn smelt_date_local_offset(t: i64) -> Option<i32> { smelt_date_offset_in(t, &chrono::Local) }
+fn smelt_date_local_offset(t: i64) -> Option<i32> { use chrono::{Offset as _, TimeZone as _}; smelt_date_utc(t).map(|(utc, _)| chrono::Local.offset_from_utc_datetime(&utc.naive_utc()).fix().local_minus_utc()) }
 /// `LocalTime(t)`: `t` plus that offset, `NaN` where there is none.
 #[allow(dead_code)]
 fn smelt_date_local_time(t: f64) -> f64 { if !t.is_finite() { return f64::NAN; } smelt_date_local_offset(t as i64).map_or(f64::NAN, |offset| t + f64::from(offset * 1000)) }
-/// The offset at a UTC instant in the selected zone.
-fn smelt_date_offset_in(t: i64, zone: &impl chrono::TimeZone) -> Option<i32> { use chrono::Offset as _; smelt_date_utc(t).map(|(utc, _)| zone.offset_from_utc_datetime(&utc.naive_utc()).fix().local_minus_utc()) }
 //~ A wall-clock time the zone skips (the spring-forward gap) is read with the
 //~ offset in effect before the transition, and one it repeats (the fall-back
 //~ hour) as its earlier instant, the larger offset, as the specification
 //~ (and Node) do.
 /// The offset, in seconds, that `UTC(t)` subtracts from the local time value
 /// `t` (whose UTC fields are the wall-clock time); `None` past chrono's range.
-fn smelt_date_utc_offset_for_local(t: i64) -> Option<i32> { smelt_date_wall_offset_in(t, &chrono::Local) }
+//~ `chrono` also calls the second after a repeated hour repeated: the earlier instant
+//~ counts only if its offset is in effect there.
+fn smelt_date_utc_offset_for_local(t: i64) -> Option<i32> { use chrono::{Offset as _, TimeZone as _}; let naive = smelt_date_utc(t)?.0.naive_utc(); match chrono::Local.offset_from_local_datetime(&naive) { chrono::LocalResult::Single(local) => Some(local.fix().local_minus_utc()), chrono::LocalResult::Ambiguous(first, second) => { let (first, second) = (first.fix().local_minus_utc(), second.fix().local_minus_utc()); let earlier = first.max(second); if smelt_date_local_offset(t - i64::from(earlier) * 1000) == Some(earlier) { Some(earlier) } else { Some(first.min(second)) } }, chrono::LocalResult::None => naive.checked_sub_signed(chrono::TimeDelta::days(1)).map(|before| chrono::Local.offset_from_utc_datetime(&before).fix().local_minus_utc()) } }
 /// `UTC(t)` of the local time value `t`: `t` minus the offset the process zone
 /// gives that wall-clock time.
 #[allow(dead_code)]
 fn smelt_date_utc_from_local(t: i64) -> i64 { if t == i64::MIN { return t; } smelt_date_utc_offset_for_local(t).map_or(i64::MIN, |offset| t - i64::from(offset) * 1000) }
-/// The offset used to interpret wall-clock fields in the selected zone.
-//~ `chrono` also calls the second after a repeated hour repeated: the earlier instant
-//~ counts only if its offset is in effect there.
-fn smelt_date_wall_offset_in(t: i64, zone: &impl chrono::TimeZone) -> Option<i32> { use chrono::Offset as _; let naive = smelt_date_utc(t)?.0.naive_utc(); match zone.offset_from_local_datetime(&naive) { chrono::LocalResult::Single(local) => Some(local.fix().local_minus_utc()), chrono::LocalResult::Ambiguous(first, second) => { let (first, second) = (first.fix().local_minus_utc(), second.fix().local_minus_utc()); let earlier = first.max(second); if smelt_date_offset_in(t - i64::from(earlier) * 1000, zone) == Some(earlier) { Some(earlier) } else { Some(first.min(second)) } }, chrono::LocalResult::None => naive.checked_sub_signed(chrono::TimeDelta::days(1)).map(|before| zone.offset_from_utc_datetime(&before).fix().local_minus_utc()) } }
 // @smelt:item-end
 
 // @smelt:item smelt_date_from_parts when date_from_parts
@@ -240,21 +236,21 @@ fn smelt_time_value(ms: f64) -> f64 { if ms.abs() <= 8.64e15 { ms } else { f64::
 
 // @smelt:item smelt_unknown_date_zone when date_timezone_context
 /// Read the zone at the existing Date erasure boundary.
-fn smelt_unknown_date_zone(value: &SmeltUnknown) -> Option<chrono_tz::Tz> {
+fn smelt_unknown_date_zone(value: &SmeltUnknown) -> Option<::std::rc::Rc<SmeltZone>> {
     if let Some(date) = smelt_restore_host_origin::<SmeltDate>(value) { return date.zone(); }
     let SmeltUnknown::Object(object) = value else { return None; };
     let SmeltUnknown::String(zone) = object.get("__smelt_timezone")? else { return None; };
-    zone.to_string_lossy().parse().ok()
+    smelt_zone_named(&zone.to_string_lossy())
 }
 
 /// The offset for an instant, using the date's zone when it has one.
-fn smelt_date_context_offset(t: i64, zone: Option<chrono_tz::Tz>) -> Option<i32> {
-    zone.map_or_else(|| smelt_date_local_offset(t), |zone| smelt_date_offset_in(t, &zone))
+fn smelt_date_context_offset(t: i64, zone: Option<&SmeltZone>) -> Option<i32> {
+    zone.map_or_else(|| smelt_date_local_offset(t), |zone| Some(zone.offset(t)))
 }
 
 /// The offset for wall-clock fields, using the date's zone when it has one.
-fn smelt_date_context_wall_offset(t: i64, zone: Option<chrono_tz::Tz>) -> Option<i32> {
-    zone.map_or_else(|| smelt_date_utc_offset_for_local(t), |zone| smelt_date_wall_offset_in(t, &zone))
+fn smelt_date_context_wall_offset(t: i64, zone: Option<&SmeltZone>) -> Option<i32> {
+    zone.map_or_else(|| smelt_date_utc_offset_for_local(t), |zone| Some(zone.wall_offset(t)))
 }
 
 /// Convert a finite JavaScript Date time value to integral epoch milliseconds.
@@ -264,9 +260,12 @@ fn smelt_date_epoch_ms(time: f64) -> Option<i64> {
 }
 
 /// Format an instant in the date's zone, retaining even a zero UTC offset.
-fn smelt_date_context_iso(t: f64, zone: chrono_tz::Tz) -> String {
-    let utc = smelt_date_epoch_ms(t).and_then(smelt_date_utc);
-    utc.map_or_else(|| "Invalid Date".to_owned(), |(date, years)| smelt_date_iso_text(&date.with_timezone(&zone), years, false))
+fn smelt_date_context_iso(t: f64, zone: &SmeltZone) -> String {
+    let local = smelt_date_epoch_ms(t).and_then(|t| {
+        let (utc, years) = smelt_date_utc(t)?;
+        Some((utc.with_timezone(&chrono::FixedOffset::east_opt(zone.offset(t))?), years))
+    });
+    local.map_or_else(|| "Invalid Date".to_owned(), |(date, years)| smelt_date_iso_text(&date, years, false))
 }
 // @smelt:item-end
 
@@ -291,16 +290,16 @@ fn smelt_date_zone_long_name(utc: chrono::DateTime<chrono::Utc>, offset: i32, zo
 fn smelt_date_local_string(t: i64, style: &str) -> String { smelt_date_string_in(t, style, smelt_date_zone_id, smelt_date_local_offset) }
 // @smelt:if date_timezone_context
 /// Format local date fields in the date's zone, or in the process zone.
-fn smelt_date_context_string(t: i64, style: &str, zone: Option<chrono_tz::Tz>) -> String {
+fn smelt_date_context_string(t: i64, style: &str, zone: Option<&SmeltZone>) -> String {
     zone.map_or_else(
         || smelt_date_local_string(t, style),
-        |zone| smelt_date_string_in(t, style, || zone.name().to_owned(), |t| smelt_date_offset_in(t, &zone)),
+        |zone| smelt_date_string_in(t, style, || zone.name.clone(), |t| Some(zone.offset(t))),
     )
 }
 // @smelt:end
 // @smelt:if date_timezone_context
 /// Format an erased Date time value with its runtime zone.
-fn smelt_date_context_string_value(time: f64, style: &str, zone: Option<chrono_tz::Tz>) -> String {
+fn smelt_date_context_string_value(time: f64, style: &str, zone: Option<&SmeltZone>) -> String {
     smelt_date_epoch_ms(time).map_or_else(|| "Invalid Date".to_owned(), |instant| smelt_date_context_string(instant, style, zone))
 }
 
@@ -308,7 +307,7 @@ fn smelt_date_context_string_value(time: f64, style: &str, zone: Option<chrono_t
 fn smelt_erased_zoned_date_to_string(object: &SmeltObject) -> Option<String> {
     let SmeltUnknown::Number(time) = object.get("__smelt_date")? else { return None; };
     let zone = smelt_unknown_date_zone(&SmeltUnknown::Object(object.clone()))?;
-    Some(smelt_date_context_string_value(time, "full", Some(zone)))
+    Some(smelt_date_context_string_value(time, "full", Some(&zone)))
 }
 
 /// Resolve string methods and valueOf at the Date erasure boundary.
@@ -328,7 +327,7 @@ fn smelt_zoned_date_method(object: &SmeltObject, name: &str) -> Option<SmeltUnkn
     Some(SmeltUnknown::Function(::std::rc::Rc::new(move |_| {
         let time = smelt_unknown_date_value(&date);
         let Some(style) = style else { return Ok(SmeltUnknown::Number(time)); };
-        let text = smelt_date_context_string_value(time, style, smelt_unknown_date_zone(&date));
+        let text = smelt_date_context_string_value(time, style, smelt_unknown_date_zone(&date).as_deref());
         Ok(SmeltUnknown::String(text.into()))
     })))
 }

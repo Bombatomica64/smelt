@@ -91,7 +91,6 @@ compiled = [
     "dep:base64",
     "dep:bytes",
     "dep:chrono",
-    "dep:chrono-tz",
     "dep:fancy-regex",
     "dep:genawaiter",
     "dep:getrandom",
@@ -102,6 +101,7 @@ compiled = [
     "dep:hyper-util",
     "dep:icu_collator",
     "dep:indexmap",
+    "dep:jiff",
     "dep:lru",
     "dep:md-5",
     "dep:num-bigint",
@@ -129,7 +129,6 @@ compiled = [
 base64 = { version = "0.22", optional = true }
 bytes = { version = "1", optional = true }
 chrono = { version = "0.4", optional = true }
-chrono-tz = { version = "0.10", optional = true }
 fancy-regex = { version = "0.22", optional = true }
 genawaiter = { version = "0.99.1", optional = true }
 getrandom = { version = "0.3", optional = true }
@@ -140,6 +139,7 @@ hyper = { version = "1", features = ["server", "http1"], optional = true }
 hyper-util = { version = "0.1", features = ["tokio", "server"], optional = true }
 icu_collator = { version = "~2.3", optional = true }
 indexmap = { version = "2", optional = true }
+jiff = { version = "1.2", default-features = false, features = ["std", "tzdb-bundle-always"], optional = true }
 lru = { version = "0.18", optional = true }
 md-5 = { version = "0.10", optional = true }
 num-bigint = { version = "0.4", optional = true }

@@ -734,8 +734,8 @@ declare_needs! {
     DepRand,
     /// The `chrono` crate.
     DepChrono,
-    /// The `chrono-tz` crate.
-    DepChronoTz,
+    /// The `jiff` crate.
+    DepJiff,
     /// The `url` crate.
     DepUrl,
     /// The `unicode-normalization` crate.
@@ -1059,7 +1059,7 @@ const REQUIRES: &[(Need, &[Need])] = &[
         &[
             Need::Date,
             Need::DateLocalString,
-            Need::DepChronoTz,
+            Need::DepJiff,
             Need::Unknown,
         ],
     ),
@@ -3334,7 +3334,7 @@ pub(crate) fn backend_dependencies(demand: &RuntimeDemand) -> Vec<BackendDepende
         (Need::LocaleCompare, BackendDependency::IcuCollator),
         (Need::DepRand, BackendDependency::Rand),
         (Need::DepChrono, BackendDependency::Chrono),
-        (Need::DepChronoTz, BackendDependency::ChronoTz),
+        (Need::DepJiff, BackendDependency::Jiff),
         (Need::DepUrl, BackendDependency::Url),
         (
             Need::DepUnicodeNormalization,

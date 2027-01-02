@@ -810,7 +810,7 @@ fn need_of_flag(name: &str) -> Option<Need> {
         "dep_regress" => Need::DepRegress,
         "dep_rand" => Need::DepRand,
         "dep_chrono" => Need::DepChrono,
-        "dep_chrono_tz" => Need::DepChronoTz,
+        "dep_jiff" => Need::DepJiff,
         "dep_url" => Need::DepUrl,
         "dep_unicode_normalization" => Need::DepUnicodeNormalization,
         "dep_uuid" => Need::DepUuid,

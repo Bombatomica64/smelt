@@ -184,6 +184,14 @@ static EMBEDDED_MODULES: &[RuntimeModule] = &[
         source: include_str!("runtime/date.rs"),
     },
     RuntimeModule {
+        name: "zone",
+        source: include_str!("runtime/zone.rs"),
+    },
+    RuntimeModule {
+        name: "zone_old_names",
+        source: include_str!("runtime/zone_old_names.rs"),
+    },
+    RuntimeModule {
         name: "date_text",
         source: include_str!("runtime/date_text.rs"),
     },

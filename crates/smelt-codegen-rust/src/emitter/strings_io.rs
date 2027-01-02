@@ -216,7 +216,7 @@ impl FunctionEmitter<'_> {
         let value = self
             .date_timestamp_value(&RustExpr::path("smelt_value"), self.type_id(Type::Unknown)?)?;
         Ok(RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
-            "{{ let smelt_timezone: chrono_tz::Tz = {zone}.parse().expect(\"invalid IANA time zone\"); ::std::rc::Rc::new(move |smelt_value: &SmeltUnknown| -> SmeltUnknown {{ SmeltDate::with_zone(({value}) as f64, smelt_timezone).into_smelt_unknown() }}) }}",
+            "{{ let smelt_timezone = smelt_zone_named(&{zone}).expect(\"invalid IANA time zone\"); ::std::rc::Rc::new(move |smelt_value: &SmeltUnknown| -> SmeltUnknown {{ SmeltDate::with_zone(({value}) as f64, smelt_timezone.clone()).into_smelt_unknown() }}) }}",
             zone = zone.delimited(),
             value = value.delimited()
         ))))
@@ -253,8 +253,8 @@ impl FunctionEmitter<'_> {
             || "smelt_date_local_offset(smelt_timestamp_ms as i64)".to_owned(),
             |zone| {
                 format!(
-                    "smelt_date_context_offset(smelt_timestamp_ms as i64, {zone})",
-                    zone = zone.delimited()
+                    "smelt_date_context_offset(smelt_timestamp_ms as i64, {zone}.as_deref())",
+                    zone = zone.tight()
                 )
             },
         );
@@ -314,8 +314,8 @@ impl FunctionEmitter<'_> {
             || format!("smelt_date_local_string(smelt_timestamp_ms as i64, {style_key:?})"),
             |zone| {
                 format!(
-                    "smelt_date_context_string(smelt_timestamp_ms as i64, {style_key:?}, {zone})",
-                    zone = zone.delimited()
+                    "smelt_date_context_string(smelt_timestamp_ms as i64, {style_key:?}, {zone}.as_deref())",
+                    zone = zone.tight()
                 )
             },
         );
@@ -760,9 +760,9 @@ fn local_time(timestamp_text: &RustExpr, explicit_zone: Option<&RustExpr>) -> Ru
         ));
     };
     RustExpr::atom(format!(
-        "{{ let smelt_local_t = ({timestamp_text}) as f64; if smelt_local_t.is_finite() {{ smelt_date_context_offset(smelt_local_t as i64, {zone}).map_or(f64::NAN, |smelt_offset| smelt_local_t + f64::from(smelt_offset) * 1000.0) }} else {{ f64::NAN }} }}",
+        "{{ let smelt_local_t = ({timestamp_text}) as f64; if smelt_local_t.is_finite() {{ smelt_date_context_offset(smelt_local_t as i64, {zone}.as_deref()).map_or(f64::NAN, |smelt_offset| smelt_local_t + f64::from(smelt_offset) * 1000.0) }} else {{ f64::NAN }} }}",
         timestamp_text = timestamp_text.delimited(),
-        zone = zone.delimited()
+        zone = zone.tight()
     ))
 }
 
@@ -778,8 +778,8 @@ fn utc_from_local_ms(local_text: &RustExpr, explicit_zone: Option<&RustExpr>) ->
         ));
     };
     RustExpr::atom(format!(
-        "{{ let smelt_local_ms: i64 = {local_text}; if smelt_local_ms == i64::MIN {{ i64::MIN }} else {{ smelt_date_context_wall_offset(smelt_local_ms, {zone}).map_or(i64::MIN, |smelt_offset| smelt_local_ms - i64::from(smelt_offset) * 1000) }} }}",
+        "{{ let smelt_local_ms: i64 = {local_text}; if smelt_local_ms == i64::MIN {{ i64::MIN }} else {{ smelt_date_context_wall_offset(smelt_local_ms, {zone}.as_deref()).map_or(i64::MIN, |smelt_offset| smelt_local_ms - i64::from(smelt_offset) * 1000) }} }}",
         local_text = local_text.delimited(),
-        zone = zone.delimited()
+        zone = zone.tight()
     ))
 }

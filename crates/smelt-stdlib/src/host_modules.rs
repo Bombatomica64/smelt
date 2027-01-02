@@ -94,7 +94,7 @@ pub struct HostExport {
 pub enum HostModuleId {
     /// A package whose `tz(zone)` answers a date context for an IANA time zone
     /// (`@date-fns/tz`). Lowering models the operation (`DateTimezoneContext`,
-    /// on `chrono-tz`); the specifier spelling lives only in [`HOST_MODULES`].
+    /// on `jiff`); the specifier spelling lives only in [`HOST_MODULES`].
     TimeZoneContext,
     /// `node:buffer`.
     Buffer,
@@ -244,7 +244,7 @@ const PATH_EXPORTS: &[HostExport] = &[
 /// The modeled host modules, in specifier order.
 pub const HOST_MODULES: &[HostModule] = &[
     // `@date-fns/tz` is modeled because Smelt already lowers `tz(zone)` to a
-    // `chrono-tz` timezone value; it is here (rather than as a name test inside
+    // `jiff` timezone value; it is here (rather than as a name test inside
     // import lowering) so package spellings live in exactly one registry.
     HostModule {
         id: HostModuleId::TimeZoneContext,

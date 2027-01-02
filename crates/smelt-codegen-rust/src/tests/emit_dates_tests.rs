@@ -186,19 +186,22 @@ const context = tz("Pacific/Midway");
         &EmitOptions::default().crate_name,
         &[
             GeneratedDep::Stdlib(BackendDependency::Chrono),
-            GeneratedDep::Stdlib(BackendDependency::ChronoTz),
+            GeneratedDep::Stdlib(BackendDependency::Jiff),
         ],
         GeneratedAllocator::System,
         &EmitOptions::default().with_release_profile(ReleaseProfile::Optimized),
     );
 
-    assert!(source.contains("chrono_tz::Tz"), "{source}");
+    assert!(source.contains("smelt_zone_named("), "{source}");
     assert!(source.contains("SmeltDate::with_zone("), "{source}");
     assert!(
         source.contains("\"__smelt_timezone\".to_owned()"),
         "{source}"
     );
-    assert!(manifest.contains("chrono-tz = \"0.10\""), "{manifest}");
+    assert!(
+        manifest.contains("jiff = { version = \"1.2\", default-features = false"),
+        "{manifest}"
+    );
 }
 
 /// Old requirement: reconstruct an instant from wall-clock fields, choosing
@@ -224,11 +227,11 @@ const iso = result.toISOString();
         "{source}"
     );
     assert!(
-        source.contains("smelt_date_context_iso(smelt_unknown_date_value(self), zone)"),
+        source.contains("smelt_date_context_iso(smelt_unknown_date_value(self), &zone)"),
         "{source}"
     );
     assert!(
-        source.contains("smelt_date_iso_text(&date.with_timezone(&zone), years, false)"),
+        source.contains("smelt_date_iso_text(&date, years, false)"),
         "{source}"
     );
 }

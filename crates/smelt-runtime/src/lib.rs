@@ -119,6 +119,8 @@ mod runtime {
     include!("runtime/conversions.rs");
     include!("runtime/crypto.rs");
     include!("runtime/date.rs");
+    include!("runtime/zone.rs");
+    include!("runtime/zone_old_names.rs");
     include!("runtime/date_text.rs");
     include!("runtime/deep_eq.rs");
     include!("runtime/erased_function.rs");
@@ -261,6 +263,13 @@ mod runtime {
         use super::*;
 
         include!("collection_walk_tests.rs");
+    }
+    /// Named time zones, in the same scope.
+    #[cfg(test)]
+    mod zone_tests {
+        use super::*;
+
+        include!("zone_tests.rs");
     }
     /// Conversions of erased objects that contain themselves, in the same scope.
     #[cfg(test)]

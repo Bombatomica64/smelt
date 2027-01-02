@@ -394,6 +394,8 @@ pub const ORDER: &[Entry] = &[
     Entry::Item("smelt_date_from_parts"),
     Entry::Item("smelt_date_from_text"),
     Entry::Item("smelt_time_value"),
+    Entry::Item("SMELT_OLD_ZONES"),
+    Entry::Item("SmeltZone"),
     Entry::Item("smelt_unknown_date_zone"),
     Entry::Item("smelt_date_local_string"),
     Entry::Item("SmeltFormDataValue"),

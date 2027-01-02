@@ -17,8 +17,8 @@ pub enum BackendDependency {
     Rand,
     /// `chrono` for generated date and datetime values.
     Chrono,
-    /// `chrono-tz` for generated IANA time zone conversion.
-    ChronoTz,
+    /// `jiff` for the offsets of named time zones, with the tz database.
+    Jiff,
     /// `url` for generated URL parsing and field access.
     Url,
     /// `unicode-normalization` for generated `String.prototype.normalize`.
@@ -223,7 +223,7 @@ impl BackendDependency {
         Self::Regress,
         Self::Rand,
         Self::Chrono,
-        Self::ChronoTz,
+        Self::Jiff,
         Self::Url,
         Self::UnicodeNormalization,
         Self::Hyper,
@@ -293,8 +293,13 @@ impl BackendDependency {
                 const CRATES: &[CrateRequirement] = &[CrateRequirement::plain("chrono", "0.4")];
                 CRATES
             }
-            Self::ChronoTz => {
-                const CRATES: &[CrateRequirement] = &[CrateRequirement::plain("chrono-tz", "0.10")];
+            Self::Jiff => {
+                const CRATES: &[CrateRequirement] = &[CrateRequirement::new(
+                    "jiff",
+                    "1.2",
+                    false,
+                    &["std", "tzdb-bundle-always"],
+                )];
                 CRATES
             }
             Self::Url => {

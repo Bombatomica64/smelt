@@ -60,7 +60,7 @@ fn generated_run_limit() -> Duration {
 /// How many shared target directories generated crates build in: the most
 /// generated builds that run at once, machine-wide.
 ///
-/// Every generated crate depends on the same runtime stack (`chrono-tz`,
+/// Every generated crate depends on the same runtime stack (`chrono`,
 /// `tokio`, ...), roughly 0.8 GB of compiler memory to build. A target
 /// directory per fixture rebuilt that stack once per fixture, all at once:
 /// the fourteen `generator_runtime` fixtures peaked at 12 GB together and were

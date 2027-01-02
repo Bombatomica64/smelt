@@ -137,7 +137,7 @@ impl SmeltUnknown {
         let timestamp_ms = match self { Self::Number(value) => *value, Self::Object(value) => match value.get("__smelt_date") { Some(Self::Number(value)) => value, _ => return f64::NAN }, _ => return f64::NAN };
 // @smelt:if date_timezone_context
         let timestamp_ms = smelt_date_epoch_ms(timestamp_ms)
-            .and_then(|instant| smelt_date_context_offset(instant, smelt_unknown_date_zone(self)))
+            .and_then(|instant| smelt_date_context_offset(instant, smelt_unknown_date_zone(self).as_deref()))
             .map_or(f64::NAN, |offset| f64::from(offset).mul_add(1000.0, timestamp_ms));
 // @smelt:end
         if !timestamp_ms.is_finite() { return f64::NAN; }
@@ -147,7 +147,7 @@ impl SmeltUnknown {
     //~ Return JavaScript Date.toISOString output for erased Date-compatible values.
     pub fn to_iso_string(&self) -> String {
 // @smelt:if date_timezone_context
-        if let Some(zone) = smelt_unknown_date_zone(self) { return smelt_date_context_iso(smelt_unknown_date_value(self), zone); }
+        if let Some(zone) = smelt_unknown_date_zone(self) { return smelt_date_context_iso(smelt_unknown_date_value(self), &zone); }
 // @smelt:end
         let timestamp_ms = match self {
             Self::Number(value) => *value,
