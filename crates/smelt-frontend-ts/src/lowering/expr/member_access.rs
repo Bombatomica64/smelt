@@ -2308,6 +2308,11 @@ impl ModuleBuilder<'_> {
                 span: self.span(member.span.start, member.span.end),
             }));
         }
+        if is_named
+            && let Some(read) = self.read_at_key_or_nothing(member, receiver, index, body)?
+        {
+            return Ok(read);
+        }
         if let Some(read) = self.keyed_read_type((access_receiver_ty, index_ty), is_named) {
             let ty = bound.unwrap_or(read);
             return Ok(body.push_expr(Expr {
@@ -2325,6 +2330,90 @@ impl ModuleBuilder<'_> {
         let read = self.record_lookup(read, body);
         let read = self.open_record_read(read, (access_receiver_ty, index_ty), body);
         Ok(self.checker_tuple_element_read(member.span, member.object.span(), read, body))
+    }
+
+    /// `row[key]` where the variable `key` can hold more than the name of a property:
+    /// `undefined`, as an item of a list of names can, or a callback, which a test before
+    /// the read told apart.
+    ///
+    /// ```ts
+    /// key === undefined ? undefined : row[key as string]
+    /// ```
+    ///
+    /// JavaScript reads the property `"undefined"` there, which the record does not declare.
+    /// `None` for any other key, and for a row that is not a variable.
+    fn read_at_key_or_nothing(
+        &mut self,
+        member: &oxc::ast::ast::ComputedMemberExpression<'_>,
+        receiver: smelt_hir::ExprId,
+        index: smelt_hir::ExprId,
+        body: &mut Body,
+    ) -> Result<Option<smelt_hir::ExprId>, SmeltError> {
+        let key_ty = Self::expr_ty(body, index);
+        let types = &self.ctx.krate.types;
+        let (held, may_miss) = match types.get(key_ty) {
+            Some(&Type::Optional(held, smelt_hir::Absence::Undefined)) => (held, true),
+            _ => (key_ty, false),
+        };
+        let named = match types.get(held) {
+            Some(Type::Union(arms)) => {
+                let is_name = |arm: &&_| matches!(types.get(**arm), Some(Type::String));
+                arms.iter().find(is_name).copied()
+            }
+            _ => may_miss.then_some(held),
+        };
+        let Some(named) = named else {
+            return Ok(None);
+        };
+        let record = Self::expr_ty(body, receiver);
+        let is_variable = matches!(member.object, Expression::Identifier(_));
+        if !is_variable || self.declares_property(record, "undefined") {
+            return Ok(None);
+        }
+        let Some(read) = self.named_record_read_type(record, named) else {
+            return Ok(None);
+        };
+        let span = self.span(member.span.start, member.span.end);
+        let key_span = Self::body_expr_span(body, index);
+        let at_key = |key, body: &mut Body| {
+            let kind = ExprKind::TypeAssert { value: key };
+            let key = body.push_expr(Expr {
+                kind,
+                ty: named,
+                span: key_span,
+            });
+            let kind = ExprKind::Index {
+                receiver,
+                index: key,
+            };
+            let ty = read;
+            body.push_expr(Expr { kind, ty, span })
+        };
+        if !may_miss {
+            return Ok(Some(at_key(index, body)));
+        }
+        let ty = smelt_hir::type_normalize::admit_undefined(&mut self.ctx.krate.types, read);
+        let truth = self.ctx.krate.types.intern(Type::Bool);
+        let mut push = |kind, ty, span| body.push_expr(Expr { kind, ty, span });
+        let is_missing = ExprKind::UnknownIs {
+            value: index,
+            kind: UnknownKind::Undefined,
+        };
+        let cond = push(is_missing, truth, key_span);
+        let then_expr = push(ExprKind::Literal(Literal::Undefined), ty, span);
+        // The key once more, for the arm that reads.
+        let again = self.expression(&member.expression, body)?;
+        let else_expr = at_key(again, body);
+        let chosen = ExprKind::Conditional {
+            cond,
+            then_expr,
+            else_expr,
+        };
+        Ok(Some(body.push_expr(Expr {
+            kind: chosen,
+            ty,
+            span,
+        })))
     }
 
     /// What a record reads at a key that is typed as its keys, and is one of them where

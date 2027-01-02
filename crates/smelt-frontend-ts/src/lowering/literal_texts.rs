@@ -25,12 +25,13 @@ use oxc::ast::ast::{
 use oxc::ast_visit::{Visit, walk};
 use oxc::span::{GetSpan, Span};
 use smelt_hir::literal_texts::{LiteralTextNote, LiteralTexts, NotedBody, TextUnion};
-use smelt_hir::{BodyId, Function as HirFunction, Type, TypeId};
+use smelt_hir::{BodyId, Function as HirFunction, Type, TypeId, TypeInterner};
 use smelt_ts_model::model::TsDeferredKind;
 use smelt_ts_model::{TsTypeFacts, TsTypeId, TsTypeKind};
 
 use super::ModuleBuilder;
 use super::support::source_spelling;
+use super::ty::bound_access::is_callback;
 
 impl ModuleBuilder<'_> {
     /// Notes the literal unions the declarations of `program` state.
@@ -106,12 +107,25 @@ impl ModuleBuilder<'_> {
                 continue;
             };
             let mut stated = Stated::at(facts, &keys);
-            let texts = stated.texts(ty);
+            stated.beside_callbacks = true;
+            let mut texts = stated.texts(ty);
             // The note of every body has what depends on no type parameter.
             if !stated.asked || texts.is_empty() {
                 continue;
             }
             let span = self.span(declaration.start, declaration.end);
+            if stated.passed_a_callback {
+                // Which values the slot holds says its type in this body.
+                let locals = |body: &smelt_hir::Body| {
+                    let mut locals = body.locals.iter();
+                    locals.find(|local| local.span == span).map(|own| own.ty)
+                };
+                let slot = (self.ctx.krate.bodies.get(own.0 as usize)).and_then(locals);
+                texts = slot.map_or_default(|ty| beside_arms(&self.ctx.krate.types, texts, ty));
+                if texts.is_empty() {
+                    continue;
+                }
+            }
             if lowered.span == span {
                 noted.push(note_in(own, span, &texts));
                 continue;
@@ -157,6 +171,38 @@ impl ModuleBuilder<'_> {
             .into_iter()
             .map(|own| source_spelling(&self.ctx.krate, own).map(str::to_owned))
             .collect()
+    }
+}
+
+/// `texts`, which leave the callbacks of a union out, by the positions that they have in
+/// the type `ty`: beside a callback, the texts are those of the arm that is a text.
+fn beside_arms(types: &TypeInterner, texts: LiteralTexts, ty: TypeId) -> LiteralTexts {
+    let Some(slot) = types.get(ty) else {
+        return LiteralTexts::default();
+    };
+    let parts: Vec<TypeId> = slot.children().collect();
+    let is_text = |ty: &TypeId| matches!(types.get(*ty), Some(Type::String));
+    if texts.own.is_some() {
+        return match slot {
+            Type::String => texts,
+            Type::Optional(inner, _) => beside_arms(types, texts, *inner),
+            Type::Union(_) => parts
+                .iter()
+                .position(is_text)
+                .map_or_default(|at| LiteralTexts {
+                    own: None,
+                    inside: vec![(at, texts)],
+                }),
+            _ => LiteralTexts::default(),
+        };
+    }
+    let inside = texts.inside.into_iter().filter_map(|(at, part)| {
+        let part = beside_arms(types, part, *parts.get(at)?);
+        (!part.is_empty()).then_some((at, part))
+    });
+    LiteralTexts {
+        own: None,
+        inside: inside.collect(),
     }
 }
 
@@ -326,6 +372,10 @@ struct Stated<'facts> {
     around: Vec<TsTypeId>,
     /// Whether `keys` answered: what was read is so for that type only.
     asked: bool,
+    /// Whether the texts of a union that has callbacks too are wanted.
+    beside_callbacks: bool,
+    /// Whether a callback was left out of a union.
+    passed_a_callback: bool,
 }
 
 impl<'facts> Stated<'facts> {
@@ -337,6 +387,8 @@ impl<'facts> Stated<'facts> {
             bounded: None,
             around: Vec::new(),
             asked: false,
+            beside_callbacks: false,
+            passed_a_callback: false,
         }
     }
 
@@ -369,10 +421,15 @@ impl<'facts> Stated<'facts> {
                 LiteralTexts::around([LiteralTexts::default(), value])
             }
             TsTypeKind::Union { members, .. } => {
-                let present: Vec<_> = members
+                let mut present: Vec<_> = members
                     .iter()
                     .filter(|member| !is_absent(facts, **member))
                     .collect();
+                if self.beside_callbacks {
+                    let all = present.len();
+                    present.retain(|member| !is_callback(facts, **member));
+                    self.passed_a_callback |= present.len() < all;
+                }
                 if let [only] = present.as_slice() {
                     self.texts(**only)
                 } else {

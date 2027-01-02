@@ -20,7 +20,7 @@ use smelt_hir::moves::Moved;
 use smelt_hir::type_normalize::peel_optional;
 use smelt_hir::{
     AsyncOp, BinOp, Language, PrimitiveCastOp, Span, Step, Symbol, Type, TypeArgumentValue,
-    TypeArguments, TypeId, TypeInterner,
+    TypeArguments, TypeId, TypeInterner, UnknownKind,
 };
 
 use super::LiteralVariants;
@@ -519,6 +519,13 @@ impl Rewriter<'_> {
         }
     }
 
+    /// Whether the type of `operand` has room for an absence.
+    fn is_optional(&mut self, operand: &Operand) -> bool {
+        let ty = self.type_of(operand);
+        let ty = ty.and_then(|own| self.mir.types.get(own));
+        matches!(ty, Some(Type::Optional(..)))
+    }
+
     /// The operands of `value`, which is stored in something of type `into`. Answers the
     /// union of what it gives when that is an enum.
     #[expect(
@@ -599,6 +606,14 @@ impl Rewriter<'_> {
             | Rvalue::BindingCheck {
                 binding: operand, ..
             } => {
+                let union = self.operand_union(operand);
+                self.given(operand, union, before);
+            }
+            // Whether an optional one is there.
+            Rvalue::UnknownIs {
+                kind: UnknownKind::Undefined | UnknownKind::Null,
+                value: operand,
+            } if self.is_optional(operand) => {
                 let union = self.operand_union(operand);
                 self.given(operand, union, before);
             }

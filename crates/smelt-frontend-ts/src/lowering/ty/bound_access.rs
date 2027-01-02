@@ -20,11 +20,14 @@
 use std::collections::{HashMap, HashSet};
 
 use oxc::ast::ast::{
-    BindingPattern, ComputedMemberExpression, Expression, FormalParameter, Function,
-    TSIndexedAccessType, TSType, TSTypeName,
+    BindingIdentifier, BindingPattern, ComputedMemberExpression, Expression, ForOfStatement,
+    ForStatementLeft, FormalParameter, Function, TSIndexedAccessType, TSType, TSTypeName,
+    VariableDeclaration, VariableDeclarationKind,
 };
 use oxc::ast_visit::Visit;
-use oxc::ast_visit::walk::walk_computed_member_expression;
+use oxc::ast_visit::walk::{
+    walk_computed_member_expression, walk_for_of_statement, walk_variable_declaration,
+};
 use oxc::span::{GetSpan, Span};
 use smelt_hir::{Symbol, Type, TypeId};
 use smelt_ts_model::model::TsDeferredKind;
@@ -152,8 +155,13 @@ impl ModuleBuilder<'_> {
         self.bound_access(name(object)?, name(key)?)
     }
 
-    /// The parameters of `function` typed as the keys of one of its type parameters,
-    /// `key: keyof T` and `key: K` for `K extends keyof T`, each with the name of that.
+    /// The variables of `function` that hold a key of one of its type parameters which a
+    /// call gave, each with the name of that type parameter: a parameter `key: keyof T`, or
+    /// `key: K` for `K extends keyof T`, and a constant that is an item of a parameter
+    /// `keys: (keyof T)[]`. Beside the key may stand a callback (`keyof T | ((row: T) =>
+    /// unknown)`), which a test told apart where the key is read.
+    ///
+    /// A name that the function declares twice is none of them.
     pub(in crate::lowering) fn keys_among_parameters(
         &self,
         function: &Function<'_>,
@@ -167,9 +175,32 @@ impl ModuleBuilder<'_> {
             };
             let written = parameter.type_annotation.as_ref()?.type_annotation.span();
             let own = facts.type_node_id_at(&self.path, written.start, written.end)?;
-            Some((name.name.to_string(), whose_keys(facts, own)?.to_owned()))
+            let (of, is_list) = match &facts.types.get(own)?.kind {
+                TsTypeKind::Array { element, .. } => {
+                    (keys_beside_callbacks(facts, *element)?, true)
+                }
+                _ => (keys_beside_callbacks(facts, own)?, false),
+            };
+            Some((name.name.to_string(), (of.to_owned(), is_list)))
         };
-        function.params.items.iter().filter_map(named).collect()
+        let parameters: HashMap<_, _> = function.params.items.iter().filter_map(named).collect();
+        if parameters.is_empty() {
+            return HashMap::new();
+        }
+        let mut items = ItemsOfLists::default();
+        items.visit_formal_parameters(&function.params);
+        if let Some(body) = &function.body {
+            items.visit_function_body(body);
+        }
+        let from_lists = items.taken.iter().filter_map(|(name, list)| {
+            let (of, is_list) = parameters.get(list)?;
+            is_list.then(|| (name.clone(), of.clone()))
+        });
+        let keys = (parameters.iter()).filter(|(_, (_, is_list))| !is_list);
+        keys.map(|(name, (of, _))| (name.clone(), of.clone()))
+            .chain(from_lists)
+            .filter(|(name, _)| items.declared.get(name) == Some(&1))
+            .collect()
     }
 
     /// The type parameters `T` of `function` of which its body has an access `row[key]`, to
@@ -204,8 +235,8 @@ impl ModuleBuilder<'_> {
         })
     }
 
-    /// Whether `member` is `row[key]` for a `row` of a type parameter `T` and a parameter
-    /// `key` that is a key of `T`, in the body made for one `T`.
+    /// Whether `member` is `row[key]` for a `row` of a type parameter `T` and a `key` of `T`
+    /// that the call gave ([`Self::keys_among_parameters`]), in the body made for one `T`.
     ///
     /// Each call of that body gives the name of a property that `T` declares, or goes
     /// elsewhere (`smelt-mir/src/lower/passes/tested_keys.rs`). So the access is typed also
@@ -221,12 +252,11 @@ impl ModuleBuilder<'_> {
         else {
             return false;
         };
-        let object = member.object.span();
-        let ty = facts.type_id_at(&self.path, object.start, object.end);
-        let ty = ty.and_then(|id| facts.types.get(id));
-        ty.is_some_and(
+        let type_at = |at: Span| facts.type_id_at(&self.path, at.start, at.end);
+        let object = type_at(member.object.span()).and_then(|id| facts.types.get(id));
+        object.is_some_and(
             |own| matches!(&own.kind, TsTypeKind::TypeParameter { name, .. } if name == of),
-        )
+        ) && type_at(key.span).and_then(|own| whose_keys(facts, own)) == Some(of.as_str())
     }
 
     /// Whether a call at `signature` may ask for a property that its object lacks, though
@@ -305,6 +335,76 @@ fn whose_keys(facts: &TsTypeFacts, keys: TsTypeId) -> Option<&str> {
     match kind(*object)? {
         TsTypeKind::TypeParameter { name, .. } => Some(name),
         _ => None,
+    }
+}
+
+/// The type parameter that the type `keys` names the keys of, by itself or beside
+/// functions in a union.
+fn keys_beside_callbacks(facts: &TsTypeFacts, keys: TsTypeId) -> Option<&str> {
+    let TsTypeKind::Union { members, .. } = &facts.types.get(keys)?.kind else {
+        return whose_keys(facts, keys);
+    };
+    let mut others = members
+        .iter()
+        .filter(|member| !is_callback(facts, **member));
+    let only = others.next().filter(|_| others.next().is_none())?;
+    whose_keys(facts, *only)
+}
+
+/// Whether every value of the type `id` is a function.
+pub(in crate::lowering) fn is_callback(facts: &TsTypeFacts, id: TsTypeId) -> bool {
+    facts.types.get(id).is_some_and(
+        |ty| matches!(&ty.kind, TsTypeKind::Object(own) if !own.call_signatures.is_empty()),
+    )
+}
+
+/// The constants that take an item of a list, each with the name of the list.
+#[derive(Default)]
+struct ItemsOfLists {
+    /// Those found so far.
+    taken: Vec<(String, String)>,
+    /// How often each name is declared.
+    declared: HashMap<String, usize>,
+}
+
+impl ItemsOfLists {
+    /// Adds the variable `pattern` names, which takes an item of the list `of`.
+    fn add(&mut self, pattern: &BindingPattern<'_>, of: &Expression<'_>) {
+        if let BindingPattern::BindingIdentifier(name) = pattern
+            && let Expression::Identifier(list) = of.get_inner_expression()
+        {
+            self.taken
+                .push((name.name.to_string(), list.name.to_string()));
+        }
+    }
+}
+
+impl<'a> Visit<'a> for ItemsOfLists {
+    fn visit_binding_identifier(&mut self, name: &BindingIdentifier<'a>) {
+        *self.declared.entry(name.name.to_string()).or_default() += 1;
+    }
+
+    fn visit_variable_declaration(&mut self, declaration: &VariableDeclaration<'a>) {
+        if declaration.kind == VariableDeclarationKind::Const {
+            for own in &declaration.declarations {
+                if let Some(Expression::ComputedMemberExpression(item)) =
+                    own.init.as_ref().map(Expression::get_inner_expression)
+                {
+                    self.add(&own.id, &item.object);
+                }
+            }
+        }
+        walk_variable_declaration(self, declaration);
+    }
+
+    fn visit_for_of_statement(&mut self, each: &ForOfStatement<'a>) {
+        if let ForStatementLeft::VariableDeclaration(declaration) = &each.left
+            && declaration.kind == VariableDeclarationKind::Const
+            && let [own] = declaration.declarations.as_slice()
+        {
+            self.add(&own.id, &each.right);
+        }
+        walk_for_of_statement(self, each);
     }
 }
 

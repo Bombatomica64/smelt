@@ -418,8 +418,13 @@ impl ModuleBuilder<'_> {
         // binds none is asked for at other types where a type parameter is its
         // bound (`words<S extends string>(text: S): Words<S>`), but for a
         // function whose own parameters name or erase one (`(T | string)[]`):
-        // the call left it open. An overload has no body to be.
-        let is_declaration = if signature.bindings.is_empty() {
+        // the call left it open. An overload has no body to be. Nor is a call the
+        // declaration that gave a parameter without a type the type of its argument.
+        let takes_argument_types = (declared.by_argument.iter())
+            .any(|index| declared.params.get(*index) != signature.params.get(*index));
+        let is_declaration = if takes_argument_types {
+            false
+        } else if signature.bindings.is_empty() {
             is_own
                 && declared.params.iter().any(|ty| {
                     self.mentions_type_params(*ty, &declared.type_params)

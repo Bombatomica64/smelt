@@ -153,6 +153,7 @@ impl ModuleBuilder<'_> {
             .get(then_ty)
             .is_some_and(Type::is_bare_absent)
             || self.function_returns_never(then_ty)
+            || self.calls_no_function(then_expr, body)
             || alternate_has_own_shape
             || then_is_primitive
             || number_view.is_some()
@@ -186,6 +187,9 @@ impl ModuleBuilder<'_> {
         };
         let ty = match whole_view {
             Some(view) => view,
+            // The test never chooses such an arm.
+            None if self.calls_no_function(then_expr, body) => else_ty,
+            None if self.calls_no_function(else_expr, body) => then_arm_ty,
             None => self.ternary_branch_type(
                 body,
                 then_expr,

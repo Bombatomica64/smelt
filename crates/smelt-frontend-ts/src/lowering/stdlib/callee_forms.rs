@@ -5,6 +5,7 @@
 use crate::SmeltError;
 use crate::lowering::ModuleBuilder;
 use crate::lowering::body_arena::BodyArena;
+use crate::lowering::decls::overload_bodies::LoweredBody;
 use crate::lowering::erasure::NotNewErasure;
 use crate::lowering::peel::{Wrappers, peel};
 use crate::lowering::private_in::PrivateUse;
@@ -642,6 +643,43 @@ impl ModuleBuilder<'_> {
         }))
     }
 
+    /// The call of a value that is no function in the body being made for the types of a
+    /// call: `typeof key === "function" ? key(row) : row[key]` where `key` is a name there.
+    /// The test never leads to it, so it goes with its branch
+    /// (`smelt_hir::static_calls`). Where it stays, it has no type, and a body that holds
+    /// such a value is not kept ([`Self::settles`]).
+    fn call_of_no_function(
+        &mut self,
+        callee: smelt_hir::ExprId,
+        call: &oxc::ast::ast::CallExpression<'_>,
+        body: &mut Body,
+    ) -> Result<smelt_hir::ExprId, SmeltError> {
+        let given = call.arguments.iter().map(|arg| self.argument(arg, body));
+        let args = given.collect::<Result<Vec<_>, _>>()?;
+        Ok(body.push_expr(Expr {
+            kind: ExprKind::ClosureCall { callee, args },
+            ty: self.unknown_type(NotNewErasure::ErasedUpstream),
+            span: self.span(call.span.start, call.span.end),
+        }))
+    }
+
+    /// Whether `expr` is a [`Self::call_of_no_function`].
+    pub(in crate::lowering) fn calls_no_function(
+        &self,
+        expr: smelt_hir::ExprId,
+        body: &Body,
+    ) -> bool {
+        let Some(ExprKind::ClosureCall { callee, .. }) = body.expr_at(expr).map(|own| &own.kind)
+        else {
+            return false;
+        };
+        let callee = Self::expr_ty(body, *callee);
+        let present = self.optional_receiver_inner_type(callee);
+        self.lowered == LoweredBody::Instance
+            && !self.erased_or_union_surface(callee)
+            && !matches!(self.ctx.krate.types.get(present), Some(Type::Function(_)))
+    }
+
     /// Call a name bound in the current scope.
     pub(in crate::lowering) fn bound_local_call(
         &mut self,
@@ -665,6 +703,9 @@ impl ModuleBuilder<'_> {
                 // The same erased call `erased_value_call` lowers for any
                 // other callee shape.
                 return self.erased_value_call(callee, callee_ident.span, call, body);
+            }
+            if self.lowered == LoweredBody::Instance {
+                return self.call_of_no_function(callee, call, body);
             }
             return Err(SmeltError::unsupported(
                 self.span(callee_ident.span.start, callee_ident.span.end),

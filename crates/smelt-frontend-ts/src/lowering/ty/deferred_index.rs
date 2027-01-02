@@ -565,6 +565,16 @@ impl ModuleBuilder<'_> {
         read
     }
 
+    /// Whether the record type `object` declares the property `name`, itself or by what it
+    /// extends.
+    pub(in crate::lowering) fn declares_property(&mut self, object: TypeId, name: &str) -> bool {
+        let source = self.record_source(object, self.erasure_anchor);
+        source.ok().flatten().is_some_and(|own| {
+            let mut names = own.fields.iter().map(|field| field.name);
+            names.any(|field| self.ctx.krate.symbols.get(field) == Some(name))
+        })
+    }
+
     /// Whether `object` is a class or a record of the program, and its type names every
     /// property: it has no index signature.
     pub(in crate::lowering) fn names_its_properties(&self, object: TypeId) -> bool {
