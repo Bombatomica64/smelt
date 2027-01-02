@@ -1,8 +1,11 @@
 //! Crate and module representation for HIR.
 
+use std::collections::BTreeSet;
+
 use serde::{Deserialize, Serialize};
 
 use crate::body::Body;
+use crate::erasure::{ErasureReason, ErasureRecord};
 use crate::ids::{BodyId, FileId, ItemId, ModuleId, Span, Symbol, id_index};
 use crate::item::Item;
 use crate::symbol::{OriginalNameTable, SymbolInterner};
@@ -107,10 +110,6 @@ pub struct Crate {
     /// record's fields, and injects each field into this type.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub keyed_record_reads: Vec<(crate::TypeId, crate::TypeId)>,
-    /// The records some `Object.keys`, `values` or `entries` lists by the properties their
-    /// type declares, each read as written. An object of one must own just those.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub listed_records: Vec<Symbol>,
     /// The records of those whose objects may own properties that the type does not
     /// declare. They are there for reads at a key that is an enum of names of the declared
     /// ones; a read at any other text asks the object.
@@ -278,6 +277,41 @@ impl Crate {
             }
         }
         Some(asking)
+    }
+
+    /// The records some `Object.keys`, `values` or `entries` lists by the properties their
+    /// type declares, each read as written. An object of one must own just those.
+    #[must_use]
+    pub fn listed_records(&self) -> BTreeSet<Symbol> {
+        let listings = self.bodies.iter().flat_map(Body::listings);
+        listings.map(|(_, listing)| listing.record).collect()
+    }
+
+    /// Makes each list of an object of a record named in `open` ask the object. Answers
+    /// whether it did: where one lists values, their type is another one then, and nothing
+    /// is changed.
+    pub fn ask_listed_names(&mut self, open: &BTreeSet<String>) -> bool {
+        let mut asked = Vec::new();
+        for (index, body) in self.bodies.iter().enumerate() {
+            for (list, listing) in body.listings() {
+                let record = self.symbols.get(listing.record);
+                if !record.is_some_and(|name| open.contains(name)) {
+                    continue;
+                }
+                let (true, Some(own)) = (listing.lists_names(), body.expression(list)) else {
+                    return false;
+                };
+                asked.push((index, list, own.span));
+            }
+        }
+        for (index, list, span) in asked {
+            let reason = ErasureReason::UntypedBuiltin;
+            self.erasures.push(ErasureRecord::new(reason, span, ""));
+            if let Some(body) = self.bodies.get_mut(index) {
+                body.ask_names(list, &mut self.types);
+            }
+        }
+        true
     }
 
     /// Creates a new empty crate.

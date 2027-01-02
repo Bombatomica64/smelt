@@ -13,9 +13,10 @@
 //! The list is right for an object that owns the declared properties and no others. TypeScript
 //! does not promise that: an object of a wider type is a `Totals` too, and `Object.values`
 //! gives all it has. Which records have only objects of their own is known of the lowered
-//! program alone (`smelt_codegen_rust::OpenRecords`), so a record listed here is named in
-//! [`smelt_hir::Crate::listed_records`], and where one turns out to be open the source is
-//! lowered again with the call as the untyped one (`HirCtx::asked_records`).
+//! program alone (`smelt_codegen_rust::OpenRecords`), so each list is noted
+//! ([`Body::note_listing`]). Where the record turns out to be open, a list of names asks the
+//! object in its place. Values have another type then, so for them the source is lowered
+//! again with the call as the untyped one (`HirCtx::asked_records`).
 //!
 //! The values are listed only where the checker types them too: it calls those of an
 //! interface `any`, and what the source does with an `any` is not checked against a type.
@@ -24,7 +25,7 @@ use oxc::span::Span as SourceSpan;
 use smelt_hir::key_order::array_index_key;
 use smelt_hir::{
     Body, DictProjectionOp, Expr, ExprId, ExprKind, Field, LocalDecl, Pattern, PropertyLookup,
-    Span, Stmt, Symbol, Type, TypeId,
+    RecordListing, Span, Stmt, Symbol, Type, TypeId,
 };
 use smelt_ts_model::TsTypeKind;
 
@@ -70,18 +71,18 @@ impl ModuleBuilder<'_> {
         let Some(item_ty) = self.listed_type(listed, &fields, call) else {
             return Ok(None);
         };
-        if !self.ctx.krate.listed_records.contains(&record) {
-            self.ctx.krate.listed_records.push(record);
-        }
         let mut statements = Vec::new();
         let receiver = self.held_once(object, call, &mut statements, body);
         let taken = (listed, item_ty);
         let list = self.listed_properties(receiver, taken, &fields, call, (&mut statements, body));
-        Ok(Some(if statements.is_empty() {
+        let list = if statements.is_empty() {
             list
         } else {
             self.evaluated_in_place(body, span, statements, list)
-        }))
+        };
+        let listing = RecordListing { record, object, op };
+        body.note_listing(list, listing);
+        Ok(Some(list))
     }
 
     /// The record `ty` names and its properties, in the order JavaScript lists them, where

@@ -32,7 +32,7 @@
 //!
 //! A write of a record at a key that may be any text adds a property too
 //! (`Need::KeptKeys`). A read at such a key asks the object for it, so only who lists what
-//! an object owns has to know ([`Writes::AtTextKeys`]).
+//! an object owns has to know ([`Added::at_text_keys`]).
 #![expect(
     clippy::redundant_pub_crate,
     reason = "the records it finds are read by the preparation of the program"
@@ -47,29 +47,17 @@ use smelt_mir::{
     Place, Rvalue, Statement, Terminator,
 };
 
-/// The writes that may add a property.
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Writes {
-    /// Those through a value that has no record type.
-    Untyped,
-    /// Those, and the ones of a record at a key that may be any text.
-    AtTextKeys,
+/// The records a write may add a property to.
+pub(crate) struct Added {
+    /// Those written through a value that has no record type.
+    pub(crate) untyped: HashSet<Symbol>,
+    /// Those, and the ones written at a key that may be any text. Empty where no record is.
+    pub(crate) at_text_keys: HashSet<Symbol>,
 }
 
-/// Whether `mir` writes a record at a key that may be any text.
-pub(crate) fn writes_text_keys(mir: &Mir) -> bool {
-    mir.bodies().any(|body| {
-        let mut statements = body.blocks.iter().flat_map(|block| &block.statements);
-        statements.any(|statement| {
-            matches!(statement, Statement::AssignPlace { place, .. }
-                if class_with_a_text_key(mir, body.locals, place))
-        })
-    })
-}
-
-/// The records of `mir` that `writes` may add a property to.
-pub(crate) fn records(mir: &Mir, writes: Writes) -> HashSet<Symbol> {
-    let mut groups = Groups::of(mir, writes);
+/// The records of `mir` that a write may add a property to.
+pub(crate) fn records(mir: &Mir) -> Added {
+    let mut groups = Groups::of(mir);
     groups.initial_globals();
     groups.join_methods();
     for body in mir.bodies() {
@@ -78,21 +66,28 @@ pub(crate) fn records(mir: &Mir, writes: Writes) -> HashSet<Symbol> {
         }
     }
     groups.settle_calls();
-    let mut found = HashSet::new();
-    for body in mir.bodies() {
-        let values = groups.bodies.get(&body.owner);
-        let locals = values.into_iter().flat_map(|own| &own.locals);
-        for (value, decl) in locals.zip(body.locals) {
-            if groups.sets.is_written(value.itself) {
-                found.extend(crate::prepared::object_records(&mir.types, decl.ty));
-            }
-            if groups.sets.is_written(value.held) {
-                let within = crate::untyped_records::records_within(mir, std::iter::once(decl.ty));
-                found.extend(within);
-            }
-        }
+    let without_keys = groups.sets.written.clone();
+    groups.enter_calls();
+    let untyped = groups.written_records();
+    let keyed = std::mem::take(&mut groups.at_text_keys);
+    if keyed.is_empty() {
+        let at_text_keys = HashSet::new();
+        return Added {
+            untyped,
+            at_text_keys,
+        };
     }
-    found
+    // What is joined does not depend on what is written: only the marks go round again.
+    groups.sets.written = without_keys;
+    for member in keyed {
+        groups.sets.mark(member);
+    }
+    groups.settle_calls();
+    groups.enter_calls();
+    Added {
+        untyped,
+        at_text_keys: groups.written_records(),
+    }
 }
 
 /// A value of the program: a member of [`Sets`] for what it is, and one for all that it
@@ -176,10 +171,10 @@ struct BodyValues {
 struct Groups<'mir> {
     /// The program.
     mir: &'mir Mir,
-    /// What marks a group.
-    writes: Writes,
     /// The groups.
     sets: Sets,
+    /// The records written at a key that may be any text.
+    at_text_keys: Vec<usize>,
     /// The values of each body.
     bodies: HashMap<BodyOwner, BodyValues>,
     /// Each global.
@@ -201,7 +196,7 @@ struct Call {
 
 impl<'mir> Groups<'mir> {
     /// Each value of `mir` in a group of its own.
-    fn of(mir: &'mir Mir, writes: Writes) -> Self {
+    fn of(mir: &'mir Mir) -> Self {
         let mut sets = Sets::default();
         let bodies = mir.bodies().map(|body| {
             let values = BodyValues {
@@ -212,7 +207,7 @@ impl<'mir> Groups<'mir> {
         });
         Self {
             mir,
-            writes,
+            at_text_keys: Vec::new(),
             bodies: bodies.collect(),
             globals: mir.globals.iter().map(|_| sets.value()).collect(),
             thrown: sets.value(),
@@ -293,17 +288,49 @@ impl<'mir> Groups<'mir> {
     }
 
     /// Do at each call what the function does, until no call changes what the function it
-    /// is in does; then mark in each function what its callers mark.
+    /// is in does.
     fn settle_calls(&mut self) {
+        self.at_each_call(Self::settle_call);
+    }
+
+    /// Mark in each function what its callers mark.
+    fn enter_calls(&mut self) {
+        self.at_each_call(Self::enter_call);
+    }
+
+    /// Do `pass` at each call until it changes nothing.
+    fn at_each_call(&mut self, pass: fn(&mut Self, &Call) -> bool) {
         let calls = std::mem::take(&mut self.calls);
-        for pass in [Self::settle_call, Self::enter_call] {
-            let mut changed = true;
-            while std::mem::take(&mut changed) {
-                for call in &calls {
-                    changed |= pass(self, call);
+        let mut changed = true;
+        while std::mem::take(&mut changed) {
+            for call in &calls {
+                changed |= pass(self, call);
+            }
+        }
+        self.calls = calls;
+    }
+
+    /// The records of the values in a group that is marked. Many locals have one type: the
+    /// types are walked together, each once.
+    fn written_records(&mut self) -> HashSet<Symbol> {
+        let (mut written, mut holding) = (HashSet::new(), HashSet::new());
+        for body in self.mir.bodies() {
+            let values = self.bodies.get(&body.owner);
+            let locals = values.into_iter().flat_map(|own| &own.locals);
+            for (value, decl) in locals.zip(body.locals) {
+                if self.sets.is_written(value.itself) {
+                    written.insert(decl.ty);
+                }
+                if self.sets.is_written(value.held) {
+                    holding.insert(decl.ty);
                 }
             }
         }
+        let mut found = crate::untyped_records::records_within(self.mir, holding.into_iter());
+        for ty in written {
+            found.extend(crate::prepared::object_records(&self.mir.types, ty));
+        }
+        found
     }
 
     /// Mark in the function of `call` what is marked at it; whether that was anything new.
@@ -480,11 +507,10 @@ impl<'mir> Groups<'mir> {
             Statement::AssignPlace { place, value } => {
                 if let Place::Field { base, .. } | Place::Index { base, .. } = place {
                     self.write(body, *base);
-                    if self.writes == Writes::AtTextKeys
-                        && class_with_a_text_key(self.mir, body.locals, place)
+                    if class_with_a_text_key(self.mir, body.locals, place)
                         && let Some(changed) = self.local(body, *base)
                     {
-                        self.sets.mark(changed.itself);
+                        self.at_text_keys.push(changed.itself);
                     }
                 }
                 let root = self.root(body, place);

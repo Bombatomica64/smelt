@@ -480,12 +480,33 @@ struct Learned {
 }
 
 impl Learned {
-    /// Take in the open records of `krate`. Answers whether one of them was not known.
-    fn open(&mut self, krate: &smelt_hir::Crate, open: OpenRecords) -> bool {
-        let known = self.asked_records.len();
-        self.asked_records.extend(open.listed);
-        let asks_more = self.asked_records.len() > known;
-        (!open.read.is_empty() && self.take_from_closed(krate, &open.read)) || asks_more
+    /// The MIR of `krate`, where anything is asked of it, and whether an open record was found
+    /// that the sources have to be lowered again for. Where only names of one are listed, the
+    /// list asks the object from here on.
+    fn find_open(
+        &mut self,
+        krate: &mut smelt_hir::Crate,
+        asks_more: bool,
+    ) -> (Option<smelt_mir::Mir>, bool) {
+        while asks_more
+            || !krate.keyed_record_reads.is_empty()
+            || !krate.listed_records().is_empty()
+        {
+            let Ok(mir) = lower(krate) else { break };
+            let open = open_records_of(&mir);
+            let reads_more = !open.read.is_empty() && self.take_from_closed(krate, &open.read);
+            self.asked_records.extend(open.listed.iter().cloned());
+            if reads_more {
+                return (Some(mir), true);
+            }
+            if open.listed.is_empty() {
+                return (Some(mir), false);
+            }
+            if !krate.ask_listed_names(&open.listed) {
+                return (Some(mir), true);
+            }
+        }
+        (None, false)
     }
 
     /// Take `open`, records of `krate`, from those that are closed. Answers whether one of
@@ -566,7 +587,8 @@ fn lower_run(
 /// one cannot be made into MIR.
 ///
 /// A record listed by its declared properties is asked what it owns instead, where an object
-/// of it may own something else (`smelt_codegen_rust::OpenRecords::listed`).
+/// of it may own something else (`smelt_codegen_rust::OpenRecords::listed`). A list of names is
+/// changed where it is ([`smelt_hir::Crate::ask_listed_names`]).
 ///
 /// Each time adds a class, a type parameter or a record that is asked, or takes a record from those that are closed,
 /// of which a program has so many.
@@ -587,16 +609,10 @@ fn lower_agreeing(
         {
             continue;
         }
-        let mir = lowered
-            .as_ref()
-            .ok()
-            .filter(|whole| {
-                !whole.krate.keyed_record_reads.is_empty()
-                    || !whole.krate.listed_records.is_empty()
-                    || !kept.is_empty()
-            })
-            .and_then(|whole| lower(&whole.krate).ok());
-        let open_records = mir.as_ref().map_or_default(open_records_of);
+        let (mir, opened) = match &mut lowered {
+            Ok(whole) => learned.find_open(&mut whole.krate, !kept.is_empty()),
+            Err(_) => (None, false),
+        };
         let parted = match &mir {
             _ if kept.is_empty() => kept,
             Some(settled) => {
@@ -606,10 +622,6 @@ fn lower_agreeing(
                 parted
             }
             None => kept,
-        };
-        let opened = match &lowered {
-            Ok(whole) => learned.open(&whole.krate, open_records),
-            Err(_) => false,
         };
         if parted.is_empty() && !opened {
             if let Ok(whole) = &mut lowered {

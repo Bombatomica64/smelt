@@ -592,6 +592,12 @@ fn global_type(mir: &Mir, global: u32) -> Option<TypeId> {
     mir.globals.get(index).map(|found| found.ty)
 }
 
+#[cfg(test)]
+thread_local! {
+    /// How many types [`records_within`] has looked at.
+    pub(crate) static TYPES_WALKED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 /// The records a value of one of `types` is or leads to, through containers and
 /// the properties of records.
 pub(crate) fn records_within(mir: &Mir, types: impl Iterator<Item = TypeId>) -> HashSet<Symbol> {
@@ -602,6 +608,8 @@ pub(crate) fn records_within(mir: &Mir, types: impl Iterator<Item = TypeId>) -> 
         if !seen.insert(ty) {
             continue;
         }
+        #[cfg(test)]
+        TYPES_WALKED.with(|walked| walked.update(|so_far| so_far.saturating_add(1)));
         let Some(kind) = mir.types.get(ty) else {
             continue;
         };
