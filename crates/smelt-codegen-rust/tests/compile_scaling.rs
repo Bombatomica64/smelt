@@ -135,16 +135,16 @@ impl Phases {
     }
 }
 
-/// Makes ready to lower the source of a module to HIR; what it returns lowers it, and only
-/// that is timed.
+/// Makes ready to lower the source of a module to HIR; what it returns lowers it, once for
+/// each run, and only that is timed.
 ///
 /// Panics with the failing phase when the program does not lower: every
 /// generated shape is a valid program that the pipeline accepts, and a
 /// rejection is a regression this test should report, not time.
-type Lower = fn(&str) -> Box<dyn FnOnce() -> smelt_hir::Crate + '_>;
+type Lower = fn(&str) -> Box<dyn Fn() -> smelt_hir::Crate + '_>;
 
 /// [`Lower`] of a TypeScript module.
-fn lower_typescript(source: &str) -> Box<dyn FnOnce() -> smelt_hir::Crate + '_> {
+fn lower_typescript(source: &str) -> Box<dyn Fn() -> smelt_hir::Crate + '_> {
     Box::new(move || {
         // The manifest build's two frontend passes: type declarations are
         // predeclared across the crate first, then the module is lowered.
@@ -166,12 +166,13 @@ fn lower_typescript(source: &str) -> Box<dyn FnOnce() -> smelt_hir::Crate + '_> 
 /// The type checker `ty` runs before the timed part, as it does in a build. It is a library
 /// whose time grows faster than linear in the members of a union: counted here, it made
 /// most of the time and hid what the compiler's own part does.
-fn lower_python(source: &str) -> Box<dyn FnOnce() -> smelt_hir::Crate + '_> {
-    let mut ctx = smelt_frontend_py::HirCtx::new();
+fn lower_python(source: &str) -> Box<dyn Fn() -> smelt_hir::Crate + '_> {
     let module = (String::new(), source.to_owned());
     let program = smelt_frontend_py::ProgramClasses::read(vec![module], Path::new("."));
-    ctx.program_classes = Rc::new(program);
+    let program_classes = Rc::new(program);
     Box::new(move || {
+        let mut ctx = smelt_frontend_py::HirCtx::new();
+        ctx.program_classes = Rc::clone(&program_classes);
         if let Err(error) = smelt_frontend_py::to_hir(source, FileId(0), &mut ctx) {
             panic!("HIR lowering failed: {error:?}\n{source}");
         }
@@ -179,9 +180,9 @@ fn lower_python(source: &str) -> Box<dyn FnOnce() -> smelt_hir::Crate + '_> {
     })
 }
 
-/// Runs the in-process pipeline once over `source` and times each phase.
-fn run_pipeline(lower: Lower, source: &str) -> Phases {
-    let lower_ready = lower(source);
+/// Runs the in-process pipeline once over the source that `lower_ready` lowers and times
+/// each phase.
+fn run_pipeline(lower_ready: &dyn Fn() -> smelt_hir::Crate) -> Phases {
     let frontend_started = cpu_now();
     let krate = lower_ready();
     let frontend = cpu_now().saturating_sub(frontend_started);
@@ -206,11 +207,18 @@ fn run_pipeline(lower: Lower, source: &str) -> Phases {
     }
 }
 
-/// The fastest of [`RUNS`] runs, by total time.
+/// The fastest time of each phase over [`RUNS`] runs, so that noise in one phase does not
+/// choose the run whose other times are taken.
 fn measure(lower: Lower, source: &str) -> Phases {
+    let lower_ready = lower(source);
     (0..RUNS)
-        .map(|_| run_pipeline(lower, source))
-        .min_by_key(|phases| phases.total())
+        .map(|_| run_pipeline(&*lower_ready))
+        .reduce(|best, run| Phases {
+            frontend: best.frontend.min(run.frontend),
+            mir: best.mir.min(run.mir),
+            codegen: best.codegen.min(run.codegen),
+            emitted_bytes: run.emitted_bytes,
+        })
         .unwrap_or_default()
 }
 
@@ -225,6 +233,8 @@ fn net(time: Duration, baseline: Duration) -> Duration {
 struct Growth {
     /// `t(SCALE·n) / t(n)`, net of the size-1 baseline.
     time: f64,
+    /// The same ratio of the time of `emit_source` alone.
+    codegen: f64,
     /// The same ratio of emitted bytes, net of the size-1 program's.
     output: f64,
 }
@@ -272,8 +282,12 @@ fn measure_growth(
         small = measure(lower, &generate(n));
     }
     let large = measure(lower, &generate(n * SCALE));
-    let ratio =
-        net(large.total(), baseline).as_secs_f64() / net(small.total(), baseline).as_secs_f64();
+    let ratio_of = |time: fn(Phases) -> Duration| {
+        let above = |phases| net(time(phases), time(baseline_phases)).as_secs_f64();
+        above(large) / above(small)
+    };
+    let ratio = ratio_of(Phases::total);
+    let codegen = ratio_of(|phases| phases.codegen);
     let bytes = |phases: Phases| {
         f64::from(
             u32::try_from(phases.emitted_bytes.saturating_sub(baseline_bytes)).unwrap_or(u32::MAX),
@@ -282,7 +296,7 @@ fn measure_growth(
     let output_growth = bytes(large) / bytes(small).max(1.0);
     eprintln!(
         "{shape}: n={n} baseline={baseline:?} t(n)={:?} t({SCALE}n)={:?} growth={ratio:.2} \
-         output-growth={output_growth:.2} \
+         codegen-growth={codegen:.2} output-growth={output_growth:.2} \
          [frontend {:?} -> {:?}, mir {:?} -> {:?}, codegen {:?} -> {:?}]",
         small.total(),
         large.total(),
@@ -295,6 +309,7 @@ fn measure_growth(
     );
     Growth {
         time: ratio,
+        codegen,
         output: output_growth,
     }
 }
@@ -315,20 +330,12 @@ fn assert_linear(shape: &str, start: usize, generate: fn(usize) -> String) {
 /// on some CI runs and not others. The cap keeps the depth deterministic; the
 /// shape still measures growth, from a smaller absolute time.
 fn assert_linear_up_to(shape: &str, start: usize, max_n: usize, generate: fn(usize) -> String) {
-    assert_growth_is_linear(
-        shape,
-        growth(shape, start, max_n, lower_typescript, generate),
-    );
+    let growth = growth(shape, start, max_n, lower_typescript, generate);
+    assert_growth_is_linear(shape, growth.time);
 }
 
-/// [`assert_linear`] for a shape in Python.
-fn assert_python_linear(shape: &str, start: usize, generate: fn(usize) -> String) {
-    assert_growth_is_linear(shape, growth(shape, start, MAX_N, lower_python, generate));
-}
-
-/// Assert that `growth`, that of `shape`, is within [`MAX_GROWTH`].
-fn assert_growth_is_linear(shape: &str, growth: Growth) {
-    let ratio = growth.time;
+/// Assert that `ratio`, the growth of `shape`, is within [`MAX_GROWTH`].
+fn assert_growth_is_linear(shape: &str, ratio: f64) {
     assert!(
         ratio < MAX_GROWTH,
         "{shape}: t({SCALE}n)/t(n) = {ratio:.2}, above the linear bound {MAX_GROWTH} \
@@ -518,6 +525,19 @@ fn many_try_regions(n: usize) -> String {
     )
 }
 
+/// One function of `n` blocks in sequence that each declare `value`.
+fn blocks_with_one_name(n: usize) -> String {
+    let blocks = (0..n)
+        .map(|k| {
+            format!("  {{\n    const value = next(total, {k});\n    total = value + value;\n  }}\n")
+        })
+        .collect::<String>();
+    format!(
+        "function next(a: number, b: number): number {{\n  return a / 2 + b;\n}}\n\
+         function run(): number {{\n  let total = 0;\n{blocks}  return total;\n}}\nconsole.log(run());\n"
+    )
+}
+
 /// One `try` whose body is `n` throwing calls, all reaching one `catch`.
 fn try_with_many_calls(n: usize) -> String {
     let calls = (0..n)
@@ -667,9 +687,15 @@ fn discriminated_object_union_scales_linearly() {
 
 /// Whether a union compares and hashes by the types of its arms is asked at every
 /// use of it, and the answer looks at every arm.
+///
+/// The time of codegen is held to the bound by itself too: the frontend's hid that it grew
+/// 13 times.
 #[test]
 fn dataclass_union_scales_linearly() {
-    assert_python_linear("union of dataclasses", 32, dataclass_union);
+    let shape = "union of dataclasses";
+    let growth = growth(shape, 64, MAX_N, lower_python, dataclass_union);
+    assert_growth_is_linear(shape, growth.time);
+    assert_growth_is_linear("codegen of the union of dataclasses", growth.codegen);
 }
 
 /// The object literal's contextual type resolves every member interface by
@@ -697,6 +723,16 @@ fn array_literal_lines_scale_linearly() {
 #[test]
 fn many_try_regions_scale_linearly() {
     assert_linear("try regions in one function", 16, many_try_regions);
+}
+
+/// Each block's local gets a number after its name, as the `e` of many `catch` blocks does:
+/// counting from one again for each made this quadratic, and so did a walk of the whole body
+/// to learn whether anything reads the local.
+#[test]
+fn blocks_with_one_name_scale_linearly() {
+    let shape = "blocks that declare the same name";
+    let growth = growth(shape, 512, MAX_N, lower_typescript, blocks_with_one_name);
+    assert_growth_is_linear(shape, growth.codegen);
 }
 
 /// Every call of the `try` body is an edge into the one `catch` block, and a

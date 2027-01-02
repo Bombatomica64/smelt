@@ -68,6 +68,9 @@ MANIFEST_READ_IF = "if: ${{ github.event_name == 'pull_request' && needs.build.o
 MANIFEST_SAVE_IF = "if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}"
 MANIFEST_JOB = "parity-manifest"
 
+# scripts/kept_programs.py: the nightly run, and a dispatched one on request, compile all.
+KEPT_FETCH_IF = "if: ${{ github.event_name != 'schedule' && !inputs.compile-everything }}"
+
 # The selector of the one test binary that holds every runtime tier.
 TIER_FILTER = "binary_id(smelt-codegen-rust::runtime_tiers)"
 
@@ -207,9 +210,22 @@ def parity_manifest_violations(name, text):
     return found
 
 
+def kept_program_violations(name, text):
+    """Where a run could take a program that main did not compile, or none ever be compiled again."""
+    found = []
+    for job, block in job_blocks(text).items():
+        for step in re.split(r"(?m)^      - ", block)[1:]:
+            if "upload-artifact" in step and "kept-programs" in step and MANIFEST_SAVE_IF not in step:
+                found.append(f"{name}: job `{job}` stores programs outside a push to main (`{MANIFEST_SAVE_IF}`)")
+            if "kept_programs.py fetch" in step and KEPT_FETCH_IF not in step:
+                found.append(f"{name}: job `{job}` reuses programs in the run that compiles everything "
+                             f"(`{KEPT_FETCH_IF}`)")
+    return found
+
+
 def workflow_violations(name, text):
     """Rules on one workflow's text."""
-    found = pin_violations(name, text) + parity_manifest_violations(name, text)
+    found = pin_violations(name, text) + parity_manifest_violations(name, text) + kept_program_violations(name, text)
     for match in re.finditer(r"^\s+continue-on-error:", text, re.MULTILINE):
         step = step_id_of(text, match.start())
         if (name, step) not in ALLOWED_CONTINUE_ON_ERROR:
@@ -234,7 +250,7 @@ def workflow_violations(name, text):
     shards = re.search(r"shard: \[([\d, ]+)\]", test)
     total = len(shards.group(1).split(",")) if shards else 0
     run = re.search(r"cargo nextest run (?:.*\\\n)*.*", test)
-    if run is None or f"--partition slice:${{{{ matrix.shard }}}}/{total} " not in run.group() + " " \
+    if run is None or f"--partition hash:${{{{ matrix.shard }}}}/{total} " not in run.group() + " " \
             or re.search(r" -E | --filter", run.group()):
         found.append("ci.yml: job `test` no longer runs every archived test on one of its shards")
     if "cargo fmt --all -- --check" not in jobs.get("ci-gates", ""):

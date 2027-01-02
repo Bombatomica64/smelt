@@ -230,7 +230,8 @@ fn smelt_json_quote(text: impl SmeltJsText, out: &mut String) {
     out.push('"');
     let mut index = 0;
     while index < units.len() {
-        let unit = units[index];
+        index += JsStr::from_units(&units[index..]).push_plain(out, |unit| matches!(unit, 0x20 | 0x21 | 0x23..=0x5b | 0x5d..=0x7f));
+        let Some(&unit) = units.get(index) else { break };
         index += 1;
         match unit {
             0x22 => out.push_str("\\\""),
@@ -263,19 +264,23 @@ fn smelt_json_quote_str(text: &str, out: &mut String) {
     use ::std::fmt::Write as _;
     out.reserve(text.len() + 2);
     out.push('"');
-    for ch in text.chars() {
-        match ch {
-            '"' => out.push_str("\\\""),
-            '\\' => out.push_str("\\\\"),
-            '\u{8}' => out.push_str("\\b"),
-            '\u{c}' => out.push_str("\\f"),
-            '\n' => out.push_str("\\n"),
-            '\r' => out.push_str("\\r"),
-            '\t' => out.push_str("\\t"),
-            ch if u32::from(ch) < 0x20 => { let _ = write!(out, "\\u{:04x}", u32::from(ch)); }
-            ch => out.push(ch),
+    let mut rest = text;
+    //~ What needs an escape is one ASCII byte, so the text can be cut there.
+    while let Some(at) = rest.bytes().position(|byte| matches!(byte, 0..=0x1f | b'"' | b'\\')) {
+        out.push_str(&rest[..at]);
+        match rest.as_bytes()[at] {
+            b'"' => out.push_str("\\\""),
+            b'\\' => out.push_str("\\\\"),
+            0x08 => out.push_str("\\b"),
+            0x0c => out.push_str("\\f"),
+            b'\n' => out.push_str("\\n"),
+            b'\r' => out.push_str("\\r"),
+            b'\t' => out.push_str("\\t"),
+            byte => { let _ = write!(out, "\\u{byte:04x}"); }
         }
+        rest = &rest[at + 1..];
     }
+    out.push_str(rest);
     out.push('"');
 }
 

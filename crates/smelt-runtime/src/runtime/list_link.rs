@@ -105,16 +105,16 @@ impl SmeltListLinks {
     fn is_orphan(&self, buffer: &::std::rc::Rc<dyn ::std::any::Any>) -> bool { ::std::rc::Rc::strong_count(buffer) == usize::from(self.kept.is_some()) + self.ends.iter().filter(|end| end.held.borrow().is_some()).count() }
 }
 
-type SmeltListLinkTable = ::std::collections::HashMap<usize, SmeltListLinks>;
+type SmeltListLinkTable = SmeltAddressMap<SmeltListLinks>;
 
 thread_local! {
     //~ Every linked buffer, by address.
-    static SMELT_LIST_LINKS: ::std::cell::RefCell<SmeltListLinkTable> = ::std::cell::RefCell::new(::std::collections::HashMap::new());
+    static SMELT_LIST_LINKS: ::std::cell::RefCell<SmeltListLinkTable> = ::std::cell::RefCell::default();
     //~ The table size at which making a link sweeps the links that are over.
     static SMELT_LIST_SWEEP_AT: ::std::cell::Cell<usize> = const { ::std::cell::Cell::new(16) };
     //~ The held ends (`SmeltListLinkEnd::held`), each as its buffer's address
     //~ and the other's, and their number: with none, no list can be orphaned.
-    static SMELT_LIST_HELD: ::std::cell::RefCell<::std::collections::HashSet<(usize, usize)>> = ::std::cell::RefCell::new(::std::collections::HashSet::new());
+    static SMELT_LIST_HELD: ::std::cell::RefCell<::std::collections::HashSet<(usize, usize), ::std::hash::BuildHasherDefault<SmeltAddressHasher>>> = ::std::cell::RefCell::default();
     static SMELT_LIST_HELD_COUNT: ::std::cell::Cell<usize> = const { ::std::cell::Cell::new(0) };
     //~ List operations since the held ends were last checked for orphans.
     static SMELT_LIST_HELD_AGE: ::std::cell::Cell<usize> = const { ::std::cell::Cell::new(0) };

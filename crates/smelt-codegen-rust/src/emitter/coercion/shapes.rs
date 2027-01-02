@@ -413,11 +413,7 @@ impl FunctionEmitter<'_> {
                 fields,
             ));
         }
-        let interface = self
-            .mir
-            .interfaces
-            .iter()
-            .find(|interface| interface.name == *name)?;
+        let interface = self.mir.interface_named(*name)?;
         let fields = crate::classes::effective_interface_fields(self.mir, interface);
         Some(self.substitute_record_field_type_params(&interface.type_params, args, fields))
     }

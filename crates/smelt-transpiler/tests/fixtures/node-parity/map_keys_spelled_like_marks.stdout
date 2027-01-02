@@ -1,0 +1,32 @@
+8 8 8 8 8
+__smelt_class,__smelt_call,__smelt_map,__smelt_method:get,__smelt_proto:x,__smelt_symbol:a,__smelt_symbol_iterator,plain
+0,1,2,3,4,5,6,7
+__smelt_class=0,__smelt_call=1,__smelt_map=2,__smelt_method:get=3,__smelt_proto:x=4,__smelt_symbol:a=5,__smelt_symbol_iterator=6,plain=7
+8 8 8 8
+8 8 0 0
+__smelt_class0;__smelt_call1;__smelt_map2;__smelt_method:get3;__smelt_proto:x4;__smelt_symbol:a5;__smelt_symbol_iterator6;plain7;__smelt_class0;__smelt_call1;__smelt_map2;__smelt_method:get3;__smelt_proto:x4;__smelt_symbol:a5;__smelt_symbol_iterator6;plain7;
+8 __smelt_class,__smelt_call,__smelt_map,__smelt_method:get,__smelt_proto:x,__smelt_symbol:a,__smelt_symbol_iterator,plain
+Map(8) {
+  '__smelt_class' => 0,
+  '__smelt_call' => 1,
+  '__smelt_map' => 2,
+  '__smelt_method:get' => 3,
+  '__smelt_proto:x' => 4,
+  '__smelt_symbol:a' => 5,
+  '__smelt_symbol_iterator' => 6,
+  'plain' => 7
+}
+7 7 1,2,3,4,5,6,7 7 3
+string,string,symbol,number,number,object,string
+0 0
+8 8 8
+[["__smelt_class",0],["__smelt_call",1],["__smelt_map",2],["__smelt_method:get",3],["__smelt_proto:x",4],["__smelt_symbol:a",5],["__smelt_symbol_iterator",6],["plain",7]]
+x,y [["x",1],["y",2]] {"x":1,"y":2}
+own 2 1
+one two map false true false false
+true false [object WeakMap]
+__smelt_map 2 __smelt_weakmap,__smelt_map 1,2,3
+true [object Map] 1
+2
+7
+false __smelt_call 7

@@ -446,9 +446,7 @@ fn type_holds_seen(
             let fields = find_class(mir, *name)
                 .map(|class| effective_class_fields(mir, class))
                 .or_else(|| {
-                    mir.interfaces
-                        .iter()
-                        .find(|interface| interface.name == *name)
+                    mir.interface_named(*name)
                         .map(|interface| effective_interface_fields(mir, interface))
                 })
                 .unwrap_or_default();

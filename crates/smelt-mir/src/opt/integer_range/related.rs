@@ -22,8 +22,9 @@
 use smelt_hir::TypeInterner;
 
 use super::super::index_bounds::{Assumed, Facts, Relations};
+use super::counters::Found;
 use super::{
-    Analysis, BodyMut, Forms, Hulls, Interval, LocalSet, MAX_LENGTH, Prepared, State, Value,
+    Analysis, BodyMut, Forms, Hulls, Interval, LocalSet, MAX_LENGTH, Prepared, Value, Values,
     accepted_locals,
 };
 use crate::{LocalId, Statement};
@@ -37,19 +38,23 @@ pub(super) struct Related {
     pub(super) integers: LocalSet,
     /// The bounds.
     relations: Relations,
+    /// The range of all values of a local. A difference can be about one that
+    /// nothing reads any more, and of those the states say nothing (`Flow.ever` in
+    /// `proofs/src/Flow.antt`).
+    ranges: Hulls,
 }
 
 /// What is known at a point: the range of each candidate, and how they differ.
 pub(super) struct Known {
     /// The ranges, as [`Analysis`] gives them.
-    pub(super) values: Vec<Option<Value>>,
+    pub(super) values: Values,
     /// The differences, if any run gets here.
     facts: Option<Facts>,
 }
 
 impl Known {
     /// What is known on entry to `block`, where the candidates hold `values`.
-    pub(super) fn at(block: usize, values: Vec<Option<Value>>, related: Option<&Related>) -> Self {
+    pub(super) fn at(block: usize, values: Values, related: Option<&Related>) -> Self {
         Self {
             values,
             facts: related.and_then(|found| found.relations.on_entry(block)),
@@ -79,21 +84,29 @@ impl Related {
             .and_then(|facts| self.relations.after(statement, facts));
     }
 
-    /// The ranges at `known`, each narrowed by what the differences say of it.
-    pub(super) fn narrowed(&self, analysis: &Analysis<'_>, known: &Known) -> Vec<Option<Value>> {
+    /// The ranges at `known` of the candidates at `positions`, each narrowed by what
+    /// the differences say of it.
+    pub(super) fn narrowed(
+        &self,
+        analysis: &Analysis<'_>,
+        known: &Known,
+        positions: &[usize],
+    ) -> Values {
         let candidates = analysis.candidates;
         let ends_of = |local: LocalId| {
             candidates
                 .index
                 .get(&local)
-                .and_then(|position| known.values.get(*position).copied()?)
-                .filter(|value| value.whole)
+                .and_then(|position| known.values.get(*position))
                 .map_or((None, None), |value| {
+                    let range = if value.whole {
+                        value.range
+                    } else {
+                        let all = self.ranges.get(&local).copied();
+                        all.unwrap_or(Interval { lo: None, hi: None })
+                    };
                     let bound = |end: Option<i128>| end.and_then(|most| i64::try_from(most).ok());
-                    (
-                        bound(value.range.lo.and_then(i128::checked_neg)),
-                        bound(value.range.hi),
-                    )
+                    (bound(range.lo.and_then(i128::checked_neg)), bound(range.hi))
                 })
         };
         let longest = i64::try_from(MAX_LENGTH).unwrap_or(i64::MAX);
@@ -101,29 +114,32 @@ impl Related {
             .facts
             .clone()
             .and_then(|facts| self.relations.confined(facts, longest, ends_of));
-        candidates
-            .locals
+        let narrowed = |position: usize| {
+            let value = known.values.get(position)?;
+            let Some(local) = candidates
+                .locals
+                .get(position)
+                .filter(|local| self.integers.contains(local))
+            else {
+                return Some(value);
+            };
+            let (least, most) = facts
+                .as_ref()
+                .map_or((None, None), |found| self.relations.ends(found, *local));
+            let range = if value.whole {
+                value.range
+            } else {
+                Interval { lo: None, hi: None }
+            };
+            Some(Value::number(
+                range
+                    .at_least(least.and_then(|bound| i128::from(bound).checked_neg()))
+                    .at_most(most.map(i128::from)),
+            ))
+        };
+        positions
             .iter()
-            .zip(&known.values)
-            .map(|(local, held)| {
-                let value = (*held)?;
-                if !self.integers.contains(local) {
-                    return Some(value);
-                }
-                let (least, most) = facts
-                    .as_ref()
-                    .map_or((None, None), |found| self.relations.ends(found, *local));
-                let range = if value.whole {
-                    value.range
-                } else {
-                    Interval { lo: None, hi: None }
-                };
-                Some(Value::number(
-                    range
-                        .at_least(least.and_then(|bound| i128::from(bound).checked_neg()))
-                        .at_most(most.map(i128::from)),
-                ))
-            })
+            .map(|position| (*position, narrowed(*position)))
             .collect()
     }
 }
@@ -137,12 +153,13 @@ pub(super) fn is_wanted(indexed: &LocalSet, prepared: &Prepared, accepted: &Loca
 }
 
 /// The largest set of candidates it finds that are integers if all of them are.
+/// `found` is what the candidates hold without it.
 pub(super) fn settle(
     body: &BodyMut<'_>,
     types: &TypeInterner,
     prepared: &Prepared,
     analysis: &Analysis<'_>,
-    states: &[State],
+    found: &Found<'_>,
 ) -> Option<Settled> {
     let mut integers: LocalSet = prepared.candidates.locals.iter().copied().collect();
     for _ in 0..MAX_ROUNDS {
@@ -159,9 +176,10 @@ pub(super) fn settle(
         let related = Related {
             integers,
             relations,
+            ranges: found.hulls.clone(),
         };
         let (hulls, mut forms) =
-            analysis.definition_hulls(states, &prepared.definitions, Some(&related));
+            analysis.definition_hulls(found.states, &prepared.definitions, Some(&related));
         let accepted = accepted_locals(
             body.blocks,
             &prepared.definitions,

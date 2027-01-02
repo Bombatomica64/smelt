@@ -372,6 +372,8 @@ pub(crate) struct EmitContext {
     /// Whether each union asked about so far is stored as a generated enum; a
     /// pure function of the MIR that every read of a union member asks.
     pub(crate) concrete_unions: RefCell<HashMap<TypeId, bool>>,
+    /// Whether each type asked about so far is generic ([`FunctionEmitter::is_generic`]).
+    generic_types: RefCell<HashMap<TypeId, bool>>,
     /// The object types asked which arm of a union they enter
     /// ([`crate::union_arm_fit`]).
     pub(crate) record_facts: crate::union_arm_fit::RecordFacts,
@@ -380,6 +382,12 @@ pub(crate) struct EmitContext {
     field_unions: std::cell::OnceCell<crate::union_instances::FieldUnions>,
     /// Which union's enum stores each union asked about so far.
     union_instances: elsa::FrozenMap<TypeId, Box<Option<UnionInstance>>>,
+    /// How each field asked about so far is read through each union
+    /// ([`FunctionEmitter::concrete_union_field_read_ty`]).
+    union_field_reads: elsa::FrozenMap<(TypeId, Symbol), Box<Option<union::UnionFieldRead>>>,
+    /// Which arms of each union compared so far may equal what
+    /// ([`FunctionEmitter::arms_like`]).
+    union_rivals: elsa::FrozenMap<TypeId, Box<object_equality::Rivals>>,
     /// Each class's flattened field layout, derived on first ask; see
     /// [`Self::class_layout`].
     class_layouts: crate::classes::ClassLayouts,
@@ -828,9 +836,12 @@ impl EmitContext {
             function_return_types,
             owned_callback_params,
             concrete_unions: ::std::cell::RefCell::default(),
+            generic_types: RefCell::default(),
             record_facts: crate::union_arm_fit::RecordFacts::default(),
             field_unions: std::cell::OnceCell::new(),
             union_instances: elsa::FrozenMap::new(),
+            union_field_reads: elsa::FrozenMap::new(),
+            union_rivals: elsa::FrozenMap::new(),
             class_layouts: crate::classes::ClassLayouts::default(),
             field_descriptors: crate::classes::ClassMemberMemo::default(),
             nested_slot_levels: crate::classes::ClassMemberMemo::default(),
@@ -1292,6 +1303,11 @@ impl EmitContext {
     /// [`smelt_mir::ReadOnlyArguments`]), summarized once per crate.
     pub(crate) fn read_only_arguments(&self, mir: &Mir) -> &smelt_mir::ReadOnlyArguments {
         self.body_analyses.read_only_arguments(mir)
+    }
+
+    /// Which program code an operation may run, looked up once per crate.
+    pub(crate) fn program_code(&self, mir: &Mir) -> &smelt_mir::program_code::ProgramCode {
+        self.body_analyses.program_code(mir)
     }
 
     /// The list locals of function `id` that its own frame owns: classified

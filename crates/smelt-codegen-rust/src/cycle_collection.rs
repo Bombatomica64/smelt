@@ -204,9 +204,7 @@ impl CyclePlan {
 fn is_generic(mir: &Mir, name: Symbol) -> bool {
     find_class(mir, name).map_or_else(
         || {
-            mir.interfaces
-                .iter()
-                .find(|interface| interface.name == name)
+            mir.interface_named(name)
                 .is_some_and(|interface| !interface.type_params.is_empty())
         },
         |class| !class.type_params.is_empty(),
@@ -219,9 +217,7 @@ fn record_field_edges(mir: &Mir, name: Symbol, late: &LateWrites) -> Vec<Edge> {
     find_class(mir, name)
         .map(|class| effective_class_fields(mir, class))
         .or_else(|| {
-            mir.interfaces
-                .iter()
-                .find(|interface| interface.name == name)
+            mir.interface_named(name)
                 .map(|interface| effective_interface_fields(mir, interface))
         })
         .unwrap_or_default()

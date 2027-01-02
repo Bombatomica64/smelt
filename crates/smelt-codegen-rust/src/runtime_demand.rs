@@ -175,6 +175,8 @@ declare_needs! {
     CallableHandleOf,
     /// `new Date(y, m, ..)` and `Date.UTC` (`smelt_date_from_parts`).
     DateFromParts,
+    /// The text of a date read as a time value (`smelt_date_from_text`).
+    DateText,
     /// A time value read as a number (`smelt_time_value`).
     TimeValue,
     /// A member the program gives to the prototype object of a built-in.
@@ -210,6 +212,8 @@ declare_needs! {
     ObjectIntegrity,
     /// The local-time `Date` string methods (`smelt_date_local_string`).
     DateLocalString,
+    /// `Date.prototype.toUTCString`.
+    DateUtcString,
     /// The `Date` host class.
     Date,
     /// JavaScript `Math.round`.
@@ -1048,6 +1052,7 @@ const REQUIRES: &[(Need, &[Need])] = &[
     (Need::ObjectIntegrity, &[Need::Unknown, Need::ObjectIds]),
     (Need::DateLocalTime, &[Need::DepChrono]),
     (Need::DateLocalString, &[Need::DateLocalTime]),
+    (Need::DateUtcString, &[Need::DepChrono]),
     (
         Need::DateTimezoneContext,
         &[
@@ -1591,6 +1596,7 @@ pub(crate) const EMITTED_NEEDS: &[Need] = &[
     Need::CallableHandleRead,
     Need::CallableHandleOf,
     Need::DateFromParts,
+    Need::DateText,
     Need::TimeValue,
     Need::Typeof,
 ];
@@ -1780,7 +1786,23 @@ impl RuntimeDemand {
                 Some(Type::Union(arms)) => Some(arms.clone()),
                 _ => None,
             });
-            for compared in arms.chain(types_compared(mir)) {
+            // What a union holds is compared already, beside one of its own arms too.
+            let holds = |union, arm: &_| {
+                let held = smelt_hir::type_normalize::peel_optional(&mir.types, union).0;
+                matches!(mir.types.get(held), Some(Type::Union(members)) if members.contains(arm))
+            };
+            let mut asked = std::collections::HashSet::new();
+            for mut compared in arms.chain(types_compared(mir)) {
+                if let [left, right] = *compared {
+                    if holds(left, &right) {
+                        compared = vec![left];
+                    } else if holds(right, &left) {
+                        compared = vec![right];
+                    }
+                }
+                if !asked.insert(compared.clone()) {
+                    continue;
+                }
                 match members_equality(mir, reference_classes, &compared) {
                     MembersEquality::Typed => {}
                     MembersEquality::Objects => demand.add(Need::PyValue),

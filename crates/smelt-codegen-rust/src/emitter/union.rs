@@ -2309,7 +2309,10 @@ impl FunctionEmitter<'_> {
                 self.keyed_entry_write(*member, (key_ty, item_ty), written)?
             } else {
                 let object = RustExpr::reference("smelt_union_arm");
-                self.keyed_field_write_match((*member, &object), written, &record_key, |field| {
+                let receiver = (*member, &object);
+                let accessors =
+                    self.keyed_accessor_arms(receiver, self.operand_ty(written)?, &record_key)?;
+                self.keyed_field_write_match(receiver, written, &record_key, accessors, |field| {
                     self.union_arm_write_target(*member, field)
                 })?
             };
@@ -2454,7 +2457,7 @@ impl FunctionEmitter<'_> {
                         ),
                         ArmReadWrap::Among(own) => {
                             let scope = self.render_scope();
-                            let among = self.rendered_at_type(&stored, own, read_ty, &scope)?;
+                            let among = self.rendered_at_type(&stored, own, *read_ty, &scope)?;
                             format!(
                                 "{union_enum_name}::M{index}(smelt_union_arm) => {}",
                                 among.delimited()
@@ -2505,7 +2508,7 @@ impl FunctionEmitter<'_> {
             return Ok(None);
         };
         if self.union_projection(*base).is_some()
-            || self.settled_absences(read_ty).is_some()
+            || self.settled_absences(*read_ty).is_some()
             || wrapped
                 .iter()
                 .any(|wrap| !matches!(wrap, ArmReadWrap::Plain))
@@ -3077,7 +3080,20 @@ impl FunctionEmitter<'_> {
         &self,
         union_ty: TypeId,
         field: Symbol,
-    ) -> Option<(TypeId, Vec<ArmReadWrap>)> {
+    ) -> Option<&UnionFieldRead> {
+        let known = &self.context.union_field_reads;
+        known
+            .get(&(union_ty, field))
+            .unwrap_or_else(|| {
+                let read = self.find_union_field_read(union_ty, field);
+                known.insert((union_ty, field), Box::new(read))
+            })
+            .as_ref()
+    }
+
+    /// [`Self::concrete_union_field_read_ty`], which asks every arm: found once for the
+    /// crate.
+    fn find_union_field_read(&self, union_ty: TypeId, field: Symbol) -> Option<UnionFieldRead> {
         if let Some(ty) = self.concrete_union_field_ty(union_ty, field) {
             return Some((ty, Vec::new()));
         }
@@ -3210,11 +3226,7 @@ impl FunctionEmitter<'_> {
     /// `None` when the receiver is not a concrete union, when an arm does not
     /// declare the field, or when the arms disagree about its type — the three
     /// cases in which the tag alone cannot decide a single static read type.
-    pub(super) fn concrete_union_field_ty(
-        &self,
-        union_ty: TypeId,
-        field: Symbol,
-    ) -> Option<TypeId> {
+    fn concrete_union_field_ty(&self, union_ty: TypeId, field: Symbol) -> Option<TypeId> {
         let members = self.concrete_union_members(union_ty)?;
         let mut resolved: Option<TypeId> = None;
         for member in members {
@@ -3225,40 +3237,6 @@ impl FunctionEmitter<'_> {
             }
         }
         resolved
-    }
-
-    /// Resolve the declared type of one named struct field on a record type.
-    ///
-    /// A class and an interface (or a synthesized object-literal shape) are the
-    /// same kind of record here — both emit a Rust struct with the same field
-    /// spelling — so both field tables answer, exactly as
-    /// [`Self::class_has_named_field`] consults both.
-    ///
-    /// Returns `None` when the type is not a materialized record or the field is
-    /// not one of its declared members, which is how the union write dispatch
-    /// above decides that an arm cannot take a typed write.
-    pub(super) fn class_named_field_ty(&self, ty: TypeId, field: Symbol) -> Option<TypeId> {
-        if !self.class_has_named_field(ty, field) {
-            return None;
-        }
-        let Some(Type::Class { name, .. }) = self.mir.types.get(ty) else {
-            return None;
-        };
-        let fields = crate::classes::find_class(self.mir, *name)
-            .map(|class| self.class_fields(class))
-            .or_else(|| {
-                self.mir
-                    .interfaces
-                    .iter()
-                    .find(|interface| interface.name == *name)
-                    .map(|interface| {
-                        crate::classes::effective_interface_fields(self.mir, interface)
-                    })
-            })?;
-        fields
-            .into_iter()
-            .find(|candidate| candidate.name == field)
-            .map(|candidate| candidate.ty)
     }
 
     /// Return whether a union member's erased runtime OBJECT carries `field` as
@@ -3399,15 +3377,10 @@ impl FunctionEmitter<'_> {
 
     /// Return whether a named MIR interface declares a field (own or inherited).
     fn mir_interface_has_field(&self, name: Symbol, field: &str) -> bool {
-        self.mir
-            .interfaces
-            .iter()
-            .find(|interface| interface.name == name)
-            .is_some_and(|interface| {
-                crate::classes::effective_interface_fields(self.mir, interface)
-                    .iter()
-                    .any(|candidate| self.symbol_source_name(candidate.name) == Ok(field))
-            })
+        self.mir.interface_named(name).is_some_and(|interface| {
+            let mut fields = interface.fields.iter();
+            fields.any(|candidate| self.symbol_source_name(candidate.name) == Ok(field))
+        })
     }
 
     /// Whether a union arm of type `ty` can hold a value that passes a runtime
@@ -3852,6 +3825,10 @@ pub(super) struct MatchedUnion {
     /// The variant of the enum that holds each of those arms.
     pub(super) variants: Vec<usize>,
 }
+
+/// The type a field is read at through a generated union, and how the value of each arm
+/// reaches it; no arms where every one stores that type.
+pub(super) type UnionFieldRead = (TypeId, Vec<ArmReadWrap>);
 
 /// How one generated-union arm's field value reaches the type of a read of
 /// that field through the union (`FunctionEmitter::concrete_union_field_read_ty`).

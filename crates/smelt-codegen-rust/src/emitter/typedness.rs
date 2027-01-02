@@ -510,9 +510,7 @@ impl FunctionEmitter<'_> {
                     .map(|class| (&class.type_params, &class.fields))
                     .or_else(|| {
                         self.mir
-                            .interfaces
-                            .iter()
-                            .find(|interface| interface.name == *name)
+                            .interface_named(*name)
                             .map(|interface| (&interface.type_params, &interface.fields))
                     })?;
                 let declared = fields.iter().find(|candidate| candidate.name == field)?.ty;

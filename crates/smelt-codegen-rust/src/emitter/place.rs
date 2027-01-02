@@ -275,15 +275,9 @@ impl<'mir> FunctionEmitter<'mir> {
                 self.symbol_name(field).unwrap_or("<field>"),
             )));
         }
-        let declared_ty = descriptor
-            .write_ty
+        let write_ty = self
+            .setter_ty(receiver_ty, descriptor)
             .ok_or_else(|| EmitError::new("read-only descriptor cannot be assigned"))?;
-        // `set only(value: T)` takes the receiver's own `T`: a number on a
-        // `Some<number>`.
-        let write_ty = match descriptor.setter.and_then(|id| self.function_by_id(id)) {
-            Some(setter) => self.member_type_at_receiver(setter, receiver_ty, declared_ty),
-            None => declared_ty,
-        };
         let rendered = self.rvalue_expr_for_dest(value, write_ty)?;
         self.descriptor_setter_on(
             (base_text, receiver_ty),
@@ -292,6 +286,20 @@ impl<'mir> FunctionEmitter<'mir> {
             self.function.can_throw,
         )
         .map(Some)
+    }
+
+    /// What the setter of `descriptor` takes on a `receiver_ty`: `set only(value: T)`
+    /// takes a number on a `Some<number>`. `None` without a setter.
+    pub(super) fn setter_ty(
+        &self,
+        receiver_ty: TypeId,
+        descriptor: &MirDescriptor,
+    ) -> Option<TypeId> {
+        let setter = self.function_by_id(descriptor.setter?);
+        let declared = descriptor.write_ty?;
+        Some(setter.map_or(declared, |it| {
+            self.member_type_at_receiver(it, receiver_ty, declared)
+        }))
     }
 
     /// The statement that calls the setter of `descriptor`, a property of the

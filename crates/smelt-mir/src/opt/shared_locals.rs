@@ -58,11 +58,10 @@ impl SharedLocals {
         }
     }
 
-    /// Whether a closure created in `blocks`, a body of `mir`, can write the
-    /// local `local` of that body.
+    /// The locals of `blocks`, a body of `mir`, that a closure created there can write.
     #[must_use]
-    pub fn is_written_by_closures(&self, mir: &Mir, blocks: &[BasicBlock], local: LocalId) -> bool {
-        written_by_created_closures(blocks, &mir.closures, &self.writes).contains(&local)
+    pub fn written_by_closures(&self, mir: &Mir, blocks: &[BasicBlock]) -> HashSet<LocalId> {
+        written_by_created_closures(blocks, &mir.closures, &self.writes)
     }
 
     /// The shared locals of the body `owner` names.

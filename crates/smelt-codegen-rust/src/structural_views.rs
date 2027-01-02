@@ -216,10 +216,7 @@ pub(crate) const OWN_ERASURE_METHOD: &str = "__smelt_own_into_smelt_unknown";
 /// shape some object literal gives a getter is one too, whose accessor runs what the
 /// cell holds ([`Code::Accessor`]).
 pub(crate) fn is_viewable_shape(mir: &Mir, name: Symbol) -> Option<&MirInterface> {
-    let interface = mir
-        .interfaces
-        .iter()
-        .find(|interface| interface.name == name)?;
+    let interface = mir.interface_named(name)?;
     (crate::classes::find_class(mir, name).is_none()
         && !crate::classify::is_callable_shape(mir, interface)
         && (interface.type_params.is_empty()
@@ -307,9 +304,7 @@ impl ViewedField {
 pub(crate) fn record_type_params(mir: &Mir, name: Symbol) -> Vec<Symbol> {
     let params = crate::classes::find_class(mir, name).map_or_else(
         || {
-            mir.interfaces
-                .iter()
-                .find(|interface| interface.name == name)
+            mir.interface_named(name)
                 .map(|interface| &interface.type_params)
         },
         |class| Some(&class.type_params),
@@ -702,9 +697,7 @@ pub(crate) fn is_viewable_class(mir: &Mir, name: Symbol) -> Option<&smelt_mir::M
 fn cell_class(mir: &Mir, name: Symbol) -> Option<&smelt_mir::MirClass> {
     let class = crate::classes::find_class(mir, name)?;
     let callable = mir
-        .interfaces
-        .iter()
-        .find(|interface| interface.name == name)
+        .interface_named(name)
         .is_some_and(|interface| crate::classify::is_callable_shape(mir, interface));
     (!callable).then_some(class)
 }
@@ -2229,13 +2222,10 @@ pub(crate) fn own_generics_text(
     if let Some(class) = crate::classes::find_class(mir, name) {
         return crate::classes::class_type_params_text(mir, context, class);
     }
-    mir.interfaces
-        .iter()
-        .find(|interface| interface.name == name)
-        .map_or_else(
-            || Ok(String::new()),
-            |interface| crate::classes::interface_type_params_text(mir, context, interface),
-        )
+    mir.interface_named(name).map_or_else(
+        || Ok(String::new()),
+        |interface| crate::classes::interface_type_params_text(mir, context, interface),
+    )
 }
 
 /// [`own_generics_text`] with the bounds an `impl` over them needs.
@@ -2247,13 +2237,10 @@ pub(crate) fn own_impl_generics_text(
     if let Some(class) = crate::classes::find_class(mir, name) {
         return crate::classes::class_impl_generics_text(mir, context, class);
     }
-    mir.interfaces
-        .iter()
-        .find(|interface| interface.name == name)
-        .map_or_else(
-            || Ok(String::new()),
-            |interface| crate::classes::interface_impl_generics_text(mir, context, interface),
-        )
+    mir.interface_named(name).map_or_else(
+        || Ok(String::new()),
+        |interface| crate::classes::interface_impl_generics_text(mir, context, interface),
+    )
 }
 
 /// The type arguments of the view target `target` for a value of `source`, in

@@ -230,7 +230,7 @@ if _smelt_tmp_1 {
 return -1.0;
 } else {
 _smelt_tmp_2 = obj.expect("optional value was absent after narrowing");
-_smelt_tmp_3 = Into::<Vec<_>>::into(_smelt_tmp_2.keys().filter(|smelt_key| !smelt_key.starts_with("__smelt_symbol") && smelt_is_for_in_record_key(&_smelt_tmp_2, smelt_key)).collect::<Vec<_>>());
+_smelt_tmp_3 = Into::<Vec<_>>::into(_smelt_tmp_2.keys().filter(|smelt_key| smelt_is_for_in_record_key(&_smelt_tmp_2, smelt_key)).collect::<Vec<_>>());
 _smelt_tmp_4 = _smelt_tmp_3.len() as f64;
 return _smelt_tmp_4;
 }
