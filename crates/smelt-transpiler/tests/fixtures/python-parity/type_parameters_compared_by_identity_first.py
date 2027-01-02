@@ -30,3 +30,8 @@ def equal_lists[T](left: list[T], right: list[T]) -> bool:
 never = Never()
 print(same(never, never), among(never, [never]), equal_lists([never], [never]))
 print(same(Loud("left"), Loud("right")), among(Loud("value"), [Loud("item")]))
+nan = float("nan")
+print(same(nan, nan), among(nan, [nan]), equal_lists([nan], [nan]))
+mixed: list[int | float] = [1, 2.0]
+whole: int | float = 1.0
+print(among(whole, mixed), same(mixed[1], 2), same(1.5, 1.5))

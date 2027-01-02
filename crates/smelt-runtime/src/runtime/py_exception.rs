@@ -566,7 +566,13 @@ impl SmeltPyExceptionArg {
     //~ The `int` this is: nothing else has such a `repr`.
     fn whole(&self) -> Option<i64> { self.repr.parse().ok() }
     // @smelt:if py_value
-    fn dynamic(self) -> SmeltPyValue { self.whole().map_or_else(|| SmeltPyValue::Str(self.text), |number| SmeltPyValue::Int(number.into())) }
+    fn dynamic(self) -> SmeltPyValue {
+        // @smelt:if py_path
+        //~ Nor has anything but a `Path` this one: that of a text is in quotes.
+        if self.repr.starts_with("PosixPath(") { return SmeltPyPath::new(self.text).into_py_value(); }
+        // @smelt:end
+        self.whole().map_or_else(|| SmeltPyValue::Str(self.text), |number| SmeltPyValue::Int(number.into()))
+    }
     // @smelt:end
 }
 
@@ -639,8 +645,8 @@ fn smelt_py_os_error_about(error: &::std::io::Error, file: Option<String>, other
     let reason = shown.split(" (os error").next().unwrap_or_default();
     let missing = SmeltPyExceptionArg { text: "None".to_owned(), repr: "None".to_owned()/*@if py_exception_values*/, value: Some(SmeltPyValue::None)/*@end*/ };
     let about = |name: Option<String>| name.map_or_else(|| missing.clone(), |name| SmeltPyException::arg(&name));
-    let number = number.to_string();
-    let mut args = vec![SmeltPyExceptionArg { text: number.clone(), repr: number/*@if py_exception_values*/, value: None/*@end*/ }, SmeltPyException::arg(&reason.to_owned())];
+    let number = SmeltPyExceptionArg { text: number.to_string(), repr: number.to_string()/*@if py_exception_values*/, value: Some(SmeltPyValue::Int(number.into()))/*@end*/ };
+    let mut args = vec![number, SmeltPyException::arg(&reason.to_owned())];
     if file.is_some() { args.extend([about(file), missing.clone(), about(other)]); }
     if is_path && let Some(path) = args.get_mut(2) { path.repr = format!("PosixPath({})", path.repr); }
     SmeltPyException::new(&["OSError", "Exception", "BaseException"], args).into_error()

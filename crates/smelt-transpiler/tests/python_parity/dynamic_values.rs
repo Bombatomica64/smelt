@@ -247,3 +247,11 @@ fn json_of_dynamic_named_tuples() -> TestResult {
 fn exception_argument_values() -> TestResult {
     verified_program("exception_argument_values").map(drop)
 }
+
+/// Behaviour, against `CPython`: the number in the `args` of an `OSError` is an `int`,
+/// compared with one and used in arithmetic, and a `Path` it is about stays a `Path`.
+/// The number used to be a text.
+#[test]
+fn system_error_arguments() -> TestResult {
+    verified_program("system_error_arguments").map(drop)
+}
