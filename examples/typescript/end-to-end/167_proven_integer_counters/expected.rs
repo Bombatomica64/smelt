@@ -902,20 +902,20 @@ fn main() {
     let _smelt_tmp_33: SmeltList<SmeltList<f64>>;
     let _smelt_tmp_39: SmeltList<f64>;
     let _smelt_tmp_42: SmeltList<f64>;
-    let _smelt_tmp_45: f64;
-    let mut _smelt_tmp_48: bool;
+    let mut _smelt_tmp_47: bool;
+    let mut _smelt_tmp_48: JsString;
     let mut _smelt_tmp_49: JsString;
-    let mut _smelt_tmp_50: JsString;
-    let mut _smelt_tmp_51: i64;
-    let mut _smelt_tmp_52: JsString;
-    let mut _smelt_tmp_53: f64;
-    let mut _smelt_tmp_56: f64;
-    let mut _smelt_tmp_57: bool;
+    let mut _smelt_tmp_50: i64;
+    let mut _smelt_tmp_51: JsString;
+    let mut _smelt_tmp_52: f64;
+    let mut _smelt_tmp_55: f64;
+    let mut _smelt_tmp_56: bool;
+    let mut _smelt_tmp_57: f64;
     let mut _smelt_tmp_58: f64;
     let mut _smelt_tmp_59: f64;
     let mut _smelt_tmp_60: f64;
-    let mut _smelt_tmp_61: f64;
-    let mut _smelt_tmp_63: bool;
+    let mut _smelt_tmp_62: bool;
+    let mut _smelt_tmp_67: f64;
     let mut _smelt_tmp_68: f64;
     let mut _smelt_tmp_69: f64;
     let mut _smelt_tmp_70: f64;
@@ -923,7 +923,6 @@ fn main() {
     let mut _smelt_tmp_72: f64;
     let mut _smelt_tmp_73: f64;
     let mut _smelt_tmp_74: f64;
-    let mut _smelt_tmp_75: f64;
     let _smelt_tmp_4: SmeltList<f64> = SmeltList::from({ let smelt_list_items: Vec<f64> = vec![1.0, 2.0, 3.0, 4.0]; smelt_list_items });
     let _smelt_tmp_5: f64 = sum_pairs(&_smelt_tmp_4);
     _smelt_tmp_6 = SmeltList::from({ let smelt_list_items: Vec<f64> = vec![]; smelt_list_items });
@@ -965,46 +964,45 @@ fn main() {
     _smelt_tmp_42 = SmeltList::from({ let smelt_list_items: Vec<f64> = vec![1.0, 2.0, 3.0]; smelt_list_items });
     let _smelt_tmp_43: f64 = from_start(1, &_smelt_tmp_42);
     let _smelt_tmp_44: f64 = below_bound(2.5);
-    _smelt_tmp_45 = -1.0;
-    let _smelt_tmp_46: f64 = below_bound(_smelt_tmp_45);
-    let _ = { smelt_console_log(format_args!("{} {} {}", smelt_console_number(_smelt_tmp_43), smelt_console_number(_smelt_tmp_44), smelt_console_number(_smelt_tmp_46))); };
+    let _smelt_tmp_45: f64 = below_bound(-1.0);
+    let _ = { smelt_console_log(format_args!("{} {} {}", smelt_console_number(_smelt_tmp_43), smelt_console_number(_smelt_tmp_44), smelt_console_number(_smelt_tmp_45))); };
     i = 0;
     loop {
-    _smelt_tmp_48 = i < 3;
-    if !(_smelt_tmp_48) { break; }
+    _smelt_tmp_47 = i < 3;
+    if !(_smelt_tmp_47) { break; }
+    _smelt_tmp_67 = i as f64;
+    _smelt_tmp_48 = smelt_text!("i=").clone() + &JsString::from(smelt_number_to_string(_smelt_tmp_67));
     _smelt_tmp_68 = i as f64;
-    _smelt_tmp_49 = smelt_text!("i=").clone() + &JsString::from(smelt_number_to_string(_smelt_tmp_68));
+    _smelt_tmp_49 = smelt_text!("t").clone() + &JsString::from(smelt_number_to_string(_smelt_tmp_68));
+    _smelt_tmp_50 = i - 1;
     _smelt_tmp_69 = i as f64;
-    _smelt_tmp_50 = smelt_text!("t").clone() + &JsString::from(smelt_number_to_string(_smelt_tmp_69));
-    _smelt_tmp_51 = i - 1;
+    _smelt_tmp_51 = JsString::from(smelt_number_to_string(_smelt_tmp_69));
     _smelt_tmp_70 = i as f64;
-    _smelt_tmp_52 = JsString::from(smelt_number_to_string(_smelt_tmp_70));
+    _smelt_tmp_52 = _smelt_tmp_70 / 2.0;
     _smelt_tmp_71 = i as f64;
-    _smelt_tmp_53 = _smelt_tmp_71 / 2.0;
-    _smelt_tmp_72 = i as f64;
-    _smelt_tmp_73 = _smelt_tmp_51 as f64;
-    let _ = { smelt_console_log(format_args!("{} {} {} {} {} {}", smelt_console_number(_smelt_tmp_72), _smelt_tmp_49, _smelt_tmp_50, smelt_console_number(_smelt_tmp_73), _smelt_tmp_52, smelt_console_number(_smelt_tmp_53))); };
+    _smelt_tmp_72 = _smelt_tmp_50 as f64;
+    let _ = { smelt_console_log(format_args!("{} {} {} {} {} {}", smelt_console_number(_smelt_tmp_71), _smelt_tmp_48, _smelt_tmp_49, smelt_console_number(_smelt_tmp_72), _smelt_tmp_51, smelt_console_number(_smelt_tmp_52))); };
     i = i + 1;
     }
     loop {
-    _smelt_tmp_56 = SMELT_GLOBAL_K_0.with(::std::cell::Cell::get);
-    _smelt_tmp_57 = _smelt_tmp_56 > 0.0;
-    if !(_smelt_tmp_57) { break; }
-    _smelt_tmp_58 = SMELT_GLOBAL_K_0.with(::std::cell::Cell::get);
-    _smelt_tmp_59 = _smelt_tmp_58 - 2.0;
-    _smelt_tmp_60 = { let smelt_global_value = _smelt_tmp_59; SMELT_GLOBAL_K_0.set(smelt_global_value); smelt_global_value };
+    _smelt_tmp_55 = SMELT_GLOBAL_K_0.with(::std::cell::Cell::get);
+    _smelt_tmp_56 = _smelt_tmp_55 > 0.0;
+    if !(_smelt_tmp_56) { break; }
+    _smelt_tmp_57 = SMELT_GLOBAL_K_0.with(::std::cell::Cell::get);
+    _smelt_tmp_58 = _smelt_tmp_57 - 2.0;
+    _smelt_tmp_59 = { let smelt_global_value = _smelt_tmp_58; SMELT_GLOBAL_K_0.set(smelt_global_value); smelt_global_value };
     }
-    _smelt_tmp_61 = SMELT_GLOBAL_K_0.with(::std::cell::Cell::get);
-    let _ = { smelt_console_log(format_args!("{}", smelt_console_number(_smelt_tmp_61))); };
+    _smelt_tmp_60 = SMELT_GLOBAL_K_0.with(::std::cell::Cell::get);
+    let _ = { smelt_console_log(format_args!("{}", smelt_console_number(_smelt_tmp_60))); };
     z = 0.0;
     j = 0;
     loop {
-    _smelt_tmp_63 = j < 2;
-    if !(_smelt_tmp_63) { break; }
+    _smelt_tmp_62 = j < 2;
+    if !(_smelt_tmp_62) { break; }
     m = j - 1;
-    _smelt_tmp_74 = m as f64;
-    _smelt_tmp_75 = j as f64;
-    z = _smelt_tmp_74 * _smelt_tmp_75;
+    _smelt_tmp_73 = m as f64;
+    _smelt_tmp_74 = j as f64;
+    z = _smelt_tmp_73 * _smelt_tmp_74;
     let _ = { smelt_console_log(format_args!("{}", smelt_console_number(z))); };
     j = j + 1;
     }
@@ -1013,7 +1011,7 @@ fn main() {
 
 // ==== source_main.rs
 // @generated by smelt. Do not edit by hand.
-// source: <example>/src/main.ts
+// source: src/main.ts
 #![allow(dead_code, non_snake_case, unused_imports, unused_variables)]
 
 use super::*;
@@ -1160,19 +1158,17 @@ pub(crate) fn unguarded(limit: f64) -> f64 {
 
 pub(crate) fn flip(times: f64) -> f64 {
     let mut _smelt_tmp_3: bool;
-    let mut _smelt_tmp_4: f64;
-    let mut _smelt_tmp_7: f64;
+    let mut _smelt_tmp_6: f64;
     let mut sign: f64 = 1.0;
     let mut k: usize = 0;
     loop {
     _smelt_tmp_3 = k < 4;
     if !(_smelt_tmp_3) { break; }
-    _smelt_tmp_4 = -1.0;
-    sign = sign * _smelt_tmp_4;
+    sign = sign * -1.0;
     k = k + 1;
     }
-    _smelt_tmp_7 = sign + times;
-    return _smelt_tmp_7;
+    _smelt_tmp_6 = sign + times;
+    return _smelt_tmp_6;
 }
 
 pub(crate) fn halve() -> f64 {

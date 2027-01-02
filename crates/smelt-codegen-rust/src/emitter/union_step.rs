@@ -551,6 +551,13 @@ impl FunctionEmitter<'_> {
                 fitted.push(self.converts_by_itself(&entered));
                 continue;
             }
+            // What an error is, its object says: it is an object type of the target
+            // when it has the members.
+            if wanted.iter().any(|arm| self.object_may_be(held, *arm)) {
+                one(None, ArmConversion::ByTag);
+                settled = true;
+                continue;
+            }
             // Nor is it one of any other arm: it is a value of the parameter
             // that is erased there.
             if let Some(step @ IntoUnion::ErasedArm(_)) =
@@ -809,6 +816,11 @@ impl FunctionEmitter<'_> {
                 by_tag.push(arm(read.unwrap_or(held), ArmConversion::ByTag));
             }
             if is_target || is_int || is_member || is_above || enters || erases {
+                continue;
+            }
+            // What an error is, its object says (`'getResponse' in err`).
+            if self.object_may_be(held, target) {
+                others.push(arm(held, ArmConversion::Converted));
                 continue;
             }
             // An array or an empty record that the untyped value it was read

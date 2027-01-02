@@ -294,7 +294,7 @@ function readEra(): number {
     );
     assert_eq!(
         rust_items(&source, &["struct Flags", "sig set_era"]),
-        r"struct Flags(::std::rc::Rc<::std::cell::RefCell<FlagsInner>>);
+        r"struct Flags(::std::rc::Rc<FlagsShared>);
 
 fn set_era(flags: &Flags, value: f64) -> ()"
     );
@@ -639,21 +639,19 @@ function marker(path: string): number {
     assert_eq!(
         rust_items(&source, &["fn marker"]),
         r#"fn marker(path: &JsString) -> f64 {
-let _smelt_tmp_5: f64;
-let _smelt_tmp_6: SmeltMatch;
-let _smelt_tmp_7: SmeltList<Option<JsString>>;
-let _smelt_tmp_8: f64;
+let _smelt_tmp_5: SmeltMatch;
+let _smelt_tmp_6: SmeltList<Option<JsString>>;
+let _smelt_tmp_7: f64;
 let _smelt_tmp_2: SmeltRegExp = smelt_regex!("^(?:a()|b())$", "");
 let m: Option<SmeltMatch> = _smelt_tmp_2.match_string(path);
 let _smelt_tmp_4: bool = !(m.is_some());
 if _smelt_tmp_4 {
-_smelt_tmp_5 = -1.0;
-return _smelt_tmp_5;
+return -1.0;
 } else {
-_smelt_tmp_6 = m.expect("optional value was absent after narrowing");
-_smelt_tmp_7 = Into::<SmeltList<_>>::into((_smelt_tmp_6).to_array_view());
-_smelt_tmp_8 = { let smelt_needle = Some(smelt_text!("").clone()); let smelt_predicate = |smelt_item: &Option<JsString>| *smelt_item == smelt_needle; let smelt_list = &_smelt_tmp_7.borrow(); let smelt_len = smelt_list.len() as i64; let smelt_raw = 1.0 as i64; let smelt_start = if smelt_raw < 0 { (smelt_len + smelt_raw).max(0) } else { smelt_raw } as usize; smelt_list.iter().enumerate().skip(smelt_start).find(|(_, smelt_item)| smelt_predicate(*smelt_item)).map_or(-1.0, |(smelt_idx, _)| smelt_idx as f64) };
-return _smelt_tmp_8;
+_smelt_tmp_5 = m.expect("optional value was absent after narrowing");
+_smelt_tmp_6 = Into::<SmeltList<_>>::into((_smelt_tmp_5).to_array_view());
+_smelt_tmp_7 = { let smelt_needle = Some(smelt_text!("").clone()); let smelt_predicate = |smelt_item: &Option<JsString>| *smelt_item == smelt_needle; let smelt_list = &_smelt_tmp_6.borrow(); let smelt_len = smelt_list.len() as i64; let smelt_raw = 1.0 as i64; let smelt_start = if smelt_raw < 0 { (smelt_len + smelt_raw).max(0) } else { smelt_raw } as usize; smelt_list.iter().enumerate().skip(smelt_start).find(|(_, smelt_item)| smelt_predicate(*smelt_item)).map_or(-1.0, |(smelt_idx, _)| smelt_idx as f64) };
+return _smelt_tmp_7;
 }
 }"#
     );

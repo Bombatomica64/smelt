@@ -789,7 +789,7 @@ impl Rewriter<'_> {
                     found.push(above);
                 }
             }
-            next += 1;
+            next = next.saturating_add(1);
         }
         found
     }

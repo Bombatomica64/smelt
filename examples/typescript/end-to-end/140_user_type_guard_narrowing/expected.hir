@@ -159,10 +159,9 @@ interned types
   t14 = fn(Req | RawReq) -> Float
   t15 = None
   t16 = fn(String | Float) -> Bool
-  t17 = Unknown
-  t18 = Dict<String, Unknown>
-  t19 = fn(Req | RawReq) -> None
-  t20 = fn(Req | RawReq) -> String
-  t21 = fn(String | Float, Bool) -> Float
-  t22 = fn(Checker, Req | RawReq) -> String
-  t23 = fn(Req | RawReq) -> Float
+  t17 = Error
+  t18 = fn(Req | RawReq) -> None
+  t19 = fn(Req | RawReq) -> String
+  t20 = fn(String | Float, Bool) -> Float
+  t21 = fn(Checker, Req | RawReq) -> String
+  t22 = fn(Req | RawReq) -> Float

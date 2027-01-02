@@ -560,9 +560,9 @@ impl LoweringCtx<'_> {
                 value: stored,
             });
         }
-        if let Some(after) = after {
-            self.terminate(Terminator::Goto(after))?;
-            self.switch_to(after);
+        if let Some(join) = after {
+            self.terminate(Terminator::Goto(join))?;
+            self.switch_to(join);
         }
         // A projected receiver (`a.b[i] = v`) was copied into a
         // temporary to root the place; commit it back or the write is

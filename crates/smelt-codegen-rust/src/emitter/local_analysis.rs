@@ -188,6 +188,13 @@ impl FunctionEmitter<'_> {
             {
                 index.mutated.insert(root);
             }
+            // The return of a constructor writes the `stack` of the error it made.
+            if let Some(Terminator::Return(made)) = &block.terminator
+                && let Some((made_error, _)) = self.filled_error_stack(made)
+                && !self.is_written_through(made_error)
+            {
+                index.mutated.insert(made_error);
+            }
             if let Some(Terminator::Call {
                 callee: Callee::Static(function_id, _),
                 args,

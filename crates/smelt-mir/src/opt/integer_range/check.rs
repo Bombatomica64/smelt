@@ -126,7 +126,10 @@ impl Claims<'_> {
                 for earlier in statements.get(..site.statement)? {
                     analysis.advance(earlier, &mut known, self.related);
                 }
-                let state = analysis.values_at(&known, self.related);
+                let mut state = analysis.values_at(&known, self.related);
+                if let Some(statement) = statements.get(site.statement) {
+                    analysis.before(statement, &mut state);
+                }
                 let Some(value) = defined_value(analysis.blocks, *site) else {
                     return Some(Defect::Value(*site));
                 };

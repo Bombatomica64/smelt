@@ -21,9 +21,8 @@ pub(super) enum PreludeBoundary {
         /// Index of the marker line.
         line: usize,
     },
-    /// A module file: it opens with
-    /// [`smelt_codegen_rust::MODULE_SOURCE_HEADER`], so it is the lowering of
-    /// one source file and holds no runtime prelude. Every line is program,
+    /// A module file: its first item takes in the crate root, so it is the
+    /// lowering of one source file and holds no runtime prelude. Every line is program,
     /// a program item with an emitter-minted name (`smelt_global_init__x__0`)
     /// included. Authoritative; no per-line heuristic runs.
     Module,
@@ -62,12 +61,10 @@ impl PreludeBoundary {
         {
             return Self::Marker { line };
         }
-        // The header sits in the file's opening comment block, before any item.
-        let names_its_source = text
+        let first_item = text
             .lines()
-            .take_while(|line| line.starts_with("//"))
-            .any(|line| line.starts_with(smelt_codegen_rust::MODULE_SOURCE_HEADER));
-        if names_its_source {
+            .find(|line| !(line.is_empty() || line.starts_with("//") || line.starts_with("#![")));
+        if first_item == Some("use super::*;") {
             Self::Module
         } else {
             Self::Heuristic {
@@ -283,7 +280,7 @@ pub(super) fn classify_program_occurrences(line: &str) -> Vec<Category> {
 }
 
 /// Spellings that put a line at a genuine dynamic boundary; each entry says why.
-const BOUNDARY_MARKERS: [&str; 70] = [
+const BOUNDARY_MARKERS: [&str; 72] = [
     boundary::FUNCTION_TAG,
     // The erased callable built as its dedicated carrier struct
     // (`SmeltErasedFunction { callback: .. }`), which the report counts
@@ -669,7 +666,13 @@ const BOUNDARY_MARKERS: [&str; 70] = [
     // never remove (the injected slot in each constructor's `this`
     // literal), which kept `Error` subclasses out of the zero-erasure
     // examples corpus.
+    //
+    // An error owns a `cause` only where its options gave one, so the field of
+    // an error class is stored as an optional one. These two markers are that
+    // declaration, its whole type included.
     boundary::ERROR_CAUSE_FIELD,
+    boundary::OPTIONAL_ERROR_CAUSE_FIELD,
+    boundary::KEPT_ERROR_CAUSE_FIELD,
     // Handing a value to the JSON serializer. `JSON.stringify` is specified
     // by ECMA-262, not by serde: an integral number has no fraction, a
     // non-finite number is `null`, an `undefined`/function/symbol property

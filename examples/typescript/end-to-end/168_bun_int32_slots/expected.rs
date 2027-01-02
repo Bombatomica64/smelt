@@ -803,13 +803,14 @@ struct Pixel {
 }
 
 #[allow(dead_code)]
-struct Cursor(::std::rc::Rc<::std::cell::RefCell<CursorInner>>);
-#[derive(Debug, Default)]
+struct Cursor(::std::rc::Rc<CursorShared>);
 #[allow(dead_code)]
-struct CursorInner {
-    line: i32,
-    column: i32,
+struct CursorShared {
+    line: ::std::cell::Cell<i32>,
+    column: ::std::cell::Cell<i32>,
 }
+impl Default for CursorShared { fn default() -> Self { Self { line: ::std::cell::Cell::new(0), column: ::std::cell::Cell::new(0) } } }
+impl ::std::fmt::Debug for CursorShared { fn fmt(&self, formatter: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result { formatter.debug_struct("Cursor").field("line", &self.line.get()).field("column", &self.column.get()).finish() } }
 impl Clone for Cursor {
     fn clone(&self) -> Self {
         Cursor(::std::rc::Rc::clone(&self.0))
@@ -822,12 +823,12 @@ impl PartialEq for Cursor {
 }
 impl Default for Cursor {
     fn default() -> Self {
-        Cursor(::std::rc::Rc::new(::std::cell::RefCell::new(CursorInner::default())))
+        Cursor(::std::rc::Rc::new(CursorShared::default()))
     }
 }
 impl ::std::fmt::Debug for Cursor {
     fn fmt(&self, formatter: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
-        ::std::fmt::Debug::fmt(&*self.0.borrow(), formatter)
+        ::std::fmt::Debug::fmt(&*self.0, formatter)
     }
 }
 
@@ -845,43 +846,39 @@ fn main() {
     let _smelt_tmp_15: f64;
     let _smelt_tmp_16: f64;
     let _smelt_tmp_18: i32;
-    let _smelt_tmp_19: f64;
-    let _smelt_tmp_20: i32;
+    let _smelt_tmp_19: i32;
+    let _smelt_tmp_21: f64;
     let _smelt_tmp_22: f64;
     let _smelt_tmp_23: f64;
-    let _smelt_tmp_24: f64;
-    let _smelt_tmp_25: Option<f64>;
-    let _smelt_tmp_26: bool;
-    let _smelt_tmp_27: f64;
+    let _smelt_tmp_24: Option<f64>;
+    let _smelt_tmp_25: bool;
+    let _smelt_tmp_26: f64;
+    let _smelt_tmp_27: JsString;
     let _smelt_tmp_28: JsString;
-    let _smelt_tmp_29: JsString;
-    let _smelt_tmp_30: f64;
-    let _smelt_tmp_31: JsString;
+    let _smelt_tmp_29: f64;
+    let _smelt_tmp_30: JsString;
+    let _smelt_tmp_32: i32;
     let _smelt_tmp_33: i32;
     let _smelt_tmp_34: i32;
-    let _smelt_tmp_35: i32;
+    let _smelt_tmp_36: Option<f64>;
     let _smelt_tmp_37: Option<f64>;
-    let _smelt_tmp_38: Option<f64>;
+    let _smelt_tmp_38: f64;
     let _smelt_tmp_39: f64;
-    let _smelt_tmp_40: f64;
+    let _smelt_tmp_41: i32;
     let _smelt_tmp_42: i32;
-    let _smelt_tmp_43: i32;
-    let _smelt_tmp_45: f64;
-    let _smelt_tmp_46: f64;
-    let _smelt_tmp_47: i32;
-    let _smelt_tmp_48: i32;
-    let _smelt_tmp_50: f64;
+    let _smelt_tmp_44: f64;
+    let _smelt_tmp_45: i32;
+    let _smelt_tmp_46: i32;
+    let _smelt_tmp_48: f64;
+    let _smelt_tmp_51: f64;
     let _smelt_tmp_53: f64;
     let _smelt_tmp_54: f64;
-    let _smelt_tmp_56: f64;
+    let _smelt_tmp_55: f64;
     let _smelt_tmp_57: f64;
-    let _smelt_tmp_58: f64;
     let _smelt_tmp_60: f64;
-    let _smelt_tmp_63: f64;
+    let _smelt_tmp_62: f64;
     let _smelt_tmp_65: f64;
-    let _smelt_tmp_68: f64;
-    let _smelt_tmp_69: i64;
-    let _smelt_tmp_71: f64;
+    let _smelt_tmp_67: f64;
     let _smelt_tmp_3: Cursor = Cursor::new();
     c = _smelt_tmp_3;
     _smelt_tmp_4 = 3.0 as i32;
@@ -890,98 +887,94 @@ fn main() {
     _smelt_tmp_7 = 4.0 as i32;
     let _smelt_tmp_8: i32 = advance(&c, _smelt_tmp_7);
     _smelt_tmp_9 = _smelt_tmp_8 as f64;
-    _smelt_tmp_10 = c.0.borrow().column as f64;
-    _smelt_tmp_11 = c.0.borrow().line as f64;
+    _smelt_tmp_10 = c.0.column.get() as f64;
+    _smelt_tmp_11 = c.0.line.get() as f64;
     let _ = { smelt_console_log(format_args!("{} {} {} {}", smelt_console_number(_smelt_tmp_6), smelt_console_number(_smelt_tmp_9), smelt_console_number(_smelt_tmp_10), smelt_console_number(_smelt_tmp_11))); };
     _smelt_tmp_13 = 2147483647.0 as i32;
     let _smelt_tmp_14: i32 = advance(&c, _smelt_tmp_13);
     _smelt_tmp_15 = _smelt_tmp_14 as f64;
-    _smelt_tmp_16 = c.0.borrow().column as f64;
+    _smelt_tmp_16 = c.0.column.get() as f64;
     let _ = { smelt_console_log(format_args!("{} {}", smelt_console_number(_smelt_tmp_15), smelt_console_number(_smelt_tmp_16))); };
     _smelt_tmp_18 = 3.0 as i32;
-    _smelt_tmp_19 = -4.0;
-    _smelt_tmp_20 = _smelt_tmp_19 as i32;
-    p = Pixel { x: _smelt_tmp_18, y: _smelt_tmp_20, alpha: None::<i32> };
-    _smelt_tmp_22 = p.x as f64;
-    _smelt_tmp_23 = p.y as f64;
-    _smelt_tmp_24 = _smelt_tmp_22 + _smelt_tmp_23;
-    _smelt_tmp_25 = p.alpha.map(f64::from);
-    _smelt_tmp_26 = _smelt_tmp_25.is_none();
-    _smelt_tmp_27 = p.x as f64;
-    _smelt_tmp_28 = smelt_text!("").clone() + &JsString::from(smelt_number_to_string(_smelt_tmp_27));
-    _smelt_tmp_29 = _smelt_tmp_28 + smelt_text!(",");
-    _smelt_tmp_30 = p.y as f64;
-    _smelt_tmp_31 = _smelt_tmp_29 + &JsString::from(smelt_number_to_string(_smelt_tmp_30));
-    let _ = { smelt_console_log(format_args!("{} {} {}", smelt_console_number(_smelt_tmp_24), _smelt_tmp_26, _smelt_tmp_31)); };
-    _smelt_tmp_33 = 1.0 as i32;
-    _smelt_tmp_34 = 2.0 as i32;
-    _smelt_tmp_35 = 255.0 as i32;
-    q = Pixel { x: _smelt_tmp_33, y: _smelt_tmp_34, alpha: Some(_smelt_tmp_35) };
+    _smelt_tmp_19 = (-4.0) as i32;
+    p = Pixel { x: _smelt_tmp_18, y: _smelt_tmp_19, alpha: None::<i32> };
+    _smelt_tmp_21 = p.x as f64;
+    _smelt_tmp_22 = p.y as f64;
+    _smelt_tmp_23 = _smelt_tmp_21 + _smelt_tmp_22;
+    _smelt_tmp_24 = p.alpha.map(f64::from);
+    _smelt_tmp_25 = _smelt_tmp_24.is_none();
+    _smelt_tmp_26 = p.x as f64;
+    _smelt_tmp_27 = smelt_text!("").clone() + &JsString::from(smelt_number_to_string(_smelt_tmp_26));
+    _smelt_tmp_28 = _smelt_tmp_27 + smelt_text!(",");
+    _smelt_tmp_29 = p.y as f64;
+    _smelt_tmp_30 = _smelt_tmp_28 + &JsString::from(smelt_number_to_string(_smelt_tmp_29));
+    let _ = { smelt_console_log(format_args!("{} {} {}", smelt_console_number(_smelt_tmp_23), _smelt_tmp_25, _smelt_tmp_30)); };
+    _smelt_tmp_32 = 1.0 as i32;
+    _smelt_tmp_33 = 2.0 as i32;
+    _smelt_tmp_34 = 255.0 as i32;
+    q = Pixel { x: _smelt_tmp_32, y: _smelt_tmp_33, alpha: Some(_smelt_tmp_34) };
+    _smelt_tmp_36 = q.alpha.map(f64::from);
     _smelt_tmp_37 = q.alpha.map(f64::from);
-    _smelt_tmp_38 = q.alpha.map(f64::from);
-    _smelt_tmp_39 = _smelt_tmp_38.unwrap_or(0.0);
-    _smelt_tmp_40 = _smelt_tmp_39 + 1.0;
-    let _ = { smelt_console_log(format_args!("{} {}", match &_smelt_tmp_37 { Some(smelt_value) => smelt_console_number(*smelt_value), None => "undefined".to_owned() }, smelt_console_number(_smelt_tmp_40))); };
+    _smelt_tmp_38 = _smelt_tmp_37.unwrap_or(0.0);
+    _smelt_tmp_39 = _smelt_tmp_38 + 1.0;
+    let _ = { smelt_console_log(format_args!("{} {}", match &_smelt_tmp_36 { Some(smelt_value) => smelt_console_number(*smelt_value), None => "undefined".to_owned() }, smelt_console_number(_smelt_tmp_39))); };
+    _smelt_tmp_41 = 65536.0 as i32;
     _smelt_tmp_42 = 65536.0 as i32;
-    _smelt_tmp_43 = 65536.0 as i32;
-    let _smelt_tmp_44: i32 = mix(_smelt_tmp_42, _smelt_tmp_43);
-    _smelt_tmp_45 = _smelt_tmp_44 as f64;
-    _smelt_tmp_46 = -7.0;
-    _smelt_tmp_47 = _smelt_tmp_46 as i32;
-    _smelt_tmp_48 = 3.0 as i32;
-    let _smelt_tmp_49: i32 = mix(_smelt_tmp_47, _smelt_tmp_48);
-    _smelt_tmp_50 = _smelt_tmp_49 as f64;
-    let _ = { smelt_console_log(format_args!("{} {}", smelt_console_number(_smelt_tmp_45), smelt_console_number(_smelt_tmp_50))); };
-    let _smelt_tmp_52: i32 = bits(1000.0);
+    let _smelt_tmp_43: i32 = mix(_smelt_tmp_41, _smelt_tmp_42);
+    _smelt_tmp_44 = _smelt_tmp_43 as f64;
+    _smelt_tmp_45 = (-7.0) as i32;
+    _smelt_tmp_46 = 3.0 as i32;
+    let _smelt_tmp_47: i32 = mix(_smelt_tmp_45, _smelt_tmp_46);
+    _smelt_tmp_48 = _smelt_tmp_47 as f64;
+    let _ = { smelt_console_log(format_args!("{} {}", smelt_console_number(_smelt_tmp_44), smelt_console_number(_smelt_tmp_48))); };
+    let _smelt_tmp_50: i32 = bits(1000.0);
+    _smelt_tmp_51 = _smelt_tmp_50 as f64;
+    let _smelt_tmp_52: i32 = bits(-1.0);
     _smelt_tmp_53 = _smelt_tmp_52 as f64;
-    _smelt_tmp_54 = -1.0;
-    let _smelt_tmp_55: i32 = bits(_smelt_tmp_54);
-    _smelt_tmp_56 = _smelt_tmp_55 as f64;
-    _smelt_tmp_57 = (2.0 as f64).powf(40.0 as f64);
-    _smelt_tmp_58 = _smelt_tmp_57 + 5.0;
-    let _smelt_tmp_59: i32 = bits(_smelt_tmp_58);
+    _smelt_tmp_54 = (2.0 as f64).powf(40.0 as f64);
+    _smelt_tmp_55 = _smelt_tmp_54 + 5.0;
+    let _smelt_tmp_56: i32 = bits(_smelt_tmp_55);
+    _smelt_tmp_57 = _smelt_tmp_56 as f64;
+    let _ = { smelt_console_log(format_args!("{} {} {}", smelt_console_number(_smelt_tmp_51), smelt_console_number(_smelt_tmp_53), smelt_console_number(_smelt_tmp_57))); };
+    let _smelt_tmp_59: i32 = count(smelt_text!("banana"), smelt_text!("a"));
     _smelt_tmp_60 = _smelt_tmp_59 as f64;
-    let _ = { smelt_console_log(format_args!("{} {} {}", smelt_console_number(_smelt_tmp_53), smelt_console_number(_smelt_tmp_56), smelt_console_number(_smelt_tmp_60))); };
-    let _smelt_tmp_62: i32 = count(smelt_text!("banana"), smelt_text!("a"));
-    _smelt_tmp_63 = _smelt_tmp_62 as f64;
-    let _smelt_tmp_64: i32 = count(smelt_text!(""), smelt_text!("a"));
+    let _smelt_tmp_61: i32 = count(smelt_text!(""), smelt_text!("a"));
+    _smelt_tmp_62 = _smelt_tmp_61 as f64;
+    let _ = { smelt_console_log(format_args!("{} {}", smelt_console_number(_smelt_tmp_60), smelt_console_number(_smelt_tmp_62))); };
+    let _smelt_tmp_64: i32 = wrap_around(7);
     _smelt_tmp_65 = _smelt_tmp_64 as f64;
-    let _ = { smelt_console_log(format_args!("{} {}", smelt_console_number(_smelt_tmp_63), smelt_console_number(_smelt_tmp_65))); };
-    let _smelt_tmp_67: i32 = wrap_around(7);
-    _smelt_tmp_68 = _smelt_tmp_67 as f64;
-    _smelt_tmp_69 = -2147483648;
-    let _smelt_tmp_70: i32 = wrap_around(_smelt_tmp_69);
-    _smelt_tmp_71 = _smelt_tmp_70 as f64;
-    let _ = { smelt_console_log(format_args!("{} {}", smelt_console_number(_smelt_tmp_68), smelt_console_number(_smelt_tmp_71))); };
+    let _smelt_tmp_66: i32 = wrap_around(-2147483648);
+    _smelt_tmp_67 = _smelt_tmp_66 as f64;
+    let _ = { smelt_console_log(format_args!("{} {}", smelt_console_number(_smelt_tmp_65), smelt_console_number(_smelt_tmp_67))); };
     return;
 }
 
 impl Cursor {
     fn new() -> Self {
-    let mut this: Self = Cursor(::std::rc::Rc::new(::std::cell::RefCell::new(CursorInner { line: 0, column: 0 })));
+    let mut this: Self = Cursor(::std::rc::Rc::new(CursorShared { line: ::std::cell::Cell::new(0), column: ::std::cell::Cell::new(0) }));
     let _smelt_tmp_1: i32 = 0.0 as i32;
-    this.0.borrow_mut().line = _smelt_tmp_1;
+    this.0.line.set(_smelt_tmp_1);
     let _smelt_tmp_2: i32 = 0.0 as i32;
-    this.0.borrow_mut().column = _smelt_tmp_2;
+    this.0.column.set(_smelt_tmp_2);
     return this;
     }
 }
 
 // ==== source_main.rs
 // @generated by smelt. Do not edit by hand.
-// source: <example>/src/main.ts
+// source: src/main.ts
 #![allow(dead_code, non_snake_case, unused_imports, unused_variables)]
 
 use super::*;
 
 pub(crate) fn advance(cursor: &Cursor, by: i32) -> i32 {
-    let _smelt_tmp_2: f64 = cursor.0.borrow().column as f64;
+    let _smelt_tmp_2: f64 = cursor.0.column.get() as f64;
     let _smelt_tmp_3: f64 = by as f64;
     let _smelt_tmp_4: f64 = _smelt_tmp_2 + _smelt_tmp_3;
     let _smelt_tmp_5: f64 = ({ let smelt_bit_lhs = { let smelt_bit_v = (_smelt_tmp_4 as f64).trunc(); if smelt_bit_v.is_finite() { smelt_bit_v.trunc().rem_euclid(4294967296.0) as u32 as i32 } else { 0_i32 } }; let smelt_bit_rhs = { let smelt_bit_v = (0.0 as f64).trunc(); if smelt_bit_v.is_finite() { smelt_bit_v.trunc().rem_euclid(4294967296.0) as u32 as i32 } else { 0_i32 } }; (smelt_bit_lhs | smelt_bit_rhs) as f64 });
     let _smelt_tmp_6: i32 = _smelt_tmp_5 as i32;
-    cursor.0.borrow_mut().column = _smelt_tmp_6;
-    let _smelt_tmp_7: f64 = cursor.0.borrow().column as f64;
+    cursor.0.column.set(_smelt_tmp_6);
+    let _smelt_tmp_7: f64 = cursor.0.column.get() as f64;
     let _smelt_tmp_8: i32 = _smelt_tmp_7 as i32;
     return _smelt_tmp_8;
 }

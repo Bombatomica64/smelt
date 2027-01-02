@@ -173,7 +173,9 @@ impl OpenRecord<'_> {
     /// object was answered, the fields in the cell `built`.
     fn fill_text(&self, lent: &str, built: &str) -> String {
         if lends_opaque_cell(self.context, self.class) {
-            format!("smelt_fill_lent_cell({lent}.0.clone().smelt_any(), &{built});")
+            format!(
+                "smelt_fill_lent_cell({lent}.0.clone().smelt_any(), &{built}, |smelt_lent, smelt_built| smelt_lent.swap(smelt_built));"
+            )
         } else {
             format!("{lent}.0.swap(&{built});")
         }
@@ -214,8 +216,9 @@ impl OpenRecord<'_> {
             "smelt_cell",
         )?;
         Ok(RustExpr::atom(format!(
-            "match {open} {{ Err(smelt_met) => smelt_met, Ok(smelt_open) => {{ let smelt_cell = ::std::rc::Rc::new(::std::cell::RefCell::new({inner})); let smelt_built = if let Some(smelt_lent) = smelt_open.lent() {{ {fill} smelt_lent }} else {{ {handle}({built}) }}; {kept} {close} smelt_built }} }}",
+            "match {open} {{ Err(smelt_met) => smelt_met, Ok(smelt_open) => {{ let smelt_cell = {fresh}; let smelt_built = if let Some(smelt_lent) = smelt_open.lent() {{ {fill} smelt_lent }} else {{ {handle}({built}) }}; {kept} {close} smelt_built }} }}",
             open = self.open_text(),
+            fresh = crate::record_cell::new_shared_cell(inner),
             fill = self.fill_text("smelt_lent", "smelt_cell"),
             close = self.close_text("smelt_built"),
         )))
@@ -387,7 +390,7 @@ pub(crate) fn emit_reference_from_smelt_unknown_impl(
                 mir,
                 context,
                 class,
-                "smelt_result.0.borrow_mut()",
+                ("smelt_result.0", "smelt_result.0.borrow_mut()"),
                 field.name,
                 true,
             ),
@@ -401,7 +404,7 @@ pub(crate) fn emit_reference_from_smelt_unknown_impl(
             let slot = if view_accessors.is_some() {
                 let cell = crate::accessor_prelude::own_cell_expr(
                     "smelt_result",
-                    &format!("{name}Inner{type_args}"),
+                    &crate::record_cell::cell_type(name, type_args),
                 );
                 held = format!(
                     "::std::cell::RefCell::borrow_mut(&{cell}).{}",
@@ -459,8 +462,14 @@ pub(crate) fn emit_reference_from_smelt_unknown_impl(
         } else {
             "SmeltFromUnknown::smelt_from_unknown(smelt_field)".to_owned()
         };
+        let store = if view_accessors.is_none() && context.cell_fields().holds(class, field.name) {
+            let stored = (field.name, &*converted);
+            crate::record_cell::store(mir, context, class, "smelt_result.0", stored)
+        } else {
+            format!("{place} = {converted};")
+        };
         assigns.push(format!(
-            "if let Some(smelt_field) = {read} {{ {frame}{place} = {converted}; }}{absent}"
+            "if let Some(smelt_field) = {read} {{ {frame}{store} }}{absent}"
         ));
         assigns.extend(close);
     }
@@ -520,7 +529,7 @@ pub(crate) fn emit_reference_from_smelt_unknown_impl(
                 if let Some(opened) = &open {
                     let fill = opened.fill_text("smelt_lent", "smelt_cell");
                     let cell = if lends_opaque_cell(context, class) {
-                        format!("if let Ok(smelt_cell) = smelt_result.0.clone().smelt_any().downcast::<::std::cell::RefCell<{name}Inner{type_args}>>() {{ {fill} }}")
+                        format!("if let Ok(smelt_cell) = smelt_result.0.clone().smelt_any().downcast::<{record_cell}>() {{ {fill} }}", record_cell = crate::record_cell::cell_type(name, type_args))
                     } else {
                         opened.fill_text("smelt_lent", "smelt_result.0")
                     };

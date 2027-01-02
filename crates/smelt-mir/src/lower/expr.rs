@@ -11,7 +11,7 @@
 //! collection receivers.
 
 use smelt_hir::{
-    BinOp, Expr, ExprId, ExprKind, Span, Symbol, Type, TypeId,
+    BinOp, Expr, ExprId, ExprKind, Span, Symbol, Type, TypeId, UnaryOp,
     type_normalize::{is_checked_at_once, peel_optional},
 };
 
@@ -33,6 +33,17 @@ use crate::getter_names::ReadKey;
 
 /// A lookup in a record: the record read and the key.
 type RecordLookup = (ExprId, ExprId);
+
+/// The constant that `op` makes of `operand`, when it is the minus sign of a number: `-4`
+/// is the operator on `4` in the source, and a number like any other after this. `-0`
+/// stays `-0`.
+const fn negated_constant(op: UnaryOp, operand: &Operand) -> Option<Operand> {
+    if let (UnaryOp::Neg, Operand::Const(Constant::Float(number))) = (op, operand) {
+        Some(Operand::Const(Constant::Float(-*number)))
+    } else {
+        None
+    }
+}
 
 /// Whether every value of the type `shape` is there: it has no absence, and is
 /// neither erased nor a type parameter or a union, which may have one.
@@ -162,14 +173,21 @@ impl LoweringCtx<'_> {
             }
             ExprKind::UnaryOp { op, operand } => {
                 let lowered_operand = self.lower_expr(*operand)?;
-                self.assign_temp(
-                    expr.ty,
-                    expr.span,
-                    Rvalue::Unary {
-                        op: *op,
-                        operand: lowered_operand,
-                    },
-                )?
+                // A constant has the type of a number, so a negation of another type keeps
+                // the local that holds it.
+                let is_number = self.krate.types.get(expr.ty) == Some(&Type::Float);
+                if is_number && let Some(negated) = negated_constant(*op, &lowered_operand) {
+                    negated
+                } else {
+                    self.assign_temp(
+                        expr.ty,
+                        expr.span,
+                        Rvalue::Unary {
+                            op: *op,
+                            operand: lowered_operand,
+                        },
+                    )?
+                }
             }
             ExprKind::Conditional {
                 cond,
@@ -2532,5 +2550,58 @@ impl LoweringCtx<'_> {
             value: Rvalue::Use(operand),
         });
         Ok(local)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::testing::{dump_of_f, optimized};
+    use crate::{Constant, Operand, Rvalue, Statement};
+
+    /// The number constants that `f` lists, in a program that has one list literal.
+    fn listed(source: &str) -> Vec<f64> {
+        let mir = optimized(source);
+        let statements = mir.functions.iter().flat_map(|function| &function.blocks);
+        statements
+            .flat_map(|block| &block.statements)
+            .filter_map(Statement::value)
+            .filter_map(|value| {
+                if let Rvalue::List(items) = value {
+                    Some(items)
+                } else {
+                    None
+                }
+            })
+            .flatten()
+            .filter_map(|item| match item {
+                Operand::Const(Constant::Float(number)) => Some(*number),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// `-4` is a constant where it stands, with no local that holds it, and `-0` keeps its
+    /// sign.
+    #[test]
+    fn a_negative_number_is_a_constant() {
+        let numbers = listed("export function f(): number[] { return [4, -4, -0.5, -0]; }\n");
+        let bits: Vec<u64> = numbers.iter().map(|number| number.to_bits()).collect();
+        let expected = [4.0_f64, -4.0_f64, -0.5_f64, -0.0_f64].map(f64::to_bits);
+        assert_eq!(bits, expected, "{numbers:?}");
+    }
+
+    /// In a slot that takes more than a number, it is the same constant, which the slot
+    /// converts as it converts `4`.
+    #[test]
+    fn a_negative_number_in_a_wider_slot_is_lowered_as_a_positive_one() {
+        for slot in ["number | null", "number | string", "unknown", "-4 | 4"] {
+            let of = |number: &str| {
+                let source = format!(
+                    "export function f(): {slot} {{ const x: {slot} = {number}; return x; }}\n"
+                );
+                dump_of_f(&optimized(&source))
+            };
+            assert_eq!(of("-4").replace("-4", "4"), of("4"), "{slot}");
+        }
     }
 }

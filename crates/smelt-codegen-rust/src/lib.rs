@@ -71,6 +71,7 @@ pub(crate) mod absent_properties;
 mod accessor_prelude;
 mod added_properties;
 mod argument_lists;
+mod avx2;
 pub(crate) mod base_init;
 mod bigint_prelude;
 pub(crate) mod bound_traits;
@@ -87,7 +88,9 @@ pub(crate) mod class_widening;
 pub(crate) mod classes;
 pub(crate) mod classify;
 pub(crate) mod closure_frame;
+pub(crate) mod columns;
 mod console_inspect_prelude;
+mod constant_tables;
 mod container_classes;
 mod contract;
 mod crate_builder;
@@ -141,6 +144,7 @@ pub(crate) mod protocol_objects;
 mod py_int;
 mod python_callables;
 pub(crate) mod reachable_types;
+mod record_cell;
 pub(crate) mod record_identity;
 pub(crate) mod record_keys;
 mod record_storage;
@@ -179,6 +183,7 @@ mod viewed_handles;
 
 pub use argument_lists::settle_argument_lists;
 pub use class_getter_slots::settle_class_getter_slots;
+pub use columns::RefusedColumns;
 pub use contract::{
     MODULE_SOURCE_HEADER, NULLISH_UNKNOWN_OR_UNDEFINED_FN, OPTIONAL_UNKNOWN_OR_UNDEFINED_FN,
     PRELUDE_END_MARKER, PYTHON_TESTED_READ_FN, PYTHON_VALUE_FROM_ERASED_FN,

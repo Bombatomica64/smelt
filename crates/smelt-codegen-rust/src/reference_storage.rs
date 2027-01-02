@@ -1,5 +1,5 @@
-//! Storage of reference records: the `Rc<RefCell<_>>` handle newtype, its inner
-//! record and the impls that keep identity on the handle.
+//! Storage of reference records: the handle newtype over an `Rc` of the record's cell
+//! (`crate::record_cell`), its inner record and the impls that keep identity on the handle.
 #![expect(
     clippy::redundant_pub_crate,
     reason = "crate-visible items are shared with the crate root and the emitter shards"
@@ -35,10 +35,10 @@ pub(crate) fn handle_has_drop(mir: &Mir, context: &EmitContext, record: smelt_hi
         || emitter::weak_receiver::holds_others_closures(mir, context, record)
 }
 
-/// Emit storage for a reference class as a handle newtype over `Rc<RefCell<_>>`.
+/// Emit storage for a reference class as a handle newtype over an `Rc` of its cell.
 ///
-/// A reference class `Name` becomes a thin handle `struct Name(Rc<RefCell<
-/// NameInner>>)` whose fields live in `NameInner`. Identity lives only in the
+/// A reference class `Name` becomes a thin handle `struct Name(Rc<NameShared>)`
+/// whose fields live in the cell (`crate::record_cell`). Identity lives only in the
 /// wrapper, so:
 /// - `Clone` is hand-written as `Rc::clone` — a clone shares the SAME cell, which
 ///   is JavaScript reference-identity and the fix for the silent "mutate a
@@ -47,7 +47,7 @@ pub(crate) fn handle_has_drop(mir: &Mir, context: &EmitContext, record: smelt_hi
 /// - `IntoSmeltUnknown` (only when the crate crosses a dynamic boundary) borrows
 ///   the cell and projects the public fields into an object.
 ///
-/// The inner struct carries the same concrete field types the value struct would
+/// The cell carries the same concrete field types the value struct would
 /// have used, so field access stays strongly typed; only identity concentrates
 /// in the outer `Rc`.
 pub(crate) fn emit_reference_class_storage(
@@ -181,10 +181,15 @@ pub(crate) fn emit_reference_record_storage(
         .as_ref()
         .and_then(|found| found.nested_base_type.clone());
     // The fields this level's inner record declares: a nested record keeps
-    // its base's fields inside its base record (`crate::class_polymorphism`).
-    let level_fields: &[smelt_mir::MirField] = layout
+    // its base's fields inside its base record (`crate::class_polymorphism`), and a field
+    // with a `Cell` of its own is beside it (`crate::record_cell`).
+    let level_fields: Vec<smelt_mir::MirField> = layout
         .as_ref()
-        .map_or(fields.as_slice(), |found| found.level_fields.as_slice());
+        .map_or(fields.as_slice(), |found| found.level_fields.as_slice())
+        .iter()
+        .filter(|field| !context.cell_fields().holds(*declared_name, field.name))
+        .cloned()
+        .collect();
     // The runtime class tag (`crate::class_identity`), on a class that carries it.
     let identity = context
         .carries_class_identity(*declared_name)
@@ -228,7 +233,7 @@ pub(crate) fn emit_reference_record_storage(
                 crate::structural_views::view_trait_name(name)
             )
         } else {
-            format!("::std::cell::RefCell<{inner_name}{type_args}>")
+            crate::record_cell::cell_type(name, type_args)
         };
         writer.line(emitter::weak_receiver::handle_impl_text(
             name,
@@ -292,9 +297,24 @@ pub(crate) fn emit_reference_record_storage(
         ));
     } else {
         writer.line(format!(
-            "struct {name}{type_params}(::std::rc::Rc<::std::cell::RefCell<{inner_name}{type_args}>>);"
+            "struct {name}{type_params}(::std::rc::Rc<{}>);",
+            crate::record_cell::cell_type(name, type_args)
         ));
     }
+
+    crate::record_cell::emit_items(
+        writer,
+        mir,
+        context,
+        &crate::record_cell::Shape {
+            record: *declared_name,
+            name,
+            generics: (type_params, type_args, impl_generics),
+            scope: &scoped_type_params,
+            prints: !has_function_field && type_param_names.is_empty(),
+        },
+        fields,
+    )?;
 
     // The inner record. `Debug`/`Default` are derived only when the record is
     // NON-GENERIC and no callback field blocks the derives.
@@ -316,7 +336,9 @@ pub(crate) fn emit_reference_record_storage(
     // the concrete-union emitter keeps its `pub enum` declaration bare and
     // hand-writes each impl with the bound set it needs. Same choice here, and
     // both hand-written impls already exist for the callback case.
-    if has_function_field || !type_params.is_empty() || identity.is_some() {
+    if !context.cell_fields().has_rest(*declared_name) {
+        // Every field has a `Cell` of its own.
+    } else if has_function_field || !type_params.is_empty() || identity.is_some() {
         writer.line("#[allow(dead_code)]");
         writer.block(
             format!("struct {inner_name}{type_params}"),
@@ -325,7 +347,7 @@ pub(crate) fn emit_reference_record_storage(
                     block_writer,
                     mir,
                     context,
-                    level_fields,
+                    &level_fields,
                     nested_base_type.as_deref(),
                     &scoped_type_params,
                     &phantom_args,
@@ -367,7 +389,7 @@ pub(crate) fn emit_reference_record_storage(
             &inner_name,
             impl_generics,
             type_args,
-            level_fields,
+            &level_fields,
             &phantom_args,
             &scoped_type_params,
             identity.as_deref(),
@@ -386,7 +408,7 @@ pub(crate) fn emit_reference_record_storage(
                     block_writer,
                     mir,
                     context,
-                    level_fields,
+                    &level_fields,
                     nested_base_type.as_deref(),
                     &scoped_type_params,
                     &phantom_args,
@@ -406,8 +428,8 @@ pub(crate) fn emit_reference_record_storage(
             impl_generics,
             type_args,
             *declared_name,
-            level_fields,
-        ));
+            &level_fields,
+        )?);
         if collected_root && weak_fields.is_empty() {
             writer.line(crate::cycle_collection::root_drop_impl(name));
         }
@@ -457,7 +479,7 @@ pub(crate) fn emit_reference_record_storage(
             writer.line(crate::class_polymorphism::cell_impl_text(
                 cell_impl,
                 impl_generics,
-                &inner_type,
+                &crate::record_cell::cell_type(name, type_args),
                 &class_layout.class_name_literal,
                 erase.as_deref(),
                 context.is_widened_class(*declared_name),
@@ -574,10 +596,6 @@ pub(crate) fn emit_reference_record_storage(
     // exception: its generated `__eq__` compares the fields
     // (`crate::dataclass_equality`). This also avoids requiring
     // `Inner: PartialEq`, which a callback-storing inner record could not satisfy.
-    let compare = |field: &smelt_mir::MirField| {
-        let slot = context.names().field_text(mir, field.name);
-        crate::dataclass_equality::field_equality(mir, context, field, &slot)
-    };
     let asked = crate::dataclass_equality::method_equality(mir, context, *declared_name)?;
     let runs_method = asked.is_some();
     let contents = if asked.is_some() {
@@ -585,7 +603,12 @@ pub(crate) fn emit_reference_record_storage(
     } else if context.is_widened_class(*declared_name) || view_target {
         None
     } else {
-        crate::dataclass_equality::contents_equality(mir, context, *declared_name, &compare)?
+        crate::dataclass_equality::contents_equality(
+            mir,
+            context,
+            *declared_name,
+            &|field, sides| crate::dataclass_equality::field_equality(mir, context, field, sides),
+        )?
     };
     let compared = if contents.is_none() || runs_method {
         String::new()
@@ -676,8 +699,8 @@ pub(crate) fn emit_reference_record_storage(
     }
 
     // `Default` wraps a defaulted inner record in a fresh cell.
-    let default_cell = own_cell(&format!(
-        "::std::rc::Rc::new(::std::cell::RefCell::new({inner_name}::default()))"
+    let default_cell = own_cell(&crate::record_cell::new_shared_cell(
+        &crate::record_cell::default_literal(name),
     ))?;
     writer.block(
         format!("impl{impl_generics} Default for {name}{type_args}"),
@@ -702,7 +725,13 @@ pub(crate) fn emit_reference_record_storage(
                         // The record the object was built as prints itself.
                         fn_writer.line("self.0.smelt_debug(formatter)");
                     } else if type_param_names.is_empty() {
-                        fn_writer.line("::std::fmt::Debug::fmt(&*self.0.borrow(), formatter)");
+                        fn_writer.line(
+                            if layout.is_none() && context.cell_fields().splits(*declared_name) {
+                                "::std::fmt::Debug::fmt(&*self.0, formatter)"
+                            } else {
+                                "::std::fmt::Debug::fmt(&*self.0.borrow(), formatter)"
+                            },
+                        );
                     } else {
                         fn_writer.line(format!(
                             "formatter.debug_struct({name:?}).finish_non_exhaustive()"
@@ -1171,9 +1200,8 @@ fn emit_reference_class_into_smelt_unknown_impl(
                 let own_fields = strays || keeps_getter;
                 if own_fields && view_accessors.is_some() {
                     fn_writer.line(format!(
-                        "let __smelt_own = {}.smelt_any().downcast::<::std::cell::RefCell<{name}Inner{type_args}>>().expect(\"a record erases its own cell\");",
-                        crate::structural_views::cases::cloned_handle(context, class)
-                    ));
+                        "let __smelt_own = {}.smelt_any().downcast::<{record_cell}>().expect(\"a record erases its own cell\");",
+                        crate::structural_views::cases::cloned_handle(context, class), record_cell = crate::record_cell::cell_type(name, type_args)));
                 }
                 let cell_borrow = if own_fields && view_accessors.is_some() {
                     Some("__smelt_own.borrow()")
@@ -1182,7 +1210,10 @@ fn emit_reference_class_into_smelt_unknown_impl(
                 } else {
                     None
                 };
-                let hold_cell = cell_borrow.map(|borrow| format!("let __smelt_inner = {borrow};"));
+                let cell = if view_accessors.is_some() { "__smelt_own" } else { "self.0" };
+                let hold_cell = cell_borrow
+                    .filter(|_| context.cell_fields().has_rest(class))
+                    .map(|borrow| format!("let __smelt_inner = {borrow};"));
                 if let Some(hold) = &hold_cell {
                     fn_writer.line(hold);
                 }
@@ -1217,7 +1248,7 @@ fn emit_reference_class_into_smelt_unknown_impl(
                             mir,
                             context,
                             class,
-                            "__smelt_inner",
+                            (cell, "__smelt_inner"),
                             field.name,
                             false,
                         ),
@@ -1236,7 +1267,11 @@ fn emit_reference_class_into_smelt_unknown_impl(
                     }
                     let presence =
                         crate::presence_storage::is_presence_field(mir, class, field.name);
-                    let answered = if presence {
+                    let answered = if own_accessors.is_none()
+                        && context.cell_fields().holds(class, field.name)
+                    {
+                        RustExpr::path(place).owned()
+                    } else if presence {
                         crate::presence_storage::read_place(&RustExpr::path(place)).cloned_value()
                     } else {
                         RustExpr::path(place).cloned_value()
@@ -1272,16 +1307,24 @@ fn emit_reference_class_into_smelt_unknown_impl(
                 fn_writer.line("]);");
                 for slot in inherited_statics {
                     let key = mir.names.get(slot.name).or_else(|| mir.symbols.get(slot.name)).unwrap_or("field");
-                    let own = context.names().field(mir, slot.own).into_string();
-                    let shadow = context.names().field(mir, slot.shadow).into_string();
+                    let held = |field| {
+                        crate::record_cell::held_place(
+                            mir,
+                            context,
+                            class,
+                            ("self.0", "__smelt_inner"),
+                            field,
+                        )
+                    };
+                    let own = held(slot.own);
                     let value = record_field_unknown_expr(
                         mir,
-                        &RustExpr::path(format!("__smelt_inner.{shadow}")).cloned_value(),
+                        &RustExpr::path(held(slot.shadow)).cloned_value(),
                         slot.shadow_ty,
                     )
                     .unwrap_or_else(|_| RustExpr::atom("SmeltUnknown::Undefined"));
                     fn_writer.line(format!(
-                        "if __smelt_inner.{own} {{ __smelt_entries.push(({key:?}.to_owned(), {value})); }}",
+                        "if {own} {{ __smelt_entries.push(({key:?}.to_owned(), {value})); }}",
                         value = value.delimited()
                     ));
                 }

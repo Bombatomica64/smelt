@@ -218,60 +218,56 @@ fn main (FuncId(6)) -> None
     %16 temp: Float
     %17 temp: None
     %18 temp: i32
-    %19 temp: Float
-    %20 temp: i32
-    %21 temp: Pixel
+    %19 temp: i32
+    %20 temp: Pixel
+    %21 temp: Float
     %22 temp: Float
     %23 temp: Float
-    %24 temp: Float
-    %25 temp: Optional<Float>
-    %26 temp: Bool
-    %27 temp: Float
+    %24 temp: Optional<Float>
+    %25 temp: Bool
+    %26 temp: Float
+    %27 temp: String
     %28 temp: String
-    %29 temp: String
-    %30 temp: Float
-    %31 temp: String
-    %32 temp: None
+    %29 temp: Float
+    %30 temp: String
+    %31 temp: None
+    %32 temp: i32
     %33 temp: i32
     %34 temp: i32
-    %35 temp: i32
-    %36 temp: Pixel
+    %35 temp: Pixel
+    %36 temp: Optional<Float>
     %37 temp: Optional<Float>
-    %38 temp: Optional<Float>
+    %38 temp: Float
     %39 temp: Float
-    %40 temp: Float
-    %41 temp: None
+    %40 temp: None
+    %41 temp: i32
     %42 temp: i32
     %43 temp: i32
-    %44 temp: i32
-    %45 temp: Float
-    %46 temp: Float
+    %44 temp: Float
+    %45 temp: i32
+    %46 temp: i32
     %47 temp: i32
-    %48 temp: i32
-    %49 temp: i32
-    %50 temp: Float
-    %51 temp: None
+    %48 temp: Float
+    %49 temp: None
+    %50 temp: i32
+    %51 temp: Float
     %52 temp: i32
     %53 temp: Float
     %54 temp: Float
-    %55 temp: i32
-    %56 temp: Float
+    %55 temp: Float
+    %56 temp: i32
     %57 temp: Float
-    %58 temp: Float
+    %58 temp: None
     %59 temp: i32
     %60 temp: Float
-    %61 temp: None
-    %62 temp: i32
-    %63 temp: Float
+    %61 temp: i32
+    %62 temp: Float
+    %63 temp: None
     %64 temp: i32
     %65 temp: Float
-    %66 temp: None
-    %67 temp: i32
-    %68 temp: Float
-    %69 temp: i64
-    %70 temp: i32
-    %71 temp: Float
-    %72 temp: None
+    %66 temp: i32
+    %67 temp: Float
+    %68 temp: None
   bb0:
     %3 = call fn5() -> bb1
   bb1:
@@ -296,74 +292,70 @@ fn main (FuncId(6)) -> None
     %17 = call @console_log(move %15, move %16) -> bb6
   bb6:
     %18 = primitive_cast_int32 3.0
-    %19 = -4.0
-    %20 = primitive_cast_int32 move %19
-    %1 = {"x": move %18, "y": move %20}
-    %22 = primitive_cast_float copy %1.field3
-    %23 = primitive_cast_float copy %1.field4
-    %24 = move %22 + move %23
-    %25 = primitive_cast_float copy %1.field7
-    %26 = move %25 == undefined
-    %27 = primitive_cast_float copy %1.field3
-    %28 = "" + move %27
-    %29 = move %28 + ","
-    %30 = primitive_cast_float copy %1.field4
-    %31 = move %29 + move %30
-    %32 = call @console_log(move %24, move %26, move %31) -> bb7
+    %19 = primitive_cast_int32 -4.0
+    %1 = {"x": move %18, "y": move %19}
+    %21 = primitive_cast_float copy %1.field3
+    %22 = primitive_cast_float copy %1.field4
+    %23 = move %21 + move %22
+    %24 = primitive_cast_float copy %1.field7
+    %25 = move %24 == undefined
+    %26 = primitive_cast_float copy %1.field3
+    %27 = "" + move %26
+    %28 = move %27 + ","
+    %29 = primitive_cast_float copy %1.field4
+    %30 = move %28 + move %29
+    %31 = call @console_log(move %23, move %25, move %30) -> bb7
   bb7:
-    %33 = primitive_cast_int32 1.0
-    %34 = primitive_cast_int32 2.0
-    %35 = primitive_cast_int32 255.0
-    %2 = {"x": move %33, "y": move %34, "alpha": move %35}
+    %32 = primitive_cast_int32 1.0
+    %33 = primitive_cast_int32 2.0
+    %34 = primitive_cast_int32 255.0
+    %2 = {"x": move %32, "y": move %33, "alpha": move %34}
+    %36 = primitive_cast_float copy %2.field7
     %37 = primitive_cast_float copy %2.field7
-    %38 = primitive_cast_float copy %2.field7
-    %39 = move %38 ?? 0.0
-    %40 = move %39 + 1.0
-    %41 = call @console_log(move %37, move %40) -> bb8
+    %38 = move %37 ?? 0.0
+    %39 = move %38 + 1.0
+    %40 = call @console_log(move %36, move %39) -> bb8
   bb8:
+    %41 = primitive_cast_int32 65536.0
     %42 = primitive_cast_int32 65536.0
-    %43 = primitive_cast_int32 65536.0
-    %44 = call fn1(move %42, move %43) -> bb9
+    %43 = call fn1(move %41, move %42) -> bb9
   bb9:
-    %45 = primitive_cast_float move %44
-    %46 = -7.0
-    %47 = primitive_cast_int32 move %46
-    %48 = primitive_cast_int32 3.0
-    %49 = call fn1(move %47, move %48) -> bb10
+    %44 = primitive_cast_float move %43
+    %45 = primitive_cast_int32 -7.0
+    %46 = primitive_cast_int32 3.0
+    %47 = call fn1(move %45, move %46) -> bb10
   bb10:
-    %50 = primitive_cast_float move %49
-    %51 = call @console_log(move %45, move %50) -> bb11
+    %48 = primitive_cast_float move %47
+    %49 = call @console_log(move %44, move %48) -> bb11
   bb11:
-    %52 = call fn2(1000.0) -> bb12
+    %50 = call fn2(1000.0) -> bb12
   bb12:
-    %53 = primitive_cast_float move %52
-    %54 = -1.0
-    %55 = call fn2(move %54) -> bb13
+    %51 = primitive_cast_float move %50
+    %52 = call fn2(-1.0) -> bb13
   bb13:
-    %56 = primitive_cast_float move %55
-    %57 = numeric_pow 2.0, 40.0
-    %58 = move %57 + 5.0
-    %59 = call fn2(move %58) -> bb14
+    %53 = primitive_cast_float move %52
+    %54 = numeric_pow 2.0, 40.0
+    %55 = move %54 + 5.0
+    %56 = call fn2(move %55) -> bb14
   bb14:
-    %60 = primitive_cast_float move %59
-    %61 = call @console_log(move %53, move %56, move %60) -> bb15
+    %57 = primitive_cast_float move %56
+    %58 = call @console_log(move %51, move %53, move %57) -> bb15
   bb15:
-    %62 = call fn3("banana", "a") -> bb16
+    %59 = call fn3("banana", "a") -> bb16
   bb16:
-    %63 = primitive_cast_float move %62
-    %64 = call fn3("", "a") -> bb17
+    %60 = primitive_cast_float move %59
+    %61 = call fn3("", "a") -> bb17
   bb17:
-    %65 = primitive_cast_float move %64
-    %66 = call @console_log(move %63, move %65) -> bb18
+    %62 = primitive_cast_float move %61
+    %63 = call @console_log(move %60, move %62) -> bb18
   bb18:
-    %67 = call fn4(7) -> bb19
+    %64 = call fn4(7) -> bb19
   bb19:
-    %68 = primitive_cast_float move %67
-    %69 = -2147483648
-    %70 = call fn4(move %69) -> bb20
+    %65 = primitive_cast_float move %64
+    %66 = call fn4(-2147483648) -> bb20
   bb20:
-    %71 = primitive_cast_float move %70
-    %72 = call @console_log(move %68, move %71) -> bb21
+    %67 = primitive_cast_float move %66
+    %68 = call @console_log(move %65, move %67) -> bb21
   bb21:
     return undefined
 

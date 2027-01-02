@@ -791,12 +791,13 @@ fn smelt_output_written(written: ::std::io::Result<()>, stderr: bool, console: b
 // @smelt:prelude-end — generated program below
 
 #[allow(dead_code)]
-struct Ticker(::std::rc::Rc<::std::cell::RefCell<TickerInner>>);
-#[derive(Debug, Default)]
+struct Ticker(::std::rc::Rc<TickerShared>);
 #[allow(dead_code)]
-struct TickerInner {
-    count: f64,
+struct TickerShared {
+    count: ::std::cell::Cell<f64>,
 }
+impl Default for TickerShared { fn default() -> Self { Self { count: ::std::cell::Cell::new(0.0) } } }
+impl ::std::fmt::Debug for TickerShared { fn fmt(&self, formatter: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result { formatter.debug_struct("Ticker").field("count", &self.count.get()).finish() } }
 impl Clone for Ticker {
     fn clone(&self) -> Self {
         Ticker(::std::rc::Rc::clone(&self.0))
@@ -809,12 +810,12 @@ impl PartialEq for Ticker {
 }
 impl Default for Ticker {
     fn default() -> Self {
-        Ticker(::std::rc::Rc::new(::std::cell::RefCell::new(TickerInner::default())))
+        Ticker(::std::rc::Rc::new(TickerShared::default()))
     }
 }
 impl ::std::fmt::Debug for Ticker {
     fn fmt(&self, formatter: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
-        ::std::fmt::Debug::fmt(&*self.0.borrow(), formatter)
+        ::std::fmt::Debug::fmt(&*self.0, formatter)
     }
 }
 
@@ -841,7 +842,7 @@ fn main() {
     let _smelt_tmp_3: Ticker = Ticker::new();
     ticker = _smelt_tmp_3;
     let _ = ticker.bump(smelt_text!("ab").clone());
-    _smelt_tmp_5 = JsString::from(smelt_number_to_string(ticker.0.borrow().count));
+    _smelt_tmp_5 = JsString::from(smelt_number_to_string(ticker.0.count.get()));
     _smelt_tmp_6 = smelt_text!("void method: ").clone() + &_smelt_tmp_5;
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_6)); };
     let _smelt_tmp_8: Labeller = Labeller::new();
@@ -866,14 +867,14 @@ fn main() {
 
 impl Ticker {
     fn new() -> Self {
-    let mut this: Self = Ticker(::std::rc::Rc::new(::std::cell::RefCell::new(TickerInner { count: 0.0 })));
-    this.0.borrow_mut().count = 0.0;
+    let mut this: Self = Ticker(::std::rc::Rc::new(TickerShared { count: ::std::cell::Cell::new(0.0) }));
+    this.0.count.set(0.0);
     return this;
     }
     fn bump(&self, key: JsString) -> () {
     let _smelt_tmp_2: f64 = key.len() as f64;
-    let _smelt_tmp_3: f64 = self.0.borrow().count + _smelt_tmp_2;
-    self.0.borrow_mut().count = _smelt_tmp_3;
+    let _smelt_tmp_3: f64 = self.0.count.get() + _smelt_tmp_2;
+    self.0.count.set(_smelt_tmp_3);
     return;
     }
 }

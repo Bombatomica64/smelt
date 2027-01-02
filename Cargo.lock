@@ -2338,11 +2338,10 @@ checksum = "d6f6ff9a378485b298a5286656da665ba74413d36db0979633275d2e708145d4"
 
 [[package]]
 name = "regress"
-version = "0.10.5"
+version = "0.13.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2057b2325e68a893284d1538021ab90279adac1139957ca2a74426c6f118fb48"
+checksum = "22c81cdc0d36a1f2a48ab46e18594a3ec147997c31f385de11cbc0faf83a9cf1"
 dependencies = [
- "hashbrown 0.16.1",
  "memchr",
 ]
 
@@ -3210,6 +3209,7 @@ dependencies = [
  "serde_json",
  "sha1",
  "sha2 0.10.9",
+ "soa-rs",
  "tokio",
  "unicode-normalization",
  "url",
@@ -3293,6 +3293,26 @@ dependencies = [
  "tsrs_tsoptions",
  "tsrs_vfs",
  "workspace-hack",
+]
+
+[[package]]
+name = "soa-rs"
+version = "1.0.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8fb87b04ceb4f6d219582f384337cc1984f77fb29e0e216dde664350e73cf4e4"
+dependencies = [
+ "soa-rs-derive",
+]
+
+[[package]]
+name = "soa-rs-derive"
+version = "1.0.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1c2a56e0304a619144c669a64eafeed377b3dd0938bb046ca2c9cef4eb791fdd"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 2.0.119",
 ]
 
 [[package]]

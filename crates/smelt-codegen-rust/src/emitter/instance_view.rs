@@ -128,7 +128,7 @@ impl FunctionEmitter<'_> {
             "::std::cell::RefCell::borrow_mut(&{}).{}",
             crate::accessor_prelude::own_cell_expr(
                 base,
-                &format!("{}Inner", self.context.names().type_name(owner)?.as_str())
+                &crate::record_cell::cell_type(self.context.names().type_name(owner)?.as_str(), "")
             ),
             self.context.names().field_text(self.mir, field)
         ))

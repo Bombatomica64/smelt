@@ -2,14 +2,14 @@
 //! their element operands at a destination type.
 
 use super::*;
-use crate::rust::RustExpr;
+use crate::rust::{FieldInit, RustExpr};
 
 impl FunctionEmitter<'_> {
     /// Add the phantom field to a record literal's `fields` when `class`, carrying
     /// `type_arg_count` arguments, declares one for type parameters no field spells.
     pub(super) fn push_phantom_field(
         &self,
-        fields: &mut Vec<String>,
+        fields: &mut Vec<FieldInit>,
         class: Symbol,
         type_arg_count: usize,
     ) {
@@ -18,7 +18,10 @@ impl FunctionEmitter<'_> {
             .type_param_elision()
             .emits_phantom(class, type_arg_count)
         {
-            fields.push("_smelt_phantom: ::std::marker::PhantomData".to_owned());
+            fields.push(FieldInit::new(
+                "_smelt_phantom",
+                "::std::marker::PhantomData",
+            ));
         }
     }
 
@@ -32,7 +35,7 @@ impl FunctionEmitter<'_> {
     /// another shape) is an instance of `class` itself.
     pub(super) fn push_class_identity_field(
         &self,
-        fields: &mut Vec<String>,
+        fields: &mut Vec<FieldInit>,
         class: Symbol,
         copied_from: Option<(TypeId, &str)>,
     ) {
@@ -49,7 +52,7 @@ impl FunctionEmitter<'_> {
             });
         let value =
             copied.unwrap_or_else(|| crate::class_identity::identity_literal(self.mir, class));
-        fields.push(format!("{field}: {value}"));
+        fields.push(FieldInit::new(field, value));
     }
 
     /// Add the function-identity token to a record literal of `record` when
@@ -61,16 +64,13 @@ impl FunctionEmitter<'_> {
     /// the same function. Everything else was built from no function.
     pub(super) fn push_function_identity_field(
         &self,
-        fields: &mut Vec<String>,
+        fields: &mut Vec<FieldInit>,
         record: Symbol,
         copied_from: Option<(TypeId, &str)>,
     ) {
         let field = crate::function_identity::FUNCTION_IDENTITY_FIELD;
         if !self.context.carries_function_identity(record)
-            || fields.iter().any(|part| {
-                part.strip_prefix(field)
-                    .is_some_and(|rest| rest.starts_with(':'))
-            })
+            || fields.iter().any(|part| part.name == field)
         {
             return;
         }
@@ -82,7 +82,7 @@ impl FunctionEmitter<'_> {
                 _ => None,
             });
         let value = copied.unwrap_or_else(|| "::std::default::Default::default()".to_owned());
-        fields.push(format!("{field}: {value}"));
+        fields.push(FieldInit::new(field, value));
     }
 
     /// Add the hidden undeclared-properties field (`crate::json_extras`) to a
@@ -90,14 +90,14 @@ impl FunctionEmitter<'_> {
     /// the literal copies some (a spread, a conversion), else empty.
     pub(super) fn push_json_extras_field(
         &self,
-        fields: &mut Vec<String>,
+        fields: &mut Vec<FieldInit>,
         record: Symbol,
         extras: Option<&RustExpr>,
     ) {
         if !crate::json_extras::has_field(self.mir, self.context, record)
             || fields
                 .iter()
-                .any(|part| part.starts_with(crate::json_extras::EXTRAS_FIELD))
+                .any(|part| part.name == crate::json_extras::EXTRAS_FIELD)
         {
             return;
         }
@@ -233,12 +233,21 @@ impl FunctionEmitter<'_> {
             return Ok(erased);
         }
         if let Some(&Type::List(item_ty)) = self.mir.types.get(dest_ty) {
+            if let Some(entries) = self.constant_items(items, item_ty)? {
+                return Ok(RustExpr::atom(format!(
+                    "{}::from_iter({entries})",
+                    self.list_container(item_ty),
+                    entries = entries.delimited()
+                ))
+                .smelt_list());
+            }
             let items_text = self.list_literal_items_expr(items, item_ty)?;
             // Annotate the backing Vec with the element type so heterogeneous
             // closures coerce to the shared `Rc<dyn Fn>` element.
             let elem_text = self.rendered_type(item_ty)?;
             return Ok(RustExpr::atom(format!(
-                "SmeltList::from({{ let smelt_list_items: Vec<{elem_text}> = vec![{items_text}]; smelt_list_items }})",
+                "{container}::from({{ let smelt_list_items: Vec<{elem_text}> = vec![{items_text}]; smelt_list_items }})",
+                container = self.list_container(item_ty),
                 items_text = items_text.delimited()
             ))
             .smelt_list());
@@ -254,6 +263,17 @@ impl FunctionEmitter<'_> {
             "vec![{items_text}]",
             items_text = items_text.delimited()
         )))
+    }
+
+    /// The items of a large constant literal of a list or a set
+    /// ([`Self::constant_entries`]).
+    fn constant_items(
+        &self,
+        items: &[Operand],
+        item_ty: TypeId,
+    ) -> Result<Option<RustExpr>, EmitError> {
+        let entries: Vec<_> = items.iter().map(|item| [item]).collect();
+        self.constant_entries(&entries, [item_ty])
     }
 
     /// The comma-separated elements of a list literal, each at `item_ty`.
@@ -331,6 +351,12 @@ impl FunctionEmitter<'_> {
         if items.is_empty() {
             return Ok(RustExpr::chain("Vec::new()"));
         }
+        if let Some(entries) = self.constant_items(items, item_ty)? {
+            return Ok(RustExpr::atom(format!(
+                "Vec::from_iter({entries})",
+                entries = entries.delimited()
+            )));
+        }
         let items_text = self.list_literal_items_expr(items, item_ty)?;
         Ok(RustExpr::atom(format!(
             "vec![{items_text}]",
@@ -361,6 +387,17 @@ impl FunctionEmitter<'_> {
         });
         if items.is_empty() {
             return Ok(RustExpr::atom_on(&container, format!("{container}::new()")));
+        }
+        if let Some(set_item_ty) = item_ty
+            && let Some(entries) = self.constant_items(items, set_item_ty)?
+        {
+            return Ok(RustExpr::atom_on(
+                &container,
+                format!(
+                    "{container}::from_iter({entries})",
+                    entries = entries.delimited()
+                ),
+            ));
         }
         let items_text = RustExpr::from(
             items
@@ -433,7 +470,61 @@ impl FunctionEmitter<'_> {
             }
             _ => None,
         };
-        let entries_text = RustExpr::from(
+        // What builds the container: a call on its type.
+        let constants = match dict_types {
+            Some(types) => {
+                let pairs: Vec<_> = entries.iter().map(|(key, held)| [key, held]).collect();
+                self.constant_entries(&pairs, types.into())?
+            }
+            None => None,
+        };
+        let is_constant = constants.is_some();
+        let build = match constants {
+            Some(constant_entries) => format!("from_iter({})", constant_entries.delimited()),
+            None => format!(
+                "from([{}])",
+                self.dict_literal_entries_expr(entries, dict_types)?
+                    .delimited()
+            ),
+        };
+        if dest_is_js_map {
+            // The destination type accounts for erased keys and values.
+            return Ok(RustExpr::atom(format!("SmeltJsMap::{build}")).owned());
+        }
+        if let Some((key_ty, _)) = dict_types {
+            if self.dict_uses_smelt_record(key_ty) {
+                return Ok(RustExpr::atom(format!("SmeltRecord::{build}")).owned());
+            }
+            if self.is_prop_key_record_key(key_ty) {
+                return Ok(RustExpr::atom(self.carrier_format(
+                    self.carrier()?,
+                    format_args!("SmeltPropKeyRecord::{build}"),
+                ))
+                .owned());
+            }
+            if self.dict_uses_js_key_map(key_ty) {
+                return Ok(RustExpr::atom(
+                    self.keyed_text(key_ty, format_args!("SmeltJsMap::{build}"))?,
+                )
+                .owned());
+            }
+        }
+        // `from_iter` works for every hasher, so the type says which: the usual one.
+        let map = if is_constant {
+            "<::indexmap::IndexMap<_, _>>"
+        } else {
+            "::indexmap::IndexMap"
+        };
+        Ok(RustExpr::loose(format!("{map}::{build}")).owned())
+    }
+
+    /// The comma-separated entries of a dict literal, each a pair at `dict_types`.
+    fn dict_literal_entries_expr(
+        &self,
+        entries: &[(Operand, Operand)],
+        dict_types: Option<(TypeId, TypeId)>,
+    ) -> Result<RustExpr, EmitError> {
+        Ok(RustExpr::from(
             entries
                 .iter()
                 .map(|(key, entry_value)| {
@@ -474,49 +565,7 @@ impl FunctionEmitter<'_> {
                 })
                 .collect::<Result<Vec<_>, EmitError>>()?
                 .join(", "),
-        );
-        if dest_is_js_map {
-            // The destination type accounts for erased keys and values.
-            return Ok(RustExpr::atom(format!(
-                "SmeltJsMap::from([{entries_text}])",
-                entries_text = entries_text.delimited()
-            ))
-            .owned());
-        }
-        if let Some((key_ty, _)) = dict_types {
-            if self.dict_uses_smelt_record(key_ty) {
-                return Ok(RustExpr::atom(format!(
-                    "SmeltRecord::from([{entries_text}])",
-                    entries_text = entries_text.delimited()
-                ))
-                .owned());
-            }
-            if self.is_prop_key_record_key(key_ty) {
-                return Ok(RustExpr::atom(self.carrier_format(
-                    self.carrier()?,
-                    format_args!(
-                        "SmeltPropKeyRecord::from([{entries_text}])",
-                        entries_text = entries_text.delimited()
-                    ),
-                ))
-                .owned());
-            }
-            if self.dict_uses_js_key_map(key_ty) {
-                return Ok(RustExpr::atom(self.keyed_text(
-                    key_ty,
-                    format_args!(
-                        "SmeltJsMap::from([{entries_text}])",
-                        entries_text = entries_text.delimited()
-                    ),
-                )?)
-                .owned());
-            }
-        }
-        Ok(RustExpr::loose(format!(
-            "::indexmap::IndexMap::from([{entries_text}])",
-            entries_text = entries_text.delimited()
         ))
-        .owned())
     }
 
     /// A tuple literal at its destination.
@@ -634,12 +683,20 @@ impl FunctionEmitter<'_> {
                 )?;
                 let stored = self.field_value_at_storage(at_slot_abi, dest_ty, &field)?;
                 let value = self.constructed_field(class, &field, stored);
-                parts.push(format!("{name}: {}", value.delimited()));
+                parts.push(FieldInit::new(name, value.delimited()));
             } else {
                 // A default callback is spelled at the substituted field type;
                 // a slot a nested base level stores keeps that level's
                 // declared ABI (`record_slot_abi`).
                 let default_ty = self.default_field_type(dest_ty, &field);
+                let is_absent = matches!(self.mir.types.get(default_ty), Some(Type::Optional(..)));
+                if is_absent
+                    && crate::presence_storage::is_presence_field(self.mir, class, field.name)
+                    && crate::presence_storage::omits_empty(self.mir, class, &field)
+                {
+                    parts.push(FieldInit::new(name, crate::presence_storage::ABSENT));
+                    continue;
+                }
                 let default =
                     if matches!(self.mir.types.get(field.ty), Some(Type::Generator { .. })) {
                         // The constructor stores the generator; until then the slot
@@ -653,14 +710,21 @@ impl FunctionEmitter<'_> {
                         )?
                         .into_string()
                     };
-                let at_slot_abi = self.record_field_value_at_slot_abi(default, dest_ty, &field)?;
+                let at_slot_abi =
+                    self.record_field_value_at_slot_abi(default.clone(), dest_ty, &field)?;
                 let stored = if default_ty == field.ty {
                     self.field_value_at_storage(at_slot_abi, dest_ty, &field)?
                 } else {
                     at_slot_abi
                 };
-                let value = self.constructed_field(class, &field, stored);
-                parts.push(format!("{name}: {}", value.delimited()));
+                // The field says what an absent value would be of.
+                let written = if is_absent && stored.as_str() == default {
+                    RustExpr::path("None")
+                } else {
+                    stored
+                };
+                let value = self.constructed_field(class, &field, written);
+                parts.push(FieldInit::new(name, value.delimited()));
             }
         }
         self.push_phantom_field(&mut parts, mir_class.name, mir_class.type_params.len());
@@ -672,9 +736,8 @@ impl FunctionEmitter<'_> {
         if self.context.is_reference_class(class) {
             let inner =
                 crate::class_polymorphism::inner_literal(self.mir, self.context, class, &parts)?;
-            let allocated = RustExpr::atom(class_name).postfix(format!(
-                "(::std::rc::Rc::new(::std::cell::RefCell::new({inner})))"
-            ));
+            let allocated = RustExpr::atom(class_name)
+                .postfix(format!("({})", crate::record_cell::new_shared_cell(&inner)));
             // The class's own constructor allocates its instance here;
             // bind its virtual method slots before any statement of the
             // body can dispatch through them.
@@ -695,7 +758,7 @@ impl FunctionEmitter<'_> {
         }
         Ok(RustExpr::loose(format!(
             "{class_name} {{ {} }}",
-            parts.join(", ")
+            FieldInit::list(&parts)
         )))
     }
 
@@ -812,7 +875,7 @@ impl FunctionEmitter<'_> {
                     ),
                     None => RustExpr::path(crate::presence_storage::ABSENT),
                 };
-                field_text.push(format!("{field_name}: {value}", value = value.delimited()));
+                field_text.push(FieldInit::new(field_name, value.delimited()));
                 continue;
             }
             let value = if let Some(entry_value) = literal_entries.get(source_name) {
@@ -854,7 +917,7 @@ impl FunctionEmitter<'_> {
             } else {
                 return Ok(None);
             };
-            field_text.push(format!("{field_name}: {value}", value = value.delimited()));
+            field_text.push(FieldInit::new(field_name, value.delimited()));
         }
         let extras = self.undeclared_literal_properties(*name, entries)?;
         self.finish_record_literal_with_extras(
@@ -898,7 +961,7 @@ impl FunctionEmitter<'_> {
         name: Symbol,
         type_args: usize,
         dest_ty: TypeId,
-        field_text: Vec<String>,
+        field_text: Vec<FieldInit>,
     ) -> Result<RustExpr, EmitError> {
         self.finish_record_literal_with_extras(name, type_args, dest_ty, field_text, None)
     }
@@ -912,7 +975,7 @@ impl FunctionEmitter<'_> {
         name: Symbol,
         type_args: usize,
         dest_ty: TypeId,
-        mut field_text: Vec<String>,
+        mut field_text: Vec<FieldInit>,
         extras: Option<&RustExpr>,
     ) -> Result<RustExpr, EmitError> {
         self.push_phantom_field(&mut field_text, name, type_args);
@@ -946,7 +1009,7 @@ impl FunctionEmitter<'_> {
         }
         Ok(RustExpr::loose(format!(
             "{type_name} {{ {} }}",
-            field_text.join(", ")
+            FieldInit::list(&field_text)
         )))
     }
 }

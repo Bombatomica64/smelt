@@ -1,0 +1,9 @@
+{"_format": "docs/antt-proofs.md, 'Shared cases'", "cases": [
+  {"name": "only_asked", "uses": ["asks"], "answer": "match"},
+  {"name": "asked_twice", "uses": ["asks", "asks"], "answer": "match"},
+  {"name": "another_is_written", "uses": ["asks", "other_written"], "answer": "match"},
+  {"name": "written", "uses": ["writes"], "answer": "container"},
+  {"name": "written_after_a_lookup", "uses": ["asks", "writes"], "answer": "container"},
+  {"name": "has_another_name", "uses": ["asks", "shares"], "answer": "container"},
+  {"name": "another_name_first", "uses": ["shares", "asks"], "answer": "container"}
+]}

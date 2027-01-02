@@ -75,7 +75,7 @@ fn members_are_read_by_number() -> TestResult {
     )?;
     let pick = generated_fn(&program, "pick")?;
     ensure(
-        pick.contains("of.0.borrow()."),
+        pick.contains("of.0.smelt_cells()."),
         format!("`of[7]` is not read by its field:\n{pick}"),
     )
 }

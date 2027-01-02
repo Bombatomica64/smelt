@@ -123,7 +123,7 @@ fn keyof_typed_columns() -> TestResult {
     for (name, arms) in [
         (
             "column_at_0",
-            "IdOrQty::Id => closure_arg_0.0.borrow().id, IdOrQty::Qty =>",
+            "IdOrQty::Id => closure_arg_0.0.id.get(), IdOrQty::Qty =>",
         ),
         ("column_at_1", "{ Name::Name =>"),
         ("column_at_2", "{ NameOrNote::Name =>"),
@@ -131,7 +131,7 @@ fn keyof_typed_columns() -> TestResult {
         ("column_at_4", "{ IdOrName::Name =>"),
         (
             "swap_at_0",
-            "IdOrQty::Id => { row.0.borrow_mut().id = smelt_keyed_value; }",
+            "IdOrQty::Id => { row.0.id.set(smelt_keyed_value); }",
         ),
     ] {
         let text = generated_fn(&program, name)?;

@@ -1,14 +1,12 @@
 async fn work (FuncId(0)) -> String throws
   locals
     %0 param flag: Bool
-    %1 temp: Dict<String, Unknown>
-    %2 temp: Unknown
+    %1 temp: Error
   bb0:
     switch move %0 ? bb1 : bb2
   bb1:
-    %1 = {"__smelt_error": "Error", "message": "rejected", "stack": undefined, "cause": undefined}
-    %2 = unknown_cast move %1 as t4
-    throw move %2
+    %1 = error_new Error "rejected"
+    throw move %1
   bb2:
     return "resolved"
 

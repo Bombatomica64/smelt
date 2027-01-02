@@ -77,7 +77,7 @@ use super::{TestResult, nested_rustc, run_records};
 /// Bump this whenever the test harness changes how generated crates are built
 /// or invoked (`build_generated_artifacts`, `BuildSlot`, `CARGO_INCREMENTAL`,
 /// default flags or environment in `tests/common/mod.rs`).
-const CRATE_CACHE_SCHEMA: &str = "smelt-parity-crate-v4";
+const CRATE_CACHE_SCHEMA: &str = "smelt-parity-crate-v5";
 
 /// The helpers that build and run generated crates, hashed into the manifest
 /// header: a pull request that edits them reads no result `main` recorded with
@@ -1492,6 +1492,14 @@ mod tests {
         ensure(
             k1 != test_key(p1.path(), "UTC", "node-parity-zone"),
             "dependency feature change must miss",
+        )?;
+
+        fs::write(p1.path().join("dist/Cargo.toml"), cargo_a)?;
+        fs::create_dir(p1.path().join("dist/.cargo"))?;
+        fs::write(p1.path().join("dist/.cargo/config.toml"), "[build]\n")?;
+        ensure(
+            k1 != test_key(p1.path(), "UTC", "node-parity-zone"),
+            "a change of the build flags must miss",
         )
     }
 

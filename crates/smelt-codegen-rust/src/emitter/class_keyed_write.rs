@@ -41,6 +41,7 @@
 //! no such value throws, whatever the key is: TypeScript admits none
 //! (`row[key] = text as never`).
 
+use crate::emitter::local_binding::PlaceTarget;
 use crate::rust::RustExpr;
 use smelt_hir::{FunctionType, Symbol, Type, TypeId};
 use smelt_mir::{LocalId, Operand, Rvalue};
@@ -70,13 +71,12 @@ impl FunctionEmitter<'_> {
         }
         let key = self.bound_key(index)?;
         let object = self.local_value(base)?;
-        let write =
+        let to_field =
             self.keyed_field_write_match((base_ty, &object), value_operand, &key, |field| {
-                let place = self.assignment_place_expr(&Place::Field { base, field })?;
-                Ok(place.delimited().to_owned())
+                self.assignment_place_target(&Place::Field { base, field })
             })?;
-        let write = match write {
-            Some(write) => write,
+        let write = match to_field {
+            Some(stored) => stored,
             None => {
                 self.undeclared_key_write((base_ty, &object), self.operand_ty(value_operand)?)?
             }
@@ -96,7 +96,7 @@ impl FunctionEmitter<'_> {
         (record_ty, object): (TypeId, &RustExpr),
         value_operand: &Operand,
         record_key: &RecordKey,
-        place: impl Fn(Symbol) -> Result<String, EmitError>,
+        place: impl Fn(Symbol) -> Result<PlaceTarget, EmitError>,
     ) -> Result<Option<String>, EmitError> {
         let Some(fields) = self.structural_record_fields(record_ty) else {
             return Ok(None);
@@ -133,17 +133,14 @@ impl FunctionEmitter<'_> {
                 }
             }
             takes_value = true;
-            let lvalue = place(field.name)?;
+            let target = place(field.name)?;
             let converted = self.rendered_at_type(
                 &RustExpr::path("smelt_keyed_value").given_up(),
                 value_ty,
                 field.ty,
                 &scope,
             )?;
-            arms.push(format!(
-                "{arm} => {{ {lvalue} = {converted}; }}",
-                converted = converted.delimited()
-            ));
+            arms.push(format!("{arm} => {{ {}; }}", target.assign(&converted)));
         }
         if record_key.union.is_none() {
             if !takes_value {

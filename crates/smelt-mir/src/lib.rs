@@ -34,6 +34,7 @@
 pub mod absent_locals;
 mod arm_entry;
 pub mod arm_fields;
+mod asserted_classes;
 pub mod borrow_region;
 /// What the branches a run took say of the locals.
 pub mod branch_facts;
@@ -43,10 +44,14 @@ pub mod capture_paths;
 mod claimed_answers;
 /// Closure construction sites, the source of capture `source_local`s.
 mod closure_sites;
+/// Which lists of records can be stored as one array per field.
+pub mod columns;
 /// Which converted lists are compared once and gone.
 mod compared_lists;
 /// The MIR stage as one call: lower, optimize, validate.
 mod compile;
+/// Module tables that never change and are only looked up by key.
+pub mod constant_tables;
 /// Definite assignment: which locals are assigned at each program point.
 pub mod definite_assignment;
 /// What defines the text in each variable.
@@ -109,6 +114,7 @@ mod unused_records;
 mod validate;
 pub mod written_parameters;
 
+pub use asserted_classes::asserts_class;
 pub use claimed_answers::answers_claimed_at_once;
 pub use closure_sites::{
     ClosureSite, SiteLookup, remove_unconstructed_closures, sync_capture_sources,

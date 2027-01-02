@@ -104,7 +104,7 @@ impl FunctionEmitter<'_> {
         let Some(record_fields) = self.structural_record_fields(base_ty) else {
             return Ok(None);
         };
-        let Some(read_ty) = self
+        let Some(whole_ty) = self
             .mir
             .keyed_record_reads
             .iter()
@@ -123,8 +123,8 @@ impl FunctionEmitter<'_> {
             return Ok(None);
         }
         let read_ty = match union {
-            Some(_) => self.named_read_type(&fields, read_ty),
-            None => read_ty,
+            Some(_) => self.named_read_type(&fields, whole_ty),
+            None => whole_ty,
         };
         Ok(Some(ClassKeyedRead { read_ty, fields }))
     }

@@ -8,7 +8,9 @@ pub mod Cases
 pub mod Closure
 pub mod Compared
 pub mod Complete
+pub mod Constant
 pub mod Copies
+pub mod Counted
 pub mod Crossed
 pub mod Cycle
 pub mod Default
@@ -43,6 +45,7 @@ pub mod Promised
 pub mod Receiver
 pub mod Relate
 pub mod Requests
+pub mod Rows
 pub mod Seen
 pub mod Settled
 pub mod Sharing

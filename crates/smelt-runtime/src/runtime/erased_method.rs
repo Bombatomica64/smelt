@@ -675,7 +675,11 @@ impl<T: SmeltFromUnknown + IntoSmeltUnknown> SmeltSharedErasure for T { fn smelt
 /// and not another object that says the same.
 fn smelt_is_linked(value: &SmeltUnknown, typed: &SmeltUnknown) -> bool {
     match (value, typed) {
-        (SmeltUnknown::Object(object), _) => /*@if linked_stores*/object.store.is_live() || object.store.origin().is_some() || /*@end*//*@if live_containers*/object.contains_key(SMELT_LIVE_HOOK) || /*@end*/false,
+        (SmeltUnknown::Object(object), _) => {
+            /*@if linked_stores*/if object.store.is_live() || object.store.origin().is_some() { return true; }/*@end*/
+            /*@if live_containers*/if object.contains_key(SMELT_LIVE_HOOK) { return true; }/*@end*/
+            false
+        }
         (SmeltUnknown::Array(array), SmeltUnknown::Array(list)) => array.live_view().is_some() || ::std::rc::Rc::ptr_eq(&array.values, &list.values),
         _ => true,
     }
