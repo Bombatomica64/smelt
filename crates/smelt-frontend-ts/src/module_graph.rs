@@ -225,11 +225,15 @@ pub(crate) struct EarlyRead {
     pub(crate) member: Option<String>,
 }
 
+/// Where a read of a module binding stands: where its first name starts, and the path
+/// it spells. What the compiler writes may put several names in one place.
+pub(crate) type ReadPlace = (u32, String);
+
 /// The early reads of a crate; see [`ModuleGraph::early_reads`].
 #[derive(Debug, Default)]
 pub(crate) struct EarlyReads {
-    /// The early reads of each module, by where their first name starts.
-    pub(crate) reads: HashMap<ModuleKey, BTreeMap<u32, EarlyRead>>,
+    /// The early reads of each module.
+    pub(crate) reads: HashMap<ModuleKey, BTreeMap<ReadPlace, EarlyRead>>,
     /// The bindings of each module that some early read finds uninitialized.
     pub(crate) bindings: HashMap<ModuleKey, BTreeSet<String>>,
     /// Each `var` of a module that some early read reads, which finds `undefined`.
@@ -255,7 +259,7 @@ impl EarlyReads {
             .or_default()
             .insert(declared.name.clone());
         self.reads.entry(reader.clone()).or_default().insert(
-            read.start,
+            (read.start, read.path.clone()),
             EarlyRead {
                 binding: declared,
                 spelled: read.path.clone(),
@@ -263,6 +267,18 @@ impl EarlyReads {
                 member: None,
             },
         );
+    }
+
+    /// The early read at `start` whose path begins with `name`, which may have dots.
+    pub(crate) fn named<'r>(
+        reads: &'r BTreeMap<ReadPlace, EarlyRead>,
+        start: u32,
+        name: &str,
+    ) -> Option<&'r ReadPlace> {
+        let here = reads.range((start, String::new())..(start.saturating_add(1), String::new()));
+        here.map(|(place, _)| place).find(|(_, path)| {
+            (path.strip_prefix(name)).is_some_and(|rest| rest.is_empty() || rest.starts_with('.'))
+        })
     }
 
     /// Add those another order of evaluation makes.
@@ -1276,7 +1292,7 @@ impl ModuleGraph {
                                     .insert(declared.name.clone());
                             }
                             found.reads.entry(reader).or_default().insert(
-                                read.start,
+                                (read.start, read.path.clone()),
                                 EarlyRead {
                                     binding: declared.clone(),
                                     spelled: read.path.clone(),
@@ -1314,7 +1330,7 @@ impl ModuleGraph {
                                 .reads
                                 .entry(reader)
                                 .or_default()
-                                .insert(read.start, early);
+                                .insert((read.start, read.path.clone()), early);
                             continue;
                         }
                         if is_member && is_later {

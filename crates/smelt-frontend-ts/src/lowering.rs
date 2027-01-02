@@ -1214,7 +1214,7 @@ fn link_module<'a>(
             let span = init.span();
             let functions = module_graph::function_spans(init);
             reads.is_some_and(|reads| {
-                reads.keys().any(|read| {
+                reads.keys().any(|(read, _)| {
                     (span.start..span.end).contains(read)
                         && !functions
                             .iter()
@@ -1975,7 +1975,7 @@ struct ModuleBuilder<'ctx> {
     module_key: ModuleKey,
     /// Where each early read starts that the expression or statement being lowered
     /// has checked; see `early_reads`.
-    checked_early_reads: HashSet<u32>,
+    checked_early_reads: HashSet<module_graph::ReadPlace>,
     /// Which reads of this module's `var`s and uninitialized `let`s find them
     /// assigned (`absent_reads`).
     assignment_proofs: AssignmentProofs,

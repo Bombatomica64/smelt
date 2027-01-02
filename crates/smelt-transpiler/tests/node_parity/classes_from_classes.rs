@@ -211,11 +211,11 @@ fn each_chosen_class_has_its_statics() -> TestResult {
     Ok(())
 }
 
-/// Behaviour: a class made at each evaluation is still that class in a variable or a
-/// list of a constructor type that takes any arguments.
+/// Behaviour: a class made at each evaluation is still that class in a variable, a list
+/// or a parameter of a constructor type, whatever arguments the type says.
 #[test]
-fn an_evaluated_class_is_itself_in_an_untyped_slot() -> TestResult {
-    verify_node_parity_with("evaluated_classes_at_untyped_slots", &[])
+fn an_evaluated_class_is_itself_at_a_constructor_type() -> TestResult {
+    verify_node_parity_with("evaluated_classes_at_constructor_slots", &[])
 }
 
 /// Behaviour: an object may have a class that `Object.defineProperty` gave it, and the

@@ -467,55 +467,27 @@ fn computed_base_class_statics_through_an_import_cycle() -> TestResult {
         let types = rust.0.get(CRATE_ROOT).ok_or("no crate root")?;
         let statics = types
             .lines()
-            .filter(|line| line.trim() == "size: f64,")
+            .filter(|line| line.trim() == "size: ::std::cell::Cell<f64>,")
             .count();
         ensure(
-            statics == 4,
-            format!("{statics} of the 4 classes hold a number `size` of their own"),
+            statics == 5,
+            format!("{statics} of the 5 classes hold a number `size` of their own"),
         )
     })
 }
 
 /// A class whose base class a call computes is refused with that reason where
-/// it cannot be lowered: its statics through an import cycle where no function
-/// makes the base, and a function that returns a class it does not declare.
+/// it cannot be lowered: a function that returns a class it does not declare.
 #[test]
 fn computed_base_class_statics_are_refused_by_reason() -> TestResult {
-    let through_a_cycle = [
-        (
-            "src/a.ts",
-            "import { show } from \"./b.ts\";\nconst all = { mk(n: number) { return class { static size = n; x = 1; }; } };\nexport class Tree extends all.mk(3) {}\nexport function run(): void { console.log(show()); }\n",
-        ),
-        (
-            "src/b.ts",
-            "import { Tree } from \"./a.ts\";\nexport function show(): string { return String(Tree.size); }\n",
-        ),
-    ];
-    let given_class = [(
-        "src/main.ts",
-        "class B { size(): number { return 4; } }\nfunction mk() { return B; }\nclass Tree extends mk() {}\nconsole.log(new Tree().size());\n",
-    )];
-    for (files, message) in [
-        (
-            &through_a_cycle[..],
-            "the value of class `Tree` cannot be read here yet: a call computes its base class",
-        ),
-        (
-            &given_class[..],
-            "a class whose base class is computed by a call is not supported yet",
-        ),
-    ] {
-        let project = project("computed-base", ImportOrder::Written)?;
-        let root = project.path();
-        for (file, text) in files {
-            fs::write(root.join(file), text)?;
-        }
-        let Err(error) = smelt_in(root, &["build"]) else {
-            return Err(format!("a program was accepted that says: {message}").into());
-        };
-        ensure(error.to_string().contains(message), error.to_string())?;
-    }
-    Ok(())
+    let given_class = "class B { size(): number { return 4; } }\nfunction mk() { return B; }\nclass Tree extends mk() {}\nconsole.log(new Tree().size());\n";
+    let message = "a class whose base class is computed by a call is not supported yet";
+    let project = project("computed-base", ImportOrder::Written)?;
+    fs::write(project.path().join("src/main.ts"), given_class)?;
+    let Err(error) = smelt_in(project.path(), &["build"]) else {
+        return Err(format!("a program was accepted that says: {message}").into());
+    };
+    ensure(error.to_string().contains(message), error.to_string())
 }
 
 /// Copies of a class and of a binding: `export const K2 = Klass` of an

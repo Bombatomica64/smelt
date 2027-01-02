@@ -67,6 +67,24 @@ for (const name of ["a", "b"]) {
   console.log(new Made(8).show(), Made.loud, Made.name);
 }
 
+// A comparison the program writes reads the class, which is not evaluated yet here.
+function isLate(Base: any): boolean {
+  return Base === D;
+}
+function Early(Base: any): any {
+  if (Base === D) return undefined;
+  return class extends Base {
+    early = true;
+  };
+}
+for (const call of [() => isLate(A), () => Early(A), () => Early(all["b"])]) {
+  try {
+    console.log(call());
+  } catch (error) {
+    console.log((error as Error).name, (error as Error).message);
+  }
+}
+
 // Classes that an object gets later.
 class D {
   show() {
@@ -76,6 +94,8 @@ class D {
 const later: Record<string, any> = { a: A };
 Object.assign(later, { d: D }, { b: B });
 for (const name of Object.keys(later)) console.log(new (Tagged(later[name]))(1).twice());
+
+console.log(isLate(A), isLate(D), Early(D), new (Early(A))(4).early, new (Early(all["b"]))(4).early);
 
 // No class at all.
 for (const one of [A, undefined, C]) {

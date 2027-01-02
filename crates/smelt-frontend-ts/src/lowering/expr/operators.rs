@@ -441,8 +441,20 @@ impl ModuleBuilder<'_> {
         binary: &oxc::ast::ast::BinaryExpression<'_>,
         body: &mut Body,
     ) -> Result<(smelt_hir::ExprId, smelt_hir::ExprId), SmeltError> {
+        let is_equality = matches!(
+            op,
+            BinOp::JsStrictEq | BinOp::JsStrictNotEq | BinOp::Eq | BinOp::NotEq
+        );
         let lhs = self.equality_operand(op, &binary.left, body)?;
         let rhs = self.equality_operand(op, &binary.right, body)?;
+        let (lhs, rhs) = if is_equality {
+            (
+                self.compared_with_function(lhs, rhs, body),
+                self.compared_with_function(rhs, lhs, body),
+            )
+        } else {
+            (lhs, rhs)
+        };
         Ok(match op {
             BinOp::JsStrictEq | BinOp::JsStrictNotEq => (
                 self.peel_narrowing_cast_for_identity(body, lhs),

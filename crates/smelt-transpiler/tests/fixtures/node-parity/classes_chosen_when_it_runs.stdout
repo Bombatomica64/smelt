@@ -10,9 +10,13 @@ b6b6 ca6ca6
 a7a7 ca7ca7
 A8#a-z true Louder
 B8#b-z true Louder
+ReferenceError Cannot access 'D' before initialization
+ReferenceError Cannot access 'D' before initialization
+ReferenceError Cannot access 'D' before initialization
 a1a1
 dd
 b1b1
+false true undefined true true
 a9 true
 none
 ca9 true

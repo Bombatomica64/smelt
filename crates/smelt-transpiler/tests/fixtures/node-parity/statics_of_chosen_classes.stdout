@@ -5,3 +5,4 @@ false false true
 TypeError: Class extends value undefined is not a constructor or null
 TypeError: Class extends value 5 is not a constructor or null
 b!
+true true true

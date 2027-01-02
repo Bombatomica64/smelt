@@ -221,6 +221,8 @@ struct WrittenCall {
     name: Option<String>,
     /// The arguments it does not take, the last first.
     named: Vec<LeftOut>,
+    /// How many arguments the function asks for.
+    required: usize,
 }
 
 /// An argument that a copy does not take, as it names the class.
@@ -247,6 +249,20 @@ struct Renamed {
     is_named: bool,
     /// See [`LeftOut::is_evaluated`].
     is_evaluated: bool,
+}
+
+impl WrittenCopies {
+    /// Whether the name `class` at `start` is one that a function compares with the class
+    /// it was given. That reads nothing: a class that is not evaluated yet is not the
+    /// one given.
+    pub(crate) fn compares(&self, start: u32, class: &str) -> bool {
+        [&self.choices, &self.answered].iter().any(|choices| {
+            (choices.get(&start)).is_some_and(|choice| {
+                let mut tests = choice.arms.iter().flat_map(|arm| &arm.tests);
+                tests.any(|test| test.class == class)
+            })
+        })
+    }
 }
 
 impl ClassCopies {
@@ -461,6 +477,13 @@ impl NamedFunction<'_> {
     /// Where what has the name is.
     fn declared(&self) -> Span {
         self.within.unwrap_or(self.span)
+    }
+
+    /// How many arguments a call has to give it.
+    fn required(&self) -> usize {
+        let items = &self.parameters.items;
+        let last = (items.iter()).rposition(|own| !own.optional && own.initializer.is_none());
+        last.map_or(0, |last| last.saturating_add(1))
     }
 }
 
@@ -1579,6 +1602,7 @@ impl<'p> Search<'_, 'p> {
             return Some(WrittenCall {
                 name: None,
                 named: copy.left_out(),
+                required: self.function(copy.maker)?.required(),
             });
         }
         if !copy.is_inline
@@ -1592,9 +1616,15 @@ impl<'p> Search<'_, 'p> {
             Called::Outer(_) => Vec::new(),
             Called::Copy(_) | Called::Inner(_) => copy.left_out(),
         };
+        let maker = self.function(copy.maker)?;
+        let function = match (&called, maker.within) {
+            (Called::Outer(_), Some(outer)) => self.function((copy.maker.0, outer.start))?,
+            _ => maker,
+        };
         Some(WrittenCall {
             name: Some(copy.name.clone()),
             named,
+            required: function.required(),
         })
     }
 
@@ -2156,6 +2186,13 @@ impl<'c, 'a> CopyWriter<'c, 'a> {
         statements.extend(after);
     }
 
+    /// `undefined as any`.
+    fn absent(&self, span: Span) -> Argument<'a> {
+        let absent = Expression::new_identifier(span, "undefined", &self.builder);
+        let any = TSType::new_ts_any_keyword(span, &self.builder);
+        Expression::new_ts_as_expression(span, absent, any, &self.builder).into()
+    }
+
     /// The type `any`.
     fn any(&self, span: Span) -> ArenaBox<'a, TSTypeAnnotation<'a>> {
         let any = TSType::new_ts_any_keyword(span, &self.builder);
@@ -2486,6 +2523,14 @@ impl<'a> VisitMut<'a> for CopyWriter<'_, 'a> {
                 call.callee = Expression::new_identifier(at, name, &self.builder);
             }
             call.type_arguments = None;
+            // Only a call through a name without a type leaves one out, which is then
+            // read at the type of its parameter as what such code gives.
+            let at = Span::empty(call.span.end);
+            while call.arguments.len() < written.required
+                && !call.arguments.iter().any(Argument::is_spread)
+            {
+                call.arguments.push(self.absent(at));
+            }
             for left in &written.named {
                 if !left.is_evaluated {
                     call.arguments.remove(left.index);

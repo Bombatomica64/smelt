@@ -1087,6 +1087,11 @@ impl HirCtx {
             );
         }
         early.add(self.uninstalled_reads(loaded));
+        for (module, reads) in &mut early.reads {
+            if let Some(written) = self.class_copies.of(module) {
+                reads.retain(|(start, path), _| !written.compares(*start, path));
+            }
+        }
         self.early_reads = early;
         self.assigned_elsewhere = self
             .module_graph

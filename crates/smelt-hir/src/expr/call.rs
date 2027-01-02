@@ -121,6 +121,9 @@ pub enum ClosureThis {
     /// As [`Self::Own`], for what `new` takes: a `function` declaration or
     /// expression, or a class. Only these own a `prototype`.
     Constructor,
+    /// As [`Self::Constructor`], for a class made at each evaluation of its
+    /// declaration: the closure is that class, which its first capture holds.
+    MadeClass,
     /// An ARROW: none of its own; `ExprKind::ThisRead` in its body reads the
     /// receiver its enclosing function was called with.
     Lexical,

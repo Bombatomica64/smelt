@@ -2213,6 +2213,47 @@ impl ModuleBuilder<'_> {
         })))
     }
 
+    /// The statics frame `value` as the class read as an object.
+    fn frame_class_value(
+        &mut self,
+        value: smelt_hir::ExprId,
+        span: smelt_hir::Span,
+        body: &mut Body,
+    ) -> smelt_hir::ExprId {
+        let ty = self.erase_at(ErasureReason::DynamicOperator, span, "class value");
+        body.push_expr(Expr {
+            kind: ExprKind::UnknownCast { value, target: ty },
+            ty,
+            span,
+        })
+    }
+
+    /// `value`, which is compared with `other`: a statics frame beside a function is its
+    /// class value, which a function of a constructor type may be.
+    pub(in crate::lowering) fn compared_with_function(
+        &mut self,
+        value: smelt_hir::ExprId,
+        other: smelt_hir::ExprId,
+        body: &mut Body,
+    ) -> smelt_hir::ExprId {
+        let types = &self.ctx.krate.types;
+        let held = types
+            .get(Self::expr_ty(body, other))
+            .and_then(|ty| match ty {
+                Type::Optional(held, _) => types.get(*held),
+                held => Some(held),
+            });
+        if !matches!(held, Some(Type::Function(_)))
+            || self
+                .statics_frame_owner(Self::expr_ty(body, value))
+                .is_none()
+        {
+            return value;
+        }
+        let span = Self::body_expr_span(body, value);
+        self.frame_class_value(value, span, body)
+    }
+
     /// `value` in a slot of a constructor type (`new (side: number) => Shape`)
     /// when it is a statics frame: the function that constructs an instance of
     /// that evaluation's class, which holds the frame. A constructor type is
@@ -2236,15 +2277,8 @@ impl ModuleBuilder<'_> {
             return Ok(value);
         };
         let span = Self::body_expr_span(body, value);
-        // A slot that takes any arguments (`new (...args: any[]) => Shape`) keeps the
-        // class itself beside the function, so it is still that class.
-        if self.class_symbol_is_abstract(owner) || self.takes_any_arguments(&expected) {
-            let ty = self.erase_at(ErasureReason::DynamicOperator, span, "class value");
-            return Ok(body.push_expr(Expr {
-                kind: ExprKind::UnknownCast { value, target: ty },
-                ty,
-                span,
-            }));
+        if self.class_symbol_is_abstract(owner) {
+            return Ok(self.frame_class_value(value, span, body));
         }
         let frame_name = self.intern_synthesized_name(STATICS_FRAME_FIELD);
         // The slot takes the class the expression holds now.
@@ -2316,16 +2350,6 @@ impl ModuleBuilder<'_> {
                 }))
             },
         )
-    }
-
-    /// Whether the function type `function` says nothing of its arguments.
-    fn takes_any_arguments(&self, function: &crate::lowering::FunctionType) -> bool {
-        let types = &self.ctx.krate.types;
-        function.rest == Some(0)
-            && matches!(
-                function.params.first().and_then(|list| types.get(*list)),
-                Some(Type::List(item)) if matches!(types.get(*item), Some(Type::Unknown))
-            )
     }
 
     /// Whether the frame of the per-evaluation class `owner` has the static

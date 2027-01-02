@@ -24,3 +24,5 @@ const any: any = Marked;
 console.log(told(() => any(undefined, { mark: "!" })));
 console.log(told(() => any(5, { mark: "!" }, "x")));
 console.log(told(() => new (any(B, { mark: "!" }))().show()));
+// An argument left out that the function takes apart.
+console.log(told(() => any(A)).startsWith("TypeError"), told(() => any(B)).startsWith("TypeError"), told(() => any(5)).startsWith("TypeError"));

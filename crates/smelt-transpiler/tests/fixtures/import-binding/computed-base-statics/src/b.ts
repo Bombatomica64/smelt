@@ -1,4 +1,4 @@
-import { Bush, Fern, Moss, Oak, Reed, Tree, written } from "./a.ts";
+import { Bush, Fern, Moss, Oak, Reed, Tree, Yew, written } from "./a.ts";
 
 export function show(): string {
   const Held = Tree;
@@ -16,6 +16,7 @@ export function show(): string {
     Moss.size,
     Fern.size + new Fern().height,
     Reed.size,
+    Yew.size + new Yew().height,
     Made.size + new Made().height,
   ].join(" ");
 }

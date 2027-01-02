@@ -1,0 +1,14 @@
+A 10000 A
+P 01000 P
+M 00100 Made
+N 00010 Made
+H 00001 H m13
+10000 A,01000 P,00100 Made
+A 10000 A
+P 01000 P
+M 00100 Made m14
+10000 A10000 Atrue
+01000 P01000 Ptrue
+00010 Made00010 Madetrue
+true false false Made
+true,false,false false,true,true false,true,false
