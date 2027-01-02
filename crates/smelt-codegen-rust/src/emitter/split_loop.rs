@@ -239,10 +239,18 @@ impl FunctionEmitter<'_> {
         Ok(())
     }
 
-    /// What must hold of the lists that are written: each has room for every turn, and is
-    /// none of the others.
+    /// What must hold of the lists: none has a view at another type, and each that is written
+    /// has room for every turn and is none of the others.
     fn stores_apart(&self, piece: &Piece, stores: &[LocalId]) -> Result<String, EmitError> {
         let mut asked = String::new();
+        if self.context.demand().has(Need::LinkedLists) {
+            for list in piece.reads.iter().chain(stores) {
+                if self.list_item(*list).is_some() && !self.local_is_vec_list(*list) {
+                    let name = self.local_name(*list)?;
+                    asked.push_str(&format!(" && smelt_is_unlinked(&{name})"));
+                }
+            }
+        }
         for (position, list) in stores.iter().enumerate() {
             let name = self.local_name(*list)?;
             asked.push_str(&format!(" && smelt_turns.end <= {name}.len()"));

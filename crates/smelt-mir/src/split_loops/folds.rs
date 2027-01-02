@@ -544,15 +544,24 @@ fn names_no_more(step: &Step<'_>, list: LocalId) -> bool {
     reads == as_receiver
 }
 
-/// The storage that a turn reaches through a local: the local itself, or the property it
-/// was taken from.
-fn storage(scope: &Scope<'_>, local: LocalId) -> Place {
+/// What holds the list that a turn reaches through a local.
+#[derive(Debug, PartialEq)]
+enum Storage {
+    /// The local itself, or the property it was taken from.
+    Place(Place),
+    /// A variable of the module.
+    Module(u32),
+}
+
+/// The storage that a turn reaches through `local`.
+fn storage(scope: &Scope<'_>, local: LocalId) -> Storage {
     match scope.value_of(local) {
         Some(Rvalue::Use(Operand::Copy(from) | Operand::Move(from))) => match from {
             Place::Local(other) if *other != local => storage(scope, *other),
-            _ => from.clone(),
+            _ => Storage::Place(from.clone()),
         },
-        _ => Place::Local(local),
+        Some(Rvalue::GlobalGet { global }) => Storage::Module(*global),
+        _ => Storage::Place(Place::Local(local)),
     }
 }
 

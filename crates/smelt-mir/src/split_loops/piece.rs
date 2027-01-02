@@ -11,6 +11,7 @@ use smelt_hir::{BinOp, IntWidth, Type, UnaryOp};
 
 use super::folds::{Fold, is_seen_elsewhere};
 use super::shape::{Act, Counting, Region, Step};
+use crate::flow_graph::liveness::Liveness;
 use crate::{
     BlockId, BodyOwner, Callee, Constant, FuncId, LocalId, Mir, Operand, Place, Rvalue, Terminator,
 };
@@ -108,6 +109,11 @@ pub(super) fn of(
         .into_iter()
         .filter(|local| *local != counter && !results.contains(local))
         .collect();
+    // A second counter goes from one turn to the next.
+    let live = Liveness::of_terminators(body.blocks, body.locals.len());
+    if own.iter().any(|local| live.at_entry(head.id, *local)) {
+        return None;
+    }
     let mut reads = BTreeSet::new();
     for step in &region.steps {
         match step.act {
@@ -140,7 +146,7 @@ pub(super) fn of(
         is_read
     };
     let fits = folds.iter().all(|fold| match fold {
-        Fold::Store(local) => is_list(*local) && !is_read(*local),
+        Fold::Store(local) => is_list(*local) && !is_read(*local) && !region.is_written(*local),
         _ => true,
     }) && reads.iter().all(|local| {
         ty(*local).is_some_and(is_number)

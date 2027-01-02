@@ -16,18 +16,7 @@ use crate::{build_fixture, generated_sources};
 /// Rule: each of them is split, and a function that a turn gives a list to has a second body.
 #[test]
 fn a_split_loop_gives_what_the_ordinary_one_gives() -> TestResult {
-    let name = "split_loops";
-    let fixtures = workspace_root()?.join("crates/smelt-transpiler/tests/fixtures/node-parity");
-    let expected = fs::read_to_string(fixtures.join(format!("{name}.stdout")))?;
-    let (files, project) = build_fixture(name, &[])?;
-    let borrowed: Vec<(&str, &str)> = files
-        .iter()
-        .map(|(file, text)| (file.as_str(), text.as_str()))
-        .collect();
-    ensure_node_agrees(&borrowed, "main.ts", &expected, name)?;
-    let program = generated_sources(&project)?;
-    let lines = borrowed.iter().flat_map(|(_, text)| text.lines());
-    let marks = lines.filter(|line| line.trim() == "// @parallel").count();
+    let (program, marks) = agrees_on_threads("split_loops")?;
     ensure_eq(
         &program.matches("= smelt_many_turns(").count(),
         &marks,
@@ -39,6 +28,39 @@ fn a_split_loop_gives_what_the_ordinary_one_gives() -> TestResult {
             format!("no second body of `{function}`"),
         )?;
     }
+    Ok(())
+}
+
+/// Behaviour, against Node: a marked loop never stops because a list is in use, where that has
+/// another name in an object, a list of lists, a variable of the module, a walk around the loop or
+/// a value of no type, and gives the same.
+///
+/// Rule: of its loops, those are split whose lists are in variables that surely hold one.
+#[test]
+fn a_list_with_other_names_is_never_in_use() -> TestResult {
+    let (program, marks) = agrees_on_threads("split_loops_held")?;
+    // Not `late` twice, `direct`, `second`, and both of `rows`: a grid may have no such row.
+    ensure_eq(
+        &program.matches("= smelt_many_turns(").count(),
+        &marks.saturating_sub(6),
+        "the loops that are split",
+    )
+}
+
+/// Checks the fixture `name` against Node with 1, 2 and 4 threads. The answer is the generated
+/// program and how many marks the fixture has.
+fn agrees_on_threads(name: &str) -> TestResult<(String, usize)> {
+    let fixtures = workspace_root()?.join("crates/smelt-transpiler/tests/fixtures/node-parity");
+    let expected = fs::read_to_string(fixtures.join(format!("{name}.stdout")))?;
+    let (files, project) = build_fixture(name, &[])?;
+    let borrowed: Vec<(&str, &str)> = files
+        .iter()
+        .map(|(file, text)| (file.as_str(), text.as_str()))
+        .collect();
+    ensure_node_agrees(&borrowed, "main.ts", &expected, name)?;
+    let program = generated_sources(&project)?;
+    let lines = borrowed.iter().flat_map(|(_, text)| text.lines());
+    let marks = lines.filter(|line| line.trim() == "// @parallel").count();
     with_generated_binary(project.path(), |binary| {
         for threads in ["1", "2", "4"] {
             let output = output_within(
@@ -54,5 +76,6 @@ fn a_split_loop_gives_what_the_ordinary_one_gives() -> TestResult {
             )?;
         }
         Ok(())
-    })
+    })?;
+    Ok((program, marks))
 }

@@ -18,6 +18,8 @@ class Cart { total = 0; items: number[] = []; get half(): number { return this.t
 let scale = 2;
 let calls = 0;
 const config = { limit: 3, name: 'c' };
+const table: number[] = [1, 2];
+table.push(3);
 function score(x: number, limit: number): number { return x * 0.5 > limit ? x : limit; }
 function slow(x: number): number { let y = x; for (let k = 0; k < 20; k++) y = y * 0.5 + k; return y; }
 function walk(x: number): number { return x < 1 ? 0 : walk(x - 1) + 1; }
@@ -550,4 +552,29 @@ fn a_list_that_a_function_writes_or_needs_whole_is_not_handed_over() {
 fn a_list_that_a_turn_searches_has_no_piece() {
     assert_eq!(piece_of("if (ys.indexOf(i) > 1) n++;"), None);
     assert_eq!(piece_of("out[i] = xs[i] + out.length;"), None);
+}
+
+/// Each thread has module variables of its own, with what they start from, and a list that the
+/// turn takes from somewhere is not known before the loop.
+#[test]
+fn a_list_that_the_turn_itself_takes_has_no_piece() {
+    assert_eq!(piece_of("out[i] = xs[i] + table[1];"), None);
+    assert_eq!(piece_of("table[i] = xs[i];"), None);
+    // So is a second counter, which each turn has from the one before.
+    let second = "for (let i = 0, k = 5; i < xs.length; i++, k += 2) out[i] = k;";
+    let found = split(&function("xs: number[], out: number[]", "", second, ""));
+    assert!(found.piece.is_none());
+    for (params, turn) in [
+        ("xs: number[], cart: Cart", "cart.items[i] = xs[i];"),
+        ("xs: number[], grid: number[][]", "grid[1][i] = xs[i];"),
+    ] {
+        let turns = format!("for (let i = 0; i < xs.length; i++) {turn}");
+        let found = answer(&function(params, "", &turns, ""), &[]);
+        assert!(found.split.iter().all(|one| one.piece.is_none()), "{turn}");
+    }
+    let before = "for (let i = 1; i < xs.length; i++) table[i] = table[i - 1] + 1;";
+    assert_eq!(
+        reason(&function("xs: number[]", "", before, "")),
+        "a turn reads `table`, which another turn may write"
+    );
 }

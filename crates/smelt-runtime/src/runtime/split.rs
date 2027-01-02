@@ -20,6 +20,12 @@ impl SmeltCounter for f64 {
 //~ time that makes it worth to wake other threads.
 #[inline]
 fn smelt_many_turns<T: SmeltCounter>(from: T, end: T, few: usize) -> Option<::std::ops::Range<usize>> { from.turns(end).filter(|turns| turns.len() > few) }
+// @smelt:if linked_lists
+/// Whether no other list shows the elements of `list` at another type: a write to one is a
+/// write to both, and the first read of one may throw.
+#[inline]
+fn smelt_is_unlinked<T>(list: &SmeltList<T>) -> bool { ::std::rc::Rc::weak_count(&list.values) == 0 }
+// @smelt:end
 /// What the turns of a loop write, cut in two between two turns.
 trait SmeltCut: Sized + Send { fn cut(self, turns: usize) -> (Self, Self); }
 impl SmeltCut for () { fn cut(self, _: usize) -> (Self, Self) { ((), ()) } }
