@@ -1,9 +1,10 @@
-sum caught true
+sum x1
+parameter caught true
 variable caught true
-fallback caught true
+fallback x1
 chain caught true
 compound caught true
-branch caught true
+branch under
 another entry 2 undefined
 walks 14 2 one odd
 record caught true
@@ -14,9 +15,9 @@ finally caught true
 inner
 nested caught true
 handler caught true
-loop one 2
+loop one 1
 loop caught true
-loop one 2
+loop one 1
 method 2 -1
 optional map x
 item NaN

@@ -6,6 +6,7 @@ ok undefined
 ok [ 'a', 'n' ]
 ok true
 text
+NaN
 key,values,entries,null
 3 1
 undefined

@@ -1,5 +1,5 @@
-// A property of a generic object holds what a wider type wrote. A use that needs the
-// type the object was built with throws where Node computes with the other value.
+// A property of a generic object holds what a wider type wrote. Arithmetic
+// converts it as Node does; a use that needs the type the object was built with throws.
 class Holder<V> {
   value: V;
   constructor(value: V) {

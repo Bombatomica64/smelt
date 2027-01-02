@@ -2,8 +2,9 @@
 const d: Record<string, number> = { a: 1 }, o: any = d; o.a = "text"; o.n = null; const key = "a" + "", caught: string[] = [];
 const report = (f: () => unknown): void => { try { console.log("ok", f()); } catch (e) { console.log((e as Error).name, (e as Error).message); } };
 report(() => d.a); report(() => d[key] + 1); report(() => d.n); report(() => Object.values(d)); report(() => ({ ...d }).b); report(() => Object.keys(d)); report(() => d.none === undefined);
-// A `try` right around the read catches it.
-try { console.log(d.a); } catch (e) { caught.push("field"); } try { console.log(d[key] * 2); } catch (e) { caught.push("key"); }
+// A `try` right around the read catches it; a product converts the value.
+const plain = (n: number): string => `${n}`;
+try { console.log(d.a); } catch (e) { caught.push("field"); } try { console.log(d[key] * 2); } catch (e) { caught.push("product"); } try { console.log(plain(d[key])); } catch (e) { caught.push("key"); }
 try { const all = Object.values(d); console.log(all.length); } catch (e) { caught.push("values"); } try { for (const [k, v] of Object.entries(d)) console.log(k, v); } catch (e) { caught.push("entries"); }
 try { const n = d.n; if (n > 1) console.log(n); } catch (e) { caught.push("null"); } console.log(caught.join());
 o.a = 2; delete o.n; console.log(d.a + 1, Object.values(d).length);
