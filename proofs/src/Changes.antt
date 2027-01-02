@@ -1,0 +1,289 @@
+-- What a step may change, and which facts hold after it. `Statement::changes` and `Terminator::changes` in
+-- changes.rs of `smelt-mir` are the list of a step, `ProgramCode::site_may_run` says whether it runs other
+-- code: a function, a callback, a getter, or what runs while it waits at an `await` or a `yield`.
+--
+-- Variables, keys and objects are numbers. A variable and a part of an object hold a number: a value, or
+-- the object itself. Two variables that hold one object are two names of it.
+from Prim.Native.Nat use ℕ
+from native.Bool use eqb, eqb-eq-true_iff
+from smelt.Captures use both
+from smelt.Flow use Reached, invariant
+from std.Bool use Bool, cond, false, not, true, ◌&&◌, ◌||◌
+from std.List use List, [], ◌∷◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+pub data Loc : Type 0 where
+  variable : ℕ → Loc
+  part : ℕ → ℕ → Loc  -- of an object, under a key
+
+abbrev pub World : Type 0
+World = (ℕ → ℕ) × (ℕ → ℕ → ℕ)
+
+unfoldable pub look : World → Loc → ℕ
+look w (variable x) = w.0 x
+look w (part o k) = w.1 o k
+
+unfoldable pub put : World → Loc → ℕ → World
+put w (variable x) v = (λ y. cond (eqb y x) v (w.0 y), w.1)
+put w (part o k) v = (w.0, λ p j. cond (eqb p o && eqb j k) v (w.1 p j))
+
+pub data Change : Type 0 where
+  sets : ℕ → Change  -- the variable
+  writes : ℕ → Option ℕ → Change  -- the object in the variable, under this key or under any
+  unnamed : Change  -- an object no variable names
+
+-- may a write under the first key be one under the second?
+unfoldable pub meets : Option ℕ → ℕ → Bool
+meets none k = true
+meets (some j) k = eqb j k
+
+-- is a place open to other code? A variable is where a closure shares it, or a module declares it.
+unfoldable pub opened : Bool → (ℕ → Bool) → Loc → Bool
+opened runs shared (variable x) = runs && shared x
+opened runs shared (part o k) = runs
+
+-- what a change writes, for a step that starts in the world w
+unfoldable pub named : World → Change → Loc → Bool
+named w (sets y) (variable x) = eqb y x
+named w (sets y) (part o k) = false
+named w (writes y j) (variable x) = false
+named w (writes y j) (part o k) = eqb (w.0 y) o && meets j k
+named w unnamed (variable x) = false
+named w unnamed (part o k) = true
+
+unfoldable pub listed : World → List Change → Loc → Bool
+listed w [] l = false
+listed w (c ∷ cs) l = named w c l || listed w cs l
+
+unfoldable pub allowed : Bool → (ℕ → Bool) → List Change → World → Loc → Bool
+allowed runs shared cs w l = opened runs shared l || listed w cs l
+
+-- a step: writes to allowed places, in any order, any number of them, of any values
+pub data Made (ok : Loc → Bool) : World → World → Type 0 where
+  done : {w : World} → Made ok w w
+  wrote : {w u : World} (l : Loc) (v : ℕ) → ok l ≡ true → Made ok (put w l v) u → Made ok w u
+
+-- what a fact reads: a variable, or a part of the object that a variable holds
+pub data Read : Type 0 where
+  name : ℕ → Read
+  slot : ℕ → ℕ → Read
+
+unfoldable pub at : World → Read → Loc
+at w (name x) = variable x
+at w (slot x k) = part (w.0 x) k
+
+-- does the change leave alone what is read? `alias` says which variables may hold one object.
+unfoldable pub spares : (ℕ → ℕ → Bool) → Change → Read → Bool
+spares alias (sets y) (name x) = not (eqb y x)
+spares alias (sets y) (slot x k) = not (eqb y x)
+spares alias (writes y j) (name x) = true
+spares alias (writes y j) (slot x k) = not (alias y x && meets j k)
+spares alias unnamed (name x) = true
+spares alias unnamed (slot x k) = false
+
+unfoldable pub all_spare : (ℕ → ℕ → Bool) → List Change → Read → Bool
+all_spare alias [] r = true
+all_spare alias (c ∷ cs) r = spares alias c r && all_spare alias cs r
+
+-- code that is run may change any object, and the variables it shares
+unfoldable pub quiet : Bool → (ℕ → Bool) → Read → Bool
+quiet runs shared (name x) = not (runs && shared x)
+quiet runs shared (slot x k) = not runs
+
+-- does what is read stay as it is?
+unfoldable pub kept : Bool → (ℕ → Bool) → (ℕ → ℕ → Bool) → List Change → Read → Bool
+kept runs shared alias cs r = quiet runs shared r && all_spare alias cs r
+
+abbrev pub Aliased : (ℕ → ℕ → Bool) → World → Type 0
+Aliased alias w = (x y : ℕ) → w.0 x ≡ w.0 y → alias x y ≡ true
+
+is_false : (b : Bool) → not b ≡ true → b ≡ false
+is_false true e = absurd (grind_qf e)
+is_false false e = refl
+
+neither : (a b : Bool) → a ≡ false → b ≡ false → (a || b) ≡ false
+neither a b e f = rw (e, f) refl
+
+-- ── A place that is not allowed stays as it is
+put_other : (w : World) (l m : Loc) (v : ℕ) (ok : Loc → Bool)
+    → ok l ≡ true → ok m ≡ false → look (put w l v) m ≡ look w m
+unfolding look put
+put_other w (variable x) (variable y) v ok e f = go (eqb y x) refl
+  where
+    go : (b : Bool) → eqb y x ≡ b → cond b v (w.0 y) ≡ w.0 y
+    go true h =
+        absurd (grind_qf (sym e ∙ ap (λ z. ok (variable z)) (sym ((eqb-eq-true_iff y x).0 h)) ∙ f))
+    go false h = refl
+put_other w (variable x) (part o k) v ok e f = refl
+put_other w (part o k) (variable y) v ok e f = refl
+put_other w (part o k) (part p j) v ok e f = go (eqb p o) (eqb j k) refl refl
+  where
+    go : (a b : Bool) → eqb p o ≡ a → eqb j k ≡ b → cond (a && b) v (w.1 p j) ≡ w.1 p j
+    go true true g h =
+        absurd (grind_qf (sym e
+            ∙ ap (λ z. ok (part z k)) (sym ((eqb-eq-true_iff p o).0 g))
+            ∙ ap (λ z. ok (part p z)) (sym ((eqb-eq-true_iff j k).0 h))
+            ∙ f))
+    go true false g h = refl
+    go false b g h = refl
+
+pub untouched : (ok : Loc → Bool) (w u : World) → Made ok w u
+    → (m : Loc) → ok m ≡ false → look u m ≡ look w m
+untouched ok w u done m f = refl
+untouched ok w u (wrote l v e r) m f = untouched ok (put w l v) u r m f ∙ put_other w l m v ok e f
+
+-- ── What is read and kept is not allowed to change
+variable_spared : (w : World) (alias : ℕ → ℕ → Bool) (x : ℕ) (cs : List Change)
+    → all_spare alias cs (name x) ≡ true → listed w cs (variable x) ≡ false
+unfolding all_spare listed named spares
+variable_spared w alias x [] e = refl
+variable_spared w alias x (sets y ∷ cs) e =
+    let h = both (not (eqb y x)) (all_spare alias cs (name x)) e in
+    neither (eqb y x) (listed w cs (variable x)) (is_false (eqb y x) h.0)
+      (variable_spared w alias x cs h.1)
+variable_spared w alias x (writes y j ∷ cs) e = variable_spared w alias x cs e
+variable_spared w alias x (unnamed ∷ cs) e = variable_spared w alias x cs e
+
+-- what spares a part of the object in x leaves x alone too
+holder_spared : (alias : ℕ → ℕ → Bool) (x k : ℕ) (cs : List Change)
+    → all_spare alias cs (slot x k) ≡ true → all_spare alias cs (name x) ≡ true
+unfolding all_spare spares
+holder_spared alias x k [] e = refl
+holder_spared alias x k (sets y ∷ cs) e =
+    let h = both (not (eqb y x)) (all_spare alias cs (slot x k)) e in
+    rw (h.0) (holder_spared alias x k cs h.1)
+holder_spared alias x k (writes y j ∷ cs) e =
+    holder_spared alias x k cs
+      (both (not (alias y x && meets j k)) (all_spare alias cs (slot x k)) e).1
+holder_spared alias x k (unnamed ∷ cs) e = absurd (grind_qf e)
+
+part_spared : (w : World) (alias : ℕ → ℕ → Bool) → Aliased alias w → (x k : ℕ) (cs : List Change)
+    → all_spare alias cs (slot x k) ≡ true → listed w cs (part (w.0 x) k) ≡ false
+unfolding all_spare listed named spares
+part_spared w alias a x k [] e = refl
+part_spared w alias a x k (sets y ∷ cs) e =
+    part_spared w alias a x k cs (both (not (eqb y x)) (all_spare alias cs (slot x k)) e).1
+part_spared w alias a x k (writes y j ∷ cs) e =
+    let h = both (not (alias y x && meets j k)) (all_spare alias cs (slot x k)) e in
+    neither (eqb (w.0 y) (w.0 x) && meets j k) (listed w cs (part (w.0 x) k))
+      (go (eqb (w.0 y) (w.0 x)) refl (is_false (alias y x && meets j k) h.0))
+      (part_spared w alias a x k cs h.1)
+  where
+    go : (b : Bool) → eqb (w.0 y) (w.0 x) ≡ b → (alias y x && meets j k) ≡ false
+        → (b && meets j k) ≡ false
+    go true s f =
+        subst (λ c. (c && meets j k) ≡ false) (a y x ((eqb-eq-true_iff (w.0 y) (w.0 x)).0 s)) f
+    go false s f = refl
+part_spared w alias a x k (unnamed ∷ cs) e = absurd (grind_qf e)
+
+-- a variable that is kept holds after the step what it held
+pub name_same : (runs : Bool) (shared : ℕ → Bool) (alias : ℕ → ℕ → Bool) (cs : List Change)
+    (w u : World) (x : ℕ)
+    → kept runs shared alias cs (name x) ≡ true
+    → Made (allowed runs shared cs w) w u
+    → u.0 x ≡ w.0 x
+unfolding allowed kept look opened quiet
+name_same runs shared alias cs w u x e m =
+    let h = both (not (runs && shared x)) (all_spare alias cs (name x)) e in
+    untouched (allowed runs shared cs w) w u m (variable x)
+      (neither (runs && shared x) (listed w cs (variable x))
+        (is_false (runs && shared x) h.0) (variable_spared w alias x cs h.1))
+
+quiet_holder : (runs : Bool) (shared : ℕ → Bool) (x : ℕ) → not runs ≡ true → not (runs && shared x) ≡ true
+quiet_holder true shared x e = absurd (grind_qf e)
+quiet_holder false shared x e = refl
+
+-- so does all that is read and kept, whatever the step did with values that no one knows
+pub read_same : (runs : Bool) (shared : ℕ → Bool) (alias : ℕ → ℕ → Bool) (cs : List Change)
+    (w u : World) (r : Read)
+    → Aliased alias w
+    → kept runs shared alias cs r ≡ true
+    → Made (allowed runs shared cs w) w u
+    → look u (at u r) ≡ look w (at w r)
+unfolding allowed at kept look opened quiet
+read_same runs shared alias cs w u (name x) a e m = name_same runs shared alias cs w u x e m
+read_same runs shared alias cs w u (slot x k) a e m =
+    let h = both (not runs) (all_spare alias cs (slot x k)) e in
+    let holder : kept runs shared alias cs (name x) ≡ true =
+        rw (quiet_holder runs shared x h.0) (holder_spared alias x k cs h.1) in
+    ap (λ o. u.1 o k) (name_same runs shared alias cs w u x holder m)
+    ∙ untouched (allowed runs shared cs w) w u m (part (w.0 x) k)
+        (neither runs (listed w cs (part (w.0 x) k))
+          (is_false runs h.0) (part_spared w alias a x k cs h.1))
+
+-- ── Facts
+pub data In (r : Read) : List Read → Type 0 where
+  first : {rs : List Read} → In r (r ∷ rs)
+  later : {s : Read} {rs : List Read} → In r rs → In r (s ∷ rs)
+
+-- a fact that says nothing but what these reads find
+abbrev pub About : List Read → (World → Type 0) → Type 0
+About rs F = (w u : World) → ((r : Read) → In r rs → look u (at u r) ≡ look w (at w r)) → F w → F u
+
+unfoldable pub all_kept : Bool → (ℕ → Bool) → (ℕ → ℕ → Bool) → List Change → List Read → Bool
+all_kept runs shared alias cs [] = true
+all_kept runs shared alias cs (r ∷ rs) =
+    kept runs shared alias cs r && all_kept runs shared alias cs rs
+
+each_kept : (runs : Bool) (shared : ℕ → Bool) (alias : ℕ → ℕ → Bool) (cs : List Change)
+    (rs : List Read) → all_kept runs shared alias cs rs ≡ true
+    → (r : Read) → In r rs → kept runs shared alias cs r ≡ true
+unfolding all_kept
+each_kept runs shared alias cs [] e r i = elim i [ ]
+each_kept runs shared alias cs (s ∷ rs) e r first =
+    (both (kept runs shared alias cs s) (all_kept runs shared alias cs rs) e).0
+each_kept runs shared alias cs (s ∷ rs) e r (later i) =
+    each_kept runs shared alias cs rs
+      (both (kept runs shared alias cs s) (all_kept runs shared alias cs rs) e).1 r i
+
+-- the one theorem that every pass needs: a fact whose reads are all kept holds after the step
+pub fact_sound : (runs : Bool) (shared : ℕ → Bool) (alias : ℕ → ℕ → Bool) (cs : List Change)
+    (rs : List Read) (F : World → Type 0) → About rs F
+    → (w u : World) → Aliased alias w
+    → all_kept runs shared alias cs rs ≡ true
+    → Made (allowed runs shared cs w) w u
+    → F w → F u
+fact_sound runs shared alias cs rs F about w u a e m h =
+    about w u
+      (λ r i. read_same runs shared alias cs w u r a (each_kept runs shared alias cs rs e r i) m) h
+
+-- a step of a program: whether it runs code, and its list
+abbrev pub Site : Type 0
+Site = Bool × List Change
+
+-- Along every way through the program. `known` is the answer of a pass: where the fact holds. At an edge to
+-- such a place the fact was known before and the step keeps it, or the step makes it so.
+pub path_sound : (shared : ℕ → Bool) (alias : ℕ → ℕ → Bool) (rs : List Read) (F : World → Type 0)
+    → About rs F
+    → (Entry : ℕ → World → Type 0) (Edge : ℕ → ℕ → Site → Type 0) (known : ℕ → Type 0)
+    → ((a : ℕ) (w : World) → Entry a w → known a → F w)
+    → ((a b : ℕ) (s : Site) → Edge a b s → known b
+        → known a × (all_kept s.0 shared alias s.1 rs ≡ true))
+    → (a : ℕ) (w : World)
+    → Reached Entry
+        (λ a b w u. (s : Site) × Edge a b s × Aliased alias w × Made (allowed s.0 shared s.1 w) w u) a w
+    → known a → F w
+path_sound shared alias rs F about Entry Edge known start keep =
+    invariant Entry
+      (λ a b w u. (s : Site) × Edge a b s × Aliased alias w × Made (allowed s.0 shared s.1 w) w u)
+      (λ a w. known a → F w) start
+      λ a b w u (s, e, l, m) h k.
+        let g = keep a b s e k in
+        fact_sound s.0 shared alias s.1 rs F about w u l g.1 m (h g.0)
+
+-- A name that took what a slot held: while the two and the owner are kept, the slot still holds it. This is
+-- what a name that only borrows needs.
+pub taken_same : (x y k : ℕ) → About (name x ∷ slot y k ∷ []) (λ w. w.0 x ≡ w.1 (w.0 y) k)
+unfolding at look
+taken_same x y k w u s h =
+    s (name x) first ∙ h ∙ sym (s (slot y k) (later first))
+
+-- The list has to be whole. A place that a step may write can hold something else after it.
+pub left_out : (ok : Loc → Bool) (w : World) (l : Loc) (v : ℕ) → ok l ≡ true → Made ok w (put w l v)
+left_out ok w l v e = wrote l v e done
+
+-- to unfold this is to unfold the operations
+unfoldable pub runs : Unit {0}
+unfolding meets spares all_spare quiet kept all_kept
+runs = tt

@@ -45,7 +45,7 @@ BUILD_PROFILE = {
 CASE_FILES = ("zones", "intervals", "calls", "captures", "int32", "integers", "cycles", "defaults",
               "views", "handles", "tuples", "keys", "seen", "plain", "generics", "type_tests", "requests", "called",
               "installed", "open", "turns", "presence", "loans", "names", "sharing", "variants", "endless", "receiver",
-              "objects", "crossed", "counted", "constants", "relations")
+              "objects", "crossed", "counted", "constants", "relations", "changes")
 ANSWERS = ("proved", "unproved", "unreachable")
 COMPARISONS = {"<": "lt", "<=": "le", ">": "gt", ">=": "ge", "==": "eq", "!=": "ne"}
 COLLECTIONS = ("plain", "traced", "malformed")
@@ -65,6 +65,7 @@ HANDLE_WRITES = {"field": "false", "beside": "true"}
 TUPLE_ANSWERS = ("value", "shared")
 # How many steps into a value a path names (`NAMED_STEPS` in shared_tuples.rs).
 NAMED_STEPS = 4
+CHANGE_ANSWERS = {"kept": "true", "lost": "false"}
 CAPTURE_ANSWERS = ("copied", "shared")
 LOAN_ACTIONS = ("read", "use", "wait")
 LOAN_ANSWERS = ("place", "copy")
@@ -385,6 +386,33 @@ def render_captures(case):
     body = ", ".join(f"({steps}, {following})" for steps, following in blocks)
     # Each round but the last visits a block more, so this many always suffice.
     return f"capture {len(blocks) + 1} [ {body} ] {' '.join(blocks[0])} ≡ {case['answer']}"
+
+
+def render_change(change):
+    """One change of changes.json in AnTT."""
+    kind, *parts = change
+    if kind == "unnamed" and not parts:
+        return "Changes.unnamed"
+    if kind == "sets" and len(parts) == 1:
+        return f"Changes.sets {int(parts[0])}"
+    if kind == "writes" and len(parts) == 2:
+        key = "none" if parts[1] is None else f"(some {int(parts[1])})"
+        return f"Changes.writes {int(parts[0])} {key}"
+    raise CaseError(f"unknown change {change}")
+
+
+def render_changes(case):
+    """The AnTT type of one case of changes.json: is what a fact reads kept by the step?"""
+    only_keys(case, ("name", "step", "changes", "runs", "shared", "one_object", "read", "answer"))
+    kind, *parts = case["read"]
+    if (kind, len(parts)) not in (("name", 1), ("slot", 2)) or type(case["runs"]) is not bool:
+        raise CaseError(f"unknown read {case['read']}")
+    shared, same = numbers_list(case["shared"]), numbers_list(case["one_object"])
+    changes = [render_change(change) for change in case["changes"]]
+    return (f"Changes.kept {str(case['runs']).lower()} (λ x. Captures.member x {shared}) "
+            f"(λ x y. eqb x y || Captures.member x {same} && Captures.member y {same}) "
+            f"{'[ ' + ', '.join(changes) + ' ]' if changes else '[]'} "
+            f"(Changes.{kind} {' '.join(str(int(part)) for part in parts)}) ≡ {CHANGE_ANSWERS[case['answer']]}")
 
 
 def numbers_list(values):
@@ -1174,6 +1202,7 @@ from smelt.Captures use capture, copied, other, shared, start
 use smelt.Captures
 from smelt.Cycle use collection, link, malformed, plain, traced
 use smelt.Cycle
+use smelt.Changes
 use smelt.Constant
 use smelt.Counted
 use smelt.Crossed
@@ -1220,19 +1249,19 @@ use smelt.Variants
 from native.Bool use eqb
 from native.Int use computes, neg_of_nat, of_nat
 from native.List use get_or
-from std.Bool use cond, false, true
+from std.Bool use cond, false, true, ◌&&◌, ◌||◌
 from std.List use [], ◌++◌, ◌∷◌
 from std.Option use none, some
 from std.Path use refl, ◌≡◌
 
 mod _ where
-  unfolding computes Answer.runs Called.runs Calls.runs Captures.runs Constant.runs Counted.runs Crossed.runs Cycle.runs Default.runs Differ.runs Endless.runs Fewest.runs Generics.runs Handles.runs HeldValues.runs Installed.runs Int32.runs Integers.runs Interval.runs Keys.runs Loan.runs Names.runs Objects.runs Open.runs Plain.runs Presence.runs Receiver.runs Relate.runs Requests.runs Seen.runs Settled.runs Tuples.runs Turns.runs TypeTests.runs Variants.runs View.runs
+  unfolding computes Answer.runs Called.runs Calls.runs Captures.runs Changes.runs Constant.runs Counted.runs Crossed.runs Cycle.runs Default.runs Differ.runs Endless.runs Fewest.runs Generics.runs Handles.runs HeldValues.runs Installed.runs Int32.runs Integers.runs Interval.runs Keys.runs Loan.runs Names.runs Objects.runs Open.runs Plain.runs Presence.runs Receiver.runs Relate.runs Requests.runs Seen.runs Settled.runs Tuples.runs Turns.runs TypeTests.runs Variants.runs View.runs
 """
 
 
 def render(zones, intervals, calls, captures, int32s, integers, cycles, defaults, views, handles, tuples, keys, seen_as, texts, generics,
            type_tests, requests, called, installed, opened, turns, presence, loans, names, sharing, variants, endless, receivers,
-           objects, crossed, counted, constants, relations):
+           objects, crossed, counted, constants, relations, changes):
     """The text of the AnTT module `Cases`."""
     text = [HEADER]
     seen = set()
@@ -1251,7 +1280,7 @@ def render(zones, intervals, calls, captures, int32s, integers, cycles, defaults
              ("objects", objects, render_objects), ("crossed", crossed, render_crossed),
              ("counted", counted, render_counted),
              ("constant", constants, render_constant),
-             ("relation", relations, render_relation))
+             ("relation", relations, render_relation), ("changes", changes, render_changes))
     for prefix, cases, one in kinds:
         if not cases:
             raise CaseError(f"no {prefix} cases")

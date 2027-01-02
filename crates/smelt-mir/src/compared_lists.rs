@@ -21,7 +21,7 @@
 //! dictionary `t` assigned once and read once:
 //!
 //! 1. the read is an operation that only looks at `t`'s elements, keeps no
-//!    handle on it, takes no function and cannot throw
+//!    handle on it, runs no source code and cannot throw
 //!    ([`element_only_consumer`]), into a local of a primitive type;
 //!    Passing `t` on to a name of the same type that is itself read once, as in
 //!    `const result = chunk(xs, 2)`, is not the read: the name's read is;
@@ -46,12 +46,18 @@ use std::collections::{HashMap, HashSet};
 use smelt_hir::{Type, TypeId, TypeInterner};
 
 use crate::opt::element_only_consumer;
+use crate::program_code::{ProgramCode, Scope};
 use crate::{Body, LocalDecl, LocalId, LocalKind, Operand, Place, Rvalue, Statement, Terminator};
 
 /// The list and dictionary locals of `body` that are only compared; see the
 /// module docs.
 #[must_use]
-pub fn lists_only_compared(body: Body<'_>, types: &TypeInterner) -> HashSet<LocalId> {
+pub fn lists_only_compared(
+    body: Body<'_>,
+    scope: Scope<'_>,
+    code: &ProgramCode,
+) -> HashSet<LocalId> {
+    let types = scope.types;
     let assigned = body.assignment_counts();
     let read = body.read_counts();
     let once = |local: LocalId| {
@@ -103,7 +109,7 @@ pub fn lists_only_compared(body: Body<'_>, types: &TypeInterner) -> HashSet<Loca
                         && local_ty(body.locals, *list).is_some_and(|ty| {
                             matches!(types.get(ty), Some(Type::List(_) | Type::Dict(..)))
                         })
-                        && element_only_consumer(body.locals, statement, *list, types)
+                        && element_only_consumer(scope, code, statement, *list)
                 }));
             }
             if let Statement::Assign {

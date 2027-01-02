@@ -1,0 +1,31 @@
+{
+  "_format": "docs/antt-proofs.md, 'Shared cases'",
+  "cases": [
+    {"name": "assigned", "step": "assign", "changes": [["sets", 0]], "runs": false, "shared": [], "one_object": [], "read": ["name", 0], "answer": "lost"},
+    {"name": "another_assigned", "step": "assign", "changes": [["sets", 0]], "runs": false, "shared": [], "one_object": [], "read": ["name", 1], "answer": "kept"},
+    {"name": "starts_anew", "step": "start", "changes": [["sets", 0]], "runs": false, "shared": [], "one_object": [], "read": ["name", 0], "answer": "lost"},
+    {"name": "holder_assigned", "step": "assign", "changes": [["sets", 0]], "runs": false, "shared": [], "one_object": [], "read": ["slot", 0, 3], "answer": "lost"},
+    {"name": "same_key_stored", "step": "store_done", "changes": [["writes", 1, 3]], "runs": false, "shared": [], "one_object": [], "read": ["slot", 1, 3], "answer": "lost"},
+    {"name": "other_key_stored", "step": "store_done", "changes": [["writes", 1, 3]], "runs": false, "shared": [], "one_object": [], "read": ["slot", 1, 4], "answer": "kept"},
+    {"name": "stored_through_another_name", "step": "store_done", "changes": [["writes", 1, 3]], "runs": false, "shared": [], "one_object": [1, 2], "read": ["slot", 2, 3], "answer": "lost"},
+    {"name": "stored_in_another_object", "step": "store_done", "changes": [["writes", 1, 3]], "runs": false, "shared": [], "one_object": [], "read": ["slot", 2, 3], "answer": "kept"},
+    {"name": "computed_key_stored", "step": "store_computed", "changes": [["writes", 1, null]], "runs": false, "shared": [], "one_object": [], "read": ["slot", 1, 4], "answer": "lost"},
+    {"name": "store_leaves_the_variable", "step": "store_computed", "changes": [["writes", 1, null]], "runs": false, "shared": [], "one_object": [], "read": ["name", 1], "answer": "kept"},
+    {"name": "key_deleted", "step": "delete_done", "changes": [["writes", 1, 3], ["sets", 0]], "runs": false, "shared": [], "one_object": [], "read": ["slot", 1, 3], "answer": "lost"},
+    {"name": "other_key_deleted", "step": "delete_done", "changes": [["writes", 1, 3], ["sets", 0]], "runs": false, "shared": [], "one_object": [], "read": ["slot", 1, 4], "answer": "kept"},
+    {"name": "list_pushed", "step": "push", "changes": [["writes", 1, null], ["sets", 0]], "runs": false, "shared": [], "one_object": [], "read": ["slot", 1, 0], "answer": "lost"},
+    {"name": "entry_updated", "step": "entry_update", "changes": [["writes", 1, 3], ["sets", 0]], "runs": false, "shared": [], "one_object": [], "read": ["name", 0], "answer": "lost"},
+    {"name": "date_set", "step": "set_date", "changes": [["unnamed"], ["sets", 0]], "runs": false, "shared": [], "one_object": [], "read": ["slot", 1, 3], "answer": "lost"},
+    {"name": "date_set_leaves_variables", "step": "set_date", "changes": [["unnamed"], ["sets", 0]], "runs": false, "shared": [], "one_object": [], "read": ["name", 1], "answer": "kept"},
+    {"name": "answer_of_a_call", "step": "call", "changes": [["sets", 0], ["sets", 4]], "runs": true, "shared": [], "one_object": [], "read": ["name", 0], "answer": "lost"},
+    {"name": "caught_by_the_handler", "step": "call", "changes": [["sets", 0], ["sets", 4]], "runs": true, "shared": [], "one_object": [], "read": ["name", 4], "answer": "lost"},
+    {"name": "call_leaves_an_own_variable", "step": "call", "changes": [["sets", 0], ["sets", 4]], "runs": true, "shared": [2], "one_object": [], "read": ["name", 1], "answer": "kept"},
+    {"name": "call_may_set_a_shared_variable", "step": "call", "changes": [["sets", 0], ["sets", 4]], "runs": true, "shared": [2], "one_object": [], "read": ["name", 2], "answer": "lost"},
+    {"name": "call_may_write_any_object", "step": "call", "changes": [["sets", 0], ["sets", 4]], "runs": true, "shared": [], "one_object": [], "read": ["slot", 1, 3], "answer": "lost"},
+    {"name": "awaits", "step": "await", "changes": [["sets", 0], ["sets", 4]], "runs": true, "shared": [], "one_object": [], "read": ["slot", 1, 3], "answer": "lost"},
+    {"name": "awaits_beside_an_own_variable", "step": "await", "changes": [["sets", 0], ["sets", 4]], "runs": true, "shared": [], "one_object": [], "read": ["name", 1], "answer": "kept"},
+    {"name": "yields", "step": "yield", "changes": [["sets", 0]], "runs": true, "shared": [2], "one_object": [], "read": ["name", 2], "answer": "lost"},
+    {"name": "write_back_of_an_erased_list", "step": "write_back", "changes": [["writes", 1, null], ["unnamed"], ["sets", 0], ["sets", 4]], "runs": false, "shared": [], "one_object": [], "read": ["slot", 2, 3], "answer": "lost"},
+    {"name": "nothing_written", "step": "go_on", "changes": [], "runs": false, "shared": [], "one_object": [], "read": ["slot", 1, 3], "answer": "kept"}
+  ]
+}

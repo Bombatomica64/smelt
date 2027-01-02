@@ -189,6 +189,15 @@ fn see_dynamic<'mir>(
             ty: Some(*target),
             act: Act::Read,
         }),
+        // `__contains__` takes the value.
+        Rvalue::PyValueContains { .. } => found.push(pass(None)),
+        // These hand a method nothing but its receiver, or ask for the class.
+        Rvalue::PyValueMeasured { .. }
+        | Rvalue::PyValueUnpack { .. }
+        | Rvalue::PyValueIterate { .. }
+        | Rvalue::PyValueTypeName { .. }
+        | Rvalue::PyValueInstance { .. } => {}
+        // `changes::tests` checks that no operation on a dynamic value gets here.
         _ => {}
     }
 }

@@ -423,9 +423,8 @@ fn propagate_function(
     types: &smelt_hir::TypeInterner,
 ) -> bool {
     let mut aliases = HashMap::new();
-    let mutated = mutated_locals(function);
+    let mutated = rewritten_locals(function);
     let assigned_counts = function.assignment_counts();
-    let unwind_written = unwind_written_locals(function);
     let started: HashSet<LocalId> = function
         .blocks
         .iter()
@@ -450,7 +449,6 @@ fn propagate_function(
                 && !shared.contains(dest)
                 && !started.contains(dest)
                 && assigned_counts.get(dest) == Some(&1)
-                && !unwind_written.contains(dest)
                 && !function.is_temp(*source)
                 && !is_function_local(function, types, *dest)
                 && !is_function_local(function, types, *source)
@@ -547,57 +545,27 @@ fn is_function_local(
         .is_some_and(|decl| matches!(types.get(decl.ty), Some(Type::Function(_))))
 }
 
-/// Returns locals that are mutated after initialization.
-fn mutated_locals(function: &MirFunction) -> HashSet<LocalId> {
+/// The locals that hold another value, or one with another part, after they got theirs:
+/// by a store, or as what a handler catches.
+fn rewritten_locals(function: &MirFunction) -> HashSet<LocalId> {
     let mut locals = HashSet::new();
     for block in &function.blocks {
-        for stmt in &block.statements {
-            match stmt {
-                Statement::AssignPlace { place, .. } => match place {
-                    Place::Local(local) | Place::Field { base: local, .. } => {
-                        locals.insert(*local);
-                    }
-                    Place::Index { base, .. } => {
-                        locals.insert(*base);
-                    }
-                    // The write target is a `thread_local!` cell, so no local
-                    // is written through this place.
-                    Place::Global { .. } => {}
-                },
-                // The fused entry update writes through its container, so the
-                // container is mutated and must never become a copy-propagation
-                // alias source.
-                Statement::DictEntryUpdate { base, .. } => {
-                    locals.insert(*base);
-                }
-                Statement::Assign { .. } | Statement::StorageLive(_) => {}
+        for statement in &block.statements {
+            if !matches!(
+                statement,
+                Statement::Assign { .. } | Statement::StorageLive(_)
+            ) {
+                statement.changes(|change| locals.extend(change.written_local()));
             }
+        }
+        if let Some(terminator) = &block.terminator {
+            terminator.changes(|change| {
+                let caught = change.written_local();
+                locals.extend(caught.filter(|local| terminator.defs() != Some(*local)));
+            });
         }
     }
     locals
-}
-
-/// The locals an unwind edge writes: the exception local of each call or
-/// await handler. Such a local has a definition `assignment_counts` does not
-/// see, so a single statement assigning it does not make it an alias.
-fn unwind_written_locals(function: &MirFunction) -> HashSet<LocalId> {
-    function
-        .blocks
-        .iter()
-        .filter_map(|block| match &block.terminator {
-            Some(
-                Terminator::Call {
-                    unwind: Some(handler),
-                    ..
-                }
-                | Terminator::Await {
-                    unwind: Some(handler),
-                    ..
-                },
-            ) => handler.exception_local,
-            _ => None,
-        })
-        .collect()
 }
 
 /// Resolves a local to its canonical alias target.

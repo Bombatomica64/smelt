@@ -15,6 +15,7 @@ use std::collections::{HashMap, HashSet};
 use smelt_hir::Type;
 
 use super::{Analysis, BodyFacts, HazardRoute, Site, for_each_site, site_value};
+use crate::changes::Change;
 use crate::{BodyKey, LocalId, Mir, Operand, Place, Read, Rvalue, Statement, Terminator};
 
 /// One statement that reads captured variables the code it runs may write.
@@ -131,26 +132,17 @@ pub(super) fn written_captures(mir: &Mir) -> HashSet<(BodyKey, LocalId)> {
                 .get(local.index())
                 .is_some_and(|decl| matches!(mir.types.get(decl.ty), Some(Type::List(_))))
         };
-        let mut note = |local: Option<LocalId>| {
-            if let Some(target) = local.filter(|target| targets.contains(target)) {
-                written.insert((BodyKey::Closure(closure.id), target));
-            }
+        let mut note = |change: Change<'_>| {
+            // A list is changed through a handle that every name of it shares.
+            let target = change.written_local().filter(|local| {
+                targets.contains(local)
+                    && (matches!(change, Change::Variable(_)) || !is_list(*local))
+            });
+            written.extend(target.map(|local| (BodyKey::Closure(closure.id), local)));
         };
-        for_each_site(&closure.blocks, |_, statement, terminator| {
-            note(statement.and_then(Statement::defs));
-            note(terminator.and_then(Terminator::defs));
-            note(
-                statement
-                    .and_then(stored_through)
-                    .filter(|base| !is_list(*base)),
-            );
-            note(
-                site_value(statement, terminator)
-                    .and_then(Rvalue::mutated_receiver)
-                    .and_then(operand_base)
-                    .filter(|base| !is_list(*base)),
-            );
-        });
+        for block in &closure.blocks {
+            block.changes(&mut note);
+        }
     }
     let creators = closure_creators(mir);
     loop {
@@ -173,20 +165,6 @@ pub(super) fn written_captures(mir: &Mir) -> HashSet<(BodyKey, LocalId)> {
         }
         if written.len() == before {
             return written;
-        }
-    }
-}
-
-/// The local `statement` stores a field or an element into.
-const fn stored_through(statement: &Statement) -> Option<LocalId> {
-    match statement {
-        Statement::AssignPlace {
-            place: Place::Field { base, .. } | Place::Index { base, .. },
-            ..
-        }
-        | Statement::DictEntryUpdate { base, .. } => Some(*base),
-        Statement::Assign { .. } | Statement::AssignPlace { .. } | Statement::StorageLive(_) => {
-            None
         }
     }
 }

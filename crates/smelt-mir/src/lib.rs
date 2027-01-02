@@ -40,6 +40,7 @@ pub mod borrow_region;
 pub mod branch_facts;
 /// Whether a variable can be assigned after a closure captured it.
 pub mod capture_paths;
+pub mod changes;
 /// Which answers are read at a claimed type where their call is written.
 mod claimed_answers;
 /// Closure construction sites, the source of capture `source_local`s.

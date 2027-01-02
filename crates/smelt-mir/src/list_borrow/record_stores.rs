@@ -16,6 +16,7 @@ use smelt_hir::type_normalize::peel_optional;
 use smelt_hir::{Symbol, Type, TypeId};
 
 use super::{Analysis, BodyFacts, HazardRoute, ListBorrowFacts, Site, for_each_site, site_value};
+use crate::changes::{Change, Target};
 use crate::{BodyKey, LocalId, Mir, MirField, Operand, Place, Read, Rvalue, Statement, Terminator};
 
 /// The record fields read by a statement that may store into the same object,
@@ -183,48 +184,41 @@ impl Analysis<'_> {
         terminator: Option<&Terminator>,
     ) -> OwnStore {
         let mut own = OwnStore::default();
-        match statement {
-            Some(
-                Statement::AssignPlace {
-                    place: Place::Field { base, .. } | Place::Index { base, .. },
-                    ..
-                }
-                | Statement::DictEntryUpdate { base, .. },
-            ) => self.store_through(body, *base, &mut own),
-            Some(Statement::AssignPlace {
-                place: Place::Global { base, .. },
-                ..
-            }) => {
-                if let Some(global) = usize::try_from(*base)
-                    .ok()
-                    .and_then(|position| self.mir.globals.get(position))
-                {
+        let mut note = |change| match change {
+            Change::Variable(_) | Change::Global(_) => {}
+            Change::Property(Target::Local(base), _) => self.store_through(body, base, &mut own),
+            Change::Property(Target::Global(base), _) => {
+                if let Some(global) = self.mir.global(base) {
                     self.store_at(global.ty, &mut own.stores);
                 }
             }
-            Some(
-                Statement::Assign { .. }
-                | Statement::AssignPlace { .. }
-                | Statement::StorageLive(_),
-            )
-            | None => {}
-        }
-        let changed = site_value(statement, terminator).and_then(Rvalue::mutated_receiver);
-        if let Some(Operand::Copy(place) | Operand::Move(place)) = changed {
-            match place {
-                Place::Local(local) => self.store_through(body, *local, &mut own),
-                Place::Field { base, .. } => {
+            Change::Property(Target::Part(place), _) => {
+                let ty = self.code.place_ty(self.scope(body), place);
+                match place {
                     // A list is changed through its own handle.
-                    let list = self
-                        .code
-                        .place_ty(self.scope(body), place)
-                        .is_some_and(|ty| matches!(self.mir.types.get(ty), Some(Type::List(_))));
-                    if !list {
+                    Place::Field { base, .. }
+                        if !ty.is_some_and(|it| {
+                            matches!(self.mir.types.get(it), Some(Type::List(_)))
+                        }) =>
+                    {
                         self.store_through(body, *base, &mut own);
                     }
+                    Place::Local(_)
+                    | Place::Field { .. }
+                    | Place::Index { .. }
+                    | Place::Global { .. } => match ty {
+                        Some(held) => self.store_at(held, &mut own.stores),
+                        None => own.stores.untyped = true,
+                    },
                 }
-                Place::Index { .. } | Place::Global { .. } => {}
             }
+            Change::Unnamed => own.stores.untyped = true,
+        };
+        if let Some(found) = statement {
+            found.changes(&mut note);
+        }
+        if let Some(found) = terminator {
+            found.changes(&mut note);
         }
         own
     }

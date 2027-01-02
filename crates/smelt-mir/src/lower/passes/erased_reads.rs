@@ -525,14 +525,14 @@ impl GuardedBody<'_> {
                 || self.refuses_value(statement)
                 || self.reads_stray(statement)
                 || self.runs_accessor(statement);
-            let whole = matches!(statement, Statement::Assign { value, .. } if !suspends(value));
+            let whole = matches!(statement, Statement::Assign { value, .. } if !value.suspends());
             return throws.then_some(if whole { Guard::Whole } else { Guard::PerRead });
         }
         let terminator = found.terminator.as_ref()?;
         let guarded = matches!(
             terminator,
             Terminator::Call { callee, unwind: Some(_), .. }
-                if !matches!(callee, Callee::Op(value, _) if suspends(value))
+                if !matches!(callee, Callee::Op(value, _) if value.suspends())
         );
         terminator.reads(|operand| throws |= self.can_throw(operand));
         (throws && !guarded).then_some(Guard::PerRead)
@@ -821,11 +821,6 @@ impl GuardedBody<'_> {
         });
         Ok(())
     }
-}
-
-/// Whether `value` suspends the body, so that its text cannot run in a closure.
-const fn suspends(value: &Rvalue) -> bool {
-    matches!(value, Rvalue::GeneratorYield { .. } | Rvalue::Await(_))
 }
 
 /// Whether the property `field` of an object of type `object` is one of the texts of an

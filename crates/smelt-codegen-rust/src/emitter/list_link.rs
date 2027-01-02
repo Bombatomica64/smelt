@@ -1,6 +1,8 @@
 //! The emitter's side of `crate::list_links`: when a list conversion links
 //! rather than copies.
 
+use smelt_mir::program_code::Scope;
+
 use super::*;
 use crate::runtime_prelude;
 use crate::rust::RustExpr;
@@ -200,7 +202,13 @@ impl FunctionEmitter<'_> {
             && self.defined_local().is_some_and(|dest| {
                 self.compared_lists
                     .get_or_init(|| {
-                        smelt_mir::lists_only_compared(self.function.body(), &self.mir.types)
+                        let scope = Scope {
+                            types: &self.mir.types,
+                            locals: &self.function.locals,
+                            language: self.function.language,
+                        };
+                        let code = self.context.program_code(self.mir);
+                        smelt_mir::lists_only_compared(self.function.body(), scope, code)
                     })
                     .contains(&dest)
             })

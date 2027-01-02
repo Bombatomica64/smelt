@@ -25,7 +25,7 @@ use smelt_hir::{Symbol, Type, TypeId};
 use super::super::erased_receivers::ErasedReceivers;
 use super::wide_reads::{Conversion, ConversionAt};
 use crate::int_bools::operand_ty;
-use crate::stray_properties::{PropertyKey, called_operation, receiver_types};
+use crate::stray_properties::{PropertyKey, receiver_types};
 use crate::{BodyOwner, Mir, MirBody, Operand, Place, Read, Rvalue, Statement};
 
 /// The method that gives a `Map` an entry.
@@ -136,8 +136,7 @@ fn reads_set(mir: &Mir, body: MirBody<'_>, erased: &ErasedReceivers) -> bool {
         member_named(operation).is_some_and(is_set)
     };
     body.blocks.iter().any(|block| {
-        let values = block.statements.iter().filter_map(Statement::value);
-        let mut found = values.chain(called_operation(block)).any(in_operation);
+        let mut found = block.values().any(in_operation);
         for statement in &block.statements {
             statement.reads(|read| {
                 if let Read::Operand(operand) = read {

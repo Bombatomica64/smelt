@@ -453,6 +453,31 @@ fn operation_change(operation: &Rvalue) -> Option<Change> {
         Rvalue::ListResize { list, length, .. } => {
             (list, PropertyChange::Resize, vec![read_again(length)])
         }
+        // The items of a set and the entries of a `Map` are no properties.
+        Rvalue::SetAdd { .. }
+        | Rvalue::SetRemove { .. }
+        | Rvalue::SetClear { .. }
+        | Rvalue::SetUpdate { .. }
+        | Rvalue::DictClear { .. }
+        // These ask for each property they write, as they write it.
+        | Rvalue::DictAssign { .. }
+        | Rvalue::DefineProperties { .. }
+        | Rvalue::ReflectDefine { .. }
+        | Rvalue::ReflectSet { .. }
+        // Python has no such level.
+        | Rvalue::DictSetDefault { .. }
+        | Rvalue::DictPop { .. }
+        | Rvalue::DictPopItem { .. }
+        | Rvalue::DictUpdate { .. }
+        | Rvalue::ListInsert { .. }
+        | Rvalue::ListClear { .. }
+        | Rvalue::ListRemove { .. }
+        | Rvalue::PythonSliceDelete { .. }
+        | Rvalue::PythonSliceAssign { .. }
+        | Rvalue::PyListSort { .. }
+        | Rvalue::PyListPopAt { .. }
+        | Rvalue::PyListDeleteAt { .. } => return None,
+        // `changes::tests` checks that no operation that writes gets here.
         _ => return None,
     };
     Some(Change {

@@ -61,6 +61,7 @@ use smelt_hir::record_views::{may_hold_records_seen, property_widens};
 use smelt_hir::type_normalize::peel_optional;
 use smelt_hir::{Absence, RecordMerge, Symbol, Type, TypeArgumentValue, TypeId, TypeInterner};
 
+use crate::changes::{Change, Target};
 use crate::int_bools::operand_ty;
 use crate::record_storage::{is_named_key, shared_values};
 use crate::seen_at::{Act, SeenAt, Written, seen_at};
@@ -126,15 +127,10 @@ impl<'mir> PropertyKey<'mir> {
         body: MirBody<'_>,
         place: &'mir Place,
     ) -> Option<(TypeId, Self)> {
-        let (object, key) = match place {
-            Place::Local(_) => return None,
-            Place::Field { base, field } => (body.local_decl(*base)?.ty, Self::Field(*field)),
-            Place::Index { base, index, .. } => (body.local_decl(*base)?.ty, Self::of_index(index)),
-            Place::Global { base, projection } => {
-                (mir.global(*base)?.ty, projected_key(projection))
-            }
+        let Change::Property(target, key) = place.stored() else {
+            return None;
         };
-        Some((object, key))
+        Some((target.ty(mir, body)?, key))
     }
 }
 
@@ -165,37 +161,12 @@ pub fn property_writes(mir: &Mir) -> HashSet<(TypeId, PropertyKey<'_>)> {
                     .map(|ty| (ty, key)),
             );
         };
-        let of_local = |(base, key)| Some((body.local_decl(base)?.ty, key));
         let mut unnamed = false;
         for block in body.blocks {
-            for statement in &block.statements {
-                let written = if let Statement::AssignPlace {
-                    place: place @ Place::Global { .. },
-                    ..
-                } = statement
-                {
-                    PropertyKey::of_place(mir, body, place)
-                } else {
-                    written_property(statement).and_then(of_local)
-                };
-                if let Some((receiver, key)) = written {
-                    wrote(receiver, key);
-                } else {
-                    unnamed |= statement.value().is_some_and(writes_unnamed_object);
-                }
-            }
-            // An operation that can throw ends its block.
-            if let Some(Terminator::Call {
-                callee: Callee::Op(value, _),
-                ..
-            }) = &block.terminator
-            {
-                if let Some((receiver, key)) = changed_property(value).and_then(of_local) {
-                    wrote(receiver, key);
-                } else {
-                    unnamed |= writes_unnamed_object(value);
-                }
-            }
+            written_properties(block, |target, key, _| match target.ty(mir, body) {
+                Some(receiver) => wrote(receiver, key),
+                None => unnamed = true,
+            });
         }
         if unnamed {
             writes.extend(dictionaries(&mir.types).map(|ty| (ty, PropertyKey::Computed)));
@@ -318,17 +289,12 @@ pub(crate) fn untyped_writes<'mir>(mir: &'mir Mir, body: MirBody<'mir>) -> Vec<S
     let is_untyped = |ty: &TypeId| mir.types.get(*ty) == Some(&Type::Unknown);
     let single_use = body.view().single_use_temps();
     for block in body.blocks {
-        let called =
-            called_operation(block).and_then(|value| Some((changed_property(value)?, Some(value))));
-        let stated = block.statements.iter().filter_map(|statement| {
-            written_property(statement).map(|written| (written, statement.value()))
-        });
-        for ((base, key), value) in stated.chain(called) {
-            let declared = body.local_decl(base).map(|decl| decl.ty);
+        written_properties(block, |target, key, value| {
+            let declared = target.ty(mir, body);
             let arms = declared.map(|ty| receiver_types(&mir.types, ty));
             let ty = arms.and_then(|all| all.into_iter().find(is_untyped));
             if declared.is_some() && ty.is_none() {
-                continue;
+                return;
             }
             let written = match value {
                 Some(Rvalue::DictAssign { sources, .. }) => sources
@@ -342,25 +308,13 @@ pub(crate) fn untyped_writes<'mir>(mir: &'mir Mir, body: MirBody<'mir>) -> Vec<S
                 Some(_) | None => vec![Written { key, value: None }],
             };
             writes.extend(written.into_iter().map(|one| SeenAt {
-                slot: Some((body.owner, base)),
+                slot: target.local().map(|base| (body.owner, base)),
                 ty,
                 act: Act::Write(one),
             }));
-        }
+        });
     }
     writes
-}
-
-/// The operation that ends `block`, for one that can throw.
-pub(crate) fn called_operation(block: &BasicBlock) -> Option<&Rvalue> {
-    let Some(Terminator::Call {
-        callee: Callee::Op(value, _),
-        ..
-    }) = &block.terminator
-    else {
-        return None;
-    };
-    Some(value)
 }
 
 /// What `Object.assign` writes from `source`. An object literal that nothing else
@@ -432,16 +386,16 @@ fn removed_keys(mir: &Mir) -> Vec<PropertyKey<'_>> {
     let mut removed = Vec::new();
     for body in mir.bodies() {
         for block in body.blocks {
-            for value in block
-                .statements
-                .iter()
-                .filter_map(Statement::value)
-                .chain(called_operation(block))
-            {
-                if !changes_object(mir, &body, value) || only_stores(value) {
-                    continue;
-                }
-                removed.push(changed_property(value).map_or(PropertyKey::Computed, |(_, key)| key));
+            for value in block.values().filter(|value| !only_stores(value)) {
+                value.changes(|change| {
+                    if let Change::Property(target, key) = change
+                        && target
+                            .ty(mir, body)
+                            .is_none_or(|ty| may_be_record(&mir.types, ty))
+                    {
+                        removed.push(key);
+                    }
+                });
             }
         }
     }
@@ -461,44 +415,11 @@ const fn only_stores(value: &Rvalue) -> bool {
     )
 }
 
-/// Whether the operation `value` changes the properties of an object in place.
-/// One that no local names may be any.
-fn changes_object(mir: &Mir, body: &MirBody<'_>, value: &Rvalue) -> bool {
-    let changed = match value.mutated_receiver() {
-        Some(Operand::Copy(Place::Local(base)) | Operand::Move(Place::Local(base))) => {
-            body.local_decl(*base)
-        }
-        Some(_) => return true,
-        None => return matches!(value, Rvalue::DictRemoveKey { .. }),
-    };
-    changed.is_none_or(|decl| {
-        receiver_types(&mir.types, decl.ty)
-            .iter()
-            .any(|ty| !matches!(mir.types.get(*ty), Some(Type::List(_) | Type::Set(_))))
-    })
-}
-
-/// Whether the operation `value` changes a dictionary in place that no local
-/// names, so that nothing here says of which type.
-const fn writes_unnamed_object(value: &Rvalue) -> bool {
-    let dictionary = matches!(
-        value,
-        Rvalue::DictAssign {
-            merge: RecordMerge::Assign,
-            ..
-        } | Rvalue::DictClear { .. }
-            | Rvalue::DictPop { .. }
-            | Rvalue::DictPopItem { .. }
-            | Rvalue::DictRemoveKey { .. }
-            | Rvalue::DictSet { .. }
-            | Rvalue::DictSetDefault { .. }
-            | Rvalue::DictUpdate { .. }
-    );
-    dictionary
-        && matches!(
-            value.mutated_receiver(),
-            Some(Operand::Copy(place) | Operand::Move(place)) if !matches!(place, Place::Local(_))
-        )
+/// Whether an object at the type `ty` may be another one than a list or a set.
+fn may_be_record(types: &TypeInterner, ty: TypeId) -> bool {
+    receiver_types(types, ty)
+        .iter()
+        .any(|held| !matches!(types.get(*held), Some(Type::List(_) | Type::Set(_))))
 }
 
 /// The dictionary types of a program.
@@ -532,67 +453,32 @@ fn shared_dictionaries(types: &TypeInterner) -> HashSet<TypeId> {
         .collect()
 }
 
-/// The property a write inside a global names.
-const fn projected_key(projection: &GlobalProjection) -> PropertyKey<'_> {
-    match projection {
-        GlobalProjection::Field(field) => PropertyKey::Field(*field),
-        GlobalProjection::Index { index, .. } => PropertyKey::of_index(index),
-    }
-}
-
-/// The object and the property `statement` writes or deletes, where a local
-/// holds the object.
-const fn written_property(statement: &Statement) -> Option<(LocalId, PropertyKey<'_>)> {
-    match statement {
-        Statement::AssignPlace {
-            place: Place::Field { base, field },
-            ..
-        } => Some((*base, PropertyKey::Field(*field))),
-        Statement::AssignPlace {
-            place: Place::Index { base, index, .. },
-            ..
-        } => Some((*base, PropertyKey::of_index(index))),
-        Statement::DictEntryUpdate { base, index, .. } => {
-            Some((*base, PropertyKey::of_index(index)))
-        }
-        Statement::Assign { value, .. } | Statement::AssignPlace { value, .. } => {
-            changed_property(value)
-        }
-        Statement::StorageLive(_) => None,
-    }
-}
-
-/// The object and the property the operation `value` writes or deletes, where a
-/// local holds the object.
-#[expect(
-    clippy::wildcard_enum_match_arm,
-    reason = "every other operation says itself what it changes"
-)]
-const fn changed_property(value: &Rvalue) -> Option<(LocalId, PropertyKey<'_>)> {
-    match value {
-        Rvalue::DictRemoveKey {
-            dict: Operand::Copy(Place::Local(base)) | Operand::Move(Place::Local(base)),
-            key,
-        } => Some((*base, PropertyKey::of_index(key))),
+/// Calls `visit` with each object that `block` writes or deletes a property of, the
+/// property, and the operation or the value of the step.
+fn written_properties<'mir>(
+    block: &'mir BasicBlock,
+    mut visit: impl FnMut(Target<'mir>, PropertyKey<'mir>, Option<&'mir Rvalue>),
+) {
+    let mut note = |change, value: Option<&'mir Rvalue>| {
         // The spread of an object literal fills a new object.
-        Rvalue::DictAssign {
-            merge: RecordMerge::Literal { .. },
-            ..
-        } => None,
-        Rvalue::DictEntryPush {
-            entry:
-                Operand::Copy(Place::Index { base, index, .. })
-                | Operand::Move(Place::Index { base, index, .. }),
-            ..
-        } => Some((*base, PropertyKey::of_index(index))),
-        // `Object.assign(d, ..)` and every other operation that changes an
-        // object in place may write any of its properties.
-        _ => match value.mutated_receiver() {
-            Some(Operand::Copy(Place::Local(base)) | Operand::Move(Place::Local(base))) => {
-                Some((*base, PropertyKey::Computed))
-            }
-            _ => None,
-        },
+        let fills = matches!(
+            value,
+            Some(Rvalue::DictAssign {
+                merge: RecordMerge::Literal { .. },
+                ..
+            })
+        );
+        if let Change::Property(target, key) = change
+            && !fills
+        {
+            visit(target, key, value);
+        }
+    };
+    for statement in &block.statements {
+        statement.changes(|change| note(change, statement.value()));
+    }
+    if let Some(terminator) = &block.terminator {
+        terminator.changes(|change| note(change, terminator.operation()));
     }
 }
 

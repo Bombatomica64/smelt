@@ -22,6 +22,7 @@ use smelt_hir::{RecordMerge, Symbol, Type, TypeId, TypeInterner};
 
 use super::record_stores::{Objects, RecordStores, objects};
 use super::{Analysis, Frame, Site, for_each_site, site_value};
+use crate::changes::Change;
 use crate::flow_graph::FlowGraph;
 use crate::json_extras::extras_records;
 use crate::program_code::ProgramCode;
@@ -343,12 +344,11 @@ impl Uses {
             ..Self::default()
         };
         for_each_site(blocks, |site, statement, terminator| {
-            let stores = matches!(
-                statement,
-                Some(Statement::AssignPlace { .. } | Statement::DictEntryUpdate { .. })
-            ) || matches!(terminator, Some(Terminator::Call { .. }))
-                || site_value(statement, terminator)
-                    .is_some_and(|value| value.mutated_receiver().is_some());
+            let mut stores = matches!(terminator, Some(Terminator::Call { .. }))
+                || matches!(statement, Some(Statement::AssignPlace { .. }));
+            if let Some(found) = statement {
+                found.changes(|change| stores |= !matches!(change, Change::Variable(_)));
+            }
             if stores || code.site_may_run(scope, statement, terminator) {
                 uses.acting.push(site);
             }

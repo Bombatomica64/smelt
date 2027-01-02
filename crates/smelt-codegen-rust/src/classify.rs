@@ -1113,16 +1113,8 @@ fn writes_typed_dictionaries(mir: &Mir) -> bool {
         body.blocks
             .iter()
             .flat_map(|block| &block.statements)
-            .any(|statement| match statement {
-                Statement::AssignPlace {
-                    place: Place::Field { base, .. } | Place::Index { base, .. },
-                    ..
-                }
-                | Statement::DictEntryUpdate { base, .. } => typed(*base),
-                Statement::Assign { .. }
-                | Statement::AssignPlace { .. }
-                | Statement::StorageLive(_) => false,
-            })
+            .filter_map(Statement::stores_part)
+            .any(|(base, _)| typed(base))
     })
 }
 

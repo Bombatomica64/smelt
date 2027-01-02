@@ -48,6 +48,8 @@
 //!   assignment.
 //! * `call(text)`: how `dump-mir` names the op in its call-terminator form.
 //! * `mutates(receiver)`: the `Option<&Operand>` the op writes through in place.
+//! * `property(key)`: the key of the one property that `mutates` writes or deletes.
+//!   Without it the op may change any.
 //! * `updates_state(receiver)`: the operand whose runtime-modelled state the op
 //!   changes behind a shared handle (a `RegExp`'s `lastIndex`), which a field
 //!   read of a value of that type observes. Unlike `mutates`, the operand is not
@@ -151,12 +153,21 @@ macro_rules! op_mutates {
     ($other:ident $value:tt $($rest:tt)*) => { $crate::op_mutates!($($rest)*) };
 }
 
-/// Expands to an entry's `updates_state` receiver as an `Option<ExprId>` (or
-/// `Option<Operand>`); by default an op changes no receiver's state.
+/// Expands to the key an entry's `property` names; by default an op that mutates its
+/// receiver may change any part of it.
+#[macro_export]
+macro_rules! op_property {
+    () => { None };
+    (property ($key:expr) $($rest:tt)*) => { Some($key) };
+    ($other:ident $value:tt $($rest:tt)*) => { $crate::op_property!($($rest)*) };
+}
+
+/// Expands to an entry's `updates_state` receiver as an `Option` of a reference; by
+/// default an op changes no receiver's state.
 #[macro_export]
 macro_rules! op_updates_state {
     () => { None };
-    (updates_state ($receiver:expr) $($rest:tt)*) => { Some(*$receiver) };
+    (updates_state ($receiver:expr) $($rest:tt)*) => { Some($receiver) };
     ($other:ident $value:tt $($rest:tt)*) => { $crate::op_updates_state!($($rest)*) };
 }
 
@@ -2142,7 +2153,7 @@ macro_rules! op_group_transcribed {
                 value: one @STORED,
             }
                 moves(Some(Moves::new(&[MAP, T, U], MAP)))
-                mutates(Some(dict))
+                mutates(Some(dict)) property(key)
                 runs(vec![Runs::Names(dict, key), Runs::compares([key])])
                 => (format!("dict_set {dict}, {key}, {value}"));
             // Remove a dictionary key and return whether it existed.
@@ -2153,7 +2164,7 @@ macro_rules! op_group_transcribed {
                 key: one,
             }
                 moves(Some(Moves::new(&[MAP, T], READ)))
-                mutates(Some(dict))
+                mutates(Some(dict)) property(key)
                 runs(vec![Runs::Names(dict, key), Runs::compares([key])])
                 => (format!("dict_remove_key {dict}, {key}"));
             // Look up a dictionary key and return an optional value or default.
@@ -2177,7 +2188,7 @@ macro_rules! op_group_transcribed {
                 default: one,
             }
                 moves(Some(Moves::new(&[MAP, T, U], U)))
-                mutates(Some(dict))
+                mutates(Some(dict)) property(key)
                 runs(vec![Runs::compares([key])])
                 => (format!("dict_setdefault {dict}, {key}, {default}"));
             // Clear all entries from a dictionary and return `None`.

@@ -56,6 +56,7 @@ use smelt_hir::{Type, TypeId, TypeInterner};
 
 use super::Pass;
 use crate::list_escape::{reads_list_elements_only, rvalue_mints_fresh_list};
+use crate::program_code::{ProgramCode, Scope};
 use crate::{BasicBlock, Body, LocalDecl, LocalId, Mir, Operand, Place, Rvalue, Statement};
 
 /// The list copy elision pass; see the module docs.
@@ -66,12 +67,24 @@ impl Pass for ListCopyElision {
     /// Applies the pass to every function and closure body of `mir`, returning
     /// true if it was modified.
     fn run(&self, mir: &mut Mir) -> bool {
+        let code = ProgramCode::of(mir);
+        let types = &mir.types;
         let mut changed = false;
         for function in &mut mir.functions {
-            changed |= elide_body(&function.locals, &mut function.blocks, &mir.types);
+            let scope = Scope {
+                types,
+                locals: &function.locals,
+                language: function.language,
+            };
+            changed |= elide_body(scope, &code, &mut function.blocks);
         }
         for closure in &mut mir.closures {
-            changed |= elide_body(&closure.locals, &mut closure.blocks, &mir.types);
+            let scope = Scope {
+                types,
+                locals: &closure.locals,
+                language: closure.language,
+            };
+            changed |= elide_body(scope, &code, &mut closure.blocks);
         }
         changed
     }
@@ -114,15 +127,16 @@ enum Rewrite {
 }
 
 /// Applies every provable rewrite in one body; true if modified.
-fn elide_body(locals: &[LocalDecl], blocks: &mut [BasicBlock], types: &TypeInterner) -> bool {
+fn elide_body(scope: Scope<'_>, code: &ProgramCode, blocks: &mut [BasicBlock]) -> bool {
+    let locals = scope.locals;
     // Counted once: each rewrite removes one single-use temporary together with
     // its only read and moves no other local's reads in or out of the body, so
     // the facts of every other local stay right.
     let single_use = Body { locals, blocks }.single_use_temps();
     let fresh = fresh_single_use_temps(blocks, &single_use);
     let facts = BodyFacts {
-        locals,
-        types,
+        scope,
+        code,
         single_use: &single_use,
         fresh: &fresh,
     };
@@ -147,10 +161,10 @@ fn elide_body(locals: &[LocalDecl], blocks: &mut [BasicBlock], types: &TypeInter
 
 /// What the rules read about one body, beyond the block being rewritten.
 struct BodyFacts<'a> {
-    /// The body's local declarations.
-    locals: &'a [LocalDecl],
-    /// The crate's types.
-    types: &'a TypeInterner,
+    /// The body's types.
+    scope: Scope<'a>,
+    /// What an operation can run without naming it.
+    code: &'a ProgramCode,
     /// Temporaries assigned once and read once.
     single_use: &'a HashSet<LocalId>,
     /// Single-use temporaries whose definition mints a fresh list.
@@ -203,10 +217,10 @@ fn local_ty(locals: &[LocalDecl], local: LocalId) -> Option<TypeId> {
 /// The rewrite the statement at `at` admits, if it is a list copy one applies to.
 fn find_rewrite(facts: &BodyFacts<'_>, block: &BasicBlock, at: usize) -> Option<Rewrite> {
     let BodyFacts {
-        locals,
-        types,
+        scope: Scope { types, locals, .. },
         single_use,
         fresh,
+        ..
     } = *facts;
     let Some(Statement::Assign {
         dest: copy,
@@ -246,7 +260,7 @@ fn find_rewrite(facts: &BodyFacts<'_>, block: &BasicBlock, at: usize) -> Option<
     if same_list_ty
         && single_use.contains(copy)
         && let Some(consumer) = block.statements.get(at.saturating_add(1))
-        && element_only_consumer(locals, consumer, *copy, types)
+        && element_only_consumer(facts.scope, facts.code, consumer, *copy)
     {
         return Some(Rewrite::ElementConsumer {
             copy_at: at,
@@ -266,7 +280,7 @@ fn coercion_before(
     source: LocalId,
     copy_ty: TypeId,
 ) -> Option<Operand> {
-    let BodyFacts { locals, types, .. } = *facts;
+    let Scope { types, locals, .. } = facts.scope;
     let previous = block.statements.get(at.checked_sub(1)?)?;
     let Statement::Assign {
         dest,
@@ -323,32 +337,28 @@ fn coercion_after(
     reason = "read by `compared_lists`, outside this private module"
 )]
 pub(crate) fn element_only_consumer(
-    locals: &[LocalDecl],
+    at: Scope<'_>,
+    code: &ProgramCode,
     consumer: &Statement,
     copy: LocalId,
-    types: &TypeInterner,
 ) -> bool {
     let Statement::Assign { value, .. } = consumer else {
         return false;
     };
     let mut found = None;
     let mut index = 0usize;
-    let mut runs_code = false;
     value.reads(|operand| {
         if operand.local() == Some(copy) {
             found = Some(index);
         }
-        let callable = operand
-            .local()
-            .and_then(|local| local_ty(locals, local))
-            .is_some_and(|ty| matches!(types.get(ty), Some(Type::Function(_))));
-        runs_code |= callable;
         index = index.saturating_add(1);
     });
     let Some(position) = found else {
         return false;
     };
-    !runs_code && !value.is_fallible() && reads_list_elements_only(value, position)
+    reads_list_elements_only(value, position)
+        && !value.is_fallible()
+        && !code.statement_may_run(at, consumer)
 }
 
 /// Applies `rewrite` to `block`.

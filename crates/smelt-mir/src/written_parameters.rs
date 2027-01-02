@@ -23,6 +23,7 @@ use std::hash::BuildHasher;
 
 use smelt_hir::{FunctionType, Symbol, Type, TypeId};
 
+use crate::changes::{Change, Target};
 use crate::int_bools::place_ty;
 use crate::shared_storage::{dict_renders_as_index_map, is_shared_handle};
 use crate::{
@@ -208,10 +209,9 @@ impl Scan<'_> {
                 value: Rvalue::StoreBack(changed),
                 ..
             } if self.is_handle(changed) => false,
-            Statement::AssignPlace {
-                place: Place::Field { base, .. } | Place::Index { base, .. },
-                ..
-            } if *base == self.local => true,
+            Statement::AssignPlace { place, .. } if matches!(place.stored(), Change::Property(Target::Local(base), _) if base == self.local) => {
+                true
+            }
             Statement::Assign { value, .. } | Statement::AssignPlace { value, .. } => {
                 self.operation(value)
             }

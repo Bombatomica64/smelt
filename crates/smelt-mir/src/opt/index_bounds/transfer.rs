@@ -66,6 +66,7 @@ use super::super::integer_range::{Steps, read_beside_operands};
 use super::Reach;
 use super::shrink::{self, Operation};
 use super::zone::{Bound, Fact, Reached, Var, ZERO, Zone, fact, plus};
+use crate::changes::Change;
 use crate::{
     BasicBlock, BlockId, Constant, LocalDecl, LocalId, LocalKind, Operand, Place, Rvalue,
     Statement, Terminator,
@@ -864,7 +865,7 @@ impl Vars {
     /// opaque call or await, and the definition of its destination.
     pub(super) fn apply_terminator(&self, terminator: &Terminator, facts: &mut Facts) -> Reached {
         match terminator {
-            Terminator::Call { dest, unwind, .. } | Terminator::Await { dest, unwind, .. } => {
+            Terminator::Call { .. } | Terminator::Await { .. } => {
                 let mut given = HashSet::new();
                 terminator.reads(|operand| add_given(operand, &mut given));
                 if let Terminator::Call {
@@ -875,10 +876,15 @@ impl Vars {
                     op.reads(|operand| add_given(operand, &mut given));
                 }
                 self.forget_lengths(facts, &given)?;
-                self.forget_local(facts, *dest)?;
-                unwind
-                    .and_then(|handler| handler.exception_local)
-                    .map_or(Ok(()), |local| self.forget_local(facts, local))
+                let mut reached = Ok(());
+                terminator.changes(|change| {
+                    if let Change::Variable(local) = change
+                        && reached.is_ok()
+                    {
+                        reached = self.forget_local(facts, local);
+                    }
+                });
+                reached
             }
             Terminator::Goto(_)
             | Terminator::Switch { .. }
@@ -1115,21 +1121,11 @@ fn whole_temporaries(
             define(dest, assigned);
         }
         if let Some(terminator) = &block.terminator {
-            if let Some(dest) = terminator.defs() {
-                define(dest, None);
-            }
-            if let Terminator::Call {
-                unwind: Some(handler),
-                ..
-            }
-            | Terminator::Await {
-                unwind: Some(handler),
-                ..
-            } = terminator
-                && let Some(local) = handler.exception_local
-            {
-                define(local, None);
-            }
+            terminator.changes(|change| {
+                if let Change::Variable(local) = change {
+                    define(local, None);
+                }
+            });
         }
     }
     let mut whole: Vec<(LocalId, bool)> = seen

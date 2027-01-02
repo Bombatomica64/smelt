@@ -26,6 +26,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 
 use super::Pass;
 use super::shared_locals::SharedLocals;
+use crate::changes::Change;
 use crate::flow_graph::{FlowGraph, successors_with_yields};
 use crate::narrowing::{ProvenReads, proven_reads};
 use crate::{
@@ -120,19 +121,13 @@ fn plan(mir: &Mir, body: MirBody<'_>, shared: &SharedLocals) -> Vec<Unwrap> {
 
 /// The blocks that write `local`.
 fn writes(body: Body<'_>, local: LocalId) -> Vec<BlockId> {
-    body.blocks
-        .iter()
-        .filter(|block| {
-            let terminator = block.terminator.iter().filter_map(crate::Terminator::defs);
-            block
-                .statements
-                .iter()
-                .filter_map(Statement::defs)
-                .chain(terminator)
-                .any(|defined| defined == local)
-        })
-        .map(|block| block.id)
-        .collect()
+    let writes = |block: &&BasicBlock| {
+        let mut found = false;
+        block.changes(|change| found |= change == Change::Variable(local));
+        found
+    };
+    let written = body.blocks.iter().filter(writes);
+    written.map(|block| block.id).collect()
 }
 
 /// Whether control can go from the write in block `written` to one of `reads`

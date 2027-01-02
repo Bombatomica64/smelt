@@ -309,13 +309,9 @@ const fn entry_receiver(statement: &Statement) -> Option<&Operand> {
 
 /// Whether `statement` writes one entry of `base`.
 fn writes_entry(statement: &Statement, base: LocalId) -> bool {
-    matches!(
-        statement,
-        Statement::AssignPlace {
-            place: Place::Index { base: written, .. } | Place::Field { base: written, .. },
-            ..
-        } if *written == base
-    )
+    statement
+        .stores_part()
+        .is_some_and(|(written, _)| written == base)
 }
 
 impl FunctionEmitter<'_> {

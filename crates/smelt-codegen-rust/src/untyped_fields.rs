@@ -35,6 +35,8 @@
 use std::collections::{HashMap, HashSet};
 
 use smelt_hir::{Symbol, Type, TypeId};
+use smelt_mir::changes::Change;
+use smelt_mir::stray_properties::PropertyKey;
 use smelt_mir::{
     BodyOwner, GlobalProjection, HirOrigin, LocalId, Mir, MirBody, Place, Rvalue, Statement,
 };
@@ -168,43 +170,14 @@ fn member_names(mir: &Mir, record: Symbol) -> Vec<Symbol> {
 /// The type of each object that `body` changes in place without naming the
 /// property as a field, `None` where nothing says it.
 fn changed_objects(mir: &Mir, body: MirBody<'_>) -> Vec<Option<TypeId>> {
-    let of_local = |local| body.local_decl(local).map(|decl| decl.ty);
     let mut changed = Vec::new();
     for block in body.blocks {
-        for value in block.values() {
-            if let Some(receiver) = value.mutated_receiver() {
-                changed.push(crate::record_identity::operand_type(
-                    mir,
-                    body.locals,
-                    receiver,
-                ));
+        block.changes(|change| {
+            if let Change::Property(target, PropertyKey::Named(_) | PropertyKey::Computed) = change
+            {
+                changed.push(target.ty(mir, body));
             }
-        }
-        for statement in &block.statements {
-            match statement {
-                Statement::AssignPlace {
-                    place: Place::Index { base, .. },
-                    ..
-                }
-                | Statement::DictEntryUpdate { base, .. } => changed.push(of_local(*base)),
-                Statement::AssignPlace {
-                    place:
-                        Place::Global {
-                            base,
-                            projection: GlobalProjection::Index { .. },
-                        },
-                    ..
-                } => {
-                    let global = usize::try_from(*base).ok();
-                    let found = global.and_then(|index| mir.globals.get(index));
-                    changed.push(found.map(|held| held.ty));
-                }
-                // The others name the field, or change no object.
-                Statement::AssignPlace { .. }
-                | Statement::Assign { .. }
-                | Statement::StorageLive(_) => {}
-            }
-        }
+        });
     }
     changed
 }

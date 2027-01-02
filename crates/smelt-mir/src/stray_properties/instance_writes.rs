@@ -28,8 +28,7 @@ use smelt_hir::type_normalize::peel_optional;
 use smelt_hir::{Language, Symbol, Type, TypeArgumentValue, TypeArguments, TypeId, TypeInterner};
 
 use super::{
-    Property, PropertyKey, Record, Seen, changed_property, receiver_types, records, seen_as,
-    written_property,
+    Property, PropertyKey, Record, Seen, receiver_types, records, seen_as, written_properties,
 };
 use crate::int_bools::operand_ty;
 use crate::opt::shared_locals::SharedLocals;
@@ -581,30 +580,9 @@ type BodyWrite<'mir> = (Option<LocalId>, TypeId, PropertyKey<'mir>);
 fn body_writes<'mir>(mir: &'mir Mir, body: MirBody<'mir>) -> Vec<BodyWrite<'mir>> {
     let mut found = Vec::new();
     for block in body.blocks {
-        for statement in &block.statements {
-            if let Statement::AssignPlace {
-                place: place @ Place::Global { .. },
-                ..
-            } = statement
-            {
-                found.extend(
-                    PropertyKey::of_place(mir, body, place).map(|(ty, key)| (None, ty, key)),
-                );
-            } else if let Some((base, key)) = written_property(statement)
-                && let Some(decl) = body.local_decl(base)
-            {
-                found.push((Some(base), decl.ty, key));
-            }
-        }
-        if let Some(Terminator::Call {
-            callee: Callee::Op(value, _),
-            ..
-        }) = &block.terminator
-            && let Some((base, key)) = changed_property(value)
-            && let Some(decl) = body.local_decl(base)
-        {
-            found.push((Some(base), decl.ty, key));
-        }
+        written_properties(block, |target, key, _| {
+            found.extend(target.ty(mir, body).map(|ty| (target.local(), ty, key)));
+        });
     }
     found
 }

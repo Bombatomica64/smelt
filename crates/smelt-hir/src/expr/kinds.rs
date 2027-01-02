@@ -254,7 +254,9 @@ macro_rules! define_expr_state_update {
                 match self {
                     $(
                         Self::$name $({ $($field,)* })? => {
-                            $crate::op_updates_state!($($fact $fact_value)*)
+                            let updated: Option<&ExprId> =
+                                $crate::op_updates_state!($($fact $fact_value)*);
+                            if let Some(receiver) = updated { Some(*receiver) } else { None }
                         }
                     )*
                     _ => None,

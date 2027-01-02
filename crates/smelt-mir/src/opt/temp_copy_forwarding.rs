@@ -307,24 +307,9 @@ fn find_consumer(block: &BasicBlock, from: usize, temp: LocalId) -> Option<Consu
 
 /// Whether `statement` changes `local`, wholly or in part.
 fn writes(statement: &Statement, local: LocalId) -> bool {
-    if statement.defs() == Some(local) {
-        return true;
-    }
-    let mutates = |value: &Rvalue| {
-        value
-            .mutated_receiver()
-            .is_some_and(|receiver| receiver.reads_local(local))
-    };
-    match statement {
-        Statement::Assign { value, .. } => mutates(value),
-        Statement::AssignPlace {
-            place: Place::Field { base, .. } | Place::Index { base, .. },
-            value,
-        } => *base == local || mutates(value),
-        Statement::AssignPlace { value, .. } => mutates(value),
-        Statement::DictEntryUpdate { base, value, .. } => *base == local || mutates(value),
-        Statement::StorageLive(_) => false,
-    }
+    let mut found = false;
+    statement.changes(|change| found |= change.written_local() == Some(local));
+    found
 }
 
 /// Whether `statement` reads `temp` as a bare operand it does not mutate, in a

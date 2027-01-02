@@ -92,7 +92,9 @@ impl ListWrites {
                 .filter(|list| !analysis.unpublished(body, *list))
                 .collect();
             for_each_site(body.blocks, |site, statement, terminator| {
-                let waits = statement.and_then(Statement::value).is_some_and(suspends)
+                let waits = statement
+                    .and_then(Statement::value)
+                    .is_some_and(Rvalue::suspends)
                     || matches!(terminator, Some(Terminator::Await { .. }));
                 let key = (BodyOwner::from(body.key), site);
                 let effect = analysis.site_effect(Frame::root(body), statement, terminator);
@@ -208,11 +210,6 @@ pub(crate) const fn looked_up_in(value: &Rvalue) -> Option<LocalId> {
     } else {
         None
     }
-}
-
-/// Whether other code runs before `value` is there.
-const fn suspends(value: &Rvalue) -> bool {
-    matches!(value, Rvalue::Await(_) | Rvalue::GeneratorYield { .. })
 }
 
 /// Whether the variable `list` gets another value here, or gives its value away.
