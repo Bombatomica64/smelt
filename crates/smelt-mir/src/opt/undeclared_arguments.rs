@@ -72,6 +72,10 @@ impl Pass for UndeclaredArguments {
                 }
             }
         }
+        if changed {
+            // A subclass of a generic class has the new types at its arguments.
+            crate::lower::intern_inherited_member_types(mir);
+        }
         changed
     }
 }

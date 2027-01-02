@@ -207,7 +207,7 @@ function flattened(xs: Row[]): void {
   const rest: unknown[] = lists.map((l): unknown => l).map((l) => { lists[1][0] += "!"; return l; });
   console.log(rest);
   console.log(lists.map((l) => { lists[0][0] += "?"; return l; }).map((l: unknown) => l));
-  console.log(lists.map((l) => { lists[1][0] += "?"; return l; }).reduce((all: unknown[], l) => all.concat(l), lists));
+  console.log(lists.map((l) => { lists[1][0] += "?"; return l; }).reduce((all: unknown[], l) => [...all, l], lists));
 }
 
 // A list of numbers with holes.

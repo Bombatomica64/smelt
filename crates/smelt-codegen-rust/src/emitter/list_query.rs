@@ -1502,9 +1502,9 @@ impl FunctionEmitter<'_> {
         };
         let entries = format!("{}{skip}", chain.owned_items());
         let folded = match (initial, takes_index) {
-            (Some(initial), _) => format!(
+            (Some(first), _) => format!(
                 "{entries}.fold({}, |smelt_acc, {entry}| {next})",
-                self.operand_expr(initial)?.delimited()
+                self.operand_expr(first)?.delimited()
             ),
             (None, false) => {
                 format!("{entries}.reduce(|smelt_acc, {entry}| {next}).expect({EMPTY_REDUCE:?})")

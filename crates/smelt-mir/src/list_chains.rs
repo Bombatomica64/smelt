@@ -365,8 +365,8 @@ impl Finder<'_> {
         // A closure can be seen as a function of other types.
         let params = closure.params.iter().zip(&called.params);
         for (own, given) in params {
-            let own = closure.as_mir_body().local_decl(*own)?.ty;
-            does.add(&self.footprints.converted(Some(*given), Some(own)));
+            let slot = closure.as_mir_body().local_decl(*own)?.ty;
+            does.add(&self.footprints.converted(Some(*given), Some(slot)));
         }
         let answer = Some(called.return_ty);
         does.add(&self.footprints.converted(Some(closure.return_ty), answer));
@@ -385,9 +385,11 @@ impl Finder<'_> {
     ) -> Option<Footprint> {
         let types = &self.mir.types;
         let type_of = |local: LocalId| self.body.local_decl(local).map(|it| it.ty);
-        let item_of = |list: Option<TypeId>| match types.get(list?)? {
-            Type::List(item) => Some(*item),
-            _ => None,
+        let item_of = |list: Option<TypeId>| {
+            let Type::List(item) = types.get(list?)? else {
+                return None;
+            };
+            Some(*item)
         };
         let item = item_of(self.footprints.operand_type(self.body, step.list))?;
         let (made, answer) = (type_of(dest)?, called.return_ty);

@@ -2355,8 +2355,8 @@ impl FunctionEmitter<'_> {
         separator: &RustExpr,
     ) -> Result<RustExpr, EmitError> {
         let is_text = self.mir.types.get(item_ty).is_some_and(Type::is_text);
-        let separator = separator.looked_at();
-        let separator = separator.delimited();
+        let looked_at = separator.looked_at();
+        let between = looked_at.delimited();
         let texts = if is_text {
             chain.items.clone()
         } else {
@@ -2370,14 +2370,14 @@ impl FunctionEmitter<'_> {
         };
         Ok(chain.answering(&if self.indexes_utf16() {
             let converts = if is_text { "" } else { ".map(JsString::from)" };
-            format!("JsString::join({texts}{converts}, {separator})")
+            format!("JsString::join({texts}{converts}, {between})")
         } else {
             let copies = if is_text && chain.is_lent {
                 ".cloned()"
             } else {
                 ""
             };
-            format!("{texts}{copies}.collect::<Vec<_>>().join({separator})")
+            format!("{texts}{copies}.collect::<Vec<_>>().join({between})")
         }))
     }
 

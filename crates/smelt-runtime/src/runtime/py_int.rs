@@ -923,6 +923,13 @@ macro_rules! smelt_py_int_binary {
         impl ::std::ops::$trait<&SmeltPyInt> for &SmeltPyInt {
             type Output = SmeltPyInt;
             fn $method(self, rhs: &SmeltPyInt) -> SmeltPyInt {
+                //~ Rare, and large where it is inlined: apart from the loop around it, the
+                //~ loop keeps its values in registers.
+                #[cold]
+                #[inline(never)]
+                fn exact(lhs: &SmeltPyInt, rhs: &SmeltPyInt) -> SmeltPyInt {
+                    SmeltPyInt::from_big(::std::ops::$trait::$method(lhs.to_big(), rhs.to_big()))
+                }
                 // @smelt:if int_bools
                 $(if let (SmeltPyInt::Bool(lhs), SmeltPyInt::Bool(rhs)) = (self, rhs) {
                     let flags: fn(bool, bool) -> bool = $flags;
@@ -934,13 +941,6 @@ macro_rules! smelt_py_int_binary {
                     if let Some(value) = checked(*lhs, *rhs) {
                         return SmeltPyInt::Small(value);
                     }
-                }
-                //~ Rare, and large where it is inlined: apart from the loop around it, the
-                //~ loop keeps its values in registers.
-                #[cold]
-                #[inline(never)]
-                fn exact(lhs: &SmeltPyInt, rhs: &SmeltPyInt) -> SmeltPyInt {
-                    SmeltPyInt::from_big(::std::ops::$trait::$method(lhs.to_big(), rhs.to_big()))
                 }
                 exact(self, rhs)
             }
