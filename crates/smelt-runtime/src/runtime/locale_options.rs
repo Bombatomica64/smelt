@@ -23,6 +23,9 @@ struct SmeltDateOptions<'a> {
     time_zone_name: Option<&'a str>,
     date_style: Option<&'a str>,
     time_style: Option<&'a str>,
+    /// Two that are read only to be refused.
+    locale_matcher: Option<&'a str>,
+    format_matcher: Option<&'a str>,
 }
 
 /// The half of a date a method is about: `toLocaleDateString` shows no time unless asked.
@@ -44,16 +47,38 @@ impl<'a> SmeltDateOptions<'a> {
         self
     }
 
+    /// What is wrong with the options, as `method` says it: the class of the error and its message.
+    fn mistake(&self, method: &str, required: SmeltDateHalf) -> Option<(&'static str, String)> {
+        const NAMES: &[&str] = &["narrow", "short", "long"];
+        const NUMBERS: &[&str] = &["2-digit", "numeric"];
+        const STYLES: &[&str] = &["full", "long", "medium", "short"];
+        let words: [(&str, Option<&str>, &[&str]); 15] = [
+            ("localeMatcher", self.locale_matcher, &["lookup", "best fit"]), ("hourCycle", self.hour_cycle, &["h11", "h12", "h23", "h24"]),
+            ("weekday", self.weekday, NAMES), ("era", self.era, NAMES), ("year", self.year, NUMBERS), ("month", self.month, &["2-digit", "numeric", "narrow", "short", "long"]), ("day", self.day, NUMBERS),
+            ("dayPeriod", self.day_period, NAMES), ("hour", self.hour, NUMBERS), ("minute", self.minute, NUMBERS), ("second", self.second, NUMBERS),
+            ("timeZoneName", self.time_zone_name, &["short", "long", "shortOffset", "longOffset", "shortGeneric", "longGeneric"]),
+            ("formatMatcher", self.format_matcher, &["basic", "best fit"]), ("dateStyle", self.date_style, STYLES), ("timeStyle", self.time_style, STYLES),
+        ];
+        for (property, value, known) in words {
+            if let Some(value) = value.filter(|value| !known.contains(value)) { return Some(("RangeError", format!("Value {value} out of range for {method} options property {property}"))); }
+        }
+        let names_field = self.weekday.or(self.era).or(self.year).or(self.month).or(self.day).or(self.day_period).or(self.hour).or(self.minute).or(self.second).or(self.time_zone_name).is_some() || self.fractional_second_digits.is_some();
+        let refused = match required {
+            _ if self.date_style.or(self.time_style).is_some() && names_field => "option",
+            SmeltDateHalf::Date if self.time_style.is_some() => "timeStyle",
+            SmeltDateHalf::Time if self.date_style.is_some() => "dateStyle",
+            _ => return None,
+        };
+        Some(("TypeError", format!("Invalid option : {refused}")))
+    }
+
     /// The letter of the hour: what the options ask for, then the locale's extension, then its people.
-    fn clock(&self, table: &SmeltLocaleTable, tag: &str, extension: Option<&str>) -> char {
+    fn clock(&self, table: &SmeltLocaleTable, tag: &str, extension: Option<char>) -> char {
         let usual = table.get(tag, "clock").and_then(|clock| clock.chars().next()).unwrap_or('H');
-        match (self.hour12, self.hour_cycle.or(extension)) {
-            (Some(true), _) => if tag.ends_with("-JP") { 'K' } else if usual == 'K' { usual } else { 'h' },
-            (Some(false), _) | (None, Some("h23")) => 'H',
-            (None, Some("h11")) => 'K',
-            (None, Some("h12")) => 'h',
-            (None, Some("h24")) => 'k',
-            _ => usual,
+        match self.hour12 {
+            Some(true) => if tag.ends_with("-JP") { 'K' } else if usual == 'K' { usual } else { 'h' },
+            Some(false) => 'H',
+            None => self.hour_cycle.map(smelt_clock_letter).or(extension).unwrap_or(usual),
         }
     }
 
@@ -78,10 +103,10 @@ impl<'a> SmeltDateOptions<'a> {
         skeleton
     }
 
-    /// The pattern of these options in the locale `tag`; `calendar` is the start of the calendar's keys, `digits` the name of its numbering system.
+    /// The pattern of these options in the locale `tag`; `calendar` is the start of the calendar's keys, `decimal` its decimal sign.
     /// Answers the numerals the locale's own pattern asks for too.
-    fn pattern(&self, table: &SmeltLocaleTable, tag: &str, calendar: &str, digits: &str, clock: char) -> (String, &'static str) {
-        let patterns = SmeltDatePatterns::new(table, tag, calendar, digits);
+    fn pattern(&self, table: &SmeltLocaleTable, tag: &str, calendar: &str, decimal: &'static str, clock: char) -> (String, &'static str) {
+        let patterns = SmeltDatePatterns::new(table, tag, calendar, decimal);
         //~ The hour is written with the clock asked for, whatever clock the locale's pattern has.
         let choose = |skeleton: &str| smelt_pattern_with_clock(&patterns.choose(skeleton), clock);
         if self.date_style.or(self.time_style).is_none() { return (choose(&self.skeleton(clock)), ""); }
@@ -99,12 +124,24 @@ impl<'a> SmeltDateOptions<'a> {
         (choose(&smelt_pattern_with_clock(&fields, clock)), "")
     }
 }
+// @smelt:item-end
 
-/// `pattern` with every hour written by the letter `clock`.
-fn smelt_pattern_with_clock(pattern: &str, clock: char) -> String {
-    smelt_pattern_runs(pattern).into_iter().map(|run| match run {
-        SmeltPatternRun::Text(text) => text.to_owned(),
-        SmeltPatternRun::Field(letter, count) => (if "HhKk".contains(letter) { clock } else { letter }).to_string().repeat(count),
-    }).collect()
+// @smelt:item smelt_asked_format when date_format_choice
+impl SmeltDateFormat {
+    /// The format for the options of a call of `method`, which shows `defaults` when they name no field of `required`.
+    fn asked(method: &str, [required, defaults]: [SmeltDateHalf; 2], locale: SmeltFormatLocale, options: SmeltDateOptions<'_>, zone: Option<SmeltFormatZone>) -> Self {
+        if let Some((class, message)) = options.mistake(method, required) { smelt_format_error(class, message); }
+        let table = &*SMELT_LOCALES;
+        let options = options.with_defaults(required, defaults);
+        let (pattern, numerals) = options.pattern(table, locale.tag, locale.code(), locale.of_digits("decimal"), options.clock(table, locale.tag, locale.clock));
+        let style = |style: Option<&str>| ["full", "long", "medium", "short"].into_iter().find(|name| Some(*name) == style).unwrap_or_default();
+        Self::with(locale, pattern, numerals, [style(options.date_style), style(options.time_style)], zone/*@if date_format_range*/, None/*@end*/)
+    }
+}
+
+/// The value of `fractionalSecondDigits`.
+fn smelt_fraction_digits(digits: f64) -> usize {
+    if !(1.0..=3.0).contains(&digits) { smelt_format_error("RangeError", "fractionalSecondDigits value is out of range.".to_owned()); }
+    digits as usize
 }
 // @smelt:item-end

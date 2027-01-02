@@ -92,6 +92,8 @@ holds_no_types!(
     crate::BoolFoldOp,
     crate::ByteArrayOp,
     crate::CryptoOp,
+    crate::DateFormatCall,
+    crate::DateFormatOp,
     crate::DatePart,
     crate::ConsoleDirective,
     crate::DateStringStyle,

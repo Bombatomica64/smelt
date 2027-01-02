@@ -2,7 +2,7 @@
 // Copyright (c) 1991-2025 Unicode, Inc. All rights reserved.
 // Distributed under the Unicode License V3: see LICENSE-UNICODE in crates/smelt-runtime/data.
 
-// @smelt:item SMELT_OLD_ZONES when date_timezone_context
+// @smelt:item SMELT_OLD_ZONES when zone_rules
 /// The zones that Node has and the tz database does not, each with the zone it is or with its rule.
 const SMELT_OLD_ZONES: [(&str, &str); 40] = [
     ("ACT", "Australia/Darwin"),

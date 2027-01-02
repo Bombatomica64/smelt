@@ -97,12 +97,45 @@ impl SmeltLocale {
     }
 }
 
-/// The start of a calendar's keys in the table, by the name it has after `-u-ca-`.
-fn smelt_calendar_code(calendar: &str) -> Option<&'static str> {
-    Some(match calendar {
-        "gregory" => "gr", "buddhist" => "bu", "chinese" => "ch", "coptic" => "co", "dangi" => "da", "ethiopic" => "et", "ethioaa" => "ea", "hebrew" => "he", "indian" => "in",
-        "islamic" => "is", "islamic-civil" => "ic", "islamic-rgsa" => "ir", "islamic-tbla" => "it", "islamic-umalqura" => "iu", "iso8601" => "86", "japanese" => "ja", "persian" => "pe", "roc" => "ro",
-        _ => return None,
-    })
+/// Whether `value` has the form of a value after `-u-`.
+fn smelt_extension_value(value: &str) -> bool { value.split('-').all(|part| (3..=8).contains(&part.len()) && part.bytes().all(|byte| byte.is_ascii_alphanumeric())) }
+
+/// The locale of a format that asks for `tags`, with the calendar and the digits its options name.
+///
+/// `own_clock` says that they name the clock too, which the tag's then does not matter to.
+fn smelt_format_locale(tags: &[String], calendar: Option<&str>, numbering: Option<&str>, own_clock: bool) -> SmeltFormatLocale {
+    let table = &*SMELT_LOCALES;
+    let asked: Vec<_> = tags.iter().map(|tag| smelt_canonical_locale(table, tag).unwrap_or_else(|message| smelt_format_error("RangeError", message))).collect();
+    let locale = smelt_resolved_locale(table, &asked);
+    //~ A word that could be a value of `-u-` and is none that there is data for does not count.
+    let option = |key: &str, property: &str, value: Option<&str>| {
+        let value = value?;
+        if !smelt_extension_value(value) { smelt_format_error("RangeError", format!("Invalid {property} : {value}")); }
+        let value = value.to_ascii_lowercase();
+        Some(table.get("root", &format!("type.{key}.{value}")).map_or(value, str::to_owned))
+    };
+    let calendar = option("ca", "calendar", calendar).filter(|calendar| smelt_calendar_code(calendar).is_some());
+    let numbering = option("nu", "numberingSystem", numbering).filter(|digits| table.get("root", &format!("{digits}.digits")).is_some());
+    let name = locale.name(calendar.as_deref(), numbering.as_deref(), own_clock);
+    let usual = |key: &str| table.get(locale.tag, key).unwrap_or_default().to_owned();
+    let calendar = calendar.or(locale.calendar).unwrap_or_else(|| usual("calendar"));
+    SmeltFormatLocale {
+        tag: locale.tag,
+        calendar: smelt_calendar_code(&calendar).map_or("gregory", |(calendar, _)| calendar),
+        numbering: numbering.or(locale.digits).unwrap_or_else(|| usual("digits")).into(),
+        clock: locale.clock.filter(|_| !own_clock).map(|clock| smelt_clock_letter(&clock)),
+        name: name.into(),
+    }
+}
+
+/// The tags among `tags` that there is data for, in their canonical form: `supportedLocalesOf(tags)`.
+fn smelt_supported_locales(tags: &[String]) -> Vec<String> {
+    let mut found = Vec::new();
+    for tag in tags {
+        let locale = smelt_canonical_locale(&SMELT_LOCALES, tag).unwrap_or_else(|message| smelt_format_error("RangeError", message));
+        let name = locale.to_string();
+        if smelt_nearest_locale(&SMELT_LOCALES, &locale).is_some() && !found.contains(&name) { found.push(name); }
+    }
+    found
 }
 // @smelt:item-end

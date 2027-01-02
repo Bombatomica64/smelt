@@ -366,6 +366,9 @@ impl<'v> Runs<'v> {
             | Rvalue::TextDecoderNew { .. }
             | Rvalue::TextEncoderOp { .. }
             | Rvalue::TextDecoderOp { .. }
+            | Rvalue::DateFormatNew { .. }
+            | Rvalue::DateFormatOp { .. }
+            | Rvalue::DateFormatLocales { .. }
             | Rvalue::GlobalObject
             | Rvalue::TypedArrayNew { .. }
             | Rvalue::ByteArrayOp { .. }

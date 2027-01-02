@@ -324,6 +324,9 @@ impl<'mir> Held<'mir> {
             | Rvalue::TextDecoderNew { .. }
             | Rvalue::TextEncoderOp { .. }
             | Rvalue::TextDecoderOp { .. }
+            | Rvalue::DateFormatNew { .. }
+            | Rvalue::DateFormatOp { .. }
+            | Rvalue::DateFormatLocales { .. }
             | Rvalue::CryptoOp { .. }
             | Rvalue::StreamWrite { .. }
             | Rvalue::SqliteOpen { .. }

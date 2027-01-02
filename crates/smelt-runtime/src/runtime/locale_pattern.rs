@@ -9,7 +9,7 @@
 // The compiler runs it for a program that writes its options out, which then
 // holds the pattern only.
 
-// @smelt:item SmeltDatePatterns when locale_pattern
+// @smelt:item SmeltPatternRun when locale_date
 /// A piece of a date pattern.
 #[derive(Clone, Copy, PartialEq)]
 enum SmeltPatternRun<'a> { Field(char, usize), Text(&'a str) }
@@ -29,6 +29,16 @@ fn smelt_pattern_runs(pattern: &str) -> Vec<SmeltPatternRun<'_>> {
     runs
 }
 
+/// `pattern` with every hour written by the letter `clock`.
+fn smelt_pattern_with_clock(pattern: &str, clock: char) -> String {
+    smelt_pattern_runs(pattern).into_iter().map(|run| match run {
+        SmeltPatternRun::Text(text) => text.to_owned(),
+        SmeltPatternRun::Field(letter, count) => (if "HhKk".contains(letter) { clock } else { letter }).to_string().repeat(count),
+    }).collect()
+}
+// @smelt:item-end
+
+// @smelt:item SmeltDatePatterns when locale_choice
 /// The fields of a date in ICU's order, with the letters that show each.
 const SMELT_PATTERN_FIELDS: [&str; 16] = ["G", "yYurU", "Qq", "ML", "w", "W", "Ece", "D", "F", "d", "abB", "HkhK", "m", "s", "S", "vzZOVXx"];
 const SMELT_MONTH: usize = 3;
@@ -109,14 +119,14 @@ struct SmeltDatePatterns { patterns: Vec<SmeltDatePattern>, glue: Vec<&'static s
 struct SmeltNearestPattern<'a> { pattern: &'a SmeltDatePattern, lacks: u32, exact: bool }
 
 impl SmeltDatePatterns {
-    /// The patterns of `tag`; `calendar` is the start of the calendar's keys, `digits` the name of a numbering system.
-    fn new(table: &SmeltLocaleTable, tag: &str, calendar: &str, digits: &str) -> Self {
+    /// The patterns of `tag`; `calendar` is the start of the calendar's keys, `decimal` the sign before a part of a second.
+    fn new(table: &SmeltLocaleTable, tag: &str, calendar: &str, decimal: &'static str) -> Self {
         let list = |key: &str| table.get(tag, &format!("{calendar}.{key}")).map_or_else(Vec::new, |list| list.split('|').collect::<Vec<_>>());
         let name = |field: &str| table.get(tag, &format!("field.{field}")).unwrap_or_default();
         let mut found = Self {
             patterns: Vec::new(), append: [""; 11],
             glue: [format!("{calendar}.at"), "gr.at".to_owned(), format!("{calendar}.glue")].iter().find_map(|key| table.get(tag, key)).unwrap_or_default().split('|').collect(),
-            decimal: table.get(tag, &format!("{digits}.decimal")).or_else(|| table.get(tag, "latn.decimal")).unwrap_or("."),
+            decimal,
             own_hours: false,
             names: [name("era"), name("year"), name("quarter"), name("month"), name("week"), "", name("weekday"), "", "", name("day"), name("dayperiod"), name("hour"), name("minute"), name("second"), "F14", name("zone")],
         };

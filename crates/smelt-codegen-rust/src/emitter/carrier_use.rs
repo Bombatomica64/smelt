@@ -811,6 +811,9 @@ impl FunctionEmitter<'_> {
             | Rvalue::TestRuntimeCheck { .. }
             | Rvalue::TextDecoderNew { .. }
             | Rvalue::TextDecoderOp { .. }
+            | Rvalue::DateFormatNew { .. }
+            | Rvalue::DateFormatOp { .. }
+            | Rvalue::DateFormatLocales { .. }
             | Rvalue::TextEncoderNew
             | Rvalue::TextEncoderOp { .. }
             | Rvalue::ThisRead

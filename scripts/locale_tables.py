@@ -464,7 +464,7 @@ def old_zones(icu):
     entries = "".join(f'    ("{name}", "{zone}"),\n' for name, zone in lines)
     return OUT.parent / "src/runtime/zone_old_names.rs", f"""\
 {HEADER.replace("#", "//").replace("in this directory", "in crates/smelt-runtime/data")}
-// @smelt:item SMELT_OLD_ZONES when date_timezone_context
+// @smelt:item SMELT_OLD_ZONES when zone_rules
 /// The zones that Node has and the tz database does not, each with the zone it is or with its rule.
 const SMELT_OLD_ZONES: [(&str, &str); {len(lines)}] = [
 {entries}];

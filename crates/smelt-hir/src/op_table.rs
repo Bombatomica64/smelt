@@ -2732,6 +2732,40 @@ macro_rules! op_group_transcribed {
                 timestamp_ms: one,
             }
                 => (format!("date_to_string{} {timestamp_ms}", style.op_suffix()));
+            // Make an `Intl.DateTimeFormat`, or the one a `toLocaleString` method of a
+            // date formats with.
+            //
+            // A wrong locale, option or time zone is a `RangeError` or a `TypeError`.
+            DateFormatNew {
+                // What makes it.
+                call: [$crate::DateFormatCall],
+                // The locales: a tag, a list of tags, or an absent value.
+                locales: opt,
+                // The options that are given, in the order the standard reads them.
+                options: {$crate::DateFormatOption},
+            }
+                => ({
+                    let mut parts = vec![format!("date_format_new {call}")];
+                    parts.extend(locales.map(|locales| format!("locales={locales}")));
+                    parts.extend(options.iter().map(|(option, value)| format!("{option}={value}")));
+                    parts.join(" ")
+                });
+            // Apply a member of an `Intl.DateTimeFormat`.
+            DateFormatOp {
+                // Which member.
+                op: [$crate::DateFormatOp],
+                // The format.
+                format: one,
+                // The dates, as timestamps in milliseconds.
+                dates: many,
+            }
+                => (format!("date_format_{op} {}{}", format, tail(" ", ", ", &dates)));
+            // `Intl.DateTimeFormat.supportedLocalesOf(locales)`.
+            DateFormatLocales {
+                // The locales asked about.
+                locales: opt,
+            }
+                => (format!("date_format_locales {}", locales.unwrap_or_default()));
             // Convert a Date timestamp to `Date.prototype.toUTCString()` output, the
             // HTTP-date form (`Sun, 24 Dec 2000 10:30:59 GMT`).
             DateToUtcString {

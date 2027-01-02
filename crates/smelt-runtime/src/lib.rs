@@ -39,6 +39,7 @@
 //! * `//=` lines are the one thing here that is not compiled: the alternative
 //!   text of an `else` branch, which the all-gates-on configuration cannot hold.
 
+pub mod locale;
 pub mod order;
 pub mod python_pattern;
 pub mod source;
@@ -121,6 +122,14 @@ mod runtime {
     include!("runtime/date.rs");
     include!("runtime/zone.rs");
     include!("runtime/zone_old_names.rs");
+    include!("runtime/locale_table.rs");
+    include!("runtime/locale_pattern.rs");
+    include!("runtime/locale_date.rs");
+    include!("runtime/locale_options.rs");
+    include!("runtime/locale_range.rs");
+    include!("runtime/locale_zone.rs");
+    include!("runtime/locale_tag.rs");
+    include!("runtime/locale_format.rs");
     include!("runtime/date_text.rs");
     include!("runtime/deep_eq.rs");
     include!("runtime/erased_function.rs");

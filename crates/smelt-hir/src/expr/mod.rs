@@ -3,6 +3,7 @@
 mod call;
 mod control_flow;
 mod core;
+mod date_format;
 /// Split expression kind variants.
 mod kinds;
 mod literals;
@@ -20,6 +21,9 @@ mod op_text;
 pub use call::{CaptureMode, ClosureCapture, ClosureExpr, ClosureThis, FunctionLength, Param};
 pub use control_flow::AsyncOp;
 pub use core::Expr;
+pub use date_format::{
+    DATE_FORMAT_RESOLVED, DateFormatCall, DateFormatOp, DateFormatOption, DateFormatOptionKind,
+};
 pub use kinds::{ExprKind, GeneratorResumeKind, ListSpliceItem, PropertyLookup, StaticMember};
 pub use literals::{Literal, UnknownKind};
 pub use ops::{

@@ -101,7 +101,6 @@ compiled = [
     "dep:hyper-util",
     "dep:icu_collator",
     "dep:indexmap",
-    "dep:jiff",
     "dep:lru",
     "dep:md-5",
     "dep:num-bigint",
@@ -137,9 +136,11 @@ http = { version = "1", optional = true }
 http-body-util = { version = "0.1", optional = true }
 hyper = { version = "1", features = ["server", "http1"], optional = true }
 hyper-util = { version = "0.1", features = ["tokio", "server"], optional = true }
+icu_calendar = "2"
 icu_collator = { version = "~2.3", optional = true }
+icu_locale = { version = "2", default-features = false, features = ["compiled_data"] }
 indexmap = { version = "2", optional = true }
-jiff = { version = "1.2", default-features = false, features = ["std", "tzdb-bundle-always"], optional = true }
+jiff = { version = "1.2", default-features = false, features = ["std", "tzdb-bundle-always"] }
 lru = { version = "0.18", optional = true }
 md-5 = { version = "0.10", optional = true }
 num-bigint = { version = "0.4", optional = true }

@@ -215,7 +215,7 @@ impl SmeltDateStyle<'_> {
         let (day, of_day) = (local.div_euclid(86_400_000), local.rem_euclid(86_400_000));
         let date = self.calendar_date(day);
         let hour = of_day / 3_600_000;
-        let number = |value: i64, width: usize| smelt_locale_number(value, width, self.digits, name("minus", 0));
+        let number = |value: i64, width: usize| smelt_locale_number(value, width, self.digits, if value < 0 { name("minus", 0) } else { "" });
         let counted = |letter: char, value: i64, width: usize| match (self.numerals, letter) {
             ("hebr", _) => smelt_hebrew_number(value),
             ("hanidec", _) => smelt_locale_number(value, width, SMELT_HAN_DIGITS, "-"),

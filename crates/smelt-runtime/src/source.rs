@@ -192,6 +192,38 @@ static EMBEDDED_MODULES: &[RuntimeModule] = &[
         source: include_str!("runtime/zone_old_names.rs"),
     },
     RuntimeModule {
+        name: "locale_table",
+        source: include_str!("runtime/locale_table.rs"),
+    },
+    RuntimeModule {
+        name: "locale_pattern",
+        source: include_str!("runtime/locale_pattern.rs"),
+    },
+    RuntimeModule {
+        name: "locale_date",
+        source: include_str!("runtime/locale_date.rs"),
+    },
+    RuntimeModule {
+        name: "locale_options",
+        source: include_str!("runtime/locale_options.rs"),
+    },
+    RuntimeModule {
+        name: "locale_range",
+        source: include_str!("runtime/locale_range.rs"),
+    },
+    RuntimeModule {
+        name: "locale_zone",
+        source: include_str!("runtime/locale_zone.rs"),
+    },
+    RuntimeModule {
+        name: "locale_tag",
+        source: include_str!("runtime/locale_tag.rs"),
+    },
+    RuntimeModule {
+        name: "locale_format",
+        source: include_str!("runtime/locale_format.rs"),
+    },
+    RuntimeModule {
         name: "date_text",
         source: include_str!("runtime/date_text.rs"),
     },

@@ -7,7 +7,7 @@
 // @smelt:item SmeltDateRange when locale_range
 /// How one format writes a span.
 struct SmeltDateRange<'a> {
-    /// For each of `SMELT_RANGE_FIELDS` the pattern of spans whose ends first differ there. With a `|` in front it is
+    /// For each of `SMELT_RANGE_FIELDS` the pattern of spans whose ends first differ there. With a `^` in front it is
     /// the pattern of each end, for `between`; an empty one leaves that to `each`.
     patterns: [&'a str; 7],
     each: &'a str,
@@ -16,6 +16,9 @@ struct SmeltDateRange<'a> {
     /// The pattern of the day and that of the time, and how the two stand together, for a span within a day.
     within_day: Option<[&'a str; 3]>,
 }
+
+/// The choice of `SmeltDateRange`, with the texts it is made of.
+struct SmeltRangeChoice { patterns: [String; 7], each: String, between: String, within_day: Option<[String; 3]> }
 
 const SMELT_RANGE_FIELDS: [char; 7] = ['G', 'y', 'M', 'd', 'a', 'h', 'm'];
 
@@ -53,7 +56,7 @@ impl SmeltDateStyle<'_> {
             self.lettered_pieces(self.pattern, ends[0].0, ends[0].1, zone[0], &mut |kind, letter, text| pieces.push(SmeltRangePiece { kind, text: text.to_owned(), letter, of: "shared" }));
             return pieces;
         };
-        if let Some(both) = (!pattern.is_empty() && !pattern.starts_with('|')).then_some(pattern) {
+        if let Some(both) = (!pattern.is_empty() && !pattern.starts_with('^')).then_some(pattern) {
             //~ The second end starts with the first field that comes again.
             let mut seen = Vec::new();
             let mut at = 0;
@@ -63,7 +66,7 @@ impl SmeltDateStyle<'_> {
             put(&both[..at], 0);
             put(&both[at..], 1);
         } else {
-            let each = pattern.strip_prefix('|').unwrap_or(range.each);
+            let each = pattern.strip_prefix('^').unwrap_or(range.each);
             let (before, each, after) = match range.within_day.filter(|_| unit > 3) {
                 //~ The day is written once.
                 Some([day, time, glue]) => { let (before, after) = glue.split_once("{0}").unwrap_or((glue, "")); (before.replace("{1}", day), time, after.replace("{1}", day)) }
@@ -92,9 +95,6 @@ impl SmeltDateStyle<'_> {
 // @smelt:item-end
 
 // @smelt:item smelt_date_range when locale_range_choice
-/// The choice of `SmeltDateRange`, with the texts it is made of.
-struct SmeltRangeChoice { patterns: [String; 7], each: String, between: &'static str, within_day: Option<[String; 3]> }
-
 /// How many letters of each kind a skeleton has.
 fn smelt_letter_counts(skeleton: &str) -> [i32; 128] {
     let mut counts = [0; 128];
@@ -148,12 +148,12 @@ fn smelt_range_pattern(pattern: &str, asked: &str, own: &str, lacks: i32) -> Str
 }
 
 /// How the format with `pattern` writes spans in the locale `tag`.
-fn smelt_date_range(table: &SmeltLocaleTable, tag: &str, calendar: &str, digits: &str, pattern: &str) -> SmeltRangeChoice {
+fn smelt_date_range(table: &SmeltLocaleTable, tag: &str, calendar: &str, decimal: &'static str, pattern: &str) -> SmeltRangeChoice {
     //~ The nearest locale's pattern for a skeleton stands.
     let lists: Vec<_> = table.each(tag, &format!("{calendar}.interval"));
-    let between = lists.iter().find_map(|list| list.split('|').next()?.strip_prefix("fallback ")).unwrap_or("{0} \u{2013} {1}");
+    let between = lists.iter().flat_map(|list| list.split('|')).find_map(|entry| entry.strip_prefix("fallback ")).unwrap_or("{0} \u{2013} {1}");
     let ranges = SmeltRangeTable { entries: lists.iter().flat_map(|list| list.split('|')).filter_map(|entry| { let (key, pattern) = entry.split_once(' ')?; let (skeleton, field) = key.split_once('/')?; Some((skeleton, field, pattern)) }).collect() };
-    let known = SmeltDatePatterns { own_hours: true, ..SmeltDatePatterns::new(table, tag, calendar, digits) };
+    let known = SmeltDatePatterns { own_hours: true, ..SmeltDatePatterns::new(table, tag, calendar, decimal) };
     let glue: Vec<_> = table.get(tag, "gr.glue").unwrap_or_default().split('|').collect();
     let mut runs: Vec<(char, usize)> = smelt_pattern_runs(pattern).into_iter().filter_map(|run| match run { SmeltPatternRun::Field(letter, count) => Some((letter, count)), SmeltPatternRun::Text(_) => None }).collect();
     runs.sort_by_key(|(letter, _)| smelt_pattern_field(*letter));
@@ -170,7 +170,7 @@ fn smelt_date_range(table: &SmeltLocaleTable, tag: &str, calendar: &str, digits:
     let mut found: [String; 7] = ::std::array::from_fn(|_| String::new());
     let clock = runs.iter().find(|(letter, _)| smelt_pattern_field(*letter) == SMELT_HOUR).map_or('H', |(letter, _)| *letter);
     let choose = |skeleton: &str| smelt_pattern_with_clock(&known.choose(skeleton), clock);
-    let full = |skeleton: &str| format!("|{}", choose(skeleton));
+    let full = |skeleton: &str| format!("^{}", choose(skeleton));
     //~ ICU joins the two as it joins a Gregorian date and a time of medium length, whatever they are.
     let within_day = (!date.is_empty() && !time.is_empty()).then(|| [choose(&normal_date), choose(&normal_time), glue.get(2).map_or("{1} {0}", |glue| glue).to_owned()]);
     let skeleton = if time.is_empty() { &normal_date } else { &normal_time };
@@ -205,6 +205,6 @@ fn smelt_date_range(table: &SmeltLocaleTable, tag: &str, calendar: &str, digits:
         let day = choose(&date);
         for pattern in &mut found[4..] { if !pattern.is_empty() { *pattern = glue.replace("{1}", &day).replace("{0}", pattern); } }
     }
-    SmeltRangeChoice { patterns: found, each: choose(&whole), between, within_day }
+    SmeltRangeChoice { patterns: found, each: choose(&whole), between: between.to_owned(), within_day }
 }
 // @smelt:item-end
