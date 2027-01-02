@@ -230,7 +230,9 @@ impl<'mir> ItemUse<'mir> {
             // Whether an erased view left it with a value of another type.
             Rvalue::ListCheck { list } => moves(list),
             Rvalue::PropertyReadCheck { .. } => Self::new(Answer::Moves),
-            Rvalue::PropertyKept { object, .. } => moves(object),
+            Rvalue::PropertyKept { object, .. } | Rvalue::EntriesKept { container: object } => {
+                moves(object)
+            }
             Rvalue::TupleIndex { tuple, .. }
             | Rvalue::TupleSlice { tuple, .. }
             | Rvalue::TupleToList { tuple } => moves(tuple),

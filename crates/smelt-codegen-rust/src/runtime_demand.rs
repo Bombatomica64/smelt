@@ -165,6 +165,9 @@ declare_needs! {
     /// A list of functions seen through a live erased array
     /// (`SmeltList::into_live_smelt_unknown_through`).
     CallbackListViews,
+    /// The entry of a container read as it is, where the entries are held at another
+    /// type than the container's own (`held_elsewhere`).
+    HeldEntries,
     /// One read as a typed dictionary (`smelt_untyped_dictionary`).
     UntypedDictionary,
     /// One read as a dictionary of erased values (`smelt_untyped_entries`).
@@ -1551,6 +1554,7 @@ pub(crate) const EMITTED_NEEDS: &[Need] = &[
     Need::UntypedList,
     Need::UntypedItems,
     Need::CallbackListViews,
+    Need::HeldEntries,
     Need::UntypedDictionary,
     Need::UntypedEntries,
     Need::TypedCallable,

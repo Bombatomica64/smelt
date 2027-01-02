@@ -74,12 +74,12 @@ mod passes;
     reason = "also run on the finished program, and by no other crate"
 )]
 pub(crate) use passes::inherited_types::intern_inherited_member_types;
-pub use passes::read_kept_values;
 #[expect(
     clippy::redundant_pub_crate,
     reason = "shared with an analysis of the finished program, and with no other crate"
 )]
 pub(crate) use passes::unset_fields::fields_set_before_a_read;
+pub use passes::{KeptValues, read_kept_values, sets_entries_untyped};
 
 use context::{FunctionSpec, LoweringCtx, LoweringShared};
 use generics::{InterfaceFlattening, lower_effective_interface_fields};
@@ -1293,6 +1293,10 @@ fn run_finalization_passes(
     // uses all accept its declared type has that type, and checks nothing. It
     // appends to blocks only, so the positions `facts` recorded still hold.
     passes::wide_reads::keep_declared_types(mir, facts);
+    // Requires: the narrowed reads settled. Establishes: a sum of numbers that the
+    // program needs as one is an addition of two numbers. It changes statements in
+    // place or appends to a block, so the positions still hold.
+    passes::number_sums::add_as_numbers(mir, facts);
     // Requires: every body lowered. Establishes: a variable that only shows items
     // of a Python container that may hold one of another type is a dynamic value.
     // It changes types and statements in place, so the positions still hold.

@@ -1,4 +1,5 @@
 sum x1
+parameter x
 variable string
 fallback x1
 chain caught true
@@ -10,13 +11,13 @@ record undefined
 record's part undefined
 list caught true
 first
-finally x11
-nested x11
+finally x1
+nested x1
 inner
-handler x11
-loop one 2
-loop odd x11
-loop one 2
+handler x1
+loop one 1
+loop odd x1
+loop one 1
 method 2 x1
 optional map x
 item NaN

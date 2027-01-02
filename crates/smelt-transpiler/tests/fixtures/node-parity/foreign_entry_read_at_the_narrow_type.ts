@@ -55,3 +55,9 @@ attempt("a walk of any value", () => {
   return read;
 });
 attempt("a wide walk", () => [...things.values()].map((value) => typeof value).join());
+
+// Whether a record is true is asked as whether there is one: of a `0` that is another question.
+things.set("zero", 0);
+attempt("a record's truth", () => (dogs.get("zero") ? "yes" : "no"));
+attempt("or another", () => `${typeof (dogs.get("zero") || "none")}`);
+attempt("another record's truth", () => (dogs.get("a") ? "yes" : "no"));

@@ -485,6 +485,7 @@ impl<'v> Runs<'v> {
             | Rvalue::PropertyWriteCheck { .. }
             | Rvalue::PropertyReadCheck { .. }
             | Rvalue::PropertyKept { .. }
+            | Rvalue::EntriesKept { .. }
             | Rvalue::MethodCheck { .. }
             | Rvalue::PyValueRead { .. }
             | Rvalue::BoundValue { .. }

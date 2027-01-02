@@ -549,3 +549,81 @@ fn a_container_is_seen_at_another_type() {
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
+
+/// Maps that are seen at another type, and how many types of `Map` may hold an entry of
+/// another type for it: it takes a name that writes one.
+const FOREIGN: [(&str, &str, usize); 9] = [
+    (
+        "only looked at without its type",
+        "const m = new Map<string, number>([['a', 1]]); const raw: unknown = m; console.log(raw, m.get('a'));",
+        0,
+    ),
+    (
+        "beside a map that keeps its type",
+        "const m = new Map<string, number>([['a', 1]]); const raw: unknown = m; console.log(raw, m.get('a'));
+         const other = new Map<string, string>(); other.set('a', 'b'); console.log(other.get('a'));",
+        0,
+    ),
+    (
+        "beside one that another program part writes by a wider name",
+        "const m = new Map<string, number>(); const wide: Map<string, unknown> = m; wide.set('a', 'x');
+         const other = new Map<number, string>([[1, 'b']]); const listed: Iterable<[number, string]> = other;
+         console.log(m.get('a'), other.get(1), [...listed]);",
+        2,
+    ),
+    (
+        "kept in a list, a dictionary and a record",
+        "const maps: Map<string, number>[] = [new Map()]; maps[0].set('a', 1);
+         const named: Record<string, Map<string, string>> = { a: new Map() }; named.a.set('a', 'b');
+         const raw: unknown = named; console.log(raw, maps[0].get('a'), named.a.get('a'));",
+        0,
+    ),
+    (
+        "written by a wider name through a value without a type",
+        "const m = new Map<string, number>(); const raw: unknown = m; const wide = raw as Map<string, string>;
+         wide.set('a', 'x'); console.log(m.get('a'));",
+        2,
+    ),
+    (
+        "written by a wider name of what holds it",
+        "const held: { m: Map<string, number> } = { m: new Map() }; const wide: { m: Map<string, unknown> } = held;
+         wide.m.set('a', 'x'); console.log(held.m.get('a'));",
+        2,
+    ),
+    (
+        "written by a wider name",
+        "const m = new Map<string, number>(); const wide: Map<string, unknown> = m; wide.set('a', 'x'); console.log(m.get('a'));",
+        2,
+    ),
+    (
+        "built at a wider type",
+        "const wide: Map<string, unknown> = new Map([['a', 'x']]); const m = wide as Map<string, number>; console.log(m.get('a'));",
+        2,
+    ),
+    (
+        "written without its type",
+        "const m = new Map<string, number>(); (m as any).set('a', 'x'); console.log(m.get('a'));",
+        1,
+    ),
+];
+
+#[test]
+fn a_foreign_entry_takes_a_name_that_writes_it() {
+    let mut wrong = Vec::new();
+    for (name, program, expected) in FOREIGN {
+        let Some(mir) = mir_of(program) else {
+            wrong.push(format!("{name}: no MIR"));
+            continue;
+        };
+        let foreign = OtherNames::of(&mir).foreign_maps;
+        let maps =
+            mir.types.all().iter().zip(0_u32..).filter(|(ty, index)| {
+                matches!(ty, Type::JsMap(..)) && foreign.holds(TypeId(*index))
+            });
+        let found = maps.count();
+        if found != expected {
+            wrong.push(format!("{name}: {found}, not {expected}"));
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}

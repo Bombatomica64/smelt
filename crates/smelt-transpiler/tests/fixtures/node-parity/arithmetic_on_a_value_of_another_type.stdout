@@ -1,0 +1,44 @@
+order true true true
+numbers 10 5 1 -5 5
+bits 5 10 -6
+sum 51 1051 102
+over
+order true true
+numbers 10 5 -5 5 NaN
+bits 5 -6
+sum 51 1051
+order true true true
+numbers 10 5 -5 5
+bits 5 -6
+sum 51 1051 102
+equal true false NaN
+in a try 51
+order false false true
+numbers NaN NaN NaN NaN NaN
+bits 0 0 -1
+sum x1 10x1 NaN
+order false false
+numbers NaN NaN NaN NaN NaN
+bits 0 -1
+sum x1 10x1
+order false false true
+numbers NaN NaN NaN NaN
+bits 0 -1
+sum x1 10x1 NaN
+equal false false NaN
+in a try x1
+order true true true
+numbers 4 8 2 -2 2
+bits 2 4 -3
+sum 3 13 6
+order true true
+numbers 4 8 -2 2 NaN
+bits 2 -3
+sum 3 13
+order true true false
+numbers 4 8 -2 2
+bits 2 -3
+sum 3 13 6
+equal false false NaN
+in a try 3
+Map(2) { 'a' => 6, 'b' => 1 } { a: 2, b: 1 }

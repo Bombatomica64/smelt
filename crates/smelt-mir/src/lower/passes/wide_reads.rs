@@ -54,7 +54,7 @@ use std::collections::{HashMap, HashSet};
 
 use smelt_hir::{
     Absence, AsyncOp, BinOp, Known, PrimitiveCastOp, Rewrite, Step, Symbol, Type,
-    TypeArgumentValue, TypeId, rewritten,
+    TypeArgumentValue, TypeId, UnaryOp, rewritten,
     type_normalize::{is_checked_at_once, peel_optional},
 };
 use smelt_stdlib::is_typed_array_class_name;
@@ -65,6 +65,7 @@ use crate::{
 };
 
 use super::super::LoweringFacts;
+use crate::constant_tables::ConstantTables;
 use crate::sharing::Held;
 
 /// Per temporary that holds a narrowed read, a wider type of the place: the
@@ -149,7 +150,8 @@ fn read_as(
                 result: result_type(program, *owner)?,
                 yielded: yielded_type(program, *owner),
                 reads: DeclaredTypes::new(),
-                kept: &|_, _| false,
+                kept: KeptValues::NONE,
+                constants: HashSet::new(),
                 asks: how.0,
             };
             let wide = candidates(&uses, body.blocks, &reads.narrowed);
@@ -307,7 +309,7 @@ pub(super) fn accepted_reads(
     records: &Records<'_>,
     owner: BodyOwner,
     reads: DeclaredTypes,
-    kept: KeptProperties<'_>,
+    kept: KeptValues<'_>,
 ) -> DeclaredTypes {
     let (Some(body), Some(result)) = (mir.body(owner), result_type(mir, owner)) else {
         return HashMap::new();
@@ -320,6 +322,7 @@ pub(super) fn accepted_reads(
         yielded: yielded_type(mir, owner),
         reads,
         kept,
+        constants: kept.constants.held_in(body),
         asks: Asks::Value,
     };
     taken_reads(uses, body.blocks, HashSet::new()).0
@@ -628,7 +631,8 @@ pub(super) fn conversions(mir: &Mir, records: &Records<'_>, owner: BodyOwner) ->
         result,
         yielded: yielded_type(mir, owner),
         reads: DeclaredTypes::new(),
-        kept: &|_, _| false,
+        kept: KeptValues::NONE,
+        constants: HashSet::new(),
         asks: Asks::Value,
     };
     let mut found = Vec::new();
@@ -735,9 +739,39 @@ type Binding = HashMap<Symbol, TypeId>;
 /// where one record type says it.
 type KeptProperty = (LocalId, Option<TypeId>);
 
-/// Whether the property read of an object of this type may hold a value that the
-/// property's type does not have ([`super::kept_reads`]).
-pub(super) type KeptProperties<'mir> = &'mir dyn Fn(TypeId, Symbol) -> bool;
+/// An operand that is tested for being there, and the absences that count as not.
+pub(super) type Tested<'mir> = (&'mir Operand, &'static [Absence]);
+
+/// What a `??` or a default tests, and the absences it replaces.
+pub(super) const fn tested_operand(operation: &Rvalue) -> Option<Tested<'_>> {
+    if let Rvalue::OptionalCoalesce { optional, .. } = operation {
+        Some((optional, &ABSENCES))
+    } else if let Rvalue::OptionalDefault { optional, .. } = operation {
+        Some((optional, &[Absence::Undefined]))
+    } else {
+        None
+    }
+}
+
+/// What may hold a value that its type does not have ([`super::kept_reads`]).
+#[derive(Clone, Copy)]
+pub struct KeptValues<'mir> {
+    /// Asked by the type of an object and one of its properties.
+    pub properties: &'mir dyn Fn(TypeId, Symbol) -> bool,
+    /// Asked by the type of a `Map` or a dictionary, about its entries.
+    pub entries: &'mir dyn Fn(TypeId) -> bool,
+    /// The containers that nothing writes to, whatever their type says.
+    pub constants: &'mir ConstantTables,
+}
+
+impl KeptValues<'_> {
+    /// Nothing holds such a value.
+    pub(super) const NONE: Self = Self {
+        properties: &|_, _| false,
+        entries: &|_| false,
+        constants: ConstantTables::NONE,
+    };
+}
 
 /// The classes and record types of a program by name.
 pub(super) struct Records<'mir>(HashMap<Symbol, Record<'mir>>);
@@ -794,8 +828,10 @@ pub(super) struct Uses<'mir> {
     pub(super) yielded: Option<TypeId>,
     /// By temporary, the declared type of the place it reads.
     pub(super) reads: DeclaredTypes,
-    /// The properties whose object may hold another value than one of their type.
-    pub(super) kept: KeptProperties<'mir>,
+    /// What may hold another value than one of its type.
+    pub(super) kept: KeptValues<'mir>,
+    /// The locals that hold one of the constant tables it names.
+    pub(super) constants: HashSet<LocalId>,
     /// What the uses of `reads` are to ask for.
     pub(super) asks: Asks,
 }
@@ -867,7 +903,7 @@ impl Uses<'_> {
     }
 
     /// The type of the slot `place` is, where the program names it.
-    fn place_type(&self, place: &Place) -> Option<TypeId> {
+    pub(super) fn place_type(&self, place: &Place) -> Option<TypeId> {
         let element = |collection: TypeId, index: &Operand| match (
             self.mir.types.get(self.present(collection))?,
             index,
@@ -1308,16 +1344,31 @@ impl Uses<'_> {
             Rvalue::PrimitiveCast {
                 op: PrimitiveCastOp::ToBool,
                 operand,
+            }
+            | Rvalue::Unary {
+                op: UnaryOp::Not,
+                operand,
             } if self.is_held(operand) || self.read(operand).is_some() => {
                 vec![(operand, Slot::Any)]
             }
             Rvalue::JsonStringify { value, .. }
             | Rvalue::InstanceOf { value, .. }
             | Rvalue::InstanceOfValue { value, .. }
-            | Rvalue::PrimitiveCast {
-                op: PrimitiveCastOp::ToJsNumber | PrimitiveCastOp::NumberOfAny,
+                if self.is_held(value) =>
+            {
+                vec![(value, Slot::Any)]
+            }
+            // `Number(v)`, and what the source's arithmetic computes with, is the number
+            // that any value converts to. Of a temporary the other is also how a number
+            // that may be absent fills a slot for one, which asks for a number.
+            Rvalue::PrimitiveCast {
+                op: PrimitiveCastOp::NumberOfAny,
                 operand: value,
             } if self.is_held(value) => vec![(value, Slot::Any)],
+            Rvalue::PrimitiveCast {
+                op: PrimitiveCastOp::ToJsNumber,
+                operand: value,
+            } if self.kept_property(value).is_some() => vec![(value, Slot::Any)],
             Rvalue::OptionalCoalesce { optional, fallback } => {
                 dest.map_or_default(|ty| self.fallback_slots(optional, fallback, (ty, &ABSENCES)))
             }
@@ -1452,12 +1503,7 @@ impl Uses<'_> {
             .ty
             .filter(|ty| !self.mir.types.mentions_type_param(*ty));
         let tested = Arms {
-            ty: answer.ty.and_then(|_| {
-                self.tested_absences(dest, replaced)
-                    .try_fold(self.present(dest), |inner, own| {
-                        self.mir.types.lookup(&Type::Optional(inner, own))
-                    })
-            }),
+            ty: answer.ty.and_then(|_| self.tested_type(dest, replaced)),
             present: answer.present.clone(),
             undefined: true,
             null: answer.null || replaced.contains(&Absence::Null),
@@ -1466,6 +1512,15 @@ impl Uses<'_> {
             (optional, Slot::Arms(tested)),
             (fallback, Slot::Arms(answer)),
         ]
+    }
+
+    /// The type at which a `??` or a default that answers a `dest` reads what it tests,
+    /// if the program has it: `dest` with the absences it replaces.
+    pub(super) fn tested_type(&self, dest: TypeId, replaced: &[Absence]) -> Option<TypeId> {
+        self.tested_absences(dest, replaced)
+            .try_fold(self.present(dest), |inner, own| {
+                self.mir.types.lookup(&Type::Optional(inner, own))
+            })
     }
 
     /// The absences of the value a `??` or a default tests, the inner one first:
@@ -1583,7 +1638,8 @@ impl Uses<'_> {
         let Some(Place::Field { base, field }) = operand.place() else {
             return None;
         };
-        (self.kept)(self.local_type(*base)?, *field).then(|| (*base, self.operand_type(operand)))
+        (self.kept.properties)(self.local_type(*base)?, *field)
+            .then(|| (*base, self.operand_type(operand)))
     }
 
     /// Whether `operand` is a value of a kept property: read from it, or in one of
@@ -1597,7 +1653,53 @@ impl Uses<'_> {
     /// is a kept one.
     pub(super) fn is_kept_in(&self, receiver: &Operand, field: Symbol) -> bool {
         self.operand_type(receiver)
-            .is_some_and(|ty| (self.kept)(ty, field))
+            .is_some_and(|ty| (self.kept.properties)(ty, field))
+    }
+
+    /// Whether `operation` reads one entry of a `Map` or a dictionary that may hold it at
+    /// another type than its own, be it to put a default in its place (`d.k ?? 0`).
+    pub(super) fn reads_kept_entry(&self, operation: &Rvalue) -> bool {
+        let written = |local: &LocalId| !self.constants.contains(local);
+        let type_of = |own: &Operand| {
+            self.operand_type(own)
+                .filter(|_| own.local().is_none_or(|local| written(&local)))
+        };
+        let container = if let Rvalue::OptionalIndex { receiver, .. } = operation {
+            type_of(receiver)
+        } else if let Some(Place::Index { base, .. }) =
+            tested_operand(operation).and_then(|(tested, _)| tested.place())
+        {
+            self.local_type(*base).filter(|_| written(base))
+        } else {
+            super::map_entries::entry_read(self.mir, operation).and_then(type_of)
+        };
+        container.is_some_and(|ty| (self.kept.entries)(self.present(ty)))
+    }
+
+    /// The type of what `lookup`, one of [`Self::reads_kept_entry`], finds or does not
+    /// find, if the program has it.
+    pub(super) fn entry_type(&self, lookup: &Rvalue) -> Option<TypeId> {
+        if !self.reads_kept_entry(lookup) {
+            return None;
+        }
+        let container = if let Rvalue::OptionalIndex { receiver, .. } = lookup {
+            receiver
+        } else {
+            super::map_entries::entry_read(self.mir, lookup)?
+        };
+        let (Type::Dict(_, value) | Type::JsMap(_, value)) = self
+            .mir
+            .types
+            .get(self.present(self.operand_type(container)?))?
+        else {
+            return None;
+        };
+        if peel_optional(&self.mir.types, *value).1 {
+            return Some(*value);
+        }
+        self.mir
+            .types
+            .lookup(&Type::Optional(*value, Absence::Undefined))
     }
 
     /// The type the property `field` of the object `receiver` is declared at.

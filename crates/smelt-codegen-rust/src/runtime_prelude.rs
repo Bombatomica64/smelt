@@ -756,6 +756,7 @@ fn need_of_flag(name: &str) -> Option<Need> {
         "untyped_list" => Need::UntypedList,
         "untyped_items" => Need::UntypedItems,
         "callback_list_views" => Need::CallbackListViews,
+        "held_entries" => Need::HeldEntries,
         "untyped_dictionary" => Need::UntypedDictionary,
         "untyped_entries" => Need::UntypedEntries,
         "callable_handle_read" => Need::CallableHandleRead,

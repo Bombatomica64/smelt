@@ -69,6 +69,7 @@ impl ModuleBuilder<'_> {
         if let Some(sum) = self.sum_of_cast_texts(op, (lhs, rhs), binary.span, body) {
             return Ok(sum);
         }
+        let sides = (lhs, rhs);
         (lhs, rhs) = self.converted_operands(op, lhs, rhs, binary, body);
 
         let lhs_ty = Self::expr_ty(body, lhs);
@@ -95,7 +96,44 @@ impl ModuleBuilder<'_> {
             span,
         });
         Self::note_equality(answer, binary.operator, (lhs, rhs), body);
+        self.note_computation(answer, op, sides, body);
         Ok(answer)
+    }
+
+    /// Notes that `answer`, what the operator `op` makes of the numbers `lhs` and `rhs`,
+    /// takes them for numbers by their types.
+    pub(in crate::lowering) fn note_computation(
+        &self,
+        answer: smelt_hir::ExprId,
+        op: BinOp,
+        (lhs, rhs): (smelt_hir::ExprId, smelt_hir::ExprId),
+        body: &mut Body,
+    ) {
+        if !op.is_equality() && self.is_number_read(lhs, body) && self.is_number_read(rhs, body) {
+            let question = smelt_hir::ValueQuestion::Computes(op, rhs);
+            body.note_typed_answer(answer, smelt_hir::TypedAnswer::new(lhs, question));
+        }
+    }
+
+    /// Whether `value` is a number by its type, or absent.
+    fn is_number_read(&self, value: smelt_hir::ExprId, body: &Body) -> bool {
+        let types = &self.ctx.krate.types;
+        let present = smelt_hir::type_normalize::peel_optional(types, Self::expr_ty(body, value)).0;
+        types.get(present) == Some(&Type::Float)
+    }
+
+    /// Notes that `answer` takes the number `value` for one by its type, to ask
+    /// `question` of it.
+    pub(in crate::lowering) fn note_number(
+        &self,
+        answer: smelt_hir::ExprId,
+        value: smelt_hir::ExprId,
+        question: smelt_hir::ValueQuestion,
+        body: &mut Body,
+    ) {
+        if self.is_number_read(value, body) {
+            body.note_typed_answer(answer, smelt_hir::TypedAnswer::new(value, question));
+        }
     }
 
     /// `(a as string) + (b as string)` of two erased values: what they hold decides
@@ -970,7 +1008,13 @@ impl ModuleBuilder<'_> {
         let span = self.span(unary.span.start, unary.span.end);
         let operand = self.numeric_primitive_operand(operand, span, body);
         let operand_ty = Self::expr_ty(body, operand);
-        if self.is_numeric_like_type(operand_ty) && self.claimed_answer(operand, body).is_none() {
+        // `+m.get(k)!` is not what the assertion is about, which may be absent.
+        let is_asserted = matches!(
+            body.expression(operand).map(|own| &own.kind),
+            Some(ExprKind::TypeAssert { .. })
+        );
+        if self.is_numeric_like_type(operand_ty) && !is_asserted {
+            self.note_number(operand, operand, smelt_hir::ValueQuestion::Number, body);
             return Ok(operand);
         }
         if !self.primitive_cast_accepts_operand(PrimitiveCastOp::ToJsNumber, operand_ty) {
@@ -980,14 +1024,16 @@ impl ModuleBuilder<'_> {
             ));
         }
         let ty = self.ctx.krate.types.intern(Type::Float);
-        Ok(body.push_expr(Expr {
+        let answer = body.push_expr(Expr {
             kind: ExprKind::PrimitiveCast {
                 op: PrimitiveCastOp::ToJsNumber,
                 operand,
             },
             ty,
             span,
-        }))
+        });
+        self.note_number(answer, operand, smelt_hir::ValueQuestion::Number, body);
+        Ok(answer)
     }
 
     /// Lower a unary expression.
@@ -1042,6 +1088,7 @@ impl ModuleBuilder<'_> {
         {
             return Ok(absent);
         }
+        let negated = operand;
         let mut tested = None;
         let operand = if matches!(op, UnaryOp::Not) {
             let operand = body.unnarrowed(operand);
@@ -1065,6 +1112,8 @@ impl ModuleBuilder<'_> {
         });
         if let Some(value) = tested {
             Self::note_falsehood(answer, value, body);
+        } else {
+            self.note_number(answer, negated, smelt_hir::ValueQuestion::Negates, body);
         }
         Ok(answer)
     }
