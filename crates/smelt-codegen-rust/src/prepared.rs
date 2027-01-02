@@ -514,32 +514,36 @@ impl Kept {
     /// record handed to a slot over one that is not is seen at other type arguments, which
     /// is a view (`structural_views::param_slots`). So the views are planned with none
     /// known to be erased, and again with those the decision erases while a record waits
-    /// at a slot over one. The read of a property that may hold a value of another type can
-    /// erase one more, so the last decision is made with those reads in place. That ends:
-    /// each time there are more of them.
+    /// at a slot over one. That ends: each time there are more of them.
+    ///
+    /// The decision is asked once in each round, of the program that is emitted: with the
+    /// read of a property or an entry that may hold a value of another type in place, which
+    /// can erase one more. Asking it without those reads too would answer for no program there is.
     fn of(mir: &Mir) -> Self {
         let mut erased = HashSet::new();
         loop {
             let planned = PlannedViews::with(mir, StructuralViews::plan_at(mir, &erased));
             let is_waiting = planned.views.has_waiting(mir);
-            // A program without a decision has no plan either, which says why.
-            if is_waiting && erases_more(mir, &planned, &mut erased).is_ok_and(|more| more) {
-                continue;
-            }
             let entries = MixedContainers::of(mir, &planned.views);
-            let strays =
-                Some(planned.strays).filter(|strays| !strays.is_empty() || strays.has_undeclared());
-            if is_waiting
-                && strays.is_some()
-                && let Ok(read) = SettledProgram::with_kept_reads(
-                    Cow::Borrowed(mir),
-                    strays.clone(),
-                    entries.clone(),
-                )
-            {
-                let views = StructuralViews::plan_at(&read, &erased);
-                let again = PlannedViews::with(&read, views);
-                if erases_more(&read, &again, &mut erased).is_ok_and(|more| more) {
+            let strays = Some(Rc::clone(&planned.strays))
+                .filter(|strays| !strays.is_empty() || strays.has_undeclared());
+            if is_waiting {
+                let more = if strays.is_some() || entries.any() {
+                    SettledProgram::with_kept_reads(
+                        Cow::Borrowed(mir),
+                        strays.clone(),
+                        entries.clone(),
+                    )
+                    .and_then(|read| {
+                        let views = StructuralViews::plan_at(&read, &erased);
+                        let again = PlannedViews::with(&read, views);
+                        erases_more(&read, &again, &mut erased)
+                    })
+                } else {
+                    erases_more(mir, &planned, &mut erased)
+                };
+                // A program without a decision has no plan either, which says why.
+                if more.is_ok_and(|more| more) {
                     continue;
                 }
             }
@@ -559,6 +563,8 @@ fn erases_more(
     planned: &PlannedViews,
     erased: &mut HashSet<Symbol>,
 ) -> Result<bool, EmitError> {
+    #[cfg(test)]
+    tests::DECISIONS.with(|count| count.set(count.get() + 1));
     erased.extend(ProvisionalPlan::decide_with(mir, planned)?.erased_params());
     Ok(planned.views.waits_for(mir, erased))
 }
@@ -669,5 +675,89 @@ impl PreparedProgram<'_> {
             },
             lowered,
         )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    //! How often the generics of a program are decided to find its erased parameters: each
+    //! decision is a plan of the whole program.
+
+    use std::cell::Cell;
+
+    use smelt_frontend_ts::HirCtx;
+    use smelt_hir::FileId;
+
+    use super::Kept;
+
+    thread_local! {
+        /// The decisions made on this thread.
+        pub(super) static DECISIONS: Cell<usize> = const { Cell::new(0) };
+    }
+
+    /// The [`Kept`] of the program `source`, and the decisions it took.
+    fn kept(source: &str) -> (Kept, usize) {
+        let mut ctx = HirCtx::new();
+        smelt_frontend_ts::to_hir(source, FileId(0), &mut ctx).expect("the program lowers");
+        let mir = smelt_mir::compile(&ctx.krate).expect("the program compiles");
+        DECISIONS.with(|count| count.set(0));
+        let kept = Kept::of(&mir);
+        (kept, DECISIONS.with(Cell::get))
+    }
+
+    /// A class whose methods take its own type parameter: no decision erases that one.
+    const CACHE: &str = "class Cache<T> {\n\
+         \x20 private held: T[] = [];\n\
+         \x20 add(value: T): Cache<T> { this.held.push(value); return this; }\n\
+         \x20 fresh(): Cache<T> { return new Cache<T>(); }\n\
+         \x20 size(): number { return this.held.length; }\n\
+         }\n\
+         console.log(new Cache<number>().fresh().add(2).size());\n";
+
+    /// A record given to a function that keeps its type parameters erased.
+    const WRITTEN: &str = "interface Box<V> { value: V }\n\
+         function crosses<A, B>(from: A, into: B[]): void { into.push(from as unknown as B); }\n\
+         function write<T, U>(box: Box<T>, items: T[], into: U[]): void {\n\
+         \x20 crosses(items[0], into); box.value = items[1];\n\
+         }\n\
+         const box: Box<string> = { value: 'a' };\n\
+         write(box, ['x', 'y'], [1]);\n\
+         console.log(box.value);\n";
+
+    /// A record given to a function whose type parameter is a Rust generic.
+    const GENERIC: &str = "interface Box<V> { value: V }\n\
+         function put<T>(box: Box<T>, value: T): void { box.value = value; }\n\
+         const box: Box<string> = { value: 'a' };\n\
+         put(box, 'x');\n\
+         console.log(box.value);\n";
+
+    /// A property with a value that its type does not have.
+    const STRAY: &str = "interface Named { name: string }\n\
+         const named: Named = { name: 'n' };\n\
+         const loose: any = named; loose.name = 5;\n\
+         console.log(named.name);\n";
+
+    #[test]
+    fn the_type_parameter_of_a_class_is_not_waited_for() {
+        let (found, decisions) = kept(CACHE);
+        assert!(found.erased.is_empty());
+        assert_eq!(decisions, 0);
+    }
+
+    /// The next round plans the views with what was erased, and then nothing waits.
+    #[test]
+    fn a_record_at_an_erased_slot_takes_one_decision() {
+        let (found, decisions) = kept(WRITTEN);
+        assert!(!found.erased.is_empty());
+        assert_eq!(decisions, 1);
+    }
+
+    /// A program with a property that holds another value is decided with the reads of it
+    /// in place, and not without them too.
+    #[test]
+    fn a_property_with_another_value_takes_no_more_decisions() {
+        let (found, decisions) = kept(&format!("{GENERIC}{STRAY}"));
+        assert!(found.strays.is_some());
+        assert_eq!(decisions, 1);
     }
 }
