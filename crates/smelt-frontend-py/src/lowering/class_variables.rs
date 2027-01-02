@@ -95,6 +95,8 @@ pub struct ProgramClasses {
     asked_of_protocols: std::cell::OnceCell<HashSet<String>>,
     /// The answers of [`Self::may_be_unset`] so far, by class and attribute.
     unset: std::cell::RefCell<HashMap<(String, String), bool>>,
+    /// The answers of [`Self::equality_family`] so far, by class.
+    families: std::cell::RefCell<HashMap<String, Option<std::rc::Rc<EqualityFamily>>>>,
     /// What each dataclass lowered so far declares itself, by its class.
     dataclass_members: std::cell::RefCell<HashMap<Symbol, Vec<DataclassMember>>>,
     /// The fields each dataclass declares, for the orders they give it.

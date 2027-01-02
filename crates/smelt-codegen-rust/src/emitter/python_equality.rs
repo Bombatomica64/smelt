@@ -10,8 +10,8 @@ use smelt_hir::{BinOp, Language, PyEnumData, Step, Symbol, Type, TypeId};
 use smelt_mir::{Mir, MirClassProtocol, Operand};
 
 use super::object_equality::{
-    ObjectEquality, class_of_both, is_builtin_value, may_differ_from_itself, named_tuple_fields,
-    object_equality,
+    Held, ObjectEquality, Rivals, class_of_both, is_builtin_value, may_differ_from_itself,
+    named_tuple_fields, object_equality,
 };
 use super::operators::{Identity, Side};
 use super::{EmitError, FunctionEmitter};
@@ -264,8 +264,12 @@ impl FunctionEmitter<'_> {
             return Ok(None);
         }
         let mut arms = String::new();
+        let rivals = self.rivals_of(members);
         for (left, one) in members.iter().enumerate() {
-            for (right, other) in members.iter().enumerate() {
+            for right in rivals.like(self.held_class(*one).as_ref()) {
+                let Some(other) = members.get(right) else {
+                    continue;
+                };
                 let (held, beside) = ("smelt_left", "smelt_right");
                 let equal = match self.member_pair_equality(*one, *other) {
                     Some(ContainerEquality::Never) => continue,
@@ -505,11 +509,13 @@ impl FunctionEmitter<'_> {
         other: TypeId,
         place: Place,
     ) -> Option<ContainerEquality> {
-        let members = self
-            .concrete_union_members(union)?
-            .iter()
-            .map(|member| self.python_equality(*member, other, place))
-            .collect::<Option<Vec<_>>>()?;
+        let arms = self.concrete_union_members(union)?;
+        let mut members = vec![ContainerEquality::Never; arms.len()];
+        for at in self.arms_like((union, arms), other, place) {
+            if let (Some(member), Some(arm)) = (members.get_mut(at), arms.get(at)) {
+                *member = self.python_equality(*arm, other, place)?;
+            }
+        }
         let is_never = members
             .iter()
             .all(|equality| *equality == ContainerEquality::Never);
@@ -522,6 +528,36 @@ impl FunctionEmitter<'_> {
                 members,
             }
         })
+    }
+
+    /// The positions of those of `arms`, the arms of `union`, that may equal a value of
+    /// type `other`: [`Self::python_equality`] says `Never` of each of the rest.
+    fn arms_like(
+        &self,
+        (union, arms): (TypeId, &[TypeId]),
+        other: TypeId,
+        place: Place,
+    ) -> Vec<usize> {
+        // `is` tells two objects apart by what they are, not by their `__eq__`.
+        if place == Place::Same {
+            return (0..arms.len()).collect();
+        }
+        let known = &self.context.union_rivals;
+        known
+            .get(&union)
+            .unwrap_or_else(|| known.insert(union, Box::new(self.rivals_of(arms))))
+            .like(self.held_class(other).as_ref())
+    }
+
+    /// The [`Rivals`] of slots of the types `members`.
+    fn rivals_of(&self, members: &[TypeId]) -> Rivals {
+        let held: Vec<_> = members.iter().map(|ty| self.held_class(*ty)).collect();
+        Rivals::of(held.iter().map(Option::as_ref))
+    }
+
+    /// What a slot of type `ty` holds, if that is a class of the program.
+    fn held_class(&self, ty: TypeId) -> Option<Held> {
+        Held::of_class(self.mir, self.mir.types.get(ty)?)
     }
 
     /// The items of a tuple, or of a named tuple: how each is read and its type.

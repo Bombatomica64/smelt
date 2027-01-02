@@ -103,7 +103,7 @@ impl ModuleBuilder<'_> {
 
     /// The name of the class of `ty` and the family it is of, when the `==` of
     /// its instances runs a method.
-    fn compared_family(&self, ty: TypeId) -> Option<(String, EqualityFamily)> {
+    fn compared_family(&self, ty: TypeId) -> Option<(String, std::rc::Rc<EqualityFamily>)> {
         let name = self.ctx.krate.symbols.get(self.compared_class(ty)?)?;
         Some((name.to_owned(), self.program_classes.equality_family(name)?))
     }

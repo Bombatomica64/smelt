@@ -1757,7 +1757,23 @@ impl RuntimeDemand {
             let sides = types_compared(mir).map(|sides| (sides, false));
             let handles = reference_classes;
             let polymorphic = crate::class_polymorphism::polymorphic_classes(mir, handles);
-            for (compared, are_items) in members.chain(sides) {
+            // What a union holds is compared already, beside one of its own arms too.
+            let holds = |union, arm: &_| {
+                let held = smelt_hir::type_normalize::peel_optional(&mir.types, union).0;
+                matches!(mir.types.get(held), Some(Type::Union(members)) if members.contains(arm))
+            };
+            let mut asked = std::collections::HashSet::new();
+            for (mut compared, are_items) in members.chain(sides) {
+                if let ([left, right], false) = (compared.as_slice(), are_items) {
+                    if holds(*left, right) {
+                        compared = vec![*left];
+                    } else if holds(*right, left) {
+                        compared = vec![*right];
+                    }
+                }
+                if !asked.insert((compared.clone(), are_items)) {
+                    continue;
+                }
                 match members_equality(mir, handles, &polymorphic, &compared, are_items) {
                     MembersEquality::Typed => {}
                     MembersEquality::Objects => demand.add(Need::PyValue),

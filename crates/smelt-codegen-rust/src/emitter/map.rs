@@ -317,9 +317,7 @@ impl FunctionEmitter<'_> {
         }
         let fields = self
             .mir
-            .interfaces
-            .iter()
-            .find(|interface| interface.name == *name)
+            .interface_named(*name)
             .map(|interface| crate::classes::effective_interface_fields(self.mir, interface))?;
         fields
             .iter()

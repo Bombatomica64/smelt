@@ -204,16 +204,19 @@ impl FunctionEmitter<'_> {
 
     /// Returns whether a local is read anywhere in the function body.
     pub(super) fn local_has_uses(&self, local: LocalId) -> bool {
-        self.function.blocks.iter().any(|block| {
-            block
-                .statements
-                .iter()
-                .any(|statement| statement.reads_local(local))
-                || block
-                    .terminator
-                    .as_ref()
-                    .is_some_and(|terminator| terminator.reads_local(local))
-        })
+        let read = self.caches.read_locals.get_or_init(|| {
+            let mut read = std::collections::HashSet::new();
+            for block in &self.function.blocks {
+                for statement in &block.statements {
+                    statement.read_locals(|found| _ = read.insert(found));
+                }
+                if let Some(terminator) = &block.terminator {
+                    terminator.read_locals(|found| _ = read.insert(found));
+                }
+            }
+            read
+        });
+        read.contains(&local)
     }
 
     /// Returns whether the emitted Rust names a closure local's binding.

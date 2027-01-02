@@ -312,9 +312,7 @@ impl<'run> Slots<'run> {
             .map(|class| class.type_params.as_slice())
             .or_else(|| {
                 self.mir
-                    .interfaces
-                    .iter()
-                    .find(|interface| interface.name == record)
+                    .interface_named(record)
                     .map(|interface| interface.type_params.as_slice())
             })
             .unwrap_or_default()

@@ -41,6 +41,7 @@ enum OwnEquality<'a> {
 }
 
 /// The classes related to one whose `==` runs a method.
+#[derive(Debug)]
 struct EqualityFamily {
     /// All of them.
     classes: std::collections::BTreeSet<String>,
@@ -325,7 +326,17 @@ impl ProgramClasses {
 
     /// The family of `class`, when its `==` runs a method. One where some class has the
     /// `==` of a base outside the program, a named tuple or an `IntEnum`, has none.
-    fn equality_family(&self, class: &str) -> Option<EqualityFamily> {
+    fn equality_family(&self, class: &str) -> Option<std::rc::Rc<EqualityFamily>> {
+        if let Some(known) = self.families.borrow().get(class) {
+            return known.clone();
+        }
+        let found = self.find_equality_family(class).map(std::rc::Rc::new);
+        self.families.borrow_mut().insert(class.to_owned(), found.clone());
+        found
+    }
+
+    /// [`Self::equality_family`], which every `==` of a value of `class` asks for.
+    fn find_equality_family(&self, class: &str) -> Option<EqualityFamily> {
         let related = self.equality_relatives(class);
         let runs_a_method = |name: &String| match self.sketches.get(name).and_then(ClassSketch::own_equality) {
             Some(OwnEquality::Written(_)) => true,

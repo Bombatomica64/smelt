@@ -580,13 +580,10 @@ fn record_impl_generics(
     if let Some(class) = crate::classes::find_class(mir, symbol) {
         return crate::classes::class_impl_generics_text(mir, context, class);
     }
-    mir.interfaces
-        .iter()
-        .find(|interface| interface.name == symbol)
-        .map_or_else(
-            || Ok(String::new()),
-            |interface| crate::classes::interface_impl_generics_text(mir, context, interface),
-        )
+    mir.interface_named(symbol).map_or_else(
+        || Ok(String::new()),
+        |interface| crate::classes::interface_impl_generics_text(mir, context, interface),
+    )
 }
 
 /// The object id of `self`, an instance of the reference record `symbol`: the

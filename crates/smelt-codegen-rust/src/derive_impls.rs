@@ -475,11 +475,7 @@ pub(crate) fn type_supports_partial_eq_where(
                 // own fields are. Recursing here is what keeps the two derives in
                 // agreement: a shape storing a callback derives no `PartialEq`,
                 // and a record storing THAT shape must not derive one either.
-                if let Some(interface) = mir
-                    .interfaces
-                    .iter()
-                    .find(|candidate| candidate.name == name)
-                {
+                if let Some(interface) = mir.interface_named(name) {
                     if seen.contains(&name) {
                         return true;
                     }
@@ -606,11 +602,7 @@ fn type_is_json_serializable(
                     && effective_class_fields(mir, class)
                         .iter()
                         .all(|field| type_is_json_serializable(mir, context, field.ty, seen))
-            } else if let Some(interface) = mir
-                .interfaces
-                .iter()
-                .find(|interface| interface.name == *name)
-            {
+            } else if let Some(interface) = mir.interface_named(*name) {
                 effective_interface_fields(mir, interface)
                     .iter()
                     .all(|field| type_is_json_serializable(mir, context, field.ty, seen))

@@ -193,10 +193,7 @@ fn record_fields(
             Vec::new(),
         ));
     }
-    let interface = mir
-        .interfaces
-        .iter()
-        .find(|interface| interface.name == owner)?;
+    let interface = mir.interface_named(owner)?;
     Some((
         crate::classes::effective_interface_fields(mir, interface),
         interface.decode_facts.clone(),
@@ -237,10 +234,7 @@ pub(crate) fn record_json_fields(
             return None;
         }
     } else {
-        let interface = mir
-            .interfaces
-            .iter()
-            .find(|interface| interface.name == owner)?;
+        let interface = mir.interface_named(owner)?;
         if !interface.type_params.is_empty() {
             return None;
         }

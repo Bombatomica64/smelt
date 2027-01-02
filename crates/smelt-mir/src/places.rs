@@ -195,11 +195,13 @@ impl Graph {
 
     /// The part of `place` at `position`, if anything asked for it before.
     pub(crate) fn known_part(&self, place: PlaceId, position: usize) -> Option<PlaceId> {
-        let parts = self.node(self.root(place)).parts.iter();
-        parts
-            .copied()
-            .find(|(own, _)| *own == position)
-            .map(|(_, part)| part)
+        let parts = &self.node(self.root(place)).parts;
+        let is_it = |(own, _): &&(usize, PlaceId)| *own == position;
+        // Mostly they were asked for in order, and a union has many.
+        let found = parts.get(position).filter(is_it);
+        found
+            .or_else(|| parts.iter().find(is_it))
+            .map(|(_, part)| *part)
     }
 }
 

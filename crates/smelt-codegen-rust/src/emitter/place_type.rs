@@ -193,7 +193,7 @@ impl FunctionEmitter<'_> {
             return self.type_id(Type::Float);
         }
         if let Some((field_ty, _)) = self.concrete_union_field_read_ty(base_ty, field) {
-            return Ok(field_ty);
+            return Ok(*field_ty);
         }
         // At the receiver's own type arguments: `Box<number>`'s
         // `get value(): T` answers a number.
@@ -302,12 +302,7 @@ impl FunctionEmitter<'_> {
                         .pop()
                         .map(|class_field| class_field.ty)
                     })
-                } else if let Some(interface) = self
-                    .mir
-                    .interfaces
-                    .iter()
-                    .find(|interface| interface.name == *name)
-                {
+                } else if let Some(interface) = self.mir.interface_named(*name) {
                     self.substitute_record_field_type_params(
                         &interface.type_params,
                         args,

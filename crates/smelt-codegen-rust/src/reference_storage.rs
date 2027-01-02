@@ -1330,7 +1330,7 @@ fn emit_reference_class_into_smelt_unknown_impl(
                 }
                 // As in the value-record view: an optional field holding `None`
                 // has no key at all, which `Object.keys`, `in` and spread observe.
-                let declared = mir.interfaces.iter().find(|interface| interface.name == class);
+                let declared = mir.interface_named(class);
                 for field in fields {
                     // A field stored with its presence, or as an accessor, drops its key exactly
                     // when the record lacks it.

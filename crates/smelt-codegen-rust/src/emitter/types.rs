@@ -718,9 +718,7 @@ impl FunctionEmitter<'_> {
                 .map(|class| class.type_params.clone())
                 .or_else(|| {
                     self.mir
-                        .interfaces
-                        .iter()
-                        .find(|interface| interface.name == name)
+                        .interface_named(name)
                         .map(|interface| interface.type_params.clone())
                 })
                 .unwrap_or_default();
