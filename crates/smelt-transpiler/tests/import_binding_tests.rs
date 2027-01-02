@@ -591,8 +591,8 @@ fn slots_read_through_an_import_cycle_have_their_body_type() -> TestResult {
     smelt_in(alone.path(), &["build"])?;
     for name in ["o", "u"] {
         ensure_eq(
-            &slot_type(cycle.path(), name)?,
-            &slot_type(alone.path(), name)?,
+            &slot_shape(cycle.path(), name)?,
+            &slot_shape(alone.path(), name)?,
             format!("`{name}` read through the cycle"),
         )?;
     }
@@ -604,6 +604,18 @@ fn slots_read_through_an_import_cycle_have_their_body_type() -> TestResult {
         &return_type(cycle.path(), "mk")?,
         "`default` read through the cycle",
     )
+}
+
+/// The type of the module slot holding the binding `name` in the crate built in `root`,
+/// a struct of an object type as its fields: its name is numbered by the types of its
+/// own program, so that of another is no answer.
+fn slot_shape(root: &Path, name: &str) -> TestResult<String> {
+    let ty = slot_type(root, name)?;
+    let text = fs::read_to_string(root.join("dist/src/main.rs"))?;
+    let fields = text
+        .split_once(&format!("struct {ty} {{\n"))
+        .and_then(|(_, rest)| rest.split_once("\n}"));
+    Ok(fields.map_or(ty, |(fields, _)| fields.to_owned()))
 }
 
 /// The return type the free function `name` has in the crate built in `root`.
@@ -1351,7 +1363,7 @@ fn exported_any_values_are_made_once() -> TestResult {
             "SMELT_IDENTITY__LITERAL",
             "RefCell<SmeltRecord<JsString, f64>>",
         ),
-        ("IIFE", "RefCell<SmeltRecord<"),
+        ("IIFE", "RefCell<SmeltRecordac140f540d8c3b67>"),
         ("CHOSEN", "RefCell<SmeltRecord<"),
     ] {
         let slots = text

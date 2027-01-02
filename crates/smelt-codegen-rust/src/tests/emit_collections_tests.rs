@@ -1270,7 +1270,7 @@ return Some(_smelt_tmp_4);
 #[test]
 fn a_record_target_is_not_built_from_a_source_with_no_members() {
     let source = source_for(
-        r#"
+        r"
 interface Options {
   width?: string;
 }
@@ -1282,7 +1282,7 @@ interface FormatLong {
 export function run(formatLong: FormatLong, given: Record<string, string>): string {
   return formatLong.date(given);
 }
-"#,
+",
     );
     assert_eq!(
         rust_items(&source, &["fn run"]),

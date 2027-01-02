@@ -1,0 +1,11 @@
+{"side":2,"name":"shape"} false side,name2 {"side":3,"name":"held"}
+undefined {"b":2,"a":1} 2 [{"n":1,"size":2},{"n":2,"size":2}]
+{"side":9,"name":"shape","added":"x"} {"side":2,"name":"shape"}
+{"side":3,"name":"wide","extra":true} false side,name,extra3 {"side":4,"name":"held"}
+big {"a":1,"b":2} 3 [{"n":1,"size":3},{"n":2,"size":3}]
+{"side":9,"name":"wide","extra":true,"added":"x"} {"side":3,"name":"wide","extra":true}
+1
+8 {"value":8,"label":"twice"}
+3 r2 1 true 3 {"at":{"i":1,"text":"r1"},"rest":[{"i":0,"text":"r0"}]}
+early1
+later {"i":1,"late":true}

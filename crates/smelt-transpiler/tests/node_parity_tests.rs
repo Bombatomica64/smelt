@@ -7059,7 +7059,8 @@ fn union_tags() -> TestResult {
 
 /// Functions without a written result type that return object literals: callbacks,
 /// declarations, constants, methods, `async` functions and generators. Each answers a
-/// struct, so no literal is built as a dictionary.
+/// struct, so no literal is built as a dictionary but the rows of `people`: a list
+/// without a type is no function's answer.
 #[test]
 fn inferred_results() -> TestResult {
     let program = verified_program(
@@ -7075,6 +7076,7 @@ fn inferred_results() -> TestResult {
     let untyped = program
         .lines()
         .filter(|line| line.contains("SmeltRecord<JsString, SmeltUnknown> = SmeltRecord::from([("))
+        .filter(|line| !line.contains(r#"smelt_text!("age")"#))
         .count();
     ensure(
         untyped == 0,
@@ -7104,6 +7106,35 @@ fn inferred_result_keys() -> TestResult {
             "signatures.ts",
         ],
     )
+}
+
+/// What a getter answers, and a function declared in a function.
+#[test]
+fn inferred_result_accessors() -> TestResult {
+    let program = verified_program("inferred_result_accessors", &[])?;
+    let row = generated_fn(&program, "outer")?;
+    ensure(
+        !row.contains("SmeltRecord<JsString, SmeltUnknown>"),
+        format!("the functions in `outer` answer structs:\n{row}"),
+    )
+}
+
+/// What an override answers through its base, with other keys or another order.
+#[test]
+fn inferred_result_overrides() -> TestResult {
+    verify_node_parity("inferred_result_overrides")
+}
+
+/// A `forEach` callback that returns or throws early, and what it assigns.
+#[test]
+fn exits_in_for_each() -> TestResult {
+    verify_node_parity("exits_in_for_each")
+}
+
+/// The keys of an object that the type of the place it is in does not declare.
+#[test]
+fn undeclared_keys() -> TestResult {
+    verify_node_parity("undeclared_keys")
 }
 
 /// Such an object stays one object in a list, a `Set`, a `Map`, under a second name and

@@ -10,12 +10,12 @@
     reason = "the crate's context holds the answers; `pub` here would be an unreachable_pub"
 )]
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use oxc::ast::StaticPropertyName;
 use oxc::ast::ast::{
-    ArrowFunctionExpression, Expression, Function, MethodDefinition, ObjectPropertyKind,
-    ReturnStatement,
+    ArrowFunctionExpression, Class, ClassElement, Expression, Function, MethodDefinition,
+    MethodDefinitionKind, ObjectPropertyKind, PropertyDefinition, PropertyKey, ReturnStatement,
 };
 use oxc::ast_visit::{Visit, walk};
 use oxc::span::{GetSpan, Span};
@@ -43,25 +43,103 @@ enum Answer {
 /// The answers of the functions of one module, each under the span of the function and
 /// under that of its name.
 #[derive(Debug, Default)]
-struct ModuleAnswers(HashMap<(u32, u32), Vec<Answer>>);
+struct ModuleAnswers {
+    /// Under each span, what the function answers.
+    functions: HashMap<(u32, u32), Vec<Answer>>,
+    /// The names of the getters: the checker types one as what reading it gives.
+    getters: HashSet<(u32, u32)>,
+    /// Under each span of a class member, its name.
+    members: HashMap<(u32, u32), String>,
+}
+
+/// A method, a getter or a function in a field, of a class.
+#[derive(Debug)]
+struct Member {
+    /// Its module.
+    module: ModuleKey,
+    /// The module's path.
+    path: String,
+    /// Where the checker types it: its key.
+    key: (u32, u32),
+}
 
 /// The answers of every function of the program without a written result type.
 #[derive(Debug, Default)]
-pub(crate) struct InferredAnswers(HashMap<ModuleKey, ModuleAnswers>);
+pub(crate) struct InferredAnswers {
+    /// By module.
+    modules: HashMap<ModuleKey, ModuleAnswers>,
+    /// By name, the members of every class, where one with a base has that name. One
+    /// may be called in place of another, through a type that has the other's result.
+    overriding: HashMap<String, Vec<Member>>,
+}
 
 impl InferredAnswers {
     /// Those of `modules`.
     pub(in crate::lowering) fn collect(modules: &[ProgramModule<'_>]) -> Self {
-        Self(
-            modules
-                .iter()
-                .map(|module| {
-                    let mut collector = Collector::default();
-                    collector.visit_program(module.program);
-                    (module.key.clone(), collector.found)
+        let mut found = Self::default();
+        let mut overrides = HashSet::new();
+        for module in modules {
+            let mut collector = Collector::default();
+            collector.visit_program(module.program);
+            overrides.extend(collector.overrides);
+            for (name, key) in collector.keys {
+                found.overriding.entry(name).or_default().push(Member {
+                    module: module.key.clone(),
+                    path: module.path.clone(),
+                    key,
+                });
+            }
+            found.modules.insert(module.key.clone(), collector.found);
+        }
+        found.overriding.retain(|name, _| overrides.contains(name));
+        found
+    }
+
+    /// Whether `span` is the name of a getter of the module `key`.
+    pub(super) fn is_getter(&self, key: &ModuleKey, span: (u32, u32)) -> bool {
+        self.modules
+            .get(key)
+            .is_some_and(|module| module.getters.contains(&span))
+    }
+
+    /// What the checker says `member` answers, where that is one type.
+    fn answer_of(&self, facts: &TsTypeFacts, member: &Member) -> Option<TsTypeId> {
+        let (start, end) = member.key;
+        let id = facts.type_id_at(&member.path, start, end)?;
+        if self.is_getter(&member.module, member.key) {
+            return Some(id);
+        }
+        let TsTypeKind::Object(object) = &facts.types.get(id)?.kind else {
+            return None;
+        };
+        let [signature] = object.call_signatures.as_slice() else {
+            return None;
+        };
+        Some(signature.return_type)
+    }
+
+    /// Whether the member at `span` of the module `key`, if it is one, has the keys of
+    /// every member that may be called in its place: a caller that knows the class of
+    /// one gets the object of the other, with its own keys.
+    fn members_agree(
+        &self,
+        facts: &TsTypeFacts,
+        (key, path): (&ModuleKey, &str),
+        span: (u32, u32),
+        returned: TsTypeId,
+    ) -> bool {
+        let order = Order { facts, path };
+        let name = self
+            .modules
+            .get(key)
+            .and_then(|module| module.members.get(&span));
+        name.and_then(|name| self.overriding.get(name))
+            .is_none_or(|members| {
+                members.iter().all(|member| {
+                    self.answer_of(facts, member)
+                        .is_some_and(|other| order.same(order.held(other), order.held(returned), 0))
                 })
-                .collect(),
-        )
+            })
     }
 
     /// Whether every object the function at `span` of the module `key` (at `path`)
@@ -74,13 +152,15 @@ impl InferredAnswers {
         returned: TsTypeId,
     ) -> bool {
         let order = Order { facts, path };
-        self.0
-            .get(key)
-            .and_then(|module| module.0.get(&span))
-            .is_some_and(|answers| {
-                let held = order.held(returned);
-                answers.iter().all(|answer| order.holds(answer, held, 0))
-            })
+        self.members_agree(facts, (key, path), span, returned)
+            && self
+                .modules
+                .get(key)
+                .and_then(|module| module.functions.get(&span))
+                .is_some_and(|answers| {
+                    let held = order.held(returned);
+                    answers.iter().all(|answer| order.holds(answer, held, 0))
+                })
     }
 }
 
@@ -91,9 +171,29 @@ struct Collector {
     found: ModuleAnswers,
     /// The answers of the functions being visited, the innermost last.
     open: Vec<Vec<Answer>>,
+    /// The name of each class member, and its key.
+    keys: Vec<(String, (u32, u32))>,
+    /// The names of the members of classes with a base.
+    overrides: HashSet<String>,
+}
+
+/// The name a class member has under `key`. Those the source does not say share one.
+fn member_name(key: &PropertyKey<'_>) -> String {
+    key.static_name()
+        .and_then(StaticPropertyName::into_cow_str)
+        .map_or_else(String::new, |name| name.to_string())
 }
 
 impl Collector {
+    /// Files the member named by `key`, whose function is at `function`.
+    fn member(&mut self, key: &PropertyKey<'_>, function: (u32, u32)) {
+        let (name, key) = (member_name(key), ends(key.span()));
+        for span in [function, key] {
+            self.found.members.insert(span, name.clone());
+        }
+        self.keys.push((name, key));
+    }
+
     /// Files the answers `visit` finds under `spans`, unless the result type is written.
     fn function(&mut self, written: bool, spans: &[Span], visit: impl FnOnce(&mut Self)) {
         self.open.push(Vec::new());
@@ -101,7 +201,7 @@ impl Collector {
         let answers = self.open.pop().unwrap_or_default();
         if !written {
             for span in spans {
-                self.found.0.insert((span.start, span.end), answers.clone());
+                self.found.functions.insert(ends(*span), answers.clone());
             }
         }
     }
@@ -136,13 +236,46 @@ impl<'a> Visit<'a> for Collector {
         walk::walk_return_statement(self, statement);
     }
 
+    fn visit_class(&mut self, class: &Class<'a>) {
+        if class.heritage.is_some() {
+            let keys = class
+                .body
+                .body
+                .iter()
+                .filter_map(ClassElement::property_key);
+            self.overrides.extend(keys.map(member_name));
+        }
+        walk::walk_class(self, class);
+    }
+
+    fn visit_property_definition(&mut self, field: &PropertyDefinition<'a>) {
+        walk::walk_property_definition(self, field);
+        let value = field
+            .value
+            .as_ref()
+            .map(|value| peel(value, Wrappers::Parens));
+        if let Some(Expression::ArrowFunctionExpression(_) | Expression::FunctionExpression(_)) =
+            value
+        {
+            self.member(&field.key, value.map_or((0, 0), |value| ends(value.span())));
+        } else {
+            self.keys
+                .push((member_name(&field.key), ends(field.key.span())));
+        }
+    }
+
     fn visit_method_definition(&mut self, method: &MethodDefinition<'a>) {
         walk::walk_method_definition(self, method);
         // The checker types a method at its key.
-        let function = method.value.span;
-        if let Some(answers) = self.found.0.get(&(function.start, function.end)).cloned() {
-            let key = method.key.span();
-            self.found.0.insert((key.start, key.end), answers);
+        let key = ends(method.key.span());
+        if let Some(answers) = self.found.functions.get(&ends(method.value.span)).cloned() {
+            self.found.functions.insert(key, answers);
+        }
+        if method.kind == MethodDefinitionKind::Get {
+            self.found.getters.insert(key);
+        }
+        if method.kind != MethodDefinitionKind::Set {
+            self.member(&method.key, ends(method.value.span));
         }
     }
 }

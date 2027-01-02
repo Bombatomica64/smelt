@@ -9,7 +9,7 @@
 
 use crate::lowering::ModuleBuilder;
 use oxc::ast::ast::{
-    ArrowFunctionExpression, AssignmentExpression, AssignmentTarget, Function,
+    ArrowFunctionExpression, AssignmentExpression, AssignmentTarget, BindingPattern, Function,
     SimpleAssignmentTarget, Statement, UpdateExpression, VariableDeclaration,
 };
 use oxc::ast_visit::{Visit, walk};
@@ -90,7 +90,27 @@ impl ModuleBuilder<'_> {
     /// visits or a part of a destructured value, that is any value of the
     /// local's declared type.
     pub(in crate::lowering) fn admit_reassigned(&mut self, statement: &Statement<'_>, body: &Body) {
-        for (name, values) in assignments(&[statement]) {
+        self.admit_values(assignments(&[statement]), body);
+    }
+
+    /// As [`Self::admit_reassigned`], for the callback `arrow` of a walk that is
+    /// written out as a loop: its body is what the loop repeats.
+    pub(in crate::lowering) fn admit_reassigned_by(
+        &mut self,
+        arrow: &ArrowFunctionExpression<'_>,
+        body: &Body,
+    ) {
+        let mut found = Assignments::default();
+        for param in &arrow.params.items {
+            found.declare(&param.pattern);
+        }
+        walk::walk_arrow_function_expression(&mut found, arrow);
+        self.admit_values(found.values, body);
+    }
+
+    /// Admit, for each narrowed local named in `given`, the values at its places.
+    fn admit_values(&mut self, given: Vec<(String, Vec<Option<Span>>)>, body: &Body) {
+        for (name, values) in given {
             let Some(narrowed) = self.narrowed_type(&name) else {
                 continue;
             };
@@ -181,6 +201,13 @@ struct Assignments {
 }
 
 impl Assignments {
+    /// Record the names `pattern` declares in the open scope.
+    fn declare(&mut self, pattern: &BindingPattern<'_>) {
+        let names = pattern.get_binding_identifiers();
+        self.declared
+            .extend(names.iter().map(|own| own.name.to_string()));
+    }
+
     /// Record that `name` is given the value at `value`.
     fn give(&mut self, name: &str, value: Option<Span>) {
         if self.declared.iter().any(|own| own == name) {
@@ -211,9 +238,7 @@ impl<'a> Visit<'a> for Assignments {
     fn visit_variable_declaration(&mut self, declaration: &VariableDeclaration<'a>) {
         if !declaration.kind.is_var() {
             for declarator in &declaration.declarations {
-                let names = declarator.id.get_binding_identifiers();
-                self.declared
-                    .extend(names.iter().map(|own| own.name.to_string()));
+                self.declare(&declarator.id);
             }
         }
         walk::walk_variable_declaration(self, declaration);

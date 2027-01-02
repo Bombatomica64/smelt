@@ -1131,9 +1131,22 @@ impl ModuleBuilder<'_> {
     ) -> Option<TypeId> {
         let facts = self.ts_facts?;
         let return_type = self.checker_single_return(start, end)?;
-        if !wanted(facts, return_type)
-            || checker_type_joins_null_and_undefined(facts, return_type, 0)
-        {
+        wanted(facts, return_type)
+            .then(|| self.checker_answer_spelled(return_type, start, end, records))
+            .flatten()
+    }
+
+    /// The checker type `return_type`, what the function at `start..end` answers, lowered;
+    /// its plain records are spelled as type literals when `records` is set.
+    pub(in crate::lowering) fn checker_answer_spelled(
+        &mut self,
+        return_type: TsTypeId,
+        start: u32,
+        end: u32,
+        records: bool,
+    ) -> Option<TypeId> {
+        let facts = self.ts_facts?;
+        if checker_type_joins_null_and_undefined(facts, return_type, 0) {
             return None;
         }
         // `() => h()` answers what `h` does.
@@ -1275,8 +1288,11 @@ impl ModuleBuilder<'_> {
                 } else {
                     Some(key)
                 };
-                let lowered = typed
-                    .and_then(|span| self.checker_binding_type(span.start, span.end))
+                let lowered = self
+                    .inferred_record_result(key.start, key.end)
+                    .or_else(|| {
+                        typed.and_then(|span| self.checker_binding_type(span.start, span.end))
+                    })
                     .filter(|ty| !self.type_mentions_never(*ty));
                 if lowered.is_none() {
                     self.ctx.krate.erasures.truncate(records_before);

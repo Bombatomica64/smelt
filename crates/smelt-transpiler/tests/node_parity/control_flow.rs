@@ -130,7 +130,8 @@ fn shared_switch_bodies() -> TestResult {
     let program = verified_program("shared_switch_bodies", &[])?;
     let kind = generated_fn(&program, "kind")?;
     ensure(
-        kind.contains(r#""a" | "b" | "c" =>"#) && kind.matches("early ").count() == 1,
+        kind.contains(r#"[97] /* "a" */ | [98] /* "b" */ | [99] /* "c" */ =>"#)
+            && kind.matches("early ").count() == 1,
         format!("a shared body is written once for each label:\n{kind}"),
     )
 }

@@ -25,6 +25,8 @@
 //! - an object it answers has its keys in another order than the type (`{ a, b }` in one
 //!   return and `{ b, a }` in the other are one type), or in an order only the run
 //!   knows ([`answers`]): a struct lists its keys in one order;
+//! - it is a member of a class, and one of that name in a class with a base answers other
+//!   keys: a call through the base takes either, and one struct cannot hold both;
 //! - a record stands beside a value of a declared type with its properties: to hold both,
 //!   one of the two would be copied;
 //! - a part names a type parameter, of a class or of a function around this one: a record
@@ -59,6 +61,7 @@ const MAX_DEPTH: usize = 12;
 impl ModuleBuilder<'_> {
     /// The inferred result of the function the checker types at `start..end`, where it
     /// holds a plain record (see the module docs). An `async` function's is the promise.
+    /// A getter is typed at its name, as what reading it gives.
     pub(in crate::lowering) fn inferred_record_result(
         &mut self,
         start: u32,
@@ -70,7 +73,15 @@ impl ModuleBuilder<'_> {
         {
             return Some(result);
         }
-        let returned = self.checker_single_return(start, end)?;
+        let returned = if self
+            .ctx
+            .inferred_answers
+            .is_getter(&self.module_key, (start, end))
+        {
+            facts.type_id_at(&self.path, start, end)?
+        } else {
+            self.checker_single_return(start, end)?
+        };
         let taken = holds_record(facts, returned, 0)
             && records_are_known(facts, returned, 0)
             && self.ctx.inferred_answers.keep_order(
@@ -80,7 +91,7 @@ impl ModuleBuilder<'_> {
                 returned,
             );
         taken
-            .then(|| self.checker_return_spelled(start, end, true, |_, _| true))
+            .then(|| self.checker_answer_spelled(returned, start, end, true))
             .flatten()
             .filter(|result| !self.type_mentions_type_param(*result))
     }
