@@ -1,0 +1,50 @@
+// The keys of a `Map` are the program's own, also those spelled like the names Smelt marks objects with.
+const names = ['__smelt_class', '__smelt_call', '__smelt_map', '__smelt_method:get', '__smelt_proto:x', '__smelt_symbol:a', '__smelt_symbol_iterator', 'plain'];
+const typed = new Map<string, number>();
+names.forEach((name, index) => typed.set(name, index));
+console.log(typed.size, [...typed.keys()].length, [...typed.values()].length, [...typed.entries()].length, [...typed].length);
+console.log([...typed.keys()].join());
+console.log([...typed.values()].join());
+console.log([...typed].map(([key, value]) => `${key}=${value}`).join());
+console.log(Array.from(typed.keys()).length, Array.from(typed.values()).length, Array.from(typed).length, Array.from(typed, ([key]) => key).length);
+const copy = new Map(typed);
+const again = new Map(typed.entries());
+console.log(copy.size, again.size, copy.get('__smelt_class'), again.get('__smelt_class'));
+let walked = '';
+for (const [key, value] of typed) walked += `${key}${value};`;
+typed.forEach((value, key) => { walked += `${key}${value};`; });
+console.log(walked);
+const set = new Set(typed.keys());
+console.log(set.size, [...set].join());
+console.log(typed);
+const symbol = Symbol('s');
+const mixed = new Map<unknown, number>([['__smelt_class', 1], ['__smelt_proto:x', 2], [symbol, 3], [NaN, 4], [0, 5], [null, 6], ['__smelt_symbol:a', 7]]);
+console.log(mixed.size, [...mixed.keys()].length, [...mixed.values()].join(), [...mixed].length, mixed.get(symbol));
+console.log([...mixed.keys()].map((key) => typeof key).join());
+console.log(Object.keys(typed).length, Object.entries(mixed).length);
+const erased: unknown = typed;
+if (erased instanceof Map) console.log(erased.size, [...erased.keys()].length, [...erased.values()].length);
+console.log(JSON.stringify([...typed]));
+// The objects that do carry marks still hide them.
+class Point { x: number; y: number; constructor(x: number, y: number) { this.x = x; this.y = y; } sum(): number { return this.x + this.y; } }
+const point: unknown = new Point(1, 2);
+console.log(Object.keys(point as object).join(), JSON.stringify(Object.entries(point as object)), JSON.stringify({ ...(point as Record<string, number>) }));
+const child = Object.create({ inherited: 1 }) as Record<string, number>;
+child['own'] = 2;
+console.log(Object.keys(child).join(), Object.values(child).join(), Object.entries(child).length);
+// A weak map, and a `Map` that holds the names of the marks of a `Map`.
+const first = { name: 'first' };
+const second = { name: 'second' };
+const weak = new WeakMap<object, string>([[first, 'one']]);
+weak.set(second, 'two').set(typed, 'map');
+console.log(weak.get(first), weak.get(second), weak.get(typed), weak.has({ name: 'first' }), weak.delete(first), weak.has(first), weak.delete(first));
+const weakUnknown: unknown = weak;
+console.log(weakUnknown instanceof WeakMap, weakUnknown instanceof Map, Object.prototype.toString.call(weakUnknown));
+const nested = new Map<string, Map<string, number[]>>([['__smelt_map', new Map([['__smelt_weakmap', [1, 2]], ['__smelt_map', [3]]])]]);
+for (const [key, inner] of nested) console.log(key, inner.size, [...inner.keys()].join(), [...inner.values()].flat().join());
+const passed: unknown = nested.get('__smelt_map');
+console.log(passed instanceof Map, Object.prototype.toString.call(passed), (passed as Map<string, number[]>).get('__smelt_map')!.length);
+console.log(structuredClone(nested).get('__smelt_map')!.size);
+console.log([...new Map([...typed].filter(([key]) => key.startsWith('__smelt_'))).keys()].length);
+typed.delete('__smelt_class');
+console.log(typed.has('__smelt_class'), [...typed.keys()][0], [...typed.values()].length);

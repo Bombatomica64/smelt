@@ -17,7 +17,7 @@
 // @smelt:item SMELT_NEXT_CAPTURE_SCOPE when shared_captures
 thread_local! {
     static SMELT_NEXT_CAPTURE_SCOPE: ::std::cell::Cell<usize> = const { ::std::cell::Cell::new(1) };
-    static SMELT_SHARED_CAPTURES: ::std::cell::RefCell<::std::collections::HashMap<(usize, usize), ::std::rc::Weak<dyn ::std::any::Any>>> = ::std::cell::RefCell::new(::std::collections::HashMap::new());
+    static SMELT_SHARED_CAPTURES: ::std::cell::RefCell<::std::collections::HashMap<(usize, usize), ::std::rc::Weak<dyn ::std::any::Any>, ::std::hash::BuildHasherDefault<SmeltAddressHasher>>> = ::std::cell::RefCell::default();
 }
 
 // @smelt:item-end

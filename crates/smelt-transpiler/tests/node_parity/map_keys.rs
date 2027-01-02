@@ -1,6 +1,6 @@
 //! The entries a `Map` is made of, and the keys it finds one by.
 
-use crate::common::TestResult;
+use crate::common::{TestResult, ensure};
 use crate::verified_program;
 
 /// Behaviour, against Node: `set`, `get`, `has` and `delete` on a map whose key
@@ -18,4 +18,27 @@ fn map_keys_of_a_union() -> TestResult {
 #[test]
 fn map_entries_of_a_mixed_array() -> TestResult {
     verified_program("map_entries_of_a_mixed_array", &[]).map(drop)
+}
+
+/// Behaviour, against Node: a `Map` lists, copies and deletes a key spelled like one of
+/// the names Smelt marks objects with as any other key, also through `unknown`. A weak
+/// map is still one, and an instance or a child of a prototype still lists no mark.
+///
+/// On the same source: no listing of a `Map` tests its keys.
+#[test]
+fn map_keys_spelled_like_marks() -> TestResult {
+    let program = verified_program("map_keys_spelled_like_marks", &[])?;
+    ensure(
+        !program.contains("typed.iter().filter(")
+            && !program.contains("smelt_own_js_map_entries(&mixed"),
+        "a listing of a `Map` tests its keys",
+    )
+}
+
+/// Behaviour, against Node: a `Map` and a `Set` answer alike below, at and above the
+/// size from which they have a hash table, for every kind of key. That covers `NaN` and
+/// both zeros, deletes and writes while they are walked, aliases and copies.
+#[test]
+fn small_maps_and_sets() -> TestResult {
+    verified_program("small_maps_and_sets", &[]).map(drop)
 }

@@ -73,6 +73,9 @@ enum SmeltMapIndex {
     General(SmeltJsSlotIndex),
     //~ Consecutive integer keys already have a slot index: key - first.
     Consecutive(i32),
+    //~ No table: none of the entries has one yet, or they are few and searched from
+    //~ the front (`SmeltKey::SCANNED`, `SMELT_SLOT_SCAN_LIMIT`).
+    Scanned,
     // @smelt:if live_containers
     //~ The entries are where `SmeltJsMapStore::seen` says, and none is here. A lookup
     //~ branches on the index anyway: to ask for this before that, in the same borrow,
@@ -95,25 +98,31 @@ struct SmeltJsMapStore<K, V> {
 }
 
 impl<K, V> SmeltJsMapStore<K, V> {
-    fn new() -> Self { Self { entries: SmeltSlots::new(), index: SmeltMapIndex::General(SmeltJsSlotIndex::new())/*@if live_containers*/, seen: None/*@end*/ } }
+    const fn new() -> Self { Self { entries: SmeltSlots::new(), index: SmeltMapIndex::Scanned/*@if live_containers*/, seen: None/*@end*/ } }
 }
 
 impl<K: SmeltKey, V> SmeltJsMapStore<K, V> {
-    //~ The hash of `key`, or the `TypeError` of one that has none.
+    //~ The hash of `key`, or the `TypeError` of one that has none. Asked before the
+    //~ store is borrowed: a Python class may look at the map in its `__hash__`. A key
+    //~ that is searched for runs no such code, and is hashed only where there is a
+    //~ table (`hash_for`).
     // @smelt:if py_unhashable
-    fn hash_of(key: &K) -> Option<u64> { key.checked_hash().unwrap_or_else(|[name, part]| smelt_panic_throw(smelt_py_unusable(name, "a dict key", part))) }
+    fn hash_of(key: &K) -> Option<u64> { if K::SCANNED { return None; } key.checked_hash().unwrap_or_else(|[name, part]| smelt_panic_throw(smelt_py_unusable(name, "a dict key", part))) }
     // @smelt:else
-//=     fn hash_of(key: &K) -> Option<u64> { key.key_hash() }
+//=     fn hash_of(key: &K) -> Option<u64> { if K::SCANNED { None } else { key.key_hash() } }
     // @smelt:end
+    //~ The hash the table knows `key` by, where `asked` is what `hash_of` answered.
+    #[inline]
+    fn hash_for(&self, key: &K, asked: Option<u64>) -> Option<u64> { if K::SCANNED && matches!(self.index, SmeltMapIndex::General(_)) { key.key_hash() } else { asked } }
     //~ Build the store of `new Map(entries)`: the entries are `set` in order,
     //~ so a key seen again keeps its FIRST position and takes its LAST value,
     //~ as JavaScript's Map constructor does. Each entry costs one hash. It used
     //~ to keep duplicate keys as separate slots: `new Map([["p", 1], ["p", 3]])`
     //~ answered `size` 2 and `get("p")` 1.
     fn from_entries(entries: Vec<(K, V)>) -> Self {
-        let mut store = Self { entries: SmeltSlots::with_capacity(entries.len()), index: SmeltMapIndex::General(SmeltJsSlotIndex::new())/*@if live_containers*/, seen: None/*@end*/ };
+        let mut store = Self { entries: SmeltSlots::with_capacity(entries.len()), index: SmeltMapIndex::Scanned/*@if live_containers*/, seen: None/*@end*/ };
         for (key, value) in entries {
-            let hash = Self::hash_of(&key);
+            let hash = store.hash_for(&key, Self::hash_of(&key));
             if let Some(slot) = store.position(&key, hash) {
                 store.replace(slot, value);
             } else {
@@ -131,17 +140,23 @@ impl<K: SmeltKey, V> SmeltJsMapStore<K, V> {
                 let slot = first.abs_diff(key) as usize;
                 (key >= *first && slot < self.entries.slot_count()).then_some(slot)
             }
+            SmeltMapIndex::Scanned => self.entries.find_slot(|entry| entry.0.same_key(key)),
             // @smelt:if live_containers
             SmeltMapIndex::Elsewhere => None,
             // @smelt:end
         }
     }
 
-    //~ A gap or a delete materializes the ordinary index once. Never allocate
-    //~ from a key or span. Every alias sees the same transition.
+    //~ Whether the entries, one more included, can do without a table: they are few,
+    //~ and have none.
+    const fn is_scanned(&self, count: usize) -> bool { K::SCANNED && count <= SMELT_SLOT_SCAN_LIMIT && !matches!(self.index, SmeltMapIndex::General(_)) }
+
+    //~ The table, made of the entries when there is none yet. Never allocate
+    //~ from a key or span. Every alias sees the same transition. Only a table
+    //~ has entries with a hole between them, so a slot is a place in the order.
     fn general_index(&mut self) -> &mut SmeltJsSlotIndex {
-        if matches!(self.index, SmeltMapIndex::Consecutive(_)) {
-            let mut index = SmeltJsSlotIndex::new();
+        if matches!(self.index, SmeltMapIndex::Consecutive(_) | SmeltMapIndex::Scanned) {
+            let mut index = SmeltJsSlotIndex::with_capacity(self.entries.len());
             for (slot, (key, _)) in self.entries.iter().enumerate() {
                 index.remember(slot, key.key_hash());
             }
@@ -153,14 +168,23 @@ impl<K: SmeltKey, V> SmeltJsMapStore<K, V> {
 
     fn replace(&mut self, slot: usize, value: V) -> V { ::std::mem::replace(&mut self.entries.get_mut(slot).expect("an indexed slot holds its entry").1, value) }
 
-    //~ Remove the entry of `slot`, whose key hashes to `hash`.
+    //~ Remove the entry of `slot`, where `hash` is what found it (`hash_for`).
     fn remove(&mut self, slot: usize, hash: Option<u64>) -> V {
+        if self.is_scanned(self.entries.slot_count()) {
+            self.index = SmeltMapIndex::Scanned;
+            return self.entries.take(slot).0.1;
+        }
+        let hash = self.stored_hash(slot, hash);
         self.general_index().forget(slot, hash);
         let ((_, value), moves) = self.entries.take(slot);
         self.general_index().renumber(&moves);
         value
     }
 
+    //~ The hash of the key in `slot`: `hash`, unless the search went without one.
+    fn stored_hash(&self, slot: usize, hash: Option<u64>) -> Option<u64> { if K::SCANNED && !matches!(self.index, SmeltMapIndex::General(_)) { self.entries.get(slot).and_then(|(key, _)| key.key_hash()) } else { hash } }
+
+    //~ Add an entry the map does not hold, where `hash` is what did not find it.
     fn append(&mut self, key: K, value: V, hash: Option<u64>) {
         let slot = self.entries.slot_count();
         if slot == 0 && let Some(first) = key.integer_key() {
@@ -168,7 +192,12 @@ impl<K: SmeltKey, V> SmeltJsMapStore<K, V> {
         }
         if !matches!(self.index, SmeltMapIndex::Consecutive(first)
             if key.integer_key().is_some_and(|k| k >= first && first.abs_diff(k) as usize == slot)) {
-            self.general_index().remember(slot, hash);
+            if self.is_scanned(slot + 1) {
+                self.index = SmeltMapIndex::Scanned;
+            } else {
+                let hash = if K::SCANNED && !matches!(self.index, SmeltMapIndex::General(_)) { key.key_hash() } else { hash };
+                self.general_index().remember(slot, hash);
+            }
         }
         self.entries.push((key, value));
     }
@@ -222,15 +251,15 @@ impl<K, V> SmeltJsMap<K, V> {
     //~ `clear` removes every entry without comparing keys, so it needs no
     //~ `SmeltKey`/`Clone` bounds and lives on the unbounded impl block. It
     //~ empties the shared store, so every alias sees the clear.
-    fn clear(&self) { /*@if py_wide*/if let Some(wide) = self.wide_dict() { let mut held = wide.entries; return held.clear(); } /*@end*//*@if live_containers*/if let Some(answer) = self.when_seen(|wide| wide.entries.clear()) { return answer; } /*@end*//*@if py_typed_dict & py_wide*/let _given = self.store.giving_back(); /*@end*/let mut store = self.store.borrow_mut(); store.entries.clear(); store.index = SmeltMapIndex::General(SmeltJsSlotIndex::new()); }
+    fn clear(&self) { /*@if py_wide*/if let Some(wide) = self.wide_dict() { let mut held = wide.entries; return held.clear(); } /*@end*//*@if live_containers*/if let Some(answer) = self.when_seen(|wide| wide.entries.clear()) { return answer; } /*@end*//*@if py_typed_dict & py_wide*/let _given = self.store.giving_back(); /*@end*/let mut store = self.store.borrow_mut(); store.entries.clear(); store.index = SmeltMapIndex::Scanned; }
 }
 
 impl<K: SmeltKey + Clone, V: Clone> SmeltJsMap<K, V> {
     fn len(&self) -> usize { /*@if py_wide*/if let Some(wide) = self.wide_dict() { return wide.entries.len(); } /*@end*//*@if py_typed_dict & py_wide*/if let Some(count) = self.store.in_row(|row, held| (row.count)(held)) { return count; } /*@end*/let found = self.store.borrow().entries.len(); /*@if live_containers*/if found == 0 && let Some(answer) = self.when_seen(|wide| wide.entries.len()) { return answer; } /*@end*/found }
     #[inline]
-    fn contains_key(&self, key: &K) -> bool { /*@if py_wide*/if let Some(wide) = self.wide_dict() { return wide.entries.contains_key(&(wide.key.widen)(key)); } /*@end*//*@if py_typed_dict & py_wide*/if let Some(found) = self.store.in_row(|row, held| (row.item_at)(held, key).is_some()) { return found; } /*@end*/let hash = SmeltJsMapStore::<K, V>::hash_of(key); let store = self.store.borrow(); /*@if live_containers*/if matches!(store.index, SmeltMapIndex::Elsewhere) { let own = key.clone(); return self.answer_seen(store, move |wide| wide.entries.contains_key(&(wide.key.widen)(&own))).unwrap_or(false); } /*@end*/store.position(key, hash).is_some() }
+    fn contains_key(&self, key: &K) -> bool { /*@if py_wide*/if let Some(wide) = self.wide_dict() { return wide.entries.contains_key(&(wide.key.widen)(key)); } /*@end*//*@if py_typed_dict & py_wide*/if let Some(found) = self.store.in_row(|row, held| (row.item_at)(held, key).is_some()) { return found; } /*@end*/let hash = SmeltJsMapStore::<K, V>::hash_of(key); let store = self.store.borrow(); let hash = store.hash_for(key, hash); /*@if live_containers*/if matches!(store.index, SmeltMapIndex::Elsewhere) { let own = key.clone(); return self.answer_seen(store, move |wide| wide.entries.contains_key(&(wide.key.widen)(&own))).unwrap_or(false); } /*@end*/store.position(key, hash).is_some() }
     #[inline]
-    fn get(&self, key: &K) -> Option<V> { /*@if py_wide*/if let Some(wide) = self.wide_dict() { return wide.get_held(&(wide.key.widen)(key)); } /*@end*//*@if py_typed_dict & py_wide*/if let Some(found) = self.store.in_row(|row, held| (row.item_at)(held, key)) { return found; } /*@end*/let hash = SmeltJsMapStore::<K, V>::hash_of(key); let store = self.store.borrow(); /*@if live_containers*/if matches!(store.index, SmeltMapIndex::Elsewhere) { let own = key.clone(); store.find_seen(move |wide| wide.get_held(&(wide.key.widen)(&own))) } else /*@end*/{ store.position(key, hash).and_then(|slot| store.entries.get(slot)).map(|(_, value)| value.clone()) } }
+    fn get(&self, key: &K) -> Option<V> { /*@if py_wide*/if let Some(wide) = self.wide_dict() { return wide.get_held(&(wide.key.widen)(key)); } /*@end*//*@if py_typed_dict & py_wide*/if let Some(found) = self.store.in_row(|row, held| (row.item_at)(held, key)) { return found; } /*@end*/let hash = SmeltJsMapStore::<K, V>::hash_of(key); let store = self.store.borrow(); let hash = store.hash_for(key, hash); /*@if live_containers*/if matches!(store.index, SmeltMapIndex::Elsewhere) { let own = key.clone(); store.find_seen(move |wide| wide.get_held(&(wide.key.widen)(&own))) } else /*@end*/{ store.position(key, hash).and_then(|slot| store.entries.get(slot)).map(|(_, value)| value.clone()) } }
     // @smelt:if map_views
     //~ The store to answer from. What was converted for an earlier answer goes first.
     #[inline]
@@ -244,10 +273,10 @@ impl<K: SmeltKey + Clone, V: Clone> SmeltJsMap<K, V> {
     //~ The answer is a borrow of this cell either way, and the conversion is given a copy
     //~ of `key`: a loop then keeps the count of borrows and the key in registers.
     #[inline]
-    fn get_ref(&self, key: &K) -> Option<::std::cell::Ref<'_, V>> { let hash = SmeltJsMapStore::<K, V>::hash_of(key); ::std::cell::Ref::filter_map(self.looked_at(), |store| { /*@if live_containers*/if matches!(store.index, SmeltMapIndex::Elsewhere) { return store.keep_seen(&key.clone()); } /*@end*/store.entries.get(store.position(key, hash)?).map(|(_, value)| value) }).ok() }
+    fn get_ref(&self, key: &K) -> Option<::std::cell::Ref<'_, V>> { let hash = SmeltJsMapStore::<K, V>::hash_of(key); ::std::cell::Ref::filter_map(self.looked_at(), |store| { /*@if live_containers*/if matches!(store.index, SmeltMapIndex::Elsewhere) { return store.keep_seen(&key.clone()); } /*@end*/store.entries.get(store.position(key, store.hash_for(key, hash))?).map(|(_, value)| value) }).ok() }
     // @smelt:end
-    fn insert(&self, key: K, value: V) -> Option<V> { /*@if py_wide*/if let Some(wide) = self.wide_dict() { return { wide.insert(key, value); None }; } /*@end*//*@if py_typed_dict & py_wide*/let _given = self.store.giving_back(); /*@end*/let hash = SmeltJsMapStore::<K, V>::hash_of(&key); let mut store = self.store.borrow_mut(); let existing = store.position(&key, hash); if let Some(slot) = existing { Some(store.replace(slot, value)) } else { /*@if live_containers*/if matches!(store.index, SmeltMapIndex::Elsewhere) { self.answer_seen(store, move |wide| wide.insert(&key, &value)); return None; } /*@end*/store.append(key, value, hash); None } }
-    fn remove(&self, key: &K) -> Option<V> { /*@if py_wide*/if let Some(wide) = self.wide_dict() { return wide.remove_held(&(wide.key.widen)(key)); } /*@end*//*@if py_typed_dict & py_wide*/let _given = self.store.giving_back(); /*@end*/let hash = SmeltJsMapStore::<K, V>::hash_of(key); let mut store = self.store.borrow_mut(); let Some(slot) = store.position(key, hash) else { /*@if live_containers*/if matches!(store.index, SmeltMapIndex::Elsewhere) { drop(store); return self.when_seen(|wide| wide.remove_held(&(wide.key.widen)(key))).flatten(); } /*@end*/return None; }; Some(store.remove(slot, hash)) }
+    fn insert(&self, key: K, value: V) -> Option<V> { /*@if py_wide*/if let Some(wide) = self.wide_dict() { return { wide.insert(key, value); None }; } /*@end*//*@if py_typed_dict & py_wide*/let _given = self.store.giving_back(); /*@end*/let hash = SmeltJsMapStore::<K, V>::hash_of(&key); let mut store = self.store.borrow_mut(); let hash = store.hash_for(&key, hash); let existing = store.position(&key, hash); if let Some(slot) = existing { Some(store.replace(slot, value)) } else { /*@if live_containers*/if matches!(store.index, SmeltMapIndex::Elsewhere) { self.answer_seen(store, move |wide| wide.insert(&key, &value)); return None; } /*@end*/store.append(key, value, hash); None } }
+    fn remove(&self, key: &K) -> Option<V> { /*@if py_wide*/if let Some(wide) = self.wide_dict() { return wide.remove_held(&(wide.key.widen)(key)); } /*@end*//*@if py_typed_dict & py_wide*/let _given = self.store.giving_back(); /*@end*/let hash = SmeltJsMapStore::<K, V>::hash_of(key); let mut store = self.store.borrow_mut(); let hash = store.hash_for(key, hash); let Some(slot) = store.position(key, hash) else { /*@if live_containers*/if matches!(store.index, SmeltMapIndex::Elsewhere) { drop(store); return self.when_seen(|wide| wide.remove_held(&(wide.key.widen)(key))).flatten(); } /*@end*/return None; }; Some(store.remove(slot, hash)) }
     // @smelt:if py_tuple_keys
     #[allow(dead_code)]
     fn pop_last(&self) -> Option<(K, V)> { let key = self.store.borrow().entries.last_value()?.0.clone(); let value = self.remove(&key)?; Some((key, value)) }
@@ -308,7 +337,7 @@ impl<K: SmeltKey + Clone, V: Clone> SmeltJsMap<K, V> {
 //=     fn entry_or_insert(&self, key: K, default: impl FnOnce() -> V) -> ::std::cell::RefMut<'_, V> {
 // @smelt:end
         let hash = SmeltJsMapStore::<K, V>::hash_of(&key);
-        let slot = { let mut store = self.store.borrow_mut(); if let Some(slot) = store.position(&key, hash) { slot } else { let slot = store.entries.slot_count(); store.append(key, default(), hash); slot } };
+        let slot = { let mut store = self.store.borrow_mut(); let hash = store.hash_for(&key, hash); if let Some(slot) = store.position(&key, hash) { slot } else { let slot = store.entries.slot_count(); store.append(key, default(), hash); slot } };
         ::std::cell::RefMut::map(self.store.borrow_mut(), move |store| &mut store.entries.get_mut(slot).expect("an indexed slot holds its entry").1)
     }
 }
@@ -347,7 +376,13 @@ impl<K: Clone, V: Clone> IntoIterator for SmeltJsMap<K, V> {
 }
 
 //~ As a key of another map, a map is the object it is.
-impl<K, V> SmeltKey for SmeltJsMap<K, V> { fn same_key(&self, other: &Self) -> bool { self.id == other.id } fn key_hash(&self) -> Option<u64> { Some(smelt_js_hash_one(&self.id)) } /*@if py_unhashable_containers*/fn checked_hash(&self) -> Result<Option<u64>, [&'static str; 2]> { Err(["dict", "dict"]) } /*@end*/}
+impl<K, V> SmeltKey for SmeltJsMap<K, V> {
+    // @smelt:if py_unhashable_containers
+    // @smelt:else
+//=     const SCANNED: bool = true;
+    // @smelt:end
+    fn same_key(&self, other: &Self) -> bool { self.id == other.id } fn key_hash(&self) -> Option<u64> { Some(smelt_js_hash_one(&self.id)) } /*@if py_unhashable_containers*/fn checked_hash(&self) -> Result<Option<u64>, [&'static str; 2]> { Err(["dict", "dict"]) } /*@end*/
+}
 impl<K: SmeltKey + Clone, V: PartialEq + Clone> PartialEq for SmeltJsMap<K, V> {
     fn eq(&self, other: &Self) -> bool { /*@if py_wide*/if let Some(crossing) = smelt_py_dict_crossing(self.wide_dict(), other.wide_dict()) { return self.wide_entries(crossing) == other.wide_entries(crossing); } /*@end*//*@if live_containers*/if self.seen_dict().is_some() || other.seen_dict().is_some() { return self.len() == other.len() && self.iter().all(|(key, value)| other.seen_dict().map_or_else(|| other.get(&key), |wide| wide.entries.get(&(wide.key.widen)(&key)).and_then(|held| wide.value.walked(&held))).is_some_and(|held| held == value)); } /*@end*/let store = self.store.borrow(); store.entries.len() == other.store.borrow().entries.len() && store.entries.iter().all(|(key, value)| other.get(key).is_some_and(|other_value| other_value == *value)) }
 }

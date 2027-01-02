@@ -106,7 +106,7 @@ fn smelt_for_in_record_keys<V>(record: &SmeltRecord<JsString, V>) -> Vec<JsStrin
 //~ Drops `__smelt_proto:` / `__smelt_method:` / `__smelt_class` keys (inherited
 //~ members, prototype methods and class provenance are not own properties) and
 //~ restores any symbol key to its `SmeltUnknown::Symbol` tag.
-fn smelt_own_js_map_entries<V: Clone>(map: &SmeltJsMap<SmeltUnknown, V>) -> Vec<(SmeltUnknown, V)> { map.iter().filter_map(|(key, value)| { let SmeltUnknown::String(text) = &key else { return Some((key, value)); }; let text = text.to_string(); if text.starts_with("__smelt_proto:") || text.starts_with("__smelt_method:") || text == "__smelt_class" { return None; } if let Some(symbol) = smelt_own_symbol_key_value(&text) { return Some((symbol, value)); } Some((key, value)) }).collect() }
+fn smelt_own_js_map_entries<V: Clone>(map: &SmeltJsMap<SmeltUnknown, V>) -> Vec<(SmeltUnknown, V)> { map.iter().filter_map(|(key, value)| { let SmeltUnknown::String(text) = &key else { return Some((key, value)); }; if !text.smelt_is_internal_key() { return Some((key, value)); } let text = text.to_string(); if text.starts_with("__smelt_proto:") || text.starts_with("__smelt_method:") || text == "__smelt_class" { return None; } if let Some(symbol) = smelt_own_symbol_key_value(&text) { return Some((symbol, value)); } Some((key, value)) }).collect() }
 
 /// Every key JavaScript `for...in` yields for a `SmeltJsMap` backing.
 //~
