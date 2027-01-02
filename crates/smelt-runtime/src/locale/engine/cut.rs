@@ -401,6 +401,7 @@ pub fn date_table(needs: &Needs) -> String {
         keys,
         root_keys,
         &listed.values,
+        whole_text,
     )
 }
 
@@ -642,12 +643,15 @@ fn own_entries(table: &SmeltLocaleTable, tag: &str) -> Vec<(usize, Result<&'stat
 type Entry = Result<String, String>;
 
 /// The part of `table` with the locales `tags` and the keys `keys`, with those of `root_keys` for `root`, and the entries `more`.
+///
+/// `text_of` is all that the reader of the table finds for a key in a locale.
 fn cut(
     table: &SmeltLocaleTable,
     tags: &Reach<String>,
     mut keys: BTreeSet<String>,
     root_keys: BTreeSet<String>,
     more: &BTreeMap<(String, String), String>,
+    text_of: fn(&SmeltLocaleTable, &str, &str) -> Option<String>,
 ) -> String {
     let mut lines: BTreeMap<String, (String, BTreeMap<String, Entry>)> = BTreeMap::new();
     match tags {
@@ -699,7 +703,7 @@ fn cut(
             for tag in tags {
                 let own = keys
                     .iter()
-                    .filter_map(|key| Some((key.clone(), Ok(whole_text(table, tag, key)?))))
+                    .filter_map(|key| Some((key.clone(), Ok(text_of(table, tag, key)?))))
                     .collect();
                 lines.insert(tag.clone(), (String::new(), own));
             }
@@ -875,7 +879,10 @@ pub fn zone_table(needs: &Needs) -> String {
     } else {
         &needs.locales
     };
-    cut(table, tags, keys, root_keys, &BTreeMap::new())
+    // A name that is left empty says that the locale has none: its parent's does not count.
+    let nearest =
+        |table: &SmeltLocaleTable, tag: &str, key: &str| table.get(tag, key).map(str::to_owned);
+    cut(table, tags, keys, root_keys, &BTreeMap::new(), nearest)
 }
 
 /// Whether the names for these letters are found in the general time of other zones too.

@@ -933,9 +933,12 @@ impl ModuleBuilder<'_> {
             {
                 return Ok(expr);
             }
-            if let Some(expr) =
-                self.date_format_member_read(member, receiver, access_receiver_ty, body)
-            {
+            if let Some(expr) = self.date_format_member_read(
+                member.property.name.as_str(),
+                receiver,
+                self.span(member.span.start, member.span.end),
+                body,
+            ) {
                 return Ok(expr);
             }
             if let Some(expr) = self.blob_member_read(member, receiver, access_receiver_ty, body)? {

@@ -289,8 +289,7 @@ fn reads_date_options(callee: &Expression<'_>, scoping: &Scoping) -> bool {
         "toLocaleString" | "toLocaleDateString" | "toLocaleTimeString" => true,
         "DateTimeFormat" => matches!(
             member.object.without_parentheses(),
-            Expression::Identifier(name) if name.name == "Intl"
-                && name.reference_id.get().is_some_and(|id| scoping.get_reference(id).symbol_id().is_none())
+            Expression::Identifier(name) if crate::prototype_members::is_global(name, scoping, "Intl")
         ),
         _ => false,
     }

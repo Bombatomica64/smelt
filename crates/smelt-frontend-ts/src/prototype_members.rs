@@ -555,7 +555,7 @@ fn built_in_prototype<'e>(
     let Expression::Identifier(host) = member.object.get_inner_expression() else {
         return None;
     };
-    (member.property.name == "prototype" && is_global(host, semantic, host.name.as_str()))
+    (member.property.name == "prototype" && is_global(host, semantic.scoping(), host.name.as_str()))
         .then_some(host.name.as_str())
         .filter(|name| smelt_stdlib::is_global_function_value(name))
 }
@@ -578,19 +578,16 @@ fn is_cast(target: &AssignmentTarget<'_>) -> bool {
 }
 
 /// Whether `identifier` is the global `name`.
-fn is_global(
+pub(crate) fn is_global(
     identifier: &oxc::ast::ast::IdentifierReference<'_>,
-    semantic: &Semantic<'_>,
+    scoping: &oxc::semantic::Scoping,
     name: &str,
 ) -> bool {
     identifier.name == name
-        && identifier.reference_id.get().is_none_or(|reference| {
-            semantic
-                .scoping()
-                .get_reference(reference)
-                .symbol_id()
-                .is_none()
-        })
+        && identifier
+            .reference_id
+            .get()
+            .is_none_or(|reference| scoping.get_reference(reference).symbol_id().is_none())
 }
 
 /// The built-in and the member `X.prototype.m` (or `X.prototype["m"]`) names.
@@ -648,7 +645,8 @@ fn defined_member<'e, 'a>(
     let Expression::Identifier(object) = &callee.object else {
         return None;
     };
-    if callee.property.name != "defineProperty" || !is_global(object, semantic, "Object") {
+    if callee.property.name != "defineProperty" || !is_global(object, semantic.scoping(), "Object")
+    {
         return None;
     }
     let [
@@ -726,7 +724,7 @@ fn definitions<'e, 'a>(
     let [target, given @ ..] = call.arguments.as_slice() else {
         return None;
     };
-    if !is_global(object, semantic, "Object")
+    if !is_global(object, semantic.scoping(), "Object")
         || !(method == "assign" || method == "defineProperties" && given.len() == 1)
     {
         return None;

@@ -224,8 +224,8 @@ impl SmeltDateStyle<'_> {
             ("hanidec", _) => smelt_locale_number(value, width, SMELT_HAN_DIGITS, "-"),
             ("d=hanidays", 'd') => smelt_han_day(value),
             ("M=romanlow", 'M') => ["i", "ii", "iii", "iv", "v", "vi", "vii", "viii", "ix", "x", "xi", "xii"].get(value as usize - 1).map_or_else(String::new, |text| (*text).to_owned()),
-            //~ The first year of an era is the "origin year" in Japanese, where the year has its word; and a year is whole there.
-            (_, 'y') if self.calendar == "japanese" && name("gannen", 0) == "yes" && pattern.contains('\u{5e74}') => if value == 1 { "\u{5143}".to_owned() } else { number(value, if (0..100).contains(&value) { width } else { 1 }) },
+            //~ Where the year has its word, the first one of an era is the "origin year" in Japanese, and none has a zero in front or digits of its own.
+            (_, 'y') if self.calendar == "japanese" && name("gannen", 0) == "yes" && pattern.contains('\u{5e74}') => if value == 1 { "\u{5143}".to_owned() } else { value.to_string() },
             _ => number(value, width),
         };
         let runs = smelt_pattern_runs(pattern);

@@ -136,7 +136,7 @@ impl<'a> SmeltDateOptions<'a> {
 }
 // @smelt:item-end
 
-// @smelt:item smelt_asked_format when date_format_choice
+// @smelt:item smelt_fraction_digits when date_format_choice
 impl SmeltDateFormat {
     /// The format for the options of a call of `method`, which shows `defaults` when they name no field of `required`.
     fn asked(method: &str, [required, defaults]: [SmeltDateHalf; 2], locale: SmeltFormatLocale, options: SmeltDateOptions<'_>, zone: Option<SmeltFormatZone>) -> Self {

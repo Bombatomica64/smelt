@@ -542,6 +542,8 @@ pub mod markers {
     pub const SMELT_INT8ARRAY: &str = "__smelt_int8array";
     /// `__smelt_intl_collator`.
     pub const SMELT_INTL_COLLATOR: &str = "__smelt_intl_collator";
+    /// `__smelt_intl_datetimeformat`.
+    pub const SMELT_INTL_DATETIMEFORMAT: &str = "__smelt_intl_datetimeformat";
     /// `__smelt_intl_displaynames`.
     pub const SMELT_INTL_DISPLAYNAMES: &str = "__smelt_intl_displaynames";
     /// `__smelt_intl_durationformat`.
@@ -711,6 +713,7 @@ pub mod markers {
         SMELT_INT32ARRAY,
         SMELT_INT8ARRAY,
         SMELT_INTL_COLLATOR,
+        SMELT_INTL_DATETIMEFORMAT,
         SMELT_INTL_DISPLAYNAMES,
         SMELT_INTL_DURATIONFORMAT,
         SMELT_INTL_LISTFORMAT,

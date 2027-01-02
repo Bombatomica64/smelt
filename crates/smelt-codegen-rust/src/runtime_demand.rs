@@ -1113,7 +1113,7 @@ const REQUIRES: &[(Need, &[Need])] = &[
         &[Need::DateFormat, Need::Zones, Need::DateZoneId],
     ),
     (Need::ZoneRules, &[Need::Zones, Need::DepJiff]),
-    (Need::WrittenZones, &[Need::Zones]),
+    (Need::WrittenZones, &[Need::DateFormat, Need::Zones]),
     (Need::ZoneShown, &[Need::DateFormat]),
     (Need::ZoneAsked, &[Need::ZoneShown, Need::ZoneRules]),
     (

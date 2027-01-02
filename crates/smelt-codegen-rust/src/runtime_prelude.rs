@@ -178,21 +178,11 @@ fn emit_slot(
             Ok(())
         }
         "locale_text" => {
-            let table = context.date_formats().date_table();
-            writer.line(UNICODE_NOTICE);
-            writer.line(format!(
-                "static SMELT_LOCALE_TEXT: &str = {};",
-                raw_text(&table)
-            ));
+            writer.line(raw_text(&context.date_formats().date_table()));
             Ok(())
         }
         "zone_text" => {
-            let table = context.date_formats().zone_table();
-            writer.line(UNICODE_NOTICE);
-            writer.line(format!(
-                "static SMELT_ZONE_TEXT: &str = {};",
-                raw_text(&table)
-            ));
+            writer.line(raw_text(&context.date_formats().zone_table()));
             Ok(())
         }
         "written_zones" => {
@@ -212,9 +202,6 @@ fn emit_slot(
         ))),
     }
 }
-
-/// What the licence of the Unicode data asks to stand with each copy of it.
-const UNICODE_NOTICE: &str = "// From CLDR, Copyright (c) 1991-2025 Unicode, Inc., under the Unicode License V3: https://www.unicode.org/license.txt";
 
 /// A text over several lines as a literal of Rust.
 fn raw_text(text: &str) -> String {

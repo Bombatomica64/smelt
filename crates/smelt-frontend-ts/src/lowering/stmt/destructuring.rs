@@ -468,6 +468,9 @@ impl ModuleBuilder<'_> {
                 span,
             }));
         }
+        if let Some(read) = self.date_format_member_read(&field_name, receiver, span, body) {
+            return Ok(read);
+        }
         let ty = self.class_field_type(receiver_ty, field)?;
         let read = body.push_expr(Expr {
             kind: ExprKind::Field { receiver, field },

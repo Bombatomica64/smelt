@@ -344,9 +344,11 @@ mod tests {
                 "`{}` features",
                 requirement.name
             );
+            // The compiler runs the locale engine itself, so it links these.
+            let linked = ["icu_calendar", "icu_locale", "jiff"].contains(&requirement.name);
             assert_eq!(
                 field("optional").and_then(toml::Value::as_bool),
-                Some(true),
+                (!linked).then_some(true),
                 "`{}` is optional",
                 requirement.name
             );

@@ -83,10 +83,10 @@ fn smelt_resolved_locale(table: &SmeltLocaleTable, asked: &[icu_locale::Locale])
 }
 
 impl SmeltLocale {
-    /// `resolvedOptions().locale`: with the values after `-u-` that an option did not replace.
-    fn name(&self, calendar: Option<&str>, digits: Option<&str>, clock: bool) -> String {
+    /// Its name with the values after `-u-` that an option did not replace.
+    fn name(&self, calendar: Option<&str>, digits: Option<&str>) -> String {
         let kept = |asked: &Option<String>, option: Option<&str>| asked.clone().filter(|asked| option.is_none_or(|option| option == asked));
-        let kept = [("ca", kept(&self.calendar, calendar)), ("hc", self.clock.clone().filter(|_| !clock)), ("nu", kept(&self.digits, digits)), ("va", self.posix.then(|| "posix".to_owned()))];
+        let kept = [("ca", kept(&self.calendar, calendar)), ("hc", self.clock.clone()), ("nu", kept(&self.digits, digits)), ("va", self.posix.then(|| "posix".to_owned()))];
         let mut name = self.tag.trim_end_matches("-u-va-posix").to_owned();
         for (key, value) in kept {
             let Some(value) = value else { continue };
@@ -116,7 +116,7 @@ fn smelt_format_locale(tags: &[String], calendar: Option<&str>, numbering: Optio
     };
     let calendar = option("ca", "calendar", calendar).filter(|calendar| smelt_calendar_code(calendar).is_some());
     let numbering = option("nu", "numberingSystem", numbering).filter(|digits| table.get("root", &format!("{digits}.digits")).is_some());
-    let name = locale.name(calendar.as_deref(), numbering.as_deref(), own_clock);
+    let name = locale.name(calendar.as_deref(), numbering.as_deref());
     let usual = |key: &str| table.get(locale.tag, key).unwrap_or_default().to_owned();
     let calendar = calendar.or(locale.calendar).unwrap_or_else(|| usual("calendar"));
     SmeltFormatLocale {

@@ -86,7 +86,8 @@ pub_without_shorthand = "deny"
 [features]
 default = ["compiled"]
 # Builds the runtime text as a module of this crate. The emitter only reads the
-# text, so it turns this off and never links any of the crates below.
+# text, so it turns this off and links none of the crates below. What `locale.rs`
+# compiles is the exception: the compiler settles date formats with it.
 compiled = [
     "dep:base64",
     "dep:bytes",

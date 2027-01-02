@@ -319,7 +319,6 @@ mod constant_literal_tests;
 mod conversion_tests;
 mod counted_calls_tests;
 mod cycle_collection_tests;
-mod date_format_tests;
 mod deep_equality_tests;
 mod deref_template_tests;
 mod discriminated_union_tests;

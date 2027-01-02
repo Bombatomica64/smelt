@@ -152,17 +152,15 @@ impl ModuleBuilder<'_> {
     /// Lower `format.format` read as a value: a function that writes a date by `format`.
     pub(in crate::lowering) fn date_format_member_read(
         &mut self,
-        member: &StaticMemberExpression<'_>,
+        name: &str,
         receiver: ExprId,
-        receiver_ty: TypeId,
+        span: Span,
         body: &mut Body,
     ) -> Option<ExprId> {
-        if member.property.name != "format"
-            || !self.is_modeled_class(receiver_ty, StdlibClass::DateTimeFormat)
-        {
+        let receiver_ty = self.optional_receiver_inner_type(Self::expr_ty(body, receiver));
+        if name != "format" || !self.is_modeled_class(receiver_ty, StdlibClass::DateTimeFormat) {
             return None;
         }
-        let span = self.span(member.span.start, member.span.end);
         let (format, format_ty) = self.present_receiver(receiver, span, body);
         let source_local = self.stored_in_local("smelt_date_format", format, span, body);
         let symbol = self.intern_synthesized_name("smelt_date_format");

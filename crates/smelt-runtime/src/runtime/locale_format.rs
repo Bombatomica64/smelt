@@ -7,10 +7,13 @@
 // the whole one (`crates/smelt-runtime/src/locale.rs`).
 
 // @smelt:item SmeltDateFormat when date_format
+/// From CLDR. Copyright (c) 1991-2025 Unicode, Inc. Unicode License V3: <https://www.unicode.org/license.txt>
+static SMELT_LOCALE_TEXT: &str =
 // @smelt:if !date_format
-static SMELT_LOCALE_TEXT: &str = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/data/dates.txt"));
+    include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/data/dates.txt"))
 // @smelt:end
 // @smelt:slot locale_text
+;
 static SMELT_LOCALES: ::std::sync::LazyLock<SmeltLocaleTable> = ::std::sync::LazyLock::new(|| SmeltLocaleTable::new(SMELT_LOCALE_TEXT));
 
 /// The locale of a format.
@@ -25,7 +28,7 @@ struct SmeltFormatLocale {
     clock: Option<char>,
     /// Whether the options of the format name a clock, which then stands before the tag's.
     own_clock: bool,
-    /// The name `resolvedOptions()` gives it.
+    /// The name `resolvedOptions()` gives it, with the clock its tag asks for.
     name: ::std::borrow::Cow<'static, str>,
 }
 
@@ -37,6 +40,10 @@ const SMELT_CALENDARS: [(&str, &str); 18] = [
 
 fn smelt_calendar_code(calendar: &str) -> Option<(&'static str, &'static str)> { SMELT_CALENDARS.into_iter().find(|(name, _)| *name == calendar) }
 
+// @smelt:if date_format_resolved
+/// The value of `hourCycle` for a letter of the hour.
+fn smelt_clock_name(letter: char) -> &'static str { match letter { 'K' => "h11", 'h' => "h12", 'H' => "h23", _ => "h24" } }
+// @smelt:end
 /// The letter of the hour for a value of `hourCycle`.
 fn smelt_clock_letter(cycle: &str) -> char { match cycle { "h11" => 'K', "h12" => 'h', "h24" => 'k', _ => 'H' } }
 
@@ -241,13 +248,19 @@ impl SmeltDateFormat {
         let style = |at: usize| Some(form.styles[at]).filter(|style| !style.is_empty()).map(str::to_owned);
         let field = |letters: &str| smelt_pattern_runs(&form.pattern).into_iter().find_map(|run| match run { SmeltPatternRun::Field(letter, count) if letters.contains(letter) => Some((letter, count)), _ => None });
         let letters = match property {
-            "locale" => return Some(form.locale.name.to_string()),
+            "locale" => {
+                let name = form.locale.name.to_string();
+                //~ The tag's clock is not part of the name where the options name one and the hours are not written by the tag's.
+                let other = form.locale.clock.filter(|clock| form.locale.own_clock && field("KhHk").is_none_or(|(letter, _)| letter != *clock));
+                let Some(clock) = other else { return Some(name) };
+                return Some(name.replace(&format!("-hc-{}", smelt_clock_name(clock)), "").trim_end_matches("-u").to_owned());
+            }
             "calendar" => return Some(form.locale.calendar.to_owned()),
             "numberingSystem" => return Some(form.locale.numbering.to_string()),
             "timeZone" => return Some(self.time_zone()),
             "dateStyle" => return style(0),
             "timeStyle" => return style(1),
-            "hourCycle" => return field("KhHk").map(|(letter, _)| match letter { 'K' => "h11", 'h' => "h12", 'H' => "h23", _ => "h24" }.to_owned()),
+            "hourCycle" => return field("KhHk").map(|(letter, _)| smelt_clock_name(letter).to_owned()),
             //~ A format by styles does not say which fields it shows.
             _ if style(0).or_else(|| style(1)).is_some() => return None,
             "fractionalSecondDigits" => return Some(form.pattern.matches('S').count().min(3)).filter(|count| *count > 0).map(|count| count.to_string()),
@@ -287,7 +300,7 @@ fn smelt_add_part<const KINDS: usize>(parts: &mut Vec<([&'static str; KINDS], St
 }
 // @smelt:item-end
 
-// @smelt:item smelt_range_choice when date_format_range
+// @smelt:item impl_SmeltDateForm_range_choice when date_format_range
 impl SmeltDateForm {
     /// How the format writes a span of time.
     fn range_choice(&self) -> SmeltRangeChoice {
@@ -325,11 +338,14 @@ fn smelt_kept_format(key: String, make: impl FnOnce() -> SmeltDateFormat) -> Sme
 }
 // @smelt:item-end
 
-// @smelt:item smelt_zone_names when zone_names
+// @smelt:item SMELT_ZONE_NAMES when zone_names
+/// From CLDR. Copyright (c) 1991-2025 Unicode, Inc. Unicode License V3: <https://www.unicode.org/license.txt>
+static SMELT_ZONE_TEXT: &str =
 // @smelt:if !zone_names
-static SMELT_ZONE_TEXT: &str = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/data/zones.txt"));
+    include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/data/zones.txt"))
 // @smelt:end
 // @smelt:slot zone_text
+;
 static SMELT_ZONE_NAMES: ::std::sync::LazyLock<SmeltLocaleTable> = ::std::sync::LazyLock::new(|| SmeltLocaleTable::new(SMELT_ZONE_TEXT));
 // @smelt:item-end
 
@@ -340,7 +356,7 @@ fn smelt_shown_zone(name: &str) -> String {
 }
 // @smelt:item-end
 
-// @smelt:item smelt_asked_zone when zone_asked
+// @smelt:item smelt_zone_distance when zone_asked
 impl SmeltFormatZone {
     /// The zone a program names, by its name in the tz database or by its distance from UTC.
     fn asked(asked: &str) -> Self {
@@ -366,14 +382,14 @@ fn smelt_zone_distance(text: &str) -> Option<i32> {
 }
 // @smelt:item-end
 
-// @smelt:item smelt_written_zone when written_zones
+// @smelt:item impl_SmeltFormatZone_written when written_zones
 impl SmeltFormatZone {
     /// A zone that the program writes out: the name a program reads back, and the one its changes stand under.
     fn written(name: &'static str, zone: &str) -> Self { Self { name: name.into(), clock: smelt_zone_named(zone).map_or(SmeltZoneClock::Fixed(0), SmeltZoneClock::Zone) } }
 }
 // @smelt:item-end
 
-// @smelt:item smelt_date_text_in when date_format & date_timezone_context
+// @smelt:item impl_SmeltDateFormat_date_text_in when date_format & date_timezone_context
 impl SmeltDateFormat {
     /// The text of a date that has a time zone of its own, for a format that names none.
     fn date_text_in(&self, time: f64, zone: Option<::std::rc::Rc<SmeltZone>>) -> String {
