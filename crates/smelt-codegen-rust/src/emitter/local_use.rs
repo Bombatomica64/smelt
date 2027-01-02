@@ -205,7 +205,7 @@ impl FunctionEmitter<'_> {
     /// Returns whether a local is read anywhere in the function body.
     pub(super) fn local_has_uses(&self, local: LocalId) -> bool {
         let read = self.caches.read_locals.get_or_init(|| {
-            let mut read = new();
+            let mut read = HashSet::new();
             for block in &self.function.blocks {
                 for statement in &block.statements {
                     statement.read_locals(|found| _ = read.insert(found));
