@@ -167,3 +167,22 @@ fn closures_over_elements() -> TestResult {
     }
     Ok(())
 }
+
+/// A list read out of an object, another list, a record, a union or a variable that
+/// closures share, walked by one method or several in a row while a callback writes what
+/// it was read from: through another name of the object, a variable of the module, a
+/// function it calls or the item. The write is in the first callback or in a later one.
+/// The separator of `join` and the start value of `reduce` are read when Node reads them.
+#[test]
+fn lists_walked_while_their_object_changes() -> TestResult {
+    let program = verified_program("lists_walked_while_their_object_changes", &[])?;
+    // One loop each, over a handle on the list.
+    for name in ["second_first", "call_first", "item_one"] {
+        let body = generated_fn(&program, name)?;
+        ensure(
+            body.contains("smelt_step_1") && body.contains("let smelt_list ="),
+            format!("`{name}` must walk a handle on the list:\n{body}"),
+        )?;
+    }
+    Ok(())
+}

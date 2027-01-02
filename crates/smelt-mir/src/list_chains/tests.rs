@@ -483,3 +483,47 @@ fn a_record_keyed_by_name_may_be_an_object() -> Result<(), String> {
         ),
     ])
 }
+
+/// What a loop is read from may stay borrowed only while no callback of it writes, the
+/// first or a later one.
+#[test]
+fn a_loop_that_writes_does_not_only_look() -> Result<(), String> {
+    for (body, looks) in [
+        (
+            "return box.items.map((x) => x + 1).filter((x) => x > 1).length;",
+            true,
+        ),
+        (
+            "return box.items.map((x) => { console.log(x); return x; }).length;",
+            true,
+        ),
+        (
+            "return box.items.map((x) => { other.label = x; return x; }).length;",
+            false,
+        ),
+        (
+            "const xs = box.items; return xs.filter((x) => x > 1).map((x) => { other.label = x; return x; }).length;",
+            false,
+        ),
+    ] {
+        let mir = mir_of(&format!(
+            "type Box = {{ items: number[]; label: number }};\n\
+             export function f(box: Box, other: Box): number {{ {body} }}"
+        ))?;
+        let (_, writes) = ListBorrowFacts::with_writes(&mir);
+        let chains = ListChains::of(&mir, &writes);
+        let function = mir.functions.first().ok_or("no function")?;
+        let owner = BodyOwner::Function(function.id);
+        let passed_on = chains.passed_on.get(&owner).ok_or("no loop")?;
+        let last = function
+            .blocks
+            .iter()
+            .flat_map(|block| &block.statements)
+            .filter(|it| passed_on.iter().any(|list| it.reads_local(*list)))
+            .filter_map(crate::Statement::defs)
+            .last()
+            .ok_or("no last method")?;
+        assert_eq!(chains.only_looks(owner, last), looks, "{body}");
+    }
+    Ok(())
+}

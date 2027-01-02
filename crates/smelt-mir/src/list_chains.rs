@@ -49,6 +49,15 @@
 //!
 //! A chain that breaks a rule is cut at that method: what is in front of the cut is
 //! a list, and a new chain may start from it.
+//!
+//! # What is read for the whole loop
+//!
+//! The statement of the last method runs the callbacks of all. Its own operands are read
+//! where the source reads them, after the earlier methods, whose callbacks the rule above
+//! keeps from writing them. Of an earlier statement the loop has the callbacks, which are
+//! values of their own, and the list of the first method. That one is read for longer than
+//! its statement ran, so a question asked of that statement alone does not answer for it:
+//! [`ListChains::only_looks`] says whether any callback of the loop writes at all.
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 
@@ -68,6 +77,9 @@ mod tests;
 pub struct ListChains {
     /// By body, the lists that are handed on item by item.
     passed_on: HashMap<BodyOwner, HashSet<LocalId>>,
+    /// By body, what the last statement of each loop defines whose callbacks write
+    /// nothing.
+    looking: HashMap<BodyOwner, HashSet<LocalId>>,
 }
 
 /// The callback of a method.
@@ -250,6 +262,16 @@ impl ListChains {
             .get(&body)
             .is_some_and(|lists| lists.contains(&list))
     }
+
+    /// Whether no callback writes anything of the methods that are one loop in the
+    /// statement of `body` that defines `last`. What the list walked is read from may then
+    /// stay borrowed for the whole loop.
+    #[must_use]
+    pub fn only_looks(&self, body: BodyOwner, last: LocalId) -> bool {
+        self.looking
+            .get(&body)
+            .is_some_and(|ends| ends.contains(&last))
+    }
 }
 
 /// Whether the `pieces` of a loop may take turns, item by item, where the source runs
@@ -308,11 +330,12 @@ impl Finder<'_> {
                         .then(|| (list, chain.clone()))
                 });
                 let mut chain = if let Some((list, chain)) = joined {
-                    found
-                        .passed_on
-                        .entry(self.body.owner)
-                        .or_default()
-                        .insert(list);
+                    let owner = self.body.owner;
+                    found.passed_on.entry(owner).or_default().insert(list);
+                    let looks = |it: &Piece| it.does.writes.is_empty();
+                    if looks(&piece) && chain.pieces.iter().all(looks) {
+                        found.looking.entry(owner).or_default().insert(*dest);
+                    }
                     chain
                 } else {
                     Chain {
