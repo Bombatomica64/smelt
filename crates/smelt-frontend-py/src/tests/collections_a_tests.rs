@@ -147,16 +147,16 @@ fn unsupported_json_dumps_forms_reject() -> TestResult {
         py!(r"
 import json
 values: list[int] = [1, 2]
-text: str = json.dumps(values, sort_keys=True)
+text: str = json.dumps(values, skipkeys=True)
 "),
         &mut ctx,
     )?;
-    // `indent=` is supported (`json_indent_and_exact_loads`); a keyword the
-    // lowering does not model is still refused.
+    // `indent=`, `sort_keys=` and `ensure_ascii=` are supported
+    // (`json_dumps_options`); a keyword the lowering does not model is still refused.
     ensure(
         first_error(&keyword)?
             .message
-            .contains("the `indent` keyword"),
+            .contains("the keywords `ensure_ascii`, `indent` and `sort_keys`"),
         "expected json.dumps keyword diagnostic",
     )
 }

@@ -134,9 +134,9 @@ impl<K: SmeltPyRepr, V: SmeltPyRepr> SmeltPyRepr for SmeltJsMap<K, V> {
 }
 // @smelt:end
 
-// Python's `json.dumps(value)` with its default arguments, by type.
+// Python's `json.dumps(value)`, by type.
 //
-// CPython's encoder differs from `JSON.stringify` in every default: items are
+// CPython's encoder differs from `JSON.stringify` in every default of its arguments: items are
 // separated by `", "` and keys by `": "`, a float keeps its `repr` (`2.0`, not
 // `2`), a non-finite float is `NaN`/`Infinity`/`-Infinity`, and
 // `ensure_ascii=True` escapes everything outside printable ASCII as `\uXXXX`
@@ -149,8 +149,14 @@ impl<K: SmeltPyRepr, V: SmeltPyRepr> SmeltPyRepr for SmeltJsMap<K, V> {
 #[derive(Default)]
 struct SmeltPyJsonText {
     text: String,
-    //~ `CPython`'s message for the first value or key that has no JSON form.
-    refused: Option<String>,
+    //~ What `CPython` raises for the first value or key that has no JSON form, or that
+    //~ does not compare with another key.
+    refused: Option<Box<dyn ::std::error::Error>>,
+    // @smelt:if py_json_options
+    sort_keys: bool,
+    //~ `ensure_ascii=False`.
+    keeps_unicode: bool,
+    // @smelt:end
 }
 impl ::std::ops::Deref for SmeltPyJsonText {
     type Target = String;
@@ -172,33 +178,46 @@ trait SmeltPyJson {
 trait SmeltPyJsonKey {
     //~ Append the quoted key `json.dumps` writes for `self`.
     fn py_json_key(&self, out: &mut SmeltPyJsonText);
+    // @smelt:if py_json_options
+    //~ Whether `sort_keys=True` writes `self` before `other`.
+    fn py_json_before(&self, other: &Self) -> Result<bool, Box<dyn ::std::error::Error>>;
+    // @smelt:end
 }
 
 /// `json.dumps(value)` with the default arguments.
 #[allow(dead_code)]
-fn smelt_py_json_dumps<T: SmeltPyJson + ?Sized>(value: &T) -> String {
-    let mut out = SmeltPyJsonText::default();
-    value.py_json(&mut out);
-    out.text
-}
+fn smelt_py_json_dumps<T: SmeltPyJson + ?Sized>(value: &T) -> String { SmeltPyJsonText::default().dumps(value) }
 
 // @smelt:if py_value
 /// The same of a value that may hold one JSON has no form for: a `TypeError`.
 #[allow(dead_code)]
-fn smelt_py_json_try_dumps<T: SmeltPyJson + ?Sized>(value: &T) -> Result<String, Box<dyn ::std::error::Error>> {
-    let mut out = SmeltPyJsonText::default();
-    value.py_json(&mut out);
-    match out.refused {
-        None => Ok(out.text),
-        Some(message) => Err(SmeltPyException::new(&["TypeError", "Exception", "BaseException"], vec![SmeltPyException::arg(&message)]).into_error()),
-    }
-}
+fn smelt_py_json_try_dumps<T: SmeltPyJson + ?Sized>(value: &T) -> Result<String, Box<dyn ::std::error::Error>> { SmeltPyJsonText::default().try_dumps(value) }
 // @smelt:end
 
-/// Append `text` as a JSON string the way `CPython`'s `ensure_ascii` encoder
-/// writes it.
 #[allow(dead_code)]
-fn smelt_py_json_string(text: &str, out: &mut String) {
+impl SmeltPyJsonText {
+    // @smelt:if py_json_options
+    fn with(sort_keys: bool, ensure_ascii: bool) -> Self { Self { sort_keys, keeps_unicode: !ensure_ascii, ..Self::default() } }
+    // @smelt:end
+    fn dumps<T: SmeltPyJson + ?Sized>(mut self, value: &T) -> String {
+        value.py_json(&mut self);
+        self.text
+    }
+    // @smelt:if py_value
+    fn try_dumps<T: SmeltPyJson + ?Sized>(mut self, value: &T) -> Result<String, Box<dyn ::std::error::Error>> {
+        value.py_json(&mut self);
+        self.refused.map_or(Ok(self.text), Err)
+    }
+    //~ Remember why the value cannot be written: the first reason is the one raised.
+    fn refuse(&mut self, message: &String) {
+        self.refused.get_or_insert_with(|| SmeltPyException::new(&["TypeError", "Exception", "BaseException"], vec![SmeltPyException::arg(message)]).into_error());
+    }
+    // @smelt:end
+}
+
+/// Append `text` as a JSON string the way `CPython`'s encoder writes it.
+#[allow(dead_code)]
+fn smelt_py_json_string(text: &str, out: &mut SmeltPyJsonText) {
     out.push('"');
     for ch in text.chars() {
         match ch {
@@ -210,10 +229,13 @@ fn smelt_py_json_string(text: &str, out: &mut String) {
             '\u{8}' => out.push_str("\\b"),
             '\u{c}' => out.push_str("\\f"),
             ' '..='~' => out.push(ch),
+            // @smelt:if py_json_options
+            '\u{7f}'.. if out.keeps_unicode => out.push(ch),
+            // @smelt:end
             ch => {
                 let mut units = [0_u16; 2];
                 for unit in ch.encode_utf16(&mut units) {
-                    let _ = ::std::fmt::Write::write_fmt(out, format_args!("\\u{unit:04x}"));
+                    let _ = ::std::fmt::Write::write_fmt(&mut out.text, format_args!("\\u{unit:04x}"));
                 }
             }
         }
@@ -235,6 +257,12 @@ fn smelt_py_json_items<'a, T: SmeltPyJson + 'a>(items: impl IntoIterator<Item = 
 /// Append the entries of a dict as `{"k": v}`.
 #[allow(dead_code)]
 fn smelt_py_json_entries<'a, K: SmeltPyJsonKey + 'a, V: SmeltPyJson + 'a>(entries: impl IntoIterator<Item = (&'a K, &'a V)>, out: &mut SmeltPyJsonText) {
+    // @smelt:if py_json_options
+    let mut entries = entries.into_iter().collect::<Vec<_>>();
+    if out.sort_keys && let Err(error) = smelt_py_try_sort(&mut entries, false, |left, right| left.0.py_json_before(right.0)) {
+        out.refused.get_or_insert(error);
+    }
+    // @smelt:end
     out.push('{');
     for (index, (key, value)) in entries.into_iter().enumerate() {
         if index > 0 { out.push_str(", "); }
@@ -266,10 +294,30 @@ impl<T: SmeltPyJson> SmeltPyJson for Option<T> { fn py_json(&self, out: &mut Sme
 impl<T: SmeltPyJson + ?Sized> SmeltPyJson for ::std::rc::Rc<T> { fn py_json(&self, out: &mut SmeltPyJsonText) { (**self).py_json(out); } }
 impl<T: SmeltPyJson> SmeltPyJson for Vec<T> { fn py_json(&self, out: &mut SmeltPyJsonText) { smelt_py_json_items(self, out); } }
 
-impl SmeltPyJsonKey for String { fn py_json_key(&self, out: &mut SmeltPyJsonText) { smelt_py_json_string(self, out); } }
-impl SmeltPyJsonKey for i64 { fn py_json_key(&self, out: &mut SmeltPyJsonText) { out.push('"'); out.push_str(&self.to_string()); out.push('"'); } }
-impl SmeltPyJsonKey for f64 { fn py_json_key(&self, out: &mut SmeltPyJsonText) { out.push('"'); out.push_str(&smelt_py_json_float(*self)); out.push('"'); } }
-impl SmeltPyJsonKey for bool { fn py_json_key(&self, out: &mut SmeltPyJsonText) { out.push_str(if *self { "\"true\"" } else { "\"false\"" }); } }
+impl SmeltPyJsonKey for String {
+    fn py_json_key(&self, out: &mut SmeltPyJsonText) { smelt_py_json_string(self, out); }
+    // @smelt:if py_json_options
+    fn py_json_before(&self, other: &Self) -> Result<bool, Box<dyn ::std::error::Error>> { Ok(self < other) }
+    // @smelt:end
+}
+impl SmeltPyJsonKey for i64 {
+    fn py_json_key(&self, out: &mut SmeltPyJsonText) { out.push('"'); out.push_str(&self.to_string()); out.push('"'); }
+    // @smelt:if py_json_options
+    fn py_json_before(&self, other: &Self) -> Result<bool, Box<dyn ::std::error::Error>> { Ok(self < other) }
+    // @smelt:end
+}
+impl SmeltPyJsonKey for f64 {
+    fn py_json_key(&self, out: &mut SmeltPyJsonText) { out.push('"'); out.push_str(&smelt_py_json_float(*self)); out.push('"'); }
+    // @smelt:if py_json_options
+    fn py_json_before(&self, other: &Self) -> Result<bool, Box<dyn ::std::error::Error>> { Ok(self < other) }
+    // @smelt:end
+}
+impl SmeltPyJsonKey for bool {
+    fn py_json_key(&self, out: &mut SmeltPyJsonText) { out.push_str(if *self { "\"true\"" } else { "\"false\"" }); }
+    // @smelt:if py_json_options
+    fn py_json_before(&self, other: &Self) -> Result<bool, Box<dyn ::std::error::Error>> { Ok(self < other) }
+    // @smelt:end
+}
 
 // @smelt:if record
 impl<K: SmeltPyJsonKey + Eq + ::std::hash::Hash + Clone + SmeltPropertyKey, V: SmeltPyJson + Clone> SmeltPyJson for SmeltRecord<K, V> {
@@ -306,7 +354,7 @@ impl SmeltPyJson for SmeltPyValue {
             _ => match (smelt_py_member_number(self), smelt_py_member_text(self)) {
                 (Some(number), _) => number.py_json(out),
                 (_, Some(text)) => text.py_json(out),
-                (None, None) => out.refuse(format!("Object of type {} is not JSON serializable", self.type_name())),
+                (None, None) => out.refuse(&format!("Object of type {} is not JSON serializable", self.type_name())),
             },
         }
     }
@@ -319,13 +367,16 @@ impl SmeltPyJsonKey for SmeltPyValue {
             Self::Int(int) => int.py_json_key(out),
             Self::Float(float) => float.py_json_key(out),
             Self::Str(text) => text.py_json_key(out),
-            Self::Object(_) | Self::Callable(_) => out.refuse(format!("keys must be str, int, float, bool or None, not {}", self.type_name())),
+            Self::Object(_) | Self::Callable(_) => out.refuse(&format!("keys must be str, int, float, bool or None, not {}", self.type_name())),
         }
     }
-}
-impl SmeltPyJsonText {
-    /// Remember why the value cannot be written: the first reason is the one raised.
-    fn refuse(&mut self, message: String) { self.refused.get_or_insert(message); }
+    // @smelt:if py_json_options & py_value_ops
+    fn py_json_before(&self, other: &Self) -> Result<bool, Box<dyn ::std::error::Error>> { smelt_py_order(SmeltPyOrder::Lt, self, other) }
+    // @smelt:end
+    // @smelt:if py_json_options & !py_value_ops
+//=     //~ No program sorts such keys without this.
+//=     fn py_json_before(&self, _other: &Self) -> Result<bool, Box<dyn ::std::error::Error>> { Ok(false) }
+    // @smelt:end
 }
 // @smelt:end
 

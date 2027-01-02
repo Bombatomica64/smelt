@@ -9,10 +9,10 @@
 
 /// The methods of Python's own types that a dynamic value answers.
 const DYNAMIC_METHODS: &[&str] = &[
-    "__getitem__", "__setitem__", "__delitem__", "__next__", "add", "append", "appendleft", "capitalize", "clear", "copy", "count", "difference", "difference_update", "discard", "endswith", "extend",
+    "__getitem__", "__setitem__", "__delitem__", "__next__", "add", "append", "appendleft", "capitalize", "casefold", "center", "clear", "copy", "count", "difference", "difference_update", "discard", "endswith", "expandtabs", "extend",
     "extendleft", "find", "get", "index", "insert", "intersection", "intersection_update", "isalnum", "isalpha", "isdecimal", "isdigit", "isdisjoint", "isspace", "issubset", "issuperset",
-    "items", "join", "keys", "lower", "lstrip", "move_to_end", "partition", "pop", "popitem", "popleft", "remove", "removeprefix", "removesuffix", "replace", "reverse", "rfind",
-    "rindex", "rotate", "rpartition", "rsplit", "rstrip", "setdefault", "sort", "split", "splitlines", "startswith", "strip", "swapcase", "symmetric_difference", "symmetric_difference_update", "title",
+    "items", "join", "keys", "ljust", "lower", "lstrip", "move_to_end", "partition", "pop", "popitem", "popleft", "remove", "removeprefix", "removesuffix", "replace", "reverse", "rfind",
+    "rindex", "rjust", "rotate", "rpartition", "rsplit", "rstrip", "setdefault", "sort", "split", "splitlines", "startswith", "strip", "swapcase", "symmetric_difference", "symmetric_difference_update", "title",
     "union", "update", "upper", "values", "zfill",
 ];
 
@@ -22,6 +22,46 @@ const READS: &str = "__smelt_read_";
 /// The same, of the method that stores one.
 const STORES: &str = "__smelt_store_";
 
+/// What a method of `str` answers, one that takes arguments.
+enum TextAnswer {
+    /// `bool`.
+    Flag,
+    /// `int`: an index or a number of times.
+    Place,
+    /// `str`.
+    Text,
+    /// `list[str]`.
+    Texts,
+    /// `tuple[str, str, str]`.
+    Parts,
+}
+
+impl TextAnswer {
+    /// What `method` answers, or `None` for any other method.
+    fn of(method: &str) -> Option<Self> {
+        Some(match method {
+            "endswith" | "startswith" => Self::Flag,
+            "count" | "find" | "index" | "rfind" | "rindex" => Self::Place,
+            "center" | "expandtabs" | "ljust" | "lstrip" | "removeprefix" | "removesuffix" | "replace" | "rjust" | "rstrip" | "strip" | "zfill" => Self::Text,
+            "rsplit" | "split" | "splitlines" => Self::Texts,
+            "partition" | "rpartition" => Self::Parts,
+            _ => return None,
+        })
+    }
+
+    /// The type of the answer.
+    fn ty(&self, types: &mut smelt_hir::TypeInterner) -> TypeId {
+        let text = types.intern(Type::PyStr);
+        types.intern(match self {
+            Self::Flag => Type::Bool,
+            Self::Place => Type::PyInt,
+            Self::Text => return text,
+            Self::Texts => Type::List(text),
+            Self::Parts => Type::Tuple(vec![text, text, text]),
+        })
+    }
+}
+
 impl ModuleBuilder<'_> {
     /// Whether `expr` has no static type.
     fn is_dynamic(&mut self, expr: &Expr, body: &mut Body) -> bool {
@@ -29,11 +69,29 @@ impl ModuleBuilder<'_> {
         let Some(dynamic) = self.ctx.krate.types.lookup(&Type::PyValue) else {
             return false;
         };
-        if let Some(known) = self.static_receiver_type(expr, body) {
-            return known == dynamic;
+        self.type_before_lowering(expr, body) == Some(dynamic)
+    }
+
+    /// The type of `expr` where it can be told without lowering it.
+    fn type_before_lowering(&mut self, expr: &Expr, body: &mut Body) -> Option<TypeId> {
+        self.static_receiver_type(expr, body).or_else(|| {
+            let read = GivenArgument { name: String::new(), annotation: expr.clone(), declared: None, value: expr.clone(), is_rest: false };
+            self.argument_type(&read, body)
+        })
+    }
+
+    /// What `call` answers where it is a method of a `str` that is given a value of no
+    /// static type: the method asks the value what it is.
+    fn text_asked_untyped(&mut self, call: &ruff_python_ast::ExprCall, body: &mut Body) -> Option<TypeId> {
+        self.ctx.krate.types.lookup(&Type::PyValue)?;
+        let Expr::Attribute(attribute) = call.func.as_ref() else { return None };
+        let answer = TextAnswer::of(attribute.attr.as_str())?;
+        let is_untyped = |given: &Expr| self.type_before_lowering(given, body).is_some_and(|ty| self.holds_python_value(ty));
+        if !call.arguments.args.iter().chain(call.arguments.keywords.iter().map(|keyword| &keyword.value)).any(is_untyped) {
+            return None;
         }
-        let read = GivenArgument { name: String::new(), annotation: expr.clone(), declared: None, value: expr.clone(), is_rest: false };
-        self.argument_type(&read, body) == Some(dynamic)
+        let receiver = self.type_before_lowering(&attribute.value, body)?;
+        matches!(self.ctx.krate.types.get(receiver), Some(Type::PyStr)).then(|| answer.ty(&mut self.ctx.krate.types))
     }
 
     /// Whether `called`, what a call names, has no static type. A name or an
@@ -47,11 +105,13 @@ impl ModuleBuilder<'_> {
     }
 
     /// `receiver.method(args)` of a receiver with no static type, or `value(args)`
-    /// of such a value, which Python defines as `value.__call__(args)`. `None` for any
-    /// other call.
+    /// of such a value, which Python defines as `value.__call__(args)`, or a method of a
+    /// `str` given one ([`Self::text_asked_untyped`]). `None` for any other call.
     fn dynamic_method_call(&mut self, call: &ruff_python_ast::ExprCall, body: &mut Body) -> Result<Option<smelt_hir::ExprId>, SmeltError> {
         let span = self.span(call.range());
+        let of_text = self.text_asked_untyped(call, body);
         let (receiver, method) = match call.func.as_ref() {
+            Expr::Attribute(attribute) if of_text.is_some() => (attribute.value.as_ref(), attribute.attr.as_str()),
             Expr::Attribute(attribute) if self.is_dynamic(&attribute.value, body) => (attribute.value.as_ref(), attribute.attr.as_str()),
             called if self.is_dynamic_function(called, body) => (called, "__call__"),
             _ => return Ok(None),
@@ -69,12 +129,14 @@ impl ModuleBuilder<'_> {
             self.hold_in_place(&mut callee, (&mut held, block), None, body)?;
         }
         let is_empty = held.is_empty();
-        let object = self.expression(&callee, body)?;
+        let any = self.intern_type(Type::PyValue);
+        let asked = self.expression(&callee, body)?;
+        let object = self.at_dynamic_slot(asked, any, body)?;
         if let Some((items, groups)) = self.unpacked_arguments(call, body)? {
             let ty = self.intern_type(Type::PyValue);
             let kind = ExprKind::PyCallBinding { step: smelt_hir::PyCallStep::Method { method: method.to_owned() }, args: vec![object, items, groups] };
             let made = body.push_expr(HirExpr { kind, ty, span });
-            let answer = self.open_answer(call, made, body)?;
+            let answer = self.open_answer(call, of_text, made, body)?;
             return Self::block_result((!is_empty).then_some(block), answer, body).map(Some);
         }
         let mut names = Vec::new();
@@ -89,13 +151,18 @@ impl ModuleBuilder<'_> {
         let ty = self.intern_type(Type::PyValue);
         let kind = ExprKind::PyValueMethod { receiver: object, method: method.to_owned(), names, args };
         let made = body.push_expr(HirExpr { kind, ty, span });
-        let answer = self.open_answer(call, made, body)?;
+        let answer = self.open_answer(call, of_text, made, body)?;
         Self::block_result((!is_empty).then_some(block), answer, body).map(Some)
     }
 
     /// What `call` answers, `made` when it runs: where the function's type says what it
-    /// answers and not what it takes (`Callable[..., int]`), a value of that type.
-    fn open_answer(&mut self, call: &ruff_python_ast::ExprCall, made: smelt_hir::ExprId, body: &mut Body) -> Result<smelt_hir::ExprId, SmeltError> {
+    /// answers and not what it takes (`Callable[..., int]`), a value of that type, as where
+    /// a method of `str` answers `of_text`.
+    fn open_answer(&mut self, call: &ruff_python_ast::ExprCall, of_text: Option<TypeId>, made: smelt_hir::ExprId, body: &mut Body) -> Result<smelt_hir::ExprId, SmeltError> {
+        if let Some(target) = of_text {
+            let span = Self::expr_span(body, made);
+            return Ok(body.push_expr(HirExpr { kind: ExprKind::PyValueRead { value: made, target, can_fail: false }, ty: target, span }));
+        }
         let spelled = self.resolved_types.open_answer_at(call.range()).and_then(with_callables_written);
         let Some(answer) = spelled.and_then(|spelling| self.resolved_spelling_to_hir(&spelling)) else {
             return Ok(made);

@@ -90,6 +90,7 @@ default = ["compiled"]
 compiled = [
     "dep:base64",
     "dep:bytes",
+    "dep:caseless",
     "dep:chrono",
     "dep:chrono-tz",
     "dep:fancy-regex",
@@ -127,6 +128,7 @@ compiled = [
 [dependencies]
 base64 = { version = "0.22", optional = true }
 bytes = { version = "1", optional = true }
+caseless = { version = "0.2", optional = true }
 chrono = { version = "0.4", optional = true }
 chrono-tz = { version = "0.10", optional = true }
 fancy-regex = { version = "0.22", optional = true }

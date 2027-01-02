@@ -42,6 +42,11 @@ impl ModuleBuilder<'_> {
         if let Some(size) = self.measured_by_argument(smelt_hir::PyValueMeasure::Abs, number, span, body) {
             return Ok(size);
         }
+        let ty = Self::expr_ty(body, number);
+        if self.is_python_value(ty) {
+            self.program_code_ran();
+            return Ok(body.push_expr(HirExpr { kind: ExprKind::PyValueMeasured { measure: smelt_hir::PyValueMeasure::Abs, value: number }, ty, span }));
+        }
         self.numeric_abs(number, span, body)
     }
 
@@ -390,7 +395,7 @@ impl ModuleBuilder<'_> {
                 _ => self.expression(arg, body),
             })
             .collect::<Result<Vec<_>, _>>()?;
-        let args = self.extrema_operands(given, span, body);
+        let args = self.extrema_operands(given, span, body)?;
         // `min(iterable)` / `max(iterable)`: one positional iterable argument
         // compares its items (raising `ValueError` when it is empty), or with
         // `key=` the keys the callback maps them to.
@@ -470,31 +475,37 @@ impl ModuleBuilder<'_> {
     /// The arguments of `min` or `max`: several values of one type that are no
     /// numbers as the list of them, and a member of an `IntEnum` next to another
     /// type as its number.
-    fn extrema_operands(&mut self, given: Vec<smelt_hir::ExprId>, span: Span, body: &mut Body) -> Vec<smelt_hir::ExprId> {
+    fn extrema_operands(&mut self, given: Vec<smelt_hir::ExprId>, span: Span, body: &mut Body) -> Result<Vec<smelt_hir::ExprId>, SmeltError> {
         if given.len() < 2 {
-            return given;
+            return Ok(given);
         }
         let args: Vec<_> = given.into_iter().map(|arg| self.whole_tuple(arg, body)).collect();
         let Some(first) = args.first() else {
-            return args;
+            return Ok(args);
         };
         let ty = Self::expr_ty(body, *first);
         let is_number = |this: &Self, of: TypeId| matches!(this.ctx.krate.types.get(of), Some(Type::PyInt | Type::Float));
         let types: Vec<_> = args.iter().map(|arg| Self::expr_ty(body, *arg)).collect();
+        // One of no static type is asked how it compares.
+        if let Some(any) = types.iter().copied().find(|of| self.is_python_value(*of)) {
+            let listed = args.into_iter().map(|arg| self.at_dynamic_slot(arg, any, body)).collect::<Result<_, _>>()?;
+            let list_ty = self.intern_type(Type::List(any));
+            return Ok(vec![body.push_expr(HirExpr { kind: ExprKind::ListLit(listed), ty: list_ty, span })]);
+        }
         // One of them is the answer, whichever type it has.
         if types.iter().any(|of| self.is_value_beside(*of))
             && let Ok(joined) = self.union_from_types(types, span)
             && self.is_python_orderable(joined)
         {
             let list_ty = self.intern_type(Type::List(joined));
-            return vec![body.push_expr(HirExpr { kind: ExprKind::ListLit(args), ty: list_ty, span })];
+            return Ok(vec![body.push_expr(HirExpr { kind: ExprKind::ListLit(args), ty: list_ty, span })]);
         }
         let is_ordered = self.is_python_orderable(ty) || self.orders_itself(ty);
         if !is_number(self, ty) && is_ordered && args.iter().all(|arg| Self::expr_ty(body, *arg) == ty) {
             let list_ty = self.intern_type(Type::List(ty));
-            return vec![body.push_expr(HirExpr { kind: ExprKind::ListLit(args), ty: list_ty, span })];
+            return Ok(vec![body.push_expr(HirExpr { kind: ExprKind::ListLit(args), ty: list_ty, span })]);
         }
-        args.into_iter().map(|arg| self.member_value(arg, body)).collect()
+        Ok(args.into_iter().map(|arg| self.member_value(arg, body)).collect())
     }
 
     /// `min(iterable, default=d)` / `max(..)`: `d` when the iterable is
@@ -664,6 +675,14 @@ impl ModuleBuilder<'_> {
         let kind = |this: &Self, value: smelt_hir::ExprId, within: &Body| this.ctx.krate.types.get(Self::expr_ty(within, value)).cloned();
         let wrong = || SmeltError::unsupported(span, format!("{name}() is not supported for these argument types"));
         match (name, args.as_slice()) {
+            ("round", [Some(value), digits @ ..]) if digits.len() < 2 && std::iter::once(value).chain(digits.iter().flatten()).any(|operand| kind(self, *operand, body) == Some(Type::PyValue)) => {
+                let any = self.intern_type(Type::PyValue);
+                let receiver = self.at_dynamic_slot(*value, any, body)?;
+                let given = digits.iter().flatten().map(|digit| self.at_dynamic_slot(*digit, any, body)).collect::<Result<_, _>>()?;
+                self.program_code_ran();
+                let asked = ExprKind::PyValueMethod { receiver, method: "__round__".to_owned(), names: Vec::new(), args: given };
+                Ok(Some(body.push_expr(HirExpr { kind: asked, ty: any, span })))
+            }
             ("round", [Some(value)] | [Some(value), None]) => self.round_to_int(*value, span, body).map(Some),
             ("round", [Some(value), Some(ndigits)]) => {
                 if kind(self, *ndigits, body) != Some(Type::PyInt) {

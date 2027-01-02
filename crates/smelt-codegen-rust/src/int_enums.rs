@@ -204,7 +204,8 @@ pub(crate) fn json_impl_text(
     else {
         return String::new();
     };
+    let order = value_text(mir, context, class, "other").filter(|_| context.demand().has(Need::PyJsonOptions)).map_or_else(String::new, |other| format!("    fn py_json_before(&self, other: &Self) -> Result<bool, Box<dyn ::std::error::Error>> {{ {value}.py_json_before(&{other}) }}\n"));
     format!(
-        "\nimpl SmeltPyJson for {type_name} {{\n    fn py_json(&self, out: &mut SmeltPyJsonText) {{ {value}.py_json(out); }}\n}}\nimpl SmeltPyJsonKey for {type_name} {{\n    fn py_json_key(&self, out: &mut SmeltPyJsonText) {{ {value}.py_json_key(out); }}\n}}\n"
+        "\nimpl SmeltPyJson for {type_name} {{\n    fn py_json(&self, out: &mut SmeltPyJsonText) {{ {value}.py_json(out); }}\n}}\nimpl SmeltPyJsonKey for {type_name} {{\n    fn py_json_key(&self, out: &mut SmeltPyJsonText) {{ {value}.py_json_key(out); }}\n{order}}}\n"
     )
 }

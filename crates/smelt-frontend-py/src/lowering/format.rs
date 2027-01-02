@@ -37,7 +37,8 @@ impl ModuleBuilder<'_> {
         })))
     }
 
-    /// Lower direct Python string prefix and suffix methods.
+    /// `s.startswith(affix, start, end)` and `s.endswith(..)`, where the affix is a
+    /// `str`, a tuple of them, or one of both.
     fn string_affix_call_expression(
         &mut self,
         call: &ruff_python_ast::ExprCall,
@@ -52,32 +53,92 @@ impl ModuleBuilder<'_> {
             _ => return Ok(None),
         };
         let span = self.span(call.range());
-        if call.arguments.args.len() != 1 {
-            return Err(SmeltError::unsupported(
-                span,
-                "str.startswith()/endswith() require exactly one argument",
-            ));
+        let ([written, bounds @ ..], []) = (call.arguments.args.as_ref(), call.arguments.keywords.as_ref()) else {
+            return Err(SmeltError::unsupported(span, "str.startswith()/endswith() require an affix"));
+        };
+        if bounds.len() > 2 {
+            return Err(SmeltError::unsupported(span, "str.startswith()/endswith() take at most three arguments"));
         }
         let haystack = self.expression(&attr.value, body)?;
-        let needle = self.expression(&call.arguments.args[0], body)?;
-        if self.ctx.krate.types.get(Self::expr_ty(body, haystack)) != Some(&Type::PyStr)
-            || self.ctx.krate.types.get(Self::expr_ty(body, needle)) != Some(&Type::PyStr)
-        {
-            return Err(SmeltError::unsupported(
-                span,
-                "str.startswith()/endswith() require str receiver and argument",
-            ));
+        if self.ctx.krate.types.get(Self::expr_ty(body, haystack)) != Some(&Type::PyStr) {
+            return Err(SmeltError::unsupported(span, "str.startswith()/endswith() require a str receiver"));
         }
+        let given = self.expression(written, body)?;
+        let affix = self.whole_tuple(given, body);
+        let mut operands = vec![haystack];
+        if !bounds.is_empty() {
+            let int_ty = self.intern_type(Type::Int);
+            for (index, left_out) in [0, i64::MAX].into_iter().enumerate() {
+                operands.push(match bounds.get(index) {
+                    None | Some(Expr::NoneLiteral(_)) => body.push_expr(HirExpr { kind: ExprKind::Literal(Literal::Int(left_out)), ty: int_ty, span }),
+                    Some(bound) => {
+                        let place = self.expression(bound, body)?;
+                        self.py_int_as_clamped_bound(place, body)
+                    }
+                });
+            }
+        }
+        self.has_affix(op, (operands, affix), span, body).map(Some)
+    }
+
+    /// Whether the text that is the first of `operands`, between the bounds that are the
+    /// others, has `affix`, or one of the texts it holds.
+    fn has_affix(&mut self, op: StringAffixOp, (operands, affix): (Vec<smelt_hir::ExprId>, smelt_hir::ExprId), span: Span, body: &mut Body) -> Result<smelt_hir::ExprId, SmeltError> {
+        let affix_ty = Self::expr_ty(body, affix);
+        let text = self.intern_type(Type::PyStr);
         let ty = self.intern_type(Type::Bool);
-        Ok(Some(body.push_expr(HirExpr {
-            kind: ExprKind::StringAffix {
-                op,
-                haystack,
-                needle,
-            },
-            ty,
-            span,
-        })))
+        let texts = if affix_ty == text { Some(affix) } else { self.any_length_item(affix_ty).filter(|item| *item == text).map(|_| self.items_view(affix, None, body)) };
+        if let Some(needle) = texts {
+            let kind = match operands.as_slice() {
+                &[haystack] if affix_ty == text => ExprKind::StringAffix { op, haystack, needle },
+                [haystack, bounds @ ..] => {
+                    let int_ty = self.intern_type(Type::Int);
+                    let mut args = vec![*haystack, needle];
+                    args.extend(bounds);
+                    if bounds.is_empty() {
+                        args.extend([0, i64::MAX].map(|bound| body.push_expr(HirExpr { kind: ExprKind::Literal(Literal::Int(bound)), ty: int_ty, span })));
+                    }
+                    let call = if matches!(op, StringAffixOp::StartsWith) { smelt_hir::PyStrOp::StartsWith } else { smelt_hir::PyStrOp::EndsWith };
+                    ExprKind::PyStrCall { op: call, args }
+                }
+                [] => return Err(SmeltError::unsupported(span, "internal error: a test for an affix has no text")),
+            };
+            return Ok(body.push_expr(HirExpr { kind, ty, span }));
+        }
+        let wrong = || SmeltError::unsupported(span, "str.startswith()/endswith() require a str or a tuple of str");
+        let block = body.push_block(span);
+        let held: Vec<_> = operands.into_iter().map(|operand| (self.bind_temporary(operand, span, body, block), Self::expr_ty(body, operand))).collect();
+        let read = |inner: &mut Body| held.iter().map(|&(local, held_ty)| inner.push_expr(HirExpr { kind: ExprKind::Local(local), ty: held_ty, span })).collect::<Vec<_>>();
+        let answer = match self.ctx.krate.types.get(affix_ty).cloned() {
+            Some(Type::Union(_)) => self.union_member_dispatch(affix, span, body, |this, member, inner| {
+                let again = read(inner);
+                this.has_affix(op, (again, member), span, inner)
+            })?,
+            Some(Type::Tuple(items)) if items.iter().all(|item| *item == text) => {
+                // Texts that are written here are compared as they are.
+                let literals = match Self::expr_kind(body, affix) {
+                    Some(ExprKind::TupleLit(parts)) if parts.iter().all(|part| Self::is_literal(*part, body)) => Some(parts.clone()),
+                    _ => None,
+                };
+                let parts = literals.unwrap_or_else(|| {
+                    let tuple = self.bind_temporary(affix, span, body, block);
+                    let part = |index| {
+                        let whole = body.push_expr(HirExpr { kind: ExprKind::Local(tuple), ty: affix_ty, span });
+                        body.push_expr(HirExpr { kind: ExprKind::TupleIndex { tuple: whole, index }, ty: text, span })
+                    };
+                    (0..items.len()).map(part).collect()
+                });
+                let mut found = None;
+                for part in parts {
+                    let again = read(body);
+                    let has_part = self.has_affix(op, (again, part), span, body)?;
+                    found = Some(found.map_or(has_part, |before| self.short_circuit(BinOp::Or, before, has_part, span, body)));
+                }
+                found.unwrap_or_else(|| body.push_expr(HirExpr { kind: ExprKind::Literal(Literal::Bool(false)), ty, span }))
+            }
+            _ => return Err(wrong()),
+        };
+        Self::block_result(Some(block), answer, body)
     }
 
     /// Lower direct Python string search methods.
@@ -347,7 +408,7 @@ impl ModuleBuilder<'_> {
     /// Lower the `str` methods whose rules the runtime's `py_str.rs` carries:
     /// `title`, `capitalize`, `swapcase`, `zfill`, `center`/`ljust`/`rjust`,
     /// `count`, `index`/`rindex`, `find`/`rfind` with bounds, `split`/`rsplit`
-    /// with no separator or with `maxsplit`, `replace` with a count,
+    /// with no separator or with `maxsplit`, `replace` with a count, `casefold`,
     /// `strip`/`lstrip`/`rstrip` with a character set, `partition`/
     /// `rpartition`, `splitlines` and `expandtabs`. `None` for any other
     /// call, which the narrower string handlers try next.
@@ -381,7 +442,7 @@ impl ModuleBuilder<'_> {
         // Which methods this handler owns, by arity; anything else stays with
         // the narrower handlers (`find(sub)`, `split(sep)`, `strip()`, ...).
         let owned = match method {
-            "title" | "capitalize" | "swapcase" => positional == 0,
+            "title" | "capitalize" | "swapcase" | "casefold" => positional == 0,
             "zfill" => positional == 1,
             "center" | "ljust" | "rjust" => (1..=2).contains(&positional),
             "count" | "index" | "rindex" => (1..=3).contains(&positional),
@@ -427,6 +488,7 @@ impl ModuleBuilder<'_> {
             "title" => PyStrOp::Title,
             "capitalize" => PyStrOp::Capitalize,
             "swapcase" => PyStrOp::SwapCase,
+            "casefold" => PyStrOp::CaseFold,
             "zfill" | "center" | "ljust" | "rjust" => {
                 let width = lowered.first().copied().flatten().ok_or_else(|| SmeltError::unsupported(span, "the width must be an int"))?;
                 args.push(self.py_int_as_size(width, body));

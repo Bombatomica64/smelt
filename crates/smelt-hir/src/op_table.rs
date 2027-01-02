@@ -3747,7 +3747,7 @@ macro_rules! op_group_transcribed {
             }
                 moves(Some(Moves::new(&[READ], READ)))
                 => (format!("py_repr {value}"));
-            // Python's `json.dumps(value)` with its default arguments, encoded
+            // Python's `json.dumps(value)`, encoded
             // by the value's static type (`int` and `float` stay distinct).
             PyJsonDumps {
                 // The JSON-compatible value.
@@ -3756,18 +3756,24 @@ macro_rules! op_group_transcribed {
                 // `int` indent is already spelled as that many spaces), or
                 // none for the one-line form.
                 indent: opt @READ,
+                // `sort_keys=`, unless it is false.
+                sort_keys: opt @READ,
+                // `ensure_ascii=`, unless it is true.
+                ensure_ascii: opt @READ,
                 // Whether the value may hold one with no JSON form, which
                 // raises `TypeError`: a part of no static type.
                 refusable: [bool],
             }
-                moves(Some(Moves::new(&[READ, READ], READ)))
+                moves(Some(Moves::new(&[READ, READ, READ, READ], READ)))
                 fallible(*refusable)
                 call("@py_json_dumps".to_owned())
                 => (
                     {
                         let refusable = if *refusable { " (refusable)" } else { "" };
                         let indent = indent.map_or_else(String::new, |text| format!(", indent {text}"));
-                        format!("py_json_dumps{refusable} {value}{indent}")
+                        let option = |name: &str, given: Option<String>| given.map_or_else(String::new, |flag| format!(", {name} {flag}"));
+                        let (sort_keys, ensure_ascii) = (option("sort_keys", sort_keys.map(|flag| flag.to_string())), option("ensure_ascii", ensure_ascii.map(|flag| flag.to_string())));
+                        format!("py_json_dumps{refusable} {value}{indent}{sort_keys}{ensure_ascii}")
                     }
                 );
             // Python's `json.loads(text)` decoded into the expression's own

@@ -991,8 +991,19 @@ impl FunctionEmitter<'_> {
                 )?),
                 self.type_id(Type::UNDEFINED)?,
             ),
-            Rvalue::PyJsonDumps { value, indent, .. } => (
-                RenderedCall::propagating(self.py_json_dumps_expr(value, indent.as_ref(), true)?),
+            Rvalue::PyJsonDumps {
+                value,
+                indent,
+                sort_keys,
+                ensure_ascii,
+                ..
+            } => (
+                RenderedCall::propagating(self.py_json_dumps_expr(
+                    value,
+                    indent.as_ref(),
+                    [sort_keys.as_ref(), ensure_ascii.as_ref()],
+                    true,
+                )?),
                 self.type_id(Type::PyStr)?,
             ),
             Rvalue::PyJsonLoads { text } => {

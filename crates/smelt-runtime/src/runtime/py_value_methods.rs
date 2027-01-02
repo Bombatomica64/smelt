@@ -161,12 +161,28 @@ fn smelt_py_call_named(value: &SmeltPyValue, method: &str, values: &[SmeltPyValu
         // @smelt:else
 //=         SmeltPyValue::Callable(function) if method == "__call__" => Some((function.call)(values.to_vec())?),
         // @smelt:end
+        _ if method == "__round__" => smelt_py_rounded(value, &call)?,
         _ => None,
     };
     if answer.is_none() && method == "__reversed__" && !matches!(value.parts(), Some(SmeltPyParts::Set(_))) && let Ok(items) = smelt_py_iterated(value) {
         return Ok(SmeltList::from(items.into_iter().rev().collect::<Vec<_>>()).into_py_value());
     }
     answer.map_or_else(|| Err(smelt_py_no_method(value, method)), Ok)
+}
+
+/// `round(value)` or `round(value, digits)` of a number.
+fn smelt_py_rounded(value: &SmeltPyValue, call: &SmeltPyArguments<'_>) -> SmeltPyAnswer {
+    //~ `CPython` clamps the digits that no number has.
+    let digits = match call.values.first() {
+        None | Some(SmeltPyValue::None) => None,
+        Some(digits) => Some(if let Some(SmeltPyNumber::Int(digits)) = SmeltPyNumber::of(digits) { digits.to_i64_saturating() } else { smelt_py_count(digits)? }),
+    };
+    Ok(match (SmeltPyNumber::of(value), digits) {
+        (Some(SmeltPyNumber::Int(int)), digits) => Some(SmeltPyValue::Int(smelt_py_round_int(&int, digits.unwrap_or(0)))),
+        (Some(SmeltPyNumber::Float(float)), Some(digits)) => Some(SmeltPyValue::Float(smelt_py_round_float(float, digits))),
+        (Some(SmeltPyNumber::Float(float)), None) => Some(SmeltPyValue::Int(smelt_py_round_float_to_int(float)?)),
+        (None, _) => None,
+    })
 }
 
 /// The error of a value without `method`.
@@ -181,6 +197,7 @@ fn smelt_py_no_method(value: &SmeltPyValue, method: &str) -> Box<dyn ::std::erro
         "__setitem__" => smelt_py_type_error(&format!("'{name}' object does not support item assignment")),
         "__delitem__" => smelt_py_type_error(&if matches!(value, SmeltPyValue::Str(_)) || name == "tuple" { format!("'{name}' object doesn't support item deletion") } else { format!("'{name}' object does not support item deletion") }),
         "__reversed__" => smelt_py_type_error(&format!("'{name}' object is not reversible")),
+        "__round__" => smelt_py_type_error(&format!("type {name} doesn't define __round__ method")),
         "__call__" => smelt_py_type_error(&format!("'{name}' object is not callable")),
         "__contains__" => smelt_py_type_error(&format!("argument of type '{name}' is not a container or iterable")),
         _ => no_attribute(method.strip_prefix("__smelt_read_").unwrap_or(method), ""),
@@ -249,14 +266,27 @@ fn smelt_py_place(index: i64, len: usize) -> Option<usize> {
     usize::try_from(from_end).ok().filter(|place| *place < len)
 }
 
+/// A bound of a part of a sequence. `CPython` clamps one past a machine word.
+fn smelt_py_clamped(bound: &SmeltPyValue, taken: &str) -> Result<i64, Box<dyn ::std::error::Error>> {
+    match SmeltPyNumber::of(bound) {
+        Some(SmeltPyNumber::Int(int)) => Ok(int.to_i64_saturating()),
+        _ => Err(smelt_py_type_error(&format!("slice indices must be {taken} or have an __index__ method"))),
+    }
+}
+
+/// A width or a number of times.
+fn smelt_py_count(value: &SmeltPyValue) -> Result<i64, Box<dyn ::std::error::Error>> {
+    match SmeltPyNumber::of(value) {
+        Some(SmeltPyNumber::Int(int)) => int.to_size().map_err(|_error| smelt_py_overflow_error("Python int too large to convert to C ssize_t")),
+        _ => Err(smelt_py_type_error(&format!("'{}' object cannot be interpreted as an integer", smelt_py_operand_name(value)))),
+    }
+}
+
 /// The bounds of a slice (`[start, stop, step]`, `None` for one left out).
 fn smelt_py_bounds(bounds: &[SmeltPyValue]) -> Result<[Option<i64>; 3], Box<dyn ::std::error::Error>> {
     let bound = |index: usize| match bounds.get(index) {
         None | Some(SmeltPyValue::None) => Ok(None),
-        Some(value) => match SmeltPyNumber::of(value) {
-            Some(SmeltPyNumber::Int(int)) => int.to_size().map(Some),
-            _ => Err(smelt_py_type_error("slice indices must be integers or None or have an __index__ method")),
-        },
+        Some(value) => smelt_py_clamped(value, "integers or None").map(Some),
     };
     Ok([bound(0)?, bound(1)?, bound(2)?])
 }
@@ -301,7 +331,7 @@ impl SmeltPyValue {
 fn smelt_py_first_place(items: &[SmeltPyValue], call: &SmeltPyArguments<'_>, missing: &str) -> Result<usize, Box<dyn ::std::error::Error>> {
     call.takes(1, 3)?;
     let len = i64::try_from(items.len()).unwrap_or(i64::MAX);
-    let bound = |index: usize, default: i64| call.values.get(index).map_or(Ok(default), |value| smelt_py_position(value, "slice")).map(|at| usize::try_from(if at < 0 { at.saturating_add(len).max(0) } else { at.min(len) }).unwrap_or(0));
+    let bound = |index: usize, default: i64| call.values.get(index).map_or(Ok(default), |value| smelt_py_clamped(value, "integers")).map(|at| usize::try_from(if at < 0 { at.saturating_add(len).max(0) } else { at.min(len) }).unwrap_or(0));
     let (start, stop) = (bound(1, 0)?, bound(2, len)?);
     let item = call.values.first().unwrap_or(&SmeltPyValue::None);
     items.iter().enumerate().skip(start).take(stop.saturating_sub(start)).find(|(_, held)| *held == item).map(|(place, _)| place).ok_or_else(|| smelt_py_value_error(missing))
@@ -889,18 +919,15 @@ fn smelt_py_text<'a>(value: &'a SmeltPyValue, message: &dyn Fn(&str) -> String) 
 fn smelt_py_text_method(text: &str, call: &SmeltPyArguments<'_>) -> SmeltPyAnswer {
     let method = call.method;
     let must_be_str = |found: &str| format!("must be str, not {found}");
-    let bound = |index: usize, default: i64| call.values.get(index).filter(|value| !matches!(value, SmeltPyValue::None)).map_or(Ok(default), |value| smelt_py_position(value, "slice"));
+    let bound = |index: usize, default: i64| call.values.get(index).filter(|value| !matches!(value, SmeltPyValue::None)).map_or(Ok(default), |value| smelt_py_clamped(value, "integers or None"));
     let string = |text: String| SmeltPyValue::Str(text);
     let part = |most: usize| call.takes(1, most).and_then(|()| smelt_py_text(&call.values[0], &must_be_str));
     //~ `startswith` and `endswith` take one text or a tuple of them, and look
     //~ at the part of the text between two places.
     let affix = |has: &dyn Fn(&str, &str) -> bool| -> Result<SmeltPyValue, Box<dyn ::std::error::Error>> {
         call.takes(1, 3)?;
-        let len = i64::try_from(text.chars().count()).unwrap_or(i64::MAX);
-        let place = |at: i64| if at < 0 { at.saturating_add(len).max(0) } else { at };
-        let (start, stop) = (place(bound(1, 0)?), place(bound(2, i64::MAX)?).min(len));
-        let part = (start <= stop).then(|| text.chars().skip(usize::try_from(start).unwrap_or(0)).take(usize::try_from(stop - start).unwrap_or(0)).collect::<String>());
-        let has = |affix: &str| part.as_ref().is_some_and(|part| has(part, affix));
+        let part = smelt_py_str_part(text, bound(1, 0)?, bound(2, i64::MAX)?);
+        let has = |affix: &str| part.is_some_and(|part| has(part, affix));
         let wrong = |found: &str| format!("{method} first arg must be str or a tuple of str, not {found}");
         let first = call.values.first().unwrap_or(&SmeltPyValue::None);
         let Some(SmeltPyParts::Tuple(affixes)) = first.parts() else { return Ok(SmeltPyValue::Bool(has(smelt_py_text(first, &wrong)?))) };
@@ -916,6 +943,9 @@ fn smelt_py_text_method(text: &str, call: &SmeltPyArguments<'_>) -> SmeltPyAnswe
         }
         "upper" => { call.takes(0, 0)?; string(text.to_uppercase()) }
         "lower" => { call.takes(0, 0)?; string(text.to_lowercase()) }
+        // @smelt:if py_case_fold
+        "casefold" => { call.takes(0, 0)?; string(::caseless::default_case_fold_str(text)) }
+        // @smelt:end
         "title" => { call.takes(0, 0)?; string(smelt_py_str_title(text)) }
         "capitalize" => { call.takes(0, 0)?; string(smelt_py_str_capitalize(text)) }
         "swapcase" => { call.takes(0, 0)?; string(smelt_py_str_swapcase(text)) }
@@ -929,7 +959,7 @@ fn smelt_py_text_method(text: &str, call: &SmeltPyArguments<'_>) -> SmeltPyAnswe
         }
         "split" | "rsplit" => {
             call.takes_named(&[("sep", true), ("maxsplit", true)], 0, 2)?;
-            let limit = call.at(1, "maxsplit").map_or(Ok(-1), |limit| smelt_py_position(limit, "slice"))?;
+            let limit = call.at(1, "maxsplit").map_or(Ok(-1), smelt_py_count)?;
             let pieces = match call.given(0, "sep") {
                 Some(sep) => smelt_py_str_split(text, smelt_py_text(sep, &must_be_str)?, limit, method == "rsplit")?,
                 None => smelt_py_str_split_whitespace(text, limit, method == "rsplit"),
@@ -948,8 +978,8 @@ fn smelt_py_text_method(text: &str, call: &SmeltPyArguments<'_>) -> SmeltPyAnswe
         }
         "replace" => {
             call.takes_named(&[("old", true), ("new", true), ("count", true)], 2, 3)?;
-            let given = |index: usize| smelt_py_text(&call.values[index], &|found| format!("replace() argument {} must be str, not {found}", index + 1));
-            string(smelt_py_str_replace(text, given(0)?, given(1)?, call.at(2, "count").map_or(Ok(-1), |count| smelt_py_position(count, "slice"))?))
+            let given = |index: usize| smelt_py_text(&call.values[index], &|found| format!("replace() argument {} must be str, not {}", index + 1, if found == "NoneType" { "None" } else { found }));
+            string(smelt_py_str_replace(text, given(0)?, given(1)?, call.at(2, "count").map_or(Ok(-1), smelt_py_count)?))
         }
         "startswith" => affix(&|part, affix| part.starts_with(affix))?,
         "endswith" => affix(&|part, affix| part.ends_with(affix))?,
@@ -958,7 +988,13 @@ fn smelt_py_text_method(text: &str, call: &SmeltPyArguments<'_>) -> SmeltPyAnswe
         "count" => SmeltPyValue::Int(SmeltPyInt::from(smelt_py_str_count(text, part(3)?, bound(1, 0)?, bound(2, i64::MAX)?))),
         "removeprefix" => string(text.strip_prefix(part(1)?).unwrap_or(text).to_owned()),
         "removesuffix" => string(text.strip_suffix(part(1)?).unwrap_or(text).to_owned()),
-        "zfill" => string(smelt_py_str_zfill(text, smelt_py_position(call.only()?, "slice")?)),
+        "center" | "ljust" | "rjust" => {
+            call.takes(1, 2)?;
+            let fill = call.values.get(1).map_or(Ok(" "), |fill| smelt_py_text(fill, &|found| format!("The fill character must be a unicode character, not {found}")))?;
+            string(smelt_py_str_pad(text, smelt_py_count(&call.values[0])?, fill, match method { "ljust" => 'l', "rjust" => 'r', _ => 'c' })?)
+        }
+        "expandtabs" => { call.takes_named(&[("tabsize", true)], 0, 1)?; string(smelt_py_str_expandtabs(text, call.at(0, "tabsize").map_or(Ok(8), smelt_py_count)?)) }
+        "zfill" => string(smelt_py_str_zfill(text, smelt_py_count(call.only()?)?)),
         "isdigit" | "isdecimal" => every(|ch| ch.is_ascii_digit())?,
         "isalpha" => every(char::is_alphabetic)?,
         "isalnum" => every(char::is_alphanumeric)?,

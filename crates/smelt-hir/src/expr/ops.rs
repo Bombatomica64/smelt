@@ -586,6 +586,13 @@ pub enum PyStrOp {
     Capitalize,
     /// `s.swapcase()`: `[s]`.
     SwapCase,
+    /// `s.casefold()`: `[s]`.
+    CaseFold,
+    /// `s.startswith(affix, start, end)`: `[s, affix, start, end]`, where the
+    /// affix is a `str` or a list of them, one of which is enough.
+    StartsWith,
+    /// `s.endswith(affix, start, end)`: as [`Self::StartsWith`].
+    EndsWith,
     /// `s.zfill(width)`: `[s, width]`.
     ZFill,
     /// `s.center(width, fill)`: `[s, width, fill]`; a fill that is not one
@@ -646,6 +653,9 @@ impl PyStrOp {
             Self::Title => "title",
             Self::Capitalize => "capitalize",
             Self::SwapCase => "swapcase",
+            Self::CaseFold => "casefold",
+            Self::StartsWith => "startswith",
+            Self::EndsWith => "endswith",
             Self::ZFill => "zfill",
             Self::Center => "center",
             Self::LJust => "ljust",

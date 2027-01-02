@@ -135,6 +135,13 @@ fn smelt_py_str_window(text: &str, start: i64, end: i64) -> Option<(usize, usize
     (first <= last).then_some((first, last))
 }
 
+/// The text between the bounds `start` and `end`, where `str.startswith` and
+/// `str.endswith` look. `None` where not even an empty affix is found.
+#[allow(dead_code)]
+fn smelt_py_str_part(text: &str, start: i64, end: i64) -> Option<&str> {
+    smelt_py_str_window(text, start, end).map(|(first, last)| &text[first..last])
+}
+
 /// `str.zfill(width)`: zeros after a leading sign, up to `width` code points.
 #[allow(dead_code)]
 fn smelt_py_str_zfill(text: &str, width: i64) -> String {

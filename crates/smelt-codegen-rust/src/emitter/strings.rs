@@ -217,10 +217,18 @@ impl FunctionEmitter<'_> {
             smelt_hir::StringAffixOp::StartsWith => "starts_with",
             smelt_hir::StringAffixOp::EndsWith => "ends_with",
         };
-        Ok(haystack_text.read_in_place().postfix(format!(
-            ".{method_name}({needle_text})",
-            needle_text = needle_text.looked_at().delimited()
-        )))
+        // A literal is a `&str` as it is.
+        let is_python = self.mir.types.get(self.operand_ty(needle)?) == Some(&Type::PyStr);
+        let needle_read = needle_text
+            .string_literal_token()
+            .filter(|_| is_python)
+            .map_or_else(
+                || needle_text.looked_at().delimited().into(),
+                str::to_owned,
+            );
+        Ok(haystack_text
+            .read_in_place()
+            .postfix(format!(".{method_name}({needle_read})")))
     }
 
     /// Converts a string search operation to Rust text.

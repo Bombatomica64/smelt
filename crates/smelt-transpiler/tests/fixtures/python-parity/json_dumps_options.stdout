@@ -1,0 +1,45 @@
+{"": 5, "Apple": 2, "apple": 4, "pear": 1, "\u00e4pple": 3}
+{"pear": 1, "Apple": 2, "äpple": 3, "apple": 4, "": 5}
+{
+  "": 5,
+  "Apple": 2,
+  "apple": 4,
+  "pear": 1,
+  "äpple": 3
+}
+{"pear": 1, "Apple": 2, "\u00e4pple": 3, "apple": 4, "": 5}
+{"-1": "c", "9": "b", "10": "a"}
+{"-0.5": "b", "2.5": "a", "Infinity": "c"}
+{"false": 0, "true": 1}
+{"1": 2, "9": 1}
+{"blue": 2, "red": 1}
+{"a": {"x": {}, "y": true}, "z": [{"a": null, "b": 1}, ["\u00e9", 2.0]]}
+{
+	"a": {
+		"x": {},
+		"y": true
+	},
+	"z": [
+		{
+			"a": null,
+			"b": 1
+		},
+		[
+			"\u00e9",
+			2.0
+		]
+	]
+}
+['z', 'a']
+"tab\t quote\" back\\ \u0001    😀"
+"tab\t quote\" back\\ \u0001 \u007f \u2028 \ud83d\ude00"
+{"b": "\u00fc", "\u00f6": 1}
+{"b": "ü", "ö": 1}
+{"\u00f6": 1, "b": "\u00fc"}
+{"ö": 1, "b": "ü"}
+{"true": "c", "1.5": "b", "3": "a"}
+TypeError '<' not supported between instances of 'int' and 'str'
+TypeError '<' not supported between instances of 'str' and 'NoneType'
+TypeError Object of type set is not JSON serializable
+TypeError Object of type set is not JSON serializable
+{"null": 1} []

@@ -1048,6 +1048,9 @@ impl SmeltPyJsonKey for SmeltPyInt {
         // @smelt:end
         out.push('"');
     }
+    // @smelt:if py_json_options
+    fn py_json_before(&self, other: &Self) -> Result<bool, Box<dyn ::std::error::Error>> { Ok(self < other) }
+    // @smelt:end
 }
 // @smelt:end
 

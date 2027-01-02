@@ -1,0 +1,41 @@
+a.png image
+b.txt text
+c.rs other
+.jpg image
+ other
+True False True
+True False True
+False True
+read banana
+read x
+read b
+read c
+True
+-9 False True True
+-2 True True True
+0 False True True
+2 True True True
+6 False False True
+7 False False False
+1180591620717411303424 False False False
+-9 False False False
+-1 True True True
+0 False False False
+4 True True True
+6 True True True
+99 True True True
+False True True
+True True
+strasse 7 False
+σίσυφοσ 7 False
+i̇ 2 True
+ʼn 2 False
+ffi 3 False
+αι 2 False
+Ꭰ 1 False
+Ꭰ 1 False
+plain 5 True
+mixed 12 8 True
+ 0 True
+356385970
+strasse ['A', 'b', 'c', 'ß']

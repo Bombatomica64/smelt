@@ -23,6 +23,9 @@ pub enum BackendDependency {
     Url,
     /// `unicode-normalization` for generated `String.prototype.normalize`.
     UnicodeNormalization,
+    /// `caseless` for Python's `str.casefold`: full case folding, by the same
+    /// Unicode tables as `CPython` 3.14.
+    Caseless,
     /// `hyper` and its companions for the generated `node:http` server.
     ///
     /// One dependency rather than five, because the five are not separately
@@ -214,7 +217,7 @@ pub const GENAWAITER: CrateRequirement = CrateRequirement::plain("genawaiter", "
 
 impl BackendDependency {
     /// Every backend dependency, in the order a generated manifest lists them.
-    pub const ALL: [Self; 22] = [
+    pub const ALL: [Self; 23] = [
         Self::Reqwest,
         Self::SerdeJson,
         Self::Regex,
@@ -224,6 +227,7 @@ impl BackendDependency {
         Self::ChronoTz,
         Self::Url,
         Self::UnicodeNormalization,
+        Self::Caseless,
         Self::Hyper,
         Self::Uuid,
         Self::GetRandom,
@@ -301,6 +305,10 @@ impl BackendDependency {
             Self::UnicodeNormalization => {
                 const CRATES: &[CrateRequirement] =
                     &[CrateRequirement::plain("unicode-normalization", "0.1")];
+                CRATES
+            }
+            Self::Caseless => {
+                const CRATES: &[CrateRequirement] = &[CrateRequirement::plain("caseless", "0.2")];
                 CRATES
             }
             // `server` and `http1` are the whole of what a `createServer`

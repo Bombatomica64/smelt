@@ -415,6 +415,8 @@ declare_needs! {
     PyHashValue,
     /// Python `str` methods with CPython's own rules (`py_str.rs`).
     PyStrMethods,
+    /// `str.casefold`, by the `caseless` crate.
+    PyCaseFold,
     /// The byte offset of a code point of a Python `str` (`py_str.rs`): its
     /// indexing and slicing.
     PyStrPositions,
@@ -501,6 +503,8 @@ declare_needs! {
     PyLruCache,
     /// Python's `json.dumps`, whose trait a union of the program implements.
     PyJsonDumps,
+    /// `sort_keys=` and `ensure_ascii=` of `json.dumps`.
+    PyJsonOptions,
     /// Python's typed `json.loads` (`py_json.rs`).
     PyJsonLoads,
     /// `json.dumps(indent=..)`'s layout (`py_json.rs`).
@@ -1010,6 +1014,7 @@ const REQUIRES: &[(Need, &[Need])] = &[
         Need::PyDictView,
         &[Need::PyRepr, Need::SmeltList, Need::PyWalk],
     ),
+    (Need::PyJsonOptions, &[Need::PySort]),
     (Need::PyJsonLoads, &[Need::PyException, Need::PyInt]),
     // `format` of an `int` reads a `SmeltPyInt`, of a `float` its `repr`.
     (
@@ -3327,6 +3332,7 @@ pub(crate) fn backend_dependencies(demand: &RuntimeDemand) -> Vec<BackendDepende
             Need::DepUnicodeNormalization,
             BackendDependency::UnicodeNormalization,
         ),
+        (Need::PyCaseFold, BackendDependency::Caseless),
         (Need::HttpServer, BackendDependency::Hyper),
         (Need::Sqlite, BackendDependency::Rusqlite),
         (Need::DepUuid, BackendDependency::Uuid),

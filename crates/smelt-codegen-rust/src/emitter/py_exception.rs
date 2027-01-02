@@ -100,18 +100,31 @@ impl FunctionEmitter<'_> {
     /// `json.dumps(value)`: the runtime's `SmeltPyJson` encoding of the value
     /// at its own static type (`runtime/py_repr.rs`), never through the
     /// erased carrier, which cannot tell an `int` from a `float`. With an
-    /// `indent`, the one-line text is laid out by `smelt_py_json_indent`. A
-    /// `refusable` value gives a `Result`.
+    /// `indent`, the one-line text is laid out by `smelt_py_json_indent`.
+    /// `options` are `sort_keys=` and `ensure_ascii=`, where they are not the
+    /// default. A `refusable` value gives a `Result`.
     pub(super) fn py_json_dumps_expr(
         &self,
         value: &Operand,
         indent: Option<&Operand>,
+        options: [Option<&Operand>; 2],
         refusable: bool,
     ) -> Result<RustExpr, EmitError> {
-        let encoder = if refusable {
-            "smelt_py_json_try_dumps"
-        } else {
-            "smelt_py_json_dumps"
+        let option = |given: Option<&Operand>, default: &str| {
+            given.map_or_else(
+                || Ok(default.to_owned()),
+                |flag| Ok::<_, EmitError>(self.operand_expr(flag)?.delimited().into()),
+            )
+        };
+        let encoder = match (options, refusable) {
+            ([None, None], true) => "smelt_py_json_try_dumps".to_owned(),
+            ([None, None], false) => "smelt_py_json_dumps".to_owned(),
+            ([sort_keys, ensure_ascii], _) => format!(
+                "SmeltPyJsonText::with({}, {}).{}",
+                option(sort_keys, "false")?,
+                option(ensure_ascii, "true")?,
+                if refusable { "try_dumps" } else { "dumps" }
+            ),
         };
         let ty = self.operand_ty(value)?;
         if !self.type_has_py_json(ty) {

@@ -126,18 +126,29 @@ impl ModuleBuilder<'_> {
             return Ok(None);
         }
         if call.arguments.args.len() != 1
-            || call.arguments.keywords.iter().any(|keyword| keyword.arg.as_ref().is_none_or(|name| name.as_str() != "indent"))
+            || call.arguments.keywords.iter().any(|keyword| keyword.arg.as_ref().is_none_or(|name| !["ensure_ascii", "indent", "sort_keys"].contains(&name.as_str())))
         {
             return Err(SmeltError::unsupported(
                 self.span(call.range()),
-                "json.dumps() supports one value argument and the `indent` keyword",
+                "json.dumps() supports one value argument and the keywords `ensure_ascii`, `indent` and `sort_keys`",
             ));
         }
         let given = self.expression(&call.arguments.args[0], body)?;
-        let indent = match call.arguments.keywords.first() {
-            Some(keyword) => self.json_indent_text(&keyword.value, body)?,
+        let keyword = |name: &str| call.arguments.keywords.iter().find(|keyword| keyword.arg.as_ref().is_some_and(|arg| arg.as_str() == name)).map(|found| &found.value);
+        let indent = match keyword("indent") {
+            Some(written) => self.json_indent_text(written, body)?,
             None => None,
         };
+        // A keyword that says what is so without it is left out.
+        let mut option = |name: &str, default: bool| match keyword(name) {
+            None => Ok(None),
+            Some(Expr::BooleanLiteral(flag)) if flag.value == default => Ok(None),
+            Some(written) => {
+                let flag = self.expression(written, body)?;
+                self.python_truth(flag, self.span(written.range()), body).map(Some)
+            }
+        };
+        let (sort_keys, ensure_ascii) = (option("sort_keys", false)?, option("ensure_ascii", true)?);
         let value_ty = Self::expr_ty(body, given);
         // Of any other type, what the value holds is asked when it is written: a
         // key or a part that JSON has no text for raises `TypeError` there.
@@ -159,7 +170,7 @@ impl ModuleBuilder<'_> {
         let refusable = self.holds_python_value(Self::expr_ty(body, value));
         let ty = self.intern_type(Type::PyStr);
         Ok(Some(body.push_expr(HirExpr {
-            kind: ExprKind::PyJsonDumps { value, indent, refusable },
+            kind: ExprKind::PyJsonDumps { value, indent, sort_keys, ensure_ascii, refusable },
             ty,
             span: self.span(call.range()),
         })))

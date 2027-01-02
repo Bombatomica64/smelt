@@ -1,0 +1,25 @@
+False False b--a
+1 3 2 ['b', '', 'a']
+banana banana b ('b', 'an', 'ana')
+True True 
+0 2 2 ['', '', '']
+na na  ('', 'na', 'na')
+2 JOERG
+True False
+**abc** abc    | ····abc
+0000007 a      b ['a', 'b c']
+['a b', 'c'] ['a\n', 'b'] a-bX
+4
+2 True [1, 2, 3]
+TypeError startswith first arg must be str or a tuple of str, not int
+TypeError tuple for startswith must only contain str, not int
+TypeError endswith first arg must be str or a tuple of str, not list
+TypeError replace() argument 1 must be str, not int
+TypeError replace() argument 2 must be str, not None
+TypeError slice indices must be integers or None or have an __index__ method
+TypeError 'str' object cannot be interpreted as an integer
+TypeError The fill character must be a unicode character, not int
+TypeError 'float' object cannot be interpreted as an integer
+ValueError empty separator
+OverflowError Python int too large to convert to C ssize_t
+ValueError substring not found

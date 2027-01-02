@@ -278,7 +278,8 @@ impl ModuleBuilder<'_> {
 
     /// `value` as a list for a builtin that reads an iterable without caring
     /// about its order (`sorted`, `sum`, `min`, `max`, `all`, `any`): a set
-    /// is projected to the list of its items, any other value is returned
+    /// is projected to the list of its items and a `str` to that of its
+    /// characters, any other value is returned
     /// unchanged for the builtin's own type check.
     pub(super) fn order_free_iterable_as_list(&mut self, value: smelt_hir::ExprId, span: Span, body: &mut Body) -> smelt_hir::ExprId {
         if let Some(collected) = self.generator_as_list(value, body) {
@@ -292,6 +293,7 @@ impl ModuleBuilder<'_> {
         }
         let item_ty = match self.ctx.krate.types.get(Self::expr_ty(body, value)) {
             Some(&Type::Set(item)) => item,
+            Some(Type::PyStr) => return self.iterable_as_list(value, body),
             // Iterating a dict gives its keys.
             Some(&Type::Dict(key, _)) => {
                 let ty = self.intern_type(Type::List(key));

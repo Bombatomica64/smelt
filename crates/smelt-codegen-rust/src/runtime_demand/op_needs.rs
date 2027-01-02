@@ -590,6 +590,9 @@ impl RuntimeDemand {
                 if method == "__call__" && !names.is_empty() {
                     self.add(Need::PyHeldCall);
                 }
+                if method == "casefold" {
+                    self.add(Need::PyCaseFold);
+                }
             }
             Rvalue::PyValueContains { .. } => self.add(Need::PyValueMethods),
             Rvalue::PyValueIterate { .. } => {
@@ -683,8 +686,21 @@ impl RuntimeDemand {
             Rvalue::PyRepr { .. } => {
                 self.add(Need::PyRepr);
             }
-            Rvalue::PyJsonDumps { indent, .. } => {
+            Rvalue::PyJsonDumps {
+                indent,
+                sort_keys,
+                ensure_ascii,
+                refusable,
+                ..
+            } => {
                 self.add(Need::PyJsonDumps);
+                if sort_keys.is_some() || ensure_ascii.is_some() {
+                    self.add(Need::PyJsonOptions);
+                }
+                // A key of no static type is asked how it compares.
+                if sort_keys.is_some() && *refusable {
+                    self.add(Need::PyValueOps);
+                }
                 self.add(Need::PyRepr);
                 if indent.is_some() {
                     self.add(Need::PyJsonIndent);
@@ -773,8 +789,11 @@ impl RuntimeDemand {
                     self.add(Need::PyHashValue);
                 }
             }
-            Rvalue::PyStrCall { .. } => {
+            Rvalue::PyStrCall { op, .. } => {
                 self.add(Need::PyStrMethods);
+                if matches!(op, smelt_hir::PyStrOp::CaseFold) {
+                    self.add(Need::PyCaseFold);
+                }
             }
             Rvalue::PyFormat { .. } | Rvalue::PyFormatDynamic { .. } => {
                 self.add(Need::PyFormat);
