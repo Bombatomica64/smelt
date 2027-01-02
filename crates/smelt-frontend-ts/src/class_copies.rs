@@ -2451,15 +2451,15 @@ impl<'a> VisitMut<'a> for CopyWriter<'_, 'a> {
             let thrown = self.no_class(class);
             let mut made = self.statements("(() => {})()", &[], span);
             if let Some(Statement::ExpressionStatement(statement)) = made.pop() {
-                let mut throws = statement.unbox().expression;
-                if let Expression::CallExpression(call) = &mut throws
+                let mut called = statement.unbox().expression;
+                if let Expression::CallExpression(call) = &mut called
                     && let Expression::ParenthesizedExpression(callee) = &mut call.callee
                     && let Expression::ArrowFunctionExpression(arrow) = &mut callee.expression
                     && let Some(body) = arrow.body.as_function_body_mut()
                 {
                     body.statements.extend(thrown);
                 }
-                *value = throws;
+                *value = called;
             }
             return;
         }

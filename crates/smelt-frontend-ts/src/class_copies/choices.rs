@@ -60,6 +60,26 @@ const ANSWERS_ITEMS: [&str; 7] = [
 /// The methods of a list that add what they are given.
 const ADDS: [&str; 2] = ["push", "unshift"];
 
+/// The functions of `Object` that only read what they are given, or keep it from
+/// changing.
+const READS: [&str; 15] = [
+    "entries",
+    "freeze",
+    "fromEntries",
+    "getOwnPropertyDescriptor",
+    "getOwnPropertyDescriptors",
+    "getOwnPropertyNames",
+    "getOwnPropertySymbols",
+    "getPrototypeOf",
+    "hasOwn",
+    "is",
+    "isExtensible",
+    "isFrozen",
+    "isSealed",
+    "keys",
+    "values",
+];
+
 /// Where a function gets what it is given.
 #[derive(Clone, Copy)]
 enum Site<'p> {
@@ -1029,11 +1049,24 @@ fn follow_item_writes<'p>(
         | AstKind::BinaryExpression(_)
         | AstKind::UnaryExpression(_) => {}
         AstKind::CallExpression(call) => {
-            // `Object.values(all)` only reads it.
-            let (object, _) = method_of(&call.callee)?;
+            let (object, method) = method_of(&call.callee)?;
             if !matches!(object.get_inner_expression(), Expression::Identifier(name)
                 if name.name == "Object" && unit.symbol(name).is_none())
             {
+                return None;
+            }
+            let is_first = (call.arguments.first()).is_some_and(|first| first.span() == around);
+            if method == "assign" && is_first {
+                // It answers the object itself, which then has another name.
+                let call_node = unit.semantic.nodes().parent_id(unit.outermost(node));
+                let (_, used) = unit.around(call_node);
+                if !matches!(used, AstKind::ExpressionStatement(_)) {
+                    return None;
+                }
+                for from in call.arguments.iter().skip(1) {
+                    next(from.as_expression()?, true);
+                }
+            } else if method != "assign" && !READS.contains(&method) {
                 return None;
             }
         }
