@@ -21,31 +21,30 @@ fn main (FuncId(0)) -> None
     %18 temp: Bool
     %19 temp: Optional<String>
     %20 temp: String
-    %21 temp: Float
-    %22 temp: Optional<String>
+    %21 temp: Optional<String>
+    %22 temp: Bool
     %23 temp: Bool
-    %24 temp: Bool
-    %25 temp: Optional<String>
+    %24 temp: Optional<String>
+    %25 temp: String
     %26 temp: String
-    %27 temp: String
+    %27 temp: Bool
     %28 temp: Bool
-    %29 temp: Bool
-    %30 temp: Optional<String>
-    %31 temp: String
-    %32 temp: Optional<String>
+    %29 temp: Optional<String>
+    %30 temp: String
+    %31 temp: Optional<String>
+    %32 temp: Bool
     %33 temp: Bool
-    %34 temp: Bool
-    %35 temp: Optional<Float>
-    %36 temp: String
-    %37 temp: Float
+    %34 temp: Optional<Float>
+    %35 temp: String
+    %36 temp: Float
+    %37 temp: Bool
     %38 temp: Bool
-    %39 temp: Bool
-    %40 temp: Optional<Bool>
+    %39 temp: Optional<Bool>
+    %40 temp: String
     %41 temp: String
     %42 temp: String
-    %43 temp: String
-    %44 temp: Bool
-    %45 temp: None
+    %43 temp: Bool
+    %44 temp: None
   bb0:
     %4 = closure ClosureId(0) []
     %0 = move %4
@@ -79,62 +78,61 @@ fn main (FuncId(0)) -> None
     return undefined
   bb7:
     %20 = copy %3
-    %21 = -1.0
-    %19 = move %20?.[move %21]
+    %19 = move %20?.[-1.0]
     goto bb9
   bb8:
     %19 = undefined
     goto bb9
   bb9:
-    %23 = copy %3 == none
-    %24 = !move %23
-    switch move %24 ? bb10 : bb11
+    %22 = copy %3 == none
+    %23 = !move %22
+    switch move %23 ? bb10 : bb11
   bb10:
-    %26 = copy %3
-    %27 = string_slice move %26, 1.0, _
-    %25 = move %27
+    %25 = copy %3
+    %26 = string_slice move %25, 1.0, _
+    %24 = move %26
     goto bb12
   bb11:
-    %25 = undefined
+    %24 = undefined
     goto bb12
   bb12:
-    %28 = copy %3 == none
-    %29 = !move %28
-    switch move %29 ? bb13 : bb14
+    %27 = copy %3 == none
+    %28 = !move %27
+    switch move %28 ? bb13 : bb14
   bb13:
-    %31 = copy %3
-    %30 = move %31?.method12()
+    %30 = copy %3
+    %29 = move %30?.method12()
     goto bb15
   bb14:
-    %30 = undefined
+    %29 = undefined
     goto bb15
   bb15:
-    %33 = copy %3 == none
-    %34 = !move %33
-    switch move %34 ? bb16 : bb17
+    %32 = copy %3 == none
+    %33 = !move %32
+    switch move %33 ? bb16 : bb17
   bb16:
-    %36 = copy %3
-    %37 = string_find move %36, "x"
-    %35 = move %37
+    %35 = copy %3
+    %36 = string_find move %35, "x"
+    %34 = move %36
     goto bb18
   bb17:
-    %35 = undefined
+    %34 = undefined
     goto bb18
   bb18:
-    %38 = copy %3 == none
-    %39 = !move %38
-    switch move %39 ? bb19 : bb20
+    %37 = copy %3 == none
+    %38 = !move %37
+    switch move %38 ? bb19 : bb20
   bb19:
-    %42 = move %3
-    %43 = "/"
-    %44 = string_starts_with move %42, move %43
-    %40 = move %44
+    %41 = move %3
+    %42 = "/"
+    %43 = string_starts_with move %41, move %42
+    %39 = move %43
     goto bb21
   bb20:
-    %40 = undefined
+    %39 = undefined
     goto bb21
   bb21:
-    %45 = call @console_log(move %19, move %25, move %30, move %35, move %40) -> bb22
+    %44 = call @console_log(move %19, move %24, move %29, move %34, move %39) -> bb22
   bb22:
     goto bb5
 
@@ -164,18 +162,17 @@ closure ClosureId(1) -> String
     %10 temp: Bool
     %11 temp: Optional<String>
     %12 temp: String
-    %13 temp: Float
-    %14 temp: Optional<String>
-    %15 temp: Bool
+    %13 temp: Optional<String>
+    %14 temp: Bool
+    %15 temp: String
     %16 temp: String
-    %17 temp: String
-    %18 temp: Optional<String>
-    %19 temp: Bool
-    %20 temp: Optional<String>
+    %17 temp: Optional<String>
+    %18 temp: Bool
+    %19 temp: Optional<String>
+    %20 temp: String
     %21 temp: String
     %22 temp: String
     %23 temp: String
-    %24 temp: String
   bb0:
     %2 = copy %0?.[0.0]
     %3 = move %2 == "/"
@@ -200,38 +197,37 @@ closure ClosureId(1) -> String
     switch move %10 ? bb6 : bb7
   bb6:
     %12 = move %0
-    %13 = -1.0
-    %11 = move %12?.[move %13]
+    %11 = move %12?.[-1.0]
     goto bb8
   bb7:
     %11 = undefined
     goto bb8
   bb8:
-    %15 = move %11 == "/"
-    switch move %15 ? bb9 : bb10
+    %14 = move %11 == "/"
+    switch move %14 ? bb9 : bb10
   bb9:
-    %16 = ""
+    %15 = ""
     goto bb11
   bb10:
-    %16 = "/"
+    %15 = "/"
     goto bb11
   bb11:
-    %17 = "" + move %16
-    %18 = copy %1?.[0.0]
-    %19 = move %18 == "/"
-    switch move %19 ? bb12 : bb13
+    %16 = "" + move %15
+    %17 = copy %1?.[0.0]
+    %18 = move %17 == "/"
+    switch move %18 ? bb12 : bb13
   bb12:
-    %21 = present move %1 else "Cannot read properties of undefined (reading 'slice')"
-    %22 = string_slice move %21, 1.0, _
-    %20 = move %22
+    %20 = present move %1 else "Cannot read properties of undefined (reading 'slice')"
+    %21 = string_slice move %20, 1.0, _
+    %19 = move %21
     goto bb14
   bb13:
-    %20 = move %1
+    %19 = move %1
     goto bb14
   bb14:
-    %8 = move %17 + move %20
+    %8 = move %16 + move %19
     goto bb15
   bb15:
-    %24 = move %6 + move %8
-    return move %24
+    %23 = move %6 + move %8
+    return move %23
 

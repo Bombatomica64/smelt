@@ -137,7 +137,6 @@ fn push (FuncId(12)) -> Float throws
     %4 temp: Bool
     %5 temp: Float
     %6 temp: Float
-    %7 temp: Float
   bb0:
     %2 = copy %0.field7
     %3 = list_push move %2, copy %1
@@ -322,39 +321,38 @@ fn main (FuncId(27)) -> None throws
     %17 temp: Float
     %18 temp: Float
     %19 temp: Float
-    %20 temp: Float
-    %21 temp: None
-    %22 temp: YearParser
-    %23 temp: Float
-    %24 temp: YearParser
-    %25 temp: Float
-    %26 temp: StrictYear
-    %27 temp: Float
-    %28 temp: None
-    %29 temp: StrictYear
+    %20 temp: None
+    %21 temp: YearParser
+    %22 temp: Float
+    %23 temp: YearParser
+    %24 temp: Float
+    %25 temp: StrictYear
+    %26 temp: Float
+    %27 temp: None
+    %28 temp: StrictYear
+    %29 temp: Float
     %30 temp: Float
-    %31 temp: Float
-    %32 temp: None
+    %31 temp: None
+    %32 temp: Pair<Float>
     %33 temp: Pair<Float>
     %34 temp: Pair<Float>
-    %35 temp: Pair<Float>
-    %36 temp: None
-    %37 temp: fn(List<String>) -> String
-    %38 temp: String
-    %39 temp: Lists
-    %40 temp: fn(List<String>) -> String
-    %41 temp: List<String>
-    %42 temp: String
-    %43 temp: None
-    %44 temp: Options
-    %45 temp: PartialOptions
-    %46 temp: Options
-    %47 temp: None
-    %48 temp: PartialOptions
-    %49 temp: Options
-    %50 temp: None
-    %51 temp: Options
-    %52 temp: None
+    %35 temp: None
+    %36 temp: fn(List<String>) -> String
+    %37 temp: String
+    %38 temp: Lists
+    %39 temp: fn(List<String>) -> String
+    %40 temp: List<String>
+    %41 temp: String
+    %42 temp: None
+    %43 temp: Options
+    %44 temp: PartialOptions
+    %45 temp: Options
+    %46 temp: None
+    %47 temp: PartialOptions
+    %48 temp: Options
+    %49 temp: None
+    %50 temp: Options
+    %51 temp: None
   bb0:
     %9 = call fn7() -> bb1
   bb1:
@@ -375,69 +373,68 @@ fn main (FuncId(27)) -> None throws
     %0 = move %16
     %17 = call fn12(copy %0, 3.0) -> bb9
   bb9:
-    %18 = -1.0
-    %19 = call fn12(copy %0, move %18) -> bb10
+    %18 = call fn12(copy %0, -1.0) -> bb10
   bb10:
-    %20 = call fn12(move %0, 5.0) -> bb11
+    %19 = call fn12(move %0, 5.0) -> bb11
   bb11:
-    %21 = call @console_log(move %17, move %19, move %20) -> bb12
+    %20 = call @console_log(move %17, move %18, move %19) -> bb12
   bb12:
-    %22 = call fn22() -> bb13
+    %21 = call fn22() -> bb13
   bb13:
-    %23 = call fn16(move %22, "2017") -> bb14
+    %22 = call fn16(move %21, "2017") -> bb14
   bb14:
-    %24 = call fn22() -> bb15
+    %23 = call fn22() -> bb15
   bb15:
-    %25 = call fn16(move %24, "12") -> bb16
+    %24 = call fn16(move %23, "12") -> bb16
   bb16:
-    %26 = call fn24() -> bb17
+    %25 = call fn24() -> bb17
   bb17:
-    %27 = call fn16(move %26, "1999") -> bb18
+    %26 = call fn16(move %25, "1999") -> bb18
   bb18:
-    %28 = call @console_log(move %23, move %25, move %27) -> bb19
+    %27 = call @console_log(move %22, move %24, move %26) -> bb19
   bb19:
-    %29 = call fn24() -> bb20
+    %28 = call fn24() -> bb20
   bb20:
-    %1 = move %29
-    %30 = call fn16(copy %1, "2001") -> bb21
+    %1 = move %28
+    %29 = call fn16(copy %1, "2001") -> bb21
   bb21:
-    %31 = call fn16(move %1, "1950") -> bb22
+    %30 = call fn16(move %1, "1950") -> bb22
   bb22:
-    %32 = call @console_log(move %30, move %31) -> bb23
+    %31 = call @console_log(move %29, move %30) -> bb23
   bb23:
-    %33 = call fn0<#36 = type 1>(1.0, 2.0) -> bb24
+    %32 = call fn0<#36 = type 1>(1.0, 2.0) -> bb24
   bb24:
-    %2 = closure_call copy %33.field24()
-    %35 = closure_call copy %2.field24()
-    %36 = call @console_log(copy %2.field22, copy %2.field23, copy %35.field22) -> bb25
+    %2 = closure_call copy %32.field24()
+    %34 = closure_call copy %2.field24()
+    %35 = call @console_log(copy %2.field22, copy %2.field23, copy %34.field22) -> bb25
   bb25:
-    %37 = closure ClosureId(2) []
-    %38 = call fn1(move %37) -> bb26
+    %36 = closure ClosureId(2) []
+    %37 = call fn1(move %36) -> bb26
   bb26:
-    %39 = call fn26() -> bb27
+    %38 = call fn26() -> bb27
   bb27:
-    %40 = closure ClosureId(3) []
-    %41 = call fn25(move %39, move %40) -> bb28
+    %39 = closure ClosureId(3) []
+    %40 = call fn25(move %38, move %39) -> bb28
   bb28:
-    %42 = string_join move %41, ","
-    %43 = call @console_log(move %38, move %42) -> bb29
+    %41 = string_join move %40, ","
+    %42 = call @console_log(move %37, move %41) -> bb29
   bb29:
     %3 = {"origin": "*", "maxAge": 5.0}
-    %45 = {"credentials": true}
-    %46 = call fn2(move %45) -> bb30
+    %44 = {"credentials": true}
+    %45 = call fn2(move %44) -> bb30
   bb30:
-    %4 = move %46
-    %47 = call @console_log_format(copy %4.field33, copy %4.field34, copy %4.field35) -> bb31
+    %4 = move %45
+    %46 = call @console_log_format(copy %4.field33, copy %4.field34, copy %4.field35) -> bb31
   bb31:
-    %48 = {"origin": "a", "maxAge": 9.0}
-    %49 = call fn2(move %48) -> bb32
+    %47 = {"origin": "a", "maxAge": 9.0}
+    %48 = call fn2(move %47) -> bb32
   bb32:
-    %5 = move %49
-    %50 = call @console_log_format(copy %5.field33, copy %5.field34, copy %5.field35) -> bb33
+    %5 = move %48
+    %49 = call @console_log_format(copy %5.field33, copy %5.field34, copy %5.field35) -> bb33
   bb33:
     %7 = "b"
     %8 = record_spread {Symbol(33): move %7} copies [Symbol(34): copy %3, Symbol(35): copy %3] sources [copy %3] written [None, Some(Symbol(33))]
-    %52 = call @console_log_format(copy %8.field33, copy %8.field35, copy %8.field34) -> bb34
+    %51 = call @console_log_format(copy %8.field33, copy %8.field35, copy %8.field34) -> bb34
   bb34:
     return undefined
 

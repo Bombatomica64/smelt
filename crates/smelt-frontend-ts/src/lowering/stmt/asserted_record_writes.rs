@@ -55,6 +55,9 @@ impl ModuleBuilder<'_> {
         let AssignmentTarget::ComputedMemberExpression(member) = &assign.left else {
             return Ok(false);
         };
+        if self.is_by_key_parameter(member) {
+            return Ok(false);
+        }
         let Some(record) = self.asserted_record(&member.object, body) else {
             return Ok(false);
         };

@@ -274,8 +274,9 @@ fn ensure_claims(generated: &str, claims: &[(&str, &str)]) -> TestResult {
 /// Rule (`deferred_index.rs`): the declared return of a function item that
 /// indexes a type parameter is evaluated by each call that binds it.
 ///
-/// Behaviour: the program prints Node's output; `pluck`'s `T` is emitted
-/// erased as before (the signature pinned below). Old requirement: `pluck(obj:
+/// Behaviour: the program prints Node's output. `pluck` has a body for each object type it is
+/// called with, where the key is an enum of the property names. Its `T` is also emitted
+/// erased as before (the signature pinned below), for a call that has no such body. Old requirement: `pluck(obj:
 /// SmeltUnknown, key: SmeltUnknown)`. New: its `K extends keyof T` is a key
 /// space and lifts as `K: SmeltToPropKey` (`bound_traits::
 /// constraint_is_property_key`), crossing into the carrier only for the read. Type preservation: each call
@@ -302,11 +303,15 @@ fn indexed_access_return_is_typed_at_each_call() -> TestResult {
         ),
         format!("`pluck` is no longer emitted erased:\n{generated}"),
     )?;
+    ensure(
+        generated.contains("pub(crate) fn pluck_at_0(obj: &Point, key: XOrY) -> f64 {"),
+        format!("`pluck` has no body for a `Point`:\n{generated}"),
+    )?;
     ensure_locals(
         &generated,
         &[
             ("x", "f64"),
-            ("name", "SmeltUnknown"),
+            ("name", "JsString"),
             ("from", "Point"),
             ("nickname", "Option<JsString>"),
             // The key may not be in the dictionary.
@@ -323,10 +328,7 @@ fn indexed_access_return_is_typed_at_each_call() -> TestResult {
             ("after_spread", "Point"),
         ],
     )?;
-    ensure_claims(
-        &generated,
-        &[("name", "String"), ("last", "Number"), ("from_y", "Number")],
-    )?;
+    ensure_claims(&generated, &[("last", "Number"), ("from_y", "Number")])?;
     ensure_node_agrees(
         &[("main.ts", source)],
         "main.ts",

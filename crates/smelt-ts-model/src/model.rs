@@ -284,8 +284,8 @@ pub enum TsDeferredKind {
     Conditional,
     /// `T[K]`.
     IndexedAccess,
-    /// `keyof T`.
-    Index,
+    /// `keyof T`, with the `T`.
+    Index(TsTypeId),
     /// A template literal type with a free type parameter.
     TemplateLiteral,
     /// `Uppercase<T>` and the other intrinsic string mappings.

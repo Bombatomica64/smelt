@@ -456,7 +456,25 @@ impl ModuleBuilder<'_> {
         if self.is_open_record(object) {
             return None;
         }
+        self.named_record_read_type(object, key)
+    }
+
+    /// [`Self::keyof_record_read_type`] where `key` is known to name a property that the
+    /// type declares, whatever others the object owns ([`Self::is_by_key_parameter`]).
+    pub(in crate::lowering) fn named_record_read_type(
+        &mut self,
+        object: TypeId,
+        key: TypeId,
+    ) -> Option<TypeId> {
         let read = self.declared_properties_type(object, key)?;
+        if self.is_open_record(object)
+            && let Some(Type::Class { name, .. }) = self.ctx.krate.types.get(object)
+        {
+            let (known, name) = (&mut self.ctx.krate.open_keyed_records, *name);
+            if !known.contains(&name) {
+                known.push(name);
+            }
+        }
         let entry = (object, read);
         if !self.ctx.krate.keyed_record_reads.contains(&entry) {
             self.ctx.krate.keyed_record_reads.push(entry);
@@ -477,6 +495,14 @@ impl ModuleBuilder<'_> {
             .symbols
             .get(*name)
             .is_some_and(|own| !closed.contains(own))
+    }
+
+    /// Whether `object` is a class or an interface of the program.
+    pub(in crate::lowering) fn is_declared_record(&self, object: TypeId) -> bool {
+        let Some(&Type::Class { name, .. }) = self.ctx.krate.types.get(object) else {
+            return false;
+        };
+        self.class_by_symbol(name).is_some() || self.find_interface(name).is_some()
     }
 
     /// `read`, the erased read of a record of type `object` at a key of type `key`, as
