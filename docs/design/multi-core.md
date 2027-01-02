@@ -351,6 +351,23 @@ Loops that call functions, against the same loop without a mark (two runs for ea
 More than the number of threads, since the piece also borrows each list once, which the loop does at each read. With 10 turns, `mean` takes 70 to
 80 ns in place of 40 to 70: nobody knows how long its loop takes, so the clock is read after the first turn.
 
+Python's `int`, microseconds for one loop, the best of 7 runs with a load of 26 on the machine:
+
+| Loop | Turns | No mark | Mark, 1 thread | Mark, 4 threads |
+| --- | --- | --- | --- | --- |
+| `s += x` | 10 | 0.043 | 0.040 | 0.040 |
+| | 1,000 | 3.3 | 2.9 | 2.9 |
+| | 100,000 | 332 | 332 | 170 |
+| | 1 million | 3,348 | 3,322 | 1,011 |
+| | 100,000, past 64 bits | 3,341 | 3,574 | 1,112 |
+| `out[i] = xs[i] * 2 + i` | 10 | 0.101 | 0.126 | 0.126 |
+| | 1,000 | 10.5 | 8.0 | 8.0 |
+| | 100,000 | 981 | 729 | 353 |
+| | 1 million | 10,440 | 8,893 | 2,374 |
+| | 100,000, past 64 bits | 11,071 | 11,695 | 5,848 |
+
+On one thread the numbers past 64 bits are 6 to 7 % slower in the program with the mark, which has the `Arc`.
+
 ### The numbers that led here
 
 They were measured on code changed by hand, with a limit of 2 ms in place of 200 us.

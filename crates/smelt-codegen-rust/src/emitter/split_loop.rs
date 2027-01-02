@@ -542,19 +542,18 @@ impl FunctionEmitter<'_> {
         let Callee::Op(op, _) = callee else {
             return Ok(false);
         };
-        let value = match op.as_ref() {
-            Rvalue::PyNumericCall {
-                op: PyNumericOp::ToIndex,
-                ..
-            } => "smelt_turn as i64".to_owned(),
-            Rvalue::PyListStoreAt { .. } => "smelt_turn".to_owned(),
-            Rvalue::PythonListRead { list, .. } => {
-                let list = list
-                    .local()
-                    .ok_or_else(|| EmitError::new("internal: a read of no list"))?;
-                format!("{}[smelt_turn].clone()", self.local_name(list)?)
-            }
-            _ => return Ok(false),
+        let value = if let Rvalue::PythonListRead { list: read, .. } = op.as_ref() {
+            let list = read
+                .local()
+                .ok_or_else(|| EmitError::new("internal: a read of no list"))?;
+            format!("{}[smelt_turn].clone()", self.local_name(list)?)
+        } else if matches!(op.as_ref(), Rvalue::PyListStoreAt { .. }) {
+            "smelt_turn".to_owned()
+        } else if matches!(op.as_ref(), Rvalue::PyNumericCall { op, .. } if *op == PyNumericOp::ToIndex)
+        {
+            "smelt_turn as i64".to_owned()
+        } else {
+            return Ok(false);
         };
         if is_turn {
             out.push_str(&format!("    {} = {value};\n", self.local_name(dest)?));
