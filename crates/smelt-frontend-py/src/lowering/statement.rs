@@ -363,7 +363,7 @@ impl ModuleBuilder<'_> {
             body.push_stmt_to_block(block, HirStmt::Let { pat: items_pat, ty: items_ty, value: Some(items) });
             Some((items_local, items_ty))
         };
-        let list = self.expression(&sub.value, body)?;
+        let mut list = self.expression(&sub.value, body)?;
         let list_ty = Self::expr_ty(body, list);
         let (items_local, items_ty) = evaluated.unwrap_or_else(|| {
             let empty = body.push_expr(HirExpr { kind: ExprKind::ListLit(Vec::new()), ty: list_ty, span });
@@ -378,12 +378,7 @@ impl ModuleBuilder<'_> {
                 "slice assignment (`seq[a:b] = ..`) needs a list (a str or tuple raises TypeError)",
             ));
         }
-        let mut bound = |bound_ast: Option<&Expr>, this: &mut Self| {
-            bound_ast.map(|bound_expr| this.slice_bound(bound_expr, body)).transpose()
-        };
-        let start = bound(slice.lower.as_deref(), self)?;
-        let end = bound(slice.upper.as_deref(), self)?;
-        let step = bound(slice.step.as_deref(), self)?;
+        let [start, end, step] = self.slice_bounds(slice, (&mut list, &sub.value), block, body)?;
         let given = body.push_expr(HirExpr { kind: ExprKind::Local(items_local), ty: items_ty, span });
         let items = self
             .read_at_type(given, list_ty, body)?
@@ -425,19 +420,14 @@ impl ModuleBuilder<'_> {
             }
             if let Expr::Slice(slice) = sub.slice.as_ref() {
                 // `del xs[a:b:c]` removes what `xs[a:b:c]` reads, in place.
-                let list = self.expression(&sub.value, body)?;
+                let mut list = self.expression(&sub.value, body)?;
                 if !matches!(self.ctx.krate.types.get(Self::expr_ty(body, list)), Some(Type::List(_))) {
                     return Err(SmeltError::unsupported(
                         self.span(sub.range),
                         "slice deletion (`del seq[a:b]`) needs a list (a str or tuple raises TypeError)",
                     ));
                 }
-                let mut bound = |bound_ast: Option<&Expr>, this: &mut Self| {
-                    bound_ast.map(|bound_expr| this.slice_bound(bound_expr, body)).transpose()
-                };
-                let start = bound(slice.lower.as_deref(), self)?;
-                let end = bound(slice.upper.as_deref(), self)?;
-                let step = bound(slice.step.as_deref(), self)?;
+                let [start, end, step] = self.slice_bounds(slice, (&mut list, &sub.value), block, body)?;
                 let none_ty = self.intern_type(Type::UNDEFINED);
                 let delete = body.push_expr(HirExpr {
                     kind: ExprKind::PythonSliceDelete { list, start, end, step },

@@ -5,7 +5,7 @@
 //! new op does not compile until it says what it needs.
 
 use super::{Need, RuntimeDemand};
-use smelt_hir::PyJsonOption;
+use smelt_hir::{PyJsonOption, PyValueMeasure};
 use smelt_mir::{Constant, Operand, Rvalue};
 
 impl RuntimeDemand {
@@ -582,14 +582,20 @@ impl RuntimeDemand {
                     self.add(Need::JsKeyed);
                 }
             }
-            Rvalue::PyValueMeasured { .. } => {
+            Rvalue::PyValueMeasured { measure, .. } => {
                 self.add(Need::PyValueOps);
+                if *measure == PyValueMeasure::Index {
+                    self.add(Need::PyValueMethods);
+                }
             }
             Rvalue::PyValueMethod { method, names, .. } => {
                 self.add(Need::PyValueMethods);
                 // A function knows its parameters by its description.
                 if method == "__call__" && !names.is_empty() {
                     self.add(Need::PyHeldCall);
+                }
+                if method == "__format__" {
+                    self.add(Need::PyFormat);
                 }
                 if method == "casefold" {
                     self.add(Need::PyCaseFold);

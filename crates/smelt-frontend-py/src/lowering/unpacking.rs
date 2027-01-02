@@ -466,13 +466,18 @@ impl ModuleBuilder<'_> {
     /// Whether a name in `target`, which takes a value of type `item`, keeps the value it
     /// has where the loop has no item: a variable of the module, which functions read, and
     /// one that is read after the loop ([`kept_loop_names`]). The loop makes another
-    /// variable of any other name, and of one of a type that cannot hold the item.
+    /// variable of any other name, and of one of a type that cannot hold the item. The
+    /// first loop of a name that another one may keep does not bind it either.
     fn is_rebound(&mut self, target: &Expr, item: TypeId, body: &Body) -> bool {
         let targets = match target {
             Expr::Name(name) if self.written_module_variable(name.id.as_str()).is_some() => return true,
+            Expr::Name(name) if !self.scope.kept_loop_names.contains(&name.start()) => return false,
             Expr::Name(name) => {
-                let bound = self.scope.locals.get(name.id.as_str()).filter(|_| self.scope.kept_loop_names.contains(&name.start()));
-                return bound.copied().is_some_and(|local| self.is_stored_as(item, Self::local_ty(body, local)));
+                return match self.scope.locals.get(name.id.as_str()).copied() {
+                    Some(local) => self.is_stored_as(item, Self::local_ty(body, local)),
+                    // A later loop may leave it, so it has room for what that one stores.
+                    None => self.rebound_items(target, (None, item)) != item,
+                };
             }
             Expr::Tuple(tuple) => &tuple.elts,
             Expr::List(list) => &list.elts,

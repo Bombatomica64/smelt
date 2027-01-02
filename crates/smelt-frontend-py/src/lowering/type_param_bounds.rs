@@ -348,6 +348,8 @@ impl ModuleBuilder<'_> {
             smelt_hir::PyValueMeasure::Invert => "__invert__",
             smelt_hir::PyValueMeasure::Int => "__int__",
             smelt_hir::PyValueMeasure::Float => "__float__",
+            smelt_hir::PyValueMeasure::Index => "__index__",
+            smelt_hir::PyValueMeasure::Truth => "__bool__",
         };
         let result = self.operators_of(ty).get(method).copied()?;
         // The method may be one the program writes.

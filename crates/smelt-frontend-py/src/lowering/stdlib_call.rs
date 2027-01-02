@@ -126,7 +126,7 @@ impl ModuleBuilder<'_> {
             return Ok(None);
         }
         let span = self.span(call.range());
-        let ([written], Some(keywords)) = (call.arguments.args.as_ref(), call.arguments.keywords.iter().map(|keyword| Some((json_option(keyword.arg.as_ref()?)?, &keyword.value))).collect::<Option<Vec<_>>>()) else {
+        let ([written], Some(keywords)) = (call.arguments.args.as_ref(), call.arguments.keywords.iter().map(|keyword| Some((PyJsonOption::named(keyword.arg.as_ref()?)?, &keyword.value))).collect::<Option<Vec<_>>>()) else {
             return Err(SmeltError::unsupported(span, "json.dumps() supports one value argument and the keywords of `json.dumps` except `cls` and `check_circular`"));
         };
         let value = self.expression(written, body)?;
@@ -436,10 +436,4 @@ impl ModuleBuilder<'_> {
     }
 
     // JSON type compatibility lives in `stdlib_types.rs`.
-}
-
-/// The keyword `name` of `json.dumps`.
-fn json_option(name: &str) -> Option<PyJsonOption> {
-    use PyJsonOption::{AllowNan, Default, EnsureAscii, Indent, Separators, SkipKeys, SortKeys};
-    [Indent, SortKeys, EnsureAscii, Separators, AllowNan, SkipKeys, Default].into_iter().find(|option| option.name() == name)
 }

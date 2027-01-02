@@ -1,5 +1,6 @@
 // `A, B = 1, 2` of a module or a class, as `A = 1` and `B = 2`, and any other
-// unpacking of a class, `A, B = f()`, as one assignment for each name.
+// unpacking of a class, `A, B = f()`, as one assignment for each name. A `range` of
+// numbers is the pairs it counts.
 // Included into lowering.rs via include!, so this file uses plain comments.
 //
 // Python evaluates every value before it stores the first one. One after the other
@@ -110,6 +111,30 @@ struct PairSplitter {
 }
 
 impl PairSplitter {
+    /// Write the numbers of the `range` that `stmt` takes apart: `RED, GREEN = range(2)`
+    /// is `RED, GREEN = 0, 1`, which gives the members of an `Enum` their values.
+    fn write_range(&self, stmt: &mut Stmt) {
+        let Some(count) = unpacked_names(stmt).map(|(_, names)| names.len()) else { return };
+        if let Stmt::Assign(assign) = stmt
+            && let Expr::Call(call) = assign.value.as_ref()
+            && matches!(call.func.as_ref(), Expr::Name(name) if name.id.as_str() == "range" && !self.bound.contains("range"))
+            && call.arguments.keywords.is_empty()
+            && let Some(written) = call.arguments.args.iter().map(int_literal).collect::<Option<Vec<_>>>()
+        {
+            let (first, end, step) = match *written.as_slice() {
+                [end] => (0, end, 1),
+                [first, end] => (first, end, 1),
+                [first, end, step] => (first, end, step),
+                _ => return,
+            };
+            let counted = std::iter::successors(Some(first), |number| number.checked_add(step)).take(count.saturating_add(1)).take_while(|number| if step > 0 { *number < end } else { *number > end });
+            let items = counted.map(|number| format!("{number},")).collect::<Vec<_>>();
+            if step != 0 && items.len() == count && let Some(numbers) = synthesized_expression(&format!("({})", items.concat()), call.range()) {
+                *assign.value = numbers;
+            }
+        }
+    }
+
     /// Split the assignments among the statements `body`.
     fn split_body(&self, body: &mut ruff_python_ast::Suite) {
         if body.iter().any(|stmt| assigned_pairs(stmt).is_some()) {
@@ -146,6 +171,7 @@ fn is_plain_read(expr: &Expr) -> bool {
     match expr {
         Expr::Tuple(tuple) => tuple.elts.iter().all(is_plain_read),
         Expr::List(list) => list.elts.iter().all(is_plain_read),
+        Expr::Dict(dict) => dict.items.iter().all(|item| item.key.as_ref().is_some_and(Expr::is_literal_expr) && is_plain_read(&item.value)),
         Expr::Lambda(_) => true,
         _ => expr.is_name_expr() || expr.is_literal_expr(),
     }
@@ -154,6 +180,7 @@ fn is_plain_read(expr: &Expr) -> bool {
 impl ruff_python_ast::visitor::transformer::Transformer for PairSplitter {
     fn visit_stmt(&self, stmt: &mut Stmt) {
         if let Stmt::ClassDef(class) = stmt {
+            class.body.iter_mut().for_each(|member| self.write_range(member));
             self.split_body(&mut class.body);
             if class.body.iter().any(|member| unpacked_names(member).is_some()) {
                 class.body = class.body.iter().flat_map(|member| held_parts(member).unwrap_or_else(|| vec![member.clone()])).collect::<Vec<_>>().into();

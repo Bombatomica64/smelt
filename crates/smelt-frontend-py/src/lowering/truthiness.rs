@@ -22,6 +22,8 @@
 //   rule is `ToBool` keeps codegen's `is_some_and`; any other needs the
 //   payload read, so the operand is held in a local.
 // * a class instance: its `__bool__()`, else `__len__() != 0`, else true.
+// * a value with no static type: `ToBool`, and the class it is of asked where
+//   the program writes one of these methods.
 // * a union of several types or a callable: `ToBool`, refused where its
 //   rule is not Python's (a union holding a container).
 
@@ -86,6 +88,9 @@ impl ModuleBuilder<'_> {
                 }
                 Ok(self.bool_cast(operand, span, body))
             }
+            Some(Type::PyValue | Type::TypeParam { .. }) if self.is_written(TRUTH_METHODS) => {
+                Ok(self.asked_truth(operand, span, body))
+            }
             _ => Ok(self.bool_cast(operand, span, body)),
         }
     }
@@ -114,6 +119,12 @@ impl ModuleBuilder<'_> {
             ty,
             span,
         })
+    }
+
+    /// The truth that the class of `value` says when the program runs.
+    fn asked_truth(&mut self, value: smelt_hir::ExprId, span: Span, body: &mut Body) -> smelt_hir::ExprId {
+        let ty = self.intern_type(Type::Bool);
+        body.push_expr(HirExpr { kind: ExprKind::PyValueMeasured { measure: smelt_hir::PyValueMeasure::Truth, value }, ty, span })
     }
 
     /// `len(operand) != 0` for a sized builtin container.
@@ -190,6 +201,12 @@ impl ModuleBuilder<'_> {
             // `__len__` returns an `int`, whose truth is `!= 0`; `__bool__`
             // returns a `bool`.
             return self.python_truth(call, span, body);
+        }
+        // A class below may write one.
+        if self.may_answer_by(Self::expr_ty(body, operand), TRUTH_METHODS) {
+            let any = self.intern_type(Type::PyValue);
+            let value = self.at_dynamic_slot(operand, any, body)?;
+            return Ok(self.asked_truth(value, span, body));
         }
         Ok(self.bool_cast(operand, span, body))
     }

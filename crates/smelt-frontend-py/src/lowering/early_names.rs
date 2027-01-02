@@ -10,35 +10,67 @@
 // global, which would run at that read. Such a name starts unbound instead, and its
 // statement stores the value.
 //
-// What a statement may read is every name in it, and every name in the functions,
-// classes and values those names stand for. It asks for too much at times (a function
-// that is named and not called), which costs a check at each read and is never wrong.
+// A statement reads the names in it. Where it may run a function, it also reads the
+// names in every function it can get at: one it names, one that function names, or one
+// in a value made from either (`HANDLERS = [limit]`). Only what is bound by then counts.
+// A function that is named and not called is still taken to run, which costs a check at
+// each read and is never wrong.
+
+/// What the statements so far say of the names of a module.
+#[derive(Default)]
+struct NamesReached<'a> {
+    /// The names that the functions in the value of each name read.
+    read_by: HashMap<&'a str, HashSet<&'a str>>,
+    /// The names whose values the value of each name may hold.
+    made_of: HashMap<&'a str, HashSet<&'a str>>,
+    /// The names whose functions may have run.
+    run: HashSet<&'a str>,
+    /// The names that may have been read.
+    read: HashSet<&'a str>,
+}
+
+impl<'a> NamesReached<'a> {
+    /// Add what the value is made of that `stmt` gives the names it binds.
+    fn bind(&mut self, stmt: &'a Stmt) {
+        use ruff_python_ast::visitor::Visitor as _;
+        let (mut all, mut later) = (FreeNames::default(), HeldNames::default());
+        all.visit_stmt(stmt);
+        later.visit_stmt(stmt);
+        let is_value = matches!(stmt, Stmt::Assign(_) | Stmt::AnnAssign(_) | Stmt::AugAssign(_));
+        for name in bound_names(stmt) {
+            self.made_of.entry(name).or_default().extend(&all.read);
+            let read_by = self.read_by.entry(name).or_default();
+            if is_value { read_by.extend(&later.0) } else { read_by.extend(&all.read) }
+        }
+    }
+
+    /// Run `stmt`, which reads the names `found`.
+    fn run(&mut self, stmt: &'a Stmt, mut found: Vec<&'a str>) {
+        self.read.extend(&found);
+        if matches!(stmt, Stmt::Assign(assign) if is_plain_read(&assign.value)) {
+            found.clear();
+        }
+        // What ran before may have another value now.
+        found.extend(bound_names(stmt).into_iter().filter(|name| self.run.remove(name)));
+        while let Some(name) = found.pop() {
+            if self.run.insert(name) {
+                let read = self.read_by.get(name).into_iter().flatten();
+                self.read.extend(read.clone());
+                found.extend(read.chain(self.made_of.get(name).into_iter().flatten()));
+            }
+        }
+    }
+}
 
 /// The names that `body`, the code of a module, may read before a statement binds them.
 fn names_read_early(body: &[Stmt]) -> HashSet<&str> {
-    use ruff_python_ast::visitor::Visitor as _;
-    let mut reads: HashMap<&str, indexmap::IndexSet<&str>> = HashMap::new();
+    let (mut reached, mut bound, mut early) = (NamesReached::default(), HashSet::new(), HashSet::new());
     for stmt in body {
-        let mut inner = FreeNames::default();
-        inner.visit_stmt(stmt);
-        for name in bound_names(stmt) {
-            reads.entry(name).or_default().extend(&inner.read);
-        }
-    }
-    let (mut reached, mut bound, mut early) = (HashSet::new(), HashSet::new(), HashSet::new());
-    for stmt in body {
-        let mut waiting = Vec::new();
-        names_run(stmt, &mut waiting);
-        while let Some(name) = waiting.pop() {
-            if reached.insert(name) {
-                waiting.extend(reads.get(name).into_iter().flatten().copied());
-            }
-        }
-        for name in bound_names(stmt) {
-            if bound.insert(name) && reached.contains(name) {
-                early.insert(name);
-            }
-        }
+        let mut found = Vec::new();
+        names_run(stmt, &mut found);
+        reached.bind(stmt);
+        reached.run(stmt, found);
+        early.extend(bound_names(stmt).into_iter().filter(|name| bound.insert(*name) && reached.read.contains(name)));
     }
     early
 }

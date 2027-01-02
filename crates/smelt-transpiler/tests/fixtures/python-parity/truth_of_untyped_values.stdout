@@ -1,0 +1,43 @@
+asked False
+asked False
+asked False
+asked False
+False False True 2 False False
+asked True
+asked True
+true False
+true False
+true False
+false True
+true False
+true False
+false True
+true False
+false True
+true False
+false True
+false True
+false True
+true False
+false True
+true False
+false True
+left 2
+left 1
+left 0
+Both
+asked False
+Box Box
+asked False
+['Both']
+1
+RuntimeError no truth
+TypeError __bool__ should return bool, returned str
+ValueError __len__() should return >= 0
+TypeError 'str' object cannot be interpreted as an integer
+true
+false
+ValueError __len__() should return >= 0
+TypeError 'str' object cannot be interpreted as an integer
+4
+True False ['yes', 'no']

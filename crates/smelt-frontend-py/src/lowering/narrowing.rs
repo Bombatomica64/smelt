@@ -156,8 +156,10 @@ enum InstanceTest {
 
 /// The methods by which Python asks a value for its truth.
 const TRUTH_METHODS: &[&str] = &["__bool__", "__len__"];
+/// The one that `format` asks.
+const FORMAT_METHOD: &str = "__format__";
 /// Those by which it asks for its text.
-const TEXT_METHODS: &[&str] = &["__str__", "__repr__", "__format__"];
+const TEXT_METHODS: &[&str] = &["__str__", "__repr__", FORMAT_METHOD];
 /// Those that a value is found by among others.
 const LOOKUP_METHODS: &[&str] = &["__eq__", "__hash__", "__contains__"];
 /// Those of an item of a value.

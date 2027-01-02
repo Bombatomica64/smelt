@@ -1268,6 +1268,11 @@ impl ModuleBuilder<'_> {
         body: &mut Body,
     ) -> Result<smelt_hir::ExprId, SmeltError> {
         let str_ty = self.intern_type(Type::PyStr);
+        if conversion == ruff_python_ast::ConversionFlag::None && self.may_format_itself(Self::expr_ty(body, value)) {
+            let text = Literal::String(spec.unwrap_or_default());
+            let written = body.push_expr(HirExpr { kind: ExprKind::Literal(text), ty: str_ty, span: interp_span });
+            return self.class_formatted_value((value, written), interp_span, body);
+        }
         let held = if spec.is_none() { self.held(value, body) } else { value };
         // `!r` is `repr(x)`; a container or an exception
         // formats as its `str`, which is Python text the
@@ -1360,10 +1365,26 @@ impl ModuleBuilder<'_> {
         matches!(self.ctx.krate.types.get(ty), Some(Type::Union(arms)) if arms.iter().all(is_formatted))
     }
 
+    /// Whether `format` of a value of type `ty` may ask a `__format__` of the program.
+    fn may_format_itself(&self, ty: TypeId) -> bool {
+        let is_one_value = matches!(self.ctx.krate.types.get(ty), Some(Type::PyValue | Type::TypeParam { .. } | Type::Class { .. } | Type::Optional(..) | Type::Union(_)));
+        is_one_value && self.may_answer_by(ty, &[FORMAT_METHOD])
+    }
+
+    /// `format(value, spec)` by the `__format__` the program writes for the class of
+    /// `value`, which is found when it runs where no static type says it.
+    fn class_formatted_value(&mut self, (value, spec): (smelt_hir::ExprId, smelt_hir::ExprId), span: Span, body: &mut Body) -> Result<smelt_hir::ExprId, SmeltError> {
+        if self.class_method_dispatch(Self::expr_ty(body, value), FORMAT_METHOD).is_some() {
+            return self.protocol_method_expr(ProtocolMethodCall { receiver: value, method: FORMAT_METHOD.to_owned(), args: vec![spec] }, body);
+        }
+        self.program_code_ran();
+        self.item_call_at_run_time((value, FORMAT_METHOD, spec), Some(Type::PyStr), span, body)
+    }
+
     /// `format(value, spec)` for a non-empty `spec`: an `int`, `float` or
     /// `str` through `CPython`'s format-spec mini-language. A `bool` formats as
-    /// the `int` it is (`f"{True:>5}"` is `'    1'`); any other type would
-    /// call its `__format__`, which is not supported.
+    /// the `int` it is (`f"{True:>5}"` is `'    1'`); any other type has no
+    /// format of its own.
     fn formatted_value(
         &mut self,
         given: smelt_hir::ExprId,
@@ -1432,11 +1453,7 @@ impl ModuleBuilder<'_> {
                     let value = self.expression(&field.expression, body)?;
                     let field_span = self.span(field.range);
                     let shown = self.interpolation_text(value, field.conversion, Some(inner_spec).filter(|spec| !spec.is_empty()), field_span, body)?;
-                    if Self::expr_ty(body, shown) == str_ty {
-                        shown
-                    } else {
-                        self.python_text_expr(shown, false, field_span, body)?
-                    }
+                    self.python_text_expr(shown, false, field_span, body)?
                 }
             };
             text = body.push_expr(HirExpr { kind: ExprKind::BinOp { op: BinOp::Add, lhs: text, rhs: part }, ty: str_ty, span });
@@ -1453,6 +1470,9 @@ impl ModuleBuilder<'_> {
         span: Span,
         body: &mut Body,
     ) -> Result<smelt_hir::ExprId, SmeltError> {
+        if self.may_format_itself(Self::expr_ty(body, given)) {
+            return self.class_formatted_value((given, spec), span, body);
+        }
         let value = self.formatted_member(given, span, body)?;
         let value_ty = Self::expr_ty(body, value);
         if self.is_formatted_union(value_ty) {

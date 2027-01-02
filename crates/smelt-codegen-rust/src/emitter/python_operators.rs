@@ -30,7 +30,7 @@ const ORDERS: [(&str, &str, &str, &str); 4] = [
 
 /// Each measure: its Rust name, its method, and the trait's where a type
 /// parameter asks it.
-const MEASURES: [(&str, &str, Option<&str>); 8] = [
+const MEASURES: [(&str, &str, Option<&str>); 9] = [
     ("Len", "__len__", Some("smelt_len")),
     ("Abs", "__abs__", Some("smelt_abs")),
     ("Neg", "__neg__", None),
@@ -39,6 +39,7 @@ const MEASURES: [(&str, &str, Option<&str>); 8] = [
     ("Int", "__int__", None),
     ("Float", "__float__", None),
     ("Index", "__index__", None),
+    ("Truth", "__bool__", None),
 ];
 
 /// Whose method answers an arithmetic operator, in the order of
@@ -135,7 +136,7 @@ impl ClassOperators {
                 continue;
             };
             let is_count = matches!(mir.types.get(ret), Some(Type::PyInt));
-            if !params.is_empty() || (name == "Len" && !is_count) {
+            if !params.is_empty() {
                 continue;
             }
             let method = rust_name(mir, context, function)?;
@@ -152,7 +153,7 @@ impl ClassOperators {
             } else {
                 "SmeltPyValue"
             };
-            if let Some(typed) = trait_method {
+            if let Some(typed) = trait_method.filter(|_| is_count || name != "Len") {
                 found.typed_measures.push(format!(
                 "    fn {typed}(&self) -> Result<{output}, Box<dyn ::std::error::Error>> {{ {} }}\n",
                 answer("self", name != "Len")

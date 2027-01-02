@@ -139,6 +139,12 @@ fn smelt_py_call_method(value: &SmeltPyValue, method: &str, values: &[SmeltPyVal
 /// The call of `method`, found by its name.
 fn smelt_py_call_named(value: &SmeltPyValue, method: &str, values: &[SmeltPyValue], names: &[&str]) -> Result<SmeltPyValue, Box<dyn ::std::error::Error>> {
     let call = SmeltPyArguments { owner: smelt_py_method_owner(value.type_name(), method), method, values, names };
+    // @smelt:if py_format
+    if let ("__format__", [SmeltPyValue::Str(spec)]) = (method, values) {
+        let written = match value { SmeltPyValue::Object(object) => object.object_method(&call)?, _ => None };
+        return written.map_or_else(|| smelt_py_value_format(value, spec).map(SmeltPyTyped::into_py_value), Ok);
+    }
+    // @smelt:end
     // @smelt:if py_int_enum
     //~ A `str` takes the text of a member, and a member answers the methods of its text.
     if matches!(value, SmeltPyValue::Str(_)) && values.iter().any(|given| given.member_value().is_some()) {
@@ -237,7 +243,7 @@ fn smelt_py_contains(value: &SmeltPyValue, item: &SmeltPyValue) -> Result<bool, 
     let call = SmeltPyArguments { owner: value.type_name(), method: "__contains__", values: ::std::slice::from_ref(item), names: &[] };
     let answer = match value { SmeltPyValue::Object(object) => object.object_method(&call)?, _ => None };
     if let Some(answer) = answer {
-        return Ok(answer.truthy());
+        return smelt_py_truth(&answer);
     }
     match value.parts() {
         Some(SmeltPyParts::Dict(entries)) => Ok(entries.iter().any(|(key, _)| key == item)),
@@ -268,11 +274,16 @@ fn smelt_py_place(index: i64, len: usize) -> Option<usize> {
 
 /// A bound of a part of a sequence. `CPython` clamps one past a machine word.
 fn smelt_py_clamped(bound: &SmeltPyValue, taken: &str) -> Result<i64, Box<dyn ::std::error::Error>> {
-    match SmeltPyNumber::of(bound) {
+    let index = smelt_py_converted(bound, [SmeltPyMeasure::Index; 2]).transpose()?;
+    match SmeltPyNumber::of(index.as_ref().unwrap_or(bound)) {
         Some(SmeltPyNumber::Int(int)) => Ok(int.to_i64_saturating()),
         _ => Err(smelt_py_type_error(&format!("slice indices must be {taken} or have an __index__ method"))),
     }
 }
+
+/// A bound of a slice of a typed sequence, which is not `None`.
+#[allow(dead_code)]
+fn smelt_py_slice_bound(bound: &SmeltPyValue) -> Result<SmeltPyInt, Box<dyn ::std::error::Error>> { smelt_py_clamped(bound, "integers or None").map(SmeltPyInt::from) }
 
 /// A width or a number of times.
 fn smelt_py_count(value: &SmeltPyValue) -> Result<i64, Box<dyn ::std::error::Error>> {

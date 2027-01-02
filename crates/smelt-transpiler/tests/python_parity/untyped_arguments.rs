@@ -60,6 +60,27 @@ fn untyped_slice_bounds() -> TestResult {
     verify_python_parity("untyped_slice_bounds")
 }
 
+/// Behaviour, against `CPython`: a slice bound that is `None` is the end where the step
+/// begins or stops, and one of no static type is asked for its index once all are there.
+#[test]
+fn slice_bounds_of_none() -> TestResult {
+    verify_python_parity("slice_bounds_of_none")
+}
+
+/// Behaviour, against `CPython`: a value of no static type is true as its class says, by
+/// `__bool__`, else by `__len__`; what neither may answer raises.
+#[test]
+fn truth_of_untyped_values() -> TestResult {
+    verify_python_parity("truth_of_untyped_values")
+}
+
+/// Behaviour, against `CPython`: `format` asks the `__format__` of an object, of a static
+/// type or not, and its spec may be any `str`.
+#[test]
+fn formats_of_classes() -> TestResult {
+    verify_python_parity("formats_of_classes")
+}
+
 /// Behaviour, against `CPython`: a lambda in a tuple, a list or a dictionary that does not
 /// say what it takes is a function of any values.
 #[test]

@@ -3,9 +3,9 @@
 use ruff_python_ast::{Expr, ExprSubscript};
 use ruff_text_size::Ranged;
 use smelt_hir::{
-    Body, BoolFoldOp, Expr as HirExpr, ExprKind, FileId, Pattern as HirPattern, PrimitiveCastOp,
-    PyJsonOption, SetBinaryOp, SetRelationOp, SetRemoveOp, Span, Step, Stmt as HirStmt, Type,
-    UrlField,
+    BinOp, Body, BoolFoldOp, Expr as HirExpr, ExprKind, FileId, Literal, Pattern as HirPattern,
+    PrimitiveCastOp, PyJsonOption, SetBinaryOp, SetRelationOp, SetRemoveOp, Span, Step,
+    Stmt as HirStmt, Type, UrlField,
 };
 use smelt_stdlib::RuleId;
 

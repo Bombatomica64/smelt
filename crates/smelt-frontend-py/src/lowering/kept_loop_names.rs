@@ -39,13 +39,12 @@ impl<'a> LoopNames<'a> {
         self.last_read.extend(names.into_iter().map(|name| (name, TextSize::new(u32::MAX))));
     }
 
-    /// Record what the comprehension `expr`, of `generators`, reads and does not bind.
-    fn comprehension(&mut self, expr: &'a Expr, generators: &'a [ruff_python_ast::Comprehension]) {
-        let around = self.bound.len();
-        self.bound.extend(comprehension_names(generators));
-        ruff_python_ast::visitor::walk_expr(self, expr);
-        self.bound.truncate(around);
-        generators.iter().take(1).for_each(|generator| ruff_python_ast::visitor::Visitor::visit_expr(self, &generator.iter));
+    /// Record a read of `name` at `place`, unless a loop around it binds the name.
+    fn read_at(&mut self, name: &'a str, place: TextSize) {
+        if !self.bound.contains(&name) {
+            let last = self.last_read.entry(name).or_default();
+            *last = (*last).max(place);
+        }
     }
 
     /// Record the names of the loop target `target`.
@@ -95,15 +94,19 @@ impl<'a> ruff_python_ast::visitor::Visitor<'a> for LoopNames<'a> {
                 free.visit_expr(expr);
                 self.read_later(free.read);
             }
-            // A comprehension binds its own names.
-            Expr::ListComp(listed) => self.comprehension(expr, &listed.generators),
-            Expr::SetComp(made) => self.comprehension(expr, &made.generators),
-            Expr::DictComp(made) => self.comprehension(expr, &made.generators),
-            Expr::Generator(made) => self.comprehension(expr, &made.generators),
-            Expr::Name(name) if name.ctx.is_load() && !self.bound.contains(&name.id.as_str()) => {
-                let last = self.last_read.entry(name.id.as_str()).or_default();
-                *last = (*last).max(name.start());
+            // It reads its names when something takes its items.
+            Expr::Generator(_) => {
+                let mut free = FreeNames::default();
+                free.visit_expr(expr);
+                free.read.into_iter().for_each(|name| self.read_at(name, TextSize::new(u32::MAX)));
             }
+            // A comprehension binds its own names.
+            Expr::ListComp(_) | Expr::SetComp(_) | Expr::DictComp(_) => {
+                let mut free = FreeNames::default();
+                free.visit_expr(expr);
+                free.read.into_iter().for_each(|name| self.read_at(name, expr.start()));
+            }
+            Expr::Name(name) if name.ctx.is_load() => self.read_at(name.id.as_str(), name.start()),
             _ => ruff_python_ast::visitor::walk_expr(self, expr),
         }
     }

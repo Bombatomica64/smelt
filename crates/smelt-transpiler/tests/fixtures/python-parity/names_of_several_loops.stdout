@@ -1,0 +1,15 @@
+b
+1
+3
+UnboundLocalError: cannot access local variable 'item' where it is not associated with a value
+name A
+name A
+count 3
+name A
+count 3
+size 0.25
+'a' 2 0.5
+X
+Y
+y
+21 9

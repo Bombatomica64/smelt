@@ -657,6 +657,10 @@ impl FunctionEmitter<'_> {
             PyValueMeasure::Abs => ("smelt_abs", "smelt_py_abs"),
             PyValueMeasure::Int => return self.python_opened_call("smelt_py_to_int(", value),
             PyValueMeasure::Float => return self.python_opened_call("smelt_py_to_float(", value),
+            PyValueMeasure::Index => {
+                return self.python_opened_call("smelt_py_slice_bound(", value);
+            }
+            PyValueMeasure::Truth => return self.python_opened_call("smelt_py_truth(", value),
             PyValueMeasure::Neg | PyValueMeasure::Pos | PyValueMeasure::Invert => {
                 let function = format!("smelt_py_unary(SmeltPyMeasure::{measure:?}, ");
                 return self.python_opened_call(&function, value);

@@ -24,10 +24,10 @@ pub enum SmeltPySide { Left, Right, InPlace, Below }
 pub enum SmeltPyOrder { Lt, Lte, Gt, Gte }
 
 /// What is asked of one dynamic value: `len(x)`, `abs(x)`, `-x`, `+x`, `~x`,
-/// `int(x)`, `float(x)`, `x.__index__()`.
+/// `int(x)`, `float(x)`, `x.__index__()`, `x.__bool__()`.
 #[derive(Clone, Copy, PartialEq, Eq)]
 #[allow(dead_code)]
-pub enum SmeltPyMeasure { Len, Abs, Neg, Pos, Invert, Int, Float, Index }
+pub enum SmeltPyMeasure { Len, Abs, Neg, Pos, Invert, Int, Float, Index, Truth }
 
 /// The number an operand is; a `bool` is the `int` it counts as.
 enum SmeltPyNumber { Int(SmeltPyInt), Float(f64) }
@@ -530,8 +530,30 @@ fn smelt_py_len(value: &SmeltPyValue) -> Result<SmeltPyInt, Box<dyn ::std::error
     }
     .map_or_else(
         || Err(smelt_py_type_error(&format!("object of type '{}' has no len()", smelt_py_operand_name(value)))),
-        |answer| smelt_py_value_read(&answer?),
+        |answer| smelt_py_length_told(&answer?),
     )
+}
+
+/// The length that a `__len__` of the program answers.
+fn smelt_py_length_told(answer: &SmeltPyValue) -> Result<SmeltPyInt, Box<dyn ::std::error::Error>> {
+    match SmeltPyNumber::of(answer) {
+        Some(SmeltPyNumber::Int(count)) if count.is_negative() => Err(smelt_py_value_error("__len__() should return >= 0")),
+        Some(SmeltPyNumber::Int(count)) => Ok(count),
+        _ => Err(smelt_py_type_error(&format!("'{}' object cannot be interpreted as an integer", smelt_py_operand_name(answer)))),
+    }
+}
+
+/// The truth of a dynamic value, where a class of the program says its own: by its
+/// `__bool__`, else its `__len__`.
+#[allow(dead_code)]
+fn smelt_py_truth(value: &SmeltPyValue) -> Result<bool, Box<dyn ::std::error::Error>> {
+    let SmeltPyValue::Object(object) = value else { return Ok(value.truthy()) };
+    match object.object_measure(SmeltPyMeasure::Truth).transpose()? {
+        Some(SmeltPyValue::Bool(answer)) => return Ok(answer),
+        Some(answer) => return Err(smelt_py_type_error(&format!("__bool__ should return bool, returned {}", answer.type_name()))),
+        None => {}
+    }
+    object.object_measure(SmeltPyMeasure::Len).map_or_else(|| Ok(value.truthy()), |answer| Ok(smelt_py_length_told(&answer?)?.truthy()))
 }
 
 /// `abs(value)` of a dynamic value.

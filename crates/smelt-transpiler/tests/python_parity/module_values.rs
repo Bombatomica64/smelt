@@ -64,3 +64,24 @@ fn names_kept_by_loops() -> TestResult {
 fn class_unpacking() -> TestResult {
     verify_python_parity("class_unpacking")
 }
+
+/// Behaviour, against `CPython`: a class of any kind takes the parts of one value, and
+/// shows no name of the compiler's own.
+#[test]
+fn class_unpacking_kinds() -> TestResult {
+    verify_python_parity("class_unpacking_kinds")
+}
+
+/// Behaviour, against `CPython`: a name that several loops bind to values of different
+/// types is what the last loop with an item left in it.
+#[test]
+fn names_of_several_loops() -> TestResult {
+    verify_python_parity("names_of_several_loops")
+}
+
+/// Behaviour, against `CPython`: a function that is named before the names it reads are
+/// bound raises where it runs too early, and nowhere else.
+#[test]
+fn names_read_late() -> TestResult {
+    verify_python_parity("names_read_late")
+}

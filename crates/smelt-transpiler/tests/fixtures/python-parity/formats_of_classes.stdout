@@ -1,0 +1,10 @@
+f>3 f f fabc
+2.50 EUR a price 3.2 EUR a price 4 EUR
+f>6|f      5|5     ab|ab    2.5|2.5
+ 7.0 EUR   a price 1.50 EUR 7.000 EUR
+f 3 named [1, 2] None
+00042 True 3.0 x [1] None    x
+a price
+ValueError no format >6
+TypeError unsupported format string passed to Named.__format__
+a price a price ['fx', 'ff']

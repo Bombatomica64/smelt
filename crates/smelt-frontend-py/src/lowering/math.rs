@@ -745,7 +745,6 @@ impl ModuleBuilder<'_> {
     /// format-spec lowering `f"{value:spec}"` uses: `hex(n)` is
     /// `format(n, "#x")` (`-0xff` for `-255`), `bin` `"#b"`, `oct` `"#o"`,
     /// each taking an `int` only, as `CPython` does without `__index__`.
-    /// `format`'s spec must be a string literal, as an f-string's is.
     /// `None` for `round`, `divmod`, `pow`, `chr`, `ord`.
     fn radix_and_format_call(
         &mut self,
@@ -762,33 +761,37 @@ impl ModuleBuilder<'_> {
             _ => return Ok(None),
         };
         let args = call.arguments.args.as_ref();
-        let (value_arg, spec) = match (name, args) {
-            ("format", [value]) => (value, String::new()),
-            ("format", [value, Expr::StringLiteral(spec)]) => (value, spec.value.to_str().to_owned()),
-            ("format", _) => {
-                return Err(SmeltError::unsupported(span, "format() takes a value and a string-literal spec"));
-            }
-            (_, [value]) => (value, radix.to_owned()),
-            _ => return Err(SmeltError::unsupported(span, format!("{name}() takes exactly one argument"))),
-        };
-        let value = if radix.is_empty() && spec.is_empty() { self.expression(value_arg, body)? } else { self.number_operand(value_arg, body)? };
-        if radix.is_empty() && spec.is_empty() {
-            // `format(x)` is `str(x)` for the types a spec formats.
-            let ty = self.intern_type(Type::PyStr);
-            return match self.ctx.krate.types.get(Self::expr_ty(body, value)) {
-                Some(Type::PyStr) => Ok(Some(value)),
-                Some(Type::Bool | Type::PyInt | Type::Float) => Ok(Some(body.push_expr(HirExpr {
-                    kind: ExprKind::PrimitiveCast { op: PrimitiveCastOp::ToString, operand: value },
-                    ty,
-                    span,
-                }))),
-                Some(Type::Class { .. }) if self.data_enum_of(Self::expr_ty(body, value)).is_some() => self.python_text_expr(value, false, span, body).map(Some),
-                _ => Err(SmeltError::unsupported(span, "format() is supported for int, float, bool and str values")),
-            };
+        if radix.is_empty() {
+            return self.format_call(args, span, body).map(Some);
         }
-        if !radix.is_empty() && self.ctx.krate.types.get(Self::expr_ty(body, value)) != Some(&Type::PyInt) {
+        let [written] = args else {
+            return Err(SmeltError::unsupported(span, format!("{name}() takes exactly one argument")));
+        };
+        let value = self.number_operand(written, body)?;
+        if self.ctx.krate.types.get(Self::expr_ty(body, value)) != Some(&Type::PyInt) {
             return Err(SmeltError::unsupported(span, format!("{name}() takes an int")));
         }
-        self.formatted_value(value, spec, span, body).map(Some)
+        self.formatted_value(value, radix.to_owned(), span, body).map(Some)
+    }
+
+    /// `format(value)` and `format(value, spec)`: what `f"{value:spec}"` writes.
+    fn format_call(&mut self, args: &[Expr], span: Span, body: &mut Body) -> Result<smelt_hir::ExprId, SmeltError> {
+        let ([written] | [written, _]) = args else {
+            return Err(SmeltError::unsupported(span, "format() takes a value and a spec"));
+        };
+        let value = self.expression(written, body)?;
+        let spec = match args.get(1) {
+            None => None,
+            Some(Expr::StringLiteral(text)) => Some(text.value.to_str().to_owned()).filter(|spec| !spec.is_empty()),
+            Some(made) => {
+                let text = self.expression(made, body)?;
+                if self.ctx.krate.types.get(Self::expr_ty(body, text)) != Some(&Type::PyStr) {
+                    return Err(SmeltError::unsupported(span, "the spec of format() is a str"));
+                }
+                return self.dynamic_formatted_value(value, text, span, body);
+            }
+        };
+        let shown = self.interpolation_text(value, ruff_python_ast::ConversionFlag::None, spec, span, body)?;
+        self.python_text_expr(shown, false, span, body)
     }
 }

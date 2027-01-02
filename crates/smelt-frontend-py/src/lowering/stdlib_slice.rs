@@ -134,41 +134,34 @@ impl ModuleBuilder<'_> {
         }
         // The slice of a tuple of any length is that of its items.
         let items = self.items_view(receiver, None, body);
-        let Some(sliced) = self.sequence_slice(sub, items, body)? else {
+        let block = body.push_block(self.span(sub.range));
+        let Some(taken) = self.sequence_slice(sub, items, block, body)? else {
             return Err(SmeltError::unsupported(self.span(sub.range), "internal error: a slice has a slice for its index"));
         };
+        let has_steps = usize::try_from(block.0).is_ok_and(|index| body.blocks.get(index).is_some_and(|held| !held.stmts.is_empty()));
+        let sliced = Self::block_result(has_steps.then_some(block), taken, body)?;
         if self.whole_tuple(items, body) == items {
             return Ok(sliced);
         }
         Ok(self.tuple_of_items(sliced, body))
     }
 
-    /// Lower Python list and string slicing with Python-style clamped bounds.
+    /// Lower Python list and string slicing with Python-style clamped bounds. What has to
+    /// run first goes to `block`.
     fn sequence_slice(
         &mut self,
         sub: &ExprSubscript,
-        receiver: smelt_hir::ExprId,
+        given: smelt_hir::ExprId,
+        block: smelt_hir::BlockId,
         body: &mut Body,
     ) -> Result<Option<smelt_hir::ExprId>, SmeltError> {
         let Expr::Slice(slice) = sub.slice.as_ref() else {
             return Ok(None);
         };
-        let receiver_ty = Self::expr_ty(body, receiver);
-        if matches!(self.ctx.krate.types.get(receiver_ty), Some(Type::List(_) | Type::PyStr)) && self.has_open_bound(slice, body) {
-            return self.open_slice(slice, receiver, body).map(Some);
-        }
-        let lower = slice
-            .lower
-            .as_deref()
-            .map(|expr| self.slice_bound(expr, body))
-            .transpose()?;
-        let upper = slice
-            .upper
-            .as_deref()
-            .map(|expr| self.slice_bound(expr, body))
-            .transpose()?;
-
-        if let Some(step_expr) = slice.step.as_deref() {
+        let receiver_ty = Self::expr_ty(body, given);
+        let mut receiver = given;
+        let [lower, upper, by] = self.slice_bounds(slice, (&mut receiver, &sub.value), block, body)?;
+        if let Some(step) = by {
             if let Some(Type::Tuple(items)) = self.ctx.krate.types.get(receiver_ty) {
                 let taken = Self::stepped_items(items.len(), slice)?.ok_or_else(|| {
                     SmeltError::unsupported(self.span(slice.range), "tuple slice bounds must be static integer literals")
@@ -181,7 +174,6 @@ impl ModuleBuilder<'_> {
                     "a slice step needs a list or string receiver",
                 ));
             }
-            let step = self.slice_bound(step_expr, body)?;
             return Ok(Some(body.push_expr(HirExpr {
                 kind: ExprKind::PythonStepSlice { sequence: receiver, start: lower, end: upper, step },
                 ty: receiver_ty,
@@ -250,26 +242,71 @@ impl ModuleBuilder<'_> {
         }
     }
 
-    /// Whether a bound of `slice` is not known to be an `int`: it has no static type, or
-    /// may be `None`.
-    fn has_open_bound(&mut self, slice: &ruff_python_ast::ExprSlice, body: &Body) -> bool {
-        let bounds = [&slice.lower, &slice.upper, &slice.step];
-        bounds.into_iter().flatten().any(|bound| {
-            let ty = if bound.is_none_literal_expr() { Some(self.intern_type(Type::UNDEFINED)) } else { self.static_receiver_type(bound, body) };
-            ty.is_some_and(|open| matches!(self.ctx.krate.types.get(open), Some(Type::PyValue | Type::Optional(..) | Type::None(_))))
-        })
+    /// The start, end and step of `slice`. One that may be `None` is then where Python
+    /// begins or stops. `sequence` is the value of `written`; what has to run before the
+    /// slice goes to `block`.
+    pub(super) fn slice_bounds(&mut self, slice: &ruff_python_ast::ExprSlice, (sequence, written): (&mut smelt_hir::ExprId, &Expr), block: smelt_hir::BlockId, body: &mut Body) -> Result<[Option<smelt_hir::ExprId>; 3], SmeltError> {
+        let asked = [&slice.lower, &slice.upper, &slice.step].map(|bound| bound.as_deref().filter(|given| !given.is_none_literal_expr()));
+        let mut bounds = [None; 3];
+        for (bound, given) in bounds.iter_mut().zip(asked) {
+            *bound = given.map(|expr| self.number_operand(expr, body)).transpose()?;
+        }
+        let may_raise = bounds.iter().flatten().any(|bound| self.is_python_value(Self::expr_ty(body, *bound)));
+        // `None` is at the other end where the step is negative.
+        let step_sign = bounds[2].map_or(Some(1), |step| Self::small_int_constant(step, body));
+        if may_raise || step_sign.is_none() {
+            // Python has all the values before it looks at one.
+            if !asked.iter().flatten().all(|given| self.may_swap(written, given)) {
+                *sequence = self.held_value(*sequence, block, body);
+            }
+            for bound in bounds.iter_mut().flatten() {
+                *bound = self.held_value(*bound, block, body);
+            }
+        }
+        let span = self.span(slice.range);
+        let mut step = bounds[2];
+        if let Some(given) = &mut step {
+            let one = self.itertools_int_value(1, span, body);
+            *given = self.slice_bound_or(*given, one, body)?;
+            if step_sign.is_none() {
+                *given = self.held_value(*given, block, body);
+            }
+        }
+        for (bound, forth, back) in [(0, 0, i64::MAX), (1, i64::MAX, i64::MIN)] {
+            let Some(given) = bounds[bound] else { continue };
+            let (ahead, behind) = (self.itertools_int_value(forth, span, body), self.itertools_int_value(back, span, body));
+            let open = match (step_sign, step) {
+                (None, Some(lhs)) => {
+                    let (rhs, ty, flag) = (self.itertools_int_value(0, span, body), Self::expr_ty(body, ahead), self.intern_type(Type::Bool));
+                    let cond = body.push_expr(HirExpr { kind: ExprKind::BinOp { op: BinOp::Lt, lhs, rhs }, ty: flag, span });
+                    body.push_expr(HirExpr { kind: ExprKind::Conditional { cond, then_expr: behind, else_expr: ahead }, ty, span })
+                }
+                _ => if step_sign < Some(0) { behind } else { ahead },
+            };
+            bounds[bound] = Some(self.slice_bound_or(given, open, body)?);
+        }
+        Ok([bounds[0], bounds[1], step].map(|bound| bound.map(|number| self.py_int_as_clamped_bound(number, body))))
     }
 
-    /// The `slice` of `receiver`, a list or a `str`, where the run says what its bounds
-    /// are: that of the same value without a static type, which has the type it had.
-    fn open_slice(&mut self, slice: &ruff_python_ast::ExprSlice, receiver: smelt_hir::ExprId, body: &mut Body) -> Result<smelt_hir::ExprId, SmeltError> {
-        let (span, target) = (self.span(slice.range), Self::expr_ty(body, receiver));
-        let any = self.intern_type(Type::PyValue);
-        let held = self.at_dynamic_slot(receiver, any, body)?;
-        let args = self.dynamic_arguments(&Expr::Slice(slice.clone()), body)?;
-        let kind = ExprKind::PyValueMethod { receiver: held, method: "__getitem__".to_owned(), names: Vec::new(), args };
-        let value = body.push_expr(HirExpr { kind, ty: any, span });
-        Ok(body.push_expr(HirExpr { kind: ExprKind::PyValueRead { value, target, can_fail: false }, ty: target, span }))
+    /// The slice bound `given`, or `open` where it is `None`. One without a static type,
+    /// the read of a local, is asked for its index.
+    fn slice_bound_or(&mut self, given: smelt_hir::ExprId, open: smelt_hir::ExprId, body: &mut Body) -> Result<smelt_hir::ExprId, SmeltError> {
+        let (given_ty, span, ty) = (Self::expr_ty(body, given), Self::expr_span(body, given), self.intern_type(Type::PyInt));
+        let kind = match self.ctx.krate.types.get(given_ty) {
+            Some(Type::PyInt) => return Ok(given),
+            Some(Type::None(_)) => return Ok(open),
+            Some(Type::Optional(inner, _)) if *inner == ty => ExprKind::OptionalCoalesce { optional: given, fallback: open },
+            Some(Type::PyValue) => {
+                let (none, flag) = (self.intern_type(Type::UNDEFINED), self.intern_type(Type::Bool));
+                let rhs = body.push_expr(HirExpr { kind: ExprKind::Literal(Literal::None), ty: none, span });
+                let cond = body.push_expr(HirExpr { kind: ExprKind::BinOp { op: BinOp::Eq, lhs: given, rhs }, ty: flag, span });
+                let else_expr = body.push_expr(HirExpr { kind: ExprKind::PyValueMeasured { measure: smelt_hir::PyValueMeasure::Index, value: given }, ty, span });
+                self.program_code_ran();
+                ExprKind::Conditional { cond, then_expr: open, else_expr }
+            }
+            _ => return Err(SmeltError::unsupported(span, "slice bounds must be integers")),
+        };
+        Ok(body.push_expr(HirExpr { kind, ty, span }))
     }
 
     /// The places that `slice`, which has a step, takes of `len` items. `None`
