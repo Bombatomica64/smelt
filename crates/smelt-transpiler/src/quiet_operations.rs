@@ -1,5 +1,5 @@
-//! That each operation which states `changes(nothing)` in the op table runs no code of
-//! the program.
+//! That each operation which states `changes(nothing)` or `hidden(..)` alone in the op
+//! table runs no code of the program.
 //!
 //! The parity cases `quiet_operations` give these operations objects whose every member
 //! changes `o`, and print `o` before and after each: a wrong entry is a wrong line there.
@@ -16,7 +16,7 @@ macro_rules! quiet_operations {
         $($fact:ident $fact_value:tt)*
         => $display:tt;
     )*) => {
-        /// Each operation, and whether it states `changes(nothing)` and takes an operand.
+        /// Each operation, and whether it is said to run nothing and takes an operand.
         const OPERATIONS: &[(&str, bool)] = &[$(
             (
                 stringify!($name),
@@ -26,7 +26,9 @@ macro_rules! quiet_operations {
         )*];
     };
     (@quiet) => { false };
+    (@quiet runs $($rest:tt)*) => { false };
     (@quiet changes (nothing) $($rest:tt)*) => { true };
+    (@quiet hidden $($rest:tt)*) => { true };
     (@quiet $other:ident $value:tt $($rest:tt)*) => { quiet_operations!(@quiet $($rest)*) };
     (@operand one) => { true };
     (@operand opt) => { true };

@@ -58,9 +58,15 @@
 //!   `toString`, a listener.
 //! * `stores(condition)`: the op writes an object, or state of the program, that
 //!   `mutates` does not name: the bytes that a `DataView` shares, a date.
-//! * `changes(nothing)`: none of `mutates`, `updates_state`, `runs` and `stores`. An
-//!   entry has to state one of the five, so that an op that is added does not pass for
-//!   one that changes nothing.
+//! * `hidden(state)`: the op reads or moves state that no operand names: the `random`
+//!   generator, the `clock`, the calls that `mocks` counted, the `receiver` of the
+//!   call, the `exception` being handled, the `globals` of the host. It writes no
+//!   object, so a field read before it needs no copy. But it keeps its place among the
+//!   ops on the same state and those that `stores` (`DateSetNow`), and no pass may drop
+//!   a draw that nothing reads.
+//! * `changes(nothing)`: none of `mutates`, `updates_state`, `runs`, `stores` and
+//!   `hidden`. An entry has to state one of the six, so that an op that is added does
+//!   not pass for one that changes nothing.
 //!
 //!   `ExprKind::runs` and `Rvalue::runs` answer from the fact `runs`, for the order of
 //!   evaluation (`volatile_locals`) and for what an analysis may keep (`ProgramCode`).
@@ -182,7 +188,7 @@ macro_rules! op_stores {
 }
 
 /// Refuses an entry that does not say what the op changes: one of `mutates`,
-/// `updates_state`, `runs`, `stores` and `changes(nothing)`.
+/// `updates_state`, `runs`, `stores`, `hidden` and `changes(nothing)`.
 #[macro_export]
 macro_rules! op_says_what_it_changes {
     ($op:ident) => {
@@ -192,6 +198,7 @@ macro_rules! op_says_what_it_changes {
     ($op:ident updates_state $($rest:tt)*) => {};
     ($op:ident runs $($rest:tt)*) => {};
     ($op:ident stores $($rest:tt)*) => {};
+    ($op:ident hidden $($rest:tt)*) => {};
     ($op:ident changes (nothing) $($rest:tt)*) => {};
     ($op:ident $other:ident $value:tt $($rest:tt)*) => { $crate::op_says_what_it_changes!($op $($rest)*); };
 }
@@ -365,7 +372,7 @@ macro_rules! op_group_transcribed {
             // answering `undefined` for a plain (receiver-less) invocation. Arrow
             // functions never produce this expression: they capture the enclosing
             // function's `this` local lexically, exactly as the source does.
-            ThisRead changes(nothing)
+            ThisRead hidden(receiver)
                 => ("this".to_owned());
             // What a method field of an object literal holds until the
             // literal's own method is stored into it: the field type's
@@ -431,7 +438,7 @@ macro_rules! op_group_transcribed {
                 // The builtin's name in the `TypeError` message
                 // (`PromiseResolve`, `Promise.all`).
                 builtin: [String],
-            } changes(nothing)
+            } hidden(receiver)
                 => (format!("require_promise_receiver {builtin}"));
             // Bind a receiver to a callable, yielding `Function.prototype.bind`'s value.
             //
@@ -642,7 +649,7 @@ macro_rules! op_group_transcribed {
             } runs(vec![Runs::converts([y, x])])
                 => (format!("numeric_atan2 {y}, {x}"));
             // Generate a pseudo-random floating-point value in the half-open range `[0, 1)`.
-            NumericRandom changes(nothing)
+            NumericRandom hidden(random)
                 => ("numeric_random".to_owned());
             // Generate a pseudo-random integer in an inclusive range.
             NumericRandomInt {
@@ -651,6 +658,7 @@ macro_rules! op_group_transcribed {
                 // Inclusive upper bound.
                 end: one,
             } runs(vec![Runs::converts([start, end])])
+                hidden(random)
                 => (format!("numeric_random_int {start}, {end}"));
             // Convert a numeric value to a string with a numeric radix.
             NumericToStringRadix {
@@ -1516,12 +1524,12 @@ macro_rules! op_group_transcribed {
             ProcessEnvRead {
                 // The variable's name.
                 name: [String],
-            } changes(nothing)
+            } hidden(globals)
                 => (format!("process_env_read {name:?}"));
             // `process.env` read as a value: one dictionary for the whole run, which
             // `ProcessEnvRead` reads too in a program that has it. Typed
             // `Dict<String, Optional<String>>`.
-            ProcessEnv changes(nothing)
+            ProcessEnv hidden(globals)
                 => ("process_env".to_owned());
             // `process.argv`: the executable path twice (it is both the
             // runtime Node would name first and the script it would name
@@ -2088,7 +2096,7 @@ macro_rules! op_group_transcribed {
             ListRandomChoice {
                 // List value to choose from.
                 list: one @RECV,
-            } changes(nothing)
+            } hidden(random)
                 moves(Some(Moves::new(&[LIST], T)))
                 => (format!("list_random_choice {list}"));
             // Return the first index of an equal list item.
@@ -2613,7 +2621,7 @@ macro_rules! op_group_transcribed {
             } runs(vec![Runs::converts([url])])
                 => (format!("http_get_text {url}"));
             // Read the current timestamp in milliseconds.
-            DateNow changes(nothing)
+            DateNow hidden(clock)
                 => ("date_now".to_owned());
             // Configure the timestamp returned by JavaScript `Date.now()`.
             DateSetNow {
@@ -2664,7 +2672,7 @@ macro_rules! op_group_transcribed {
                 mock: one,
                 // Expected call count.
                 count: one,
-            } changes(nothing)
+            } hidden(mocks)
                 => (format!("vitest_mock_called_times {mock} {count}"));
             // Whether a Vitest mock recorded a call whose arguments deep-equal
             // `args` (`expect(mock).toHaveBeenCalledWith(...)`); true means the
@@ -3030,7 +3038,7 @@ macro_rules! op_group_transcribed {
             HostGlobalRead {
                 // Modeled host constructor whose override slot is read.
                 class: (sym "class"),
-            } changes(nothing)
+            } hidden(globals)
                 => (format!("host_global_read {class}"));
             // Write `value` into a modeled host constructor's global override slot
             // (`globalThis.<class> = value`). Evaluates to the stored value so the
@@ -3054,7 +3062,7 @@ macro_rules! op_group_transcribed {
             HostGlobalPresent {
                 // Modeled host constructor whose override slot presence is tested.
                 class: (sym "class"),
-            } changes(nothing)
+            } hidden(globals)
                 => (format!("host_global_present {class}"));
             // Select a first-class function value from a static string-keyed table.
             FunctionTableLookup {
@@ -3911,7 +3919,7 @@ macro_rules! op_group_transcribed {
             PyExceptionContext {
                 // The exception.
                 exception: one,
-            } changes(nothing)
+            } hidden(exception)
                 => (format!("py_exception_context {exception}"));
             // A step in handling `exception`, for `__context__` (see
             // [`crate::PyHandlingStep`]).
@@ -3920,7 +3928,7 @@ macro_rules! op_group_transcribed {
                 step: [$crate::PyHandlingStep],
                 // The exception.
                 exception: one,
-            } changes(nothing)
+            } hidden(exception)
                 => (format!("py_exception_handling {step:?} {exception}"));
             // `e.__traceback__` of an exception that was raised.
             PyExceptionTraceback {

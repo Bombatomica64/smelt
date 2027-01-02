@@ -1221,6 +1221,12 @@ fn quiet_operations() -> TestResult {
     verify_node_parity("quiet_operations")
 }
 
+/// A draw keeps its place among the draws and the seeds around it.
+#[test]
+fn draws_in_order() -> TestResult {
+    verify_node_parity("draws_in_order")
+}
+
 #[test]
 fn reads_before_writes_in_place() -> TestResult {
     verify_node_parity("reads_before_writes_in_place")

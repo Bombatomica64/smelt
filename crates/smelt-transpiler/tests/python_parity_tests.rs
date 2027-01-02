@@ -1098,6 +1098,12 @@ fn quiet_operations() -> TestResult {
     verify_python_parity("quiet_operations")
 }
 
+/// A draw keeps its place among the draws and the seeds around it.
+#[test]
+fn draws_in_order() -> TestResult {
+    verify_python_parity("draws_in_order")
+}
+
 /// Generator expressions are lazy generator objects (eager lists before:
 /// `islice` over a filtered `count` never ended): an infinite source cut by
 /// `islice`, a printing guard interleaved with the consuming loop and

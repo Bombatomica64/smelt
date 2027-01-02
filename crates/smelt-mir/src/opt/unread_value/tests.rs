@@ -92,6 +92,15 @@ fn a_value_that_can_run_code_or_throw_stays() {
     }
 }
 
+/// A draw moves the generator (`hidden(random)` in the op table), read or not.
+#[test]
+fn a_draw_stays() {
+    for body in ["Math.random();", "const v = Math.random();"] {
+        let source = format!("export function f(): number {{ {body} return 1; }}\n");
+        assert_kept(&source, "= numeric_random", true);
+    }
+}
+
 /// A type parameter can stand for an object with a `valueOf` too.
 #[test]
 fn a_loose_test_of_a_type_parameter_stays() {
