@@ -24,6 +24,10 @@ fn smelt_missing<T: Default + 'static>() -> T {
 fn smelt_number_to_string<N: ::std::borrow::Borrow<f64>>(value: N) -> String {
     let value = *value.borrow();
     if smelt_is_number_hole(value) { return "undefined".to_owned(); }
+    #[allow(clippy::cast_possible_truncation)]
+    let whole = value as i64;
+    #[allow(clippy::cast_precision_loss, clippy::float_cmp)]
+    if whole.unsigned_abs() < 1 << 53 && whole as f64 == value { return whole.to_string(); }
     ::ryu_js::Buffer::new().format(value).to_owned()
 }
 
@@ -97,6 +101,13 @@ impl<'a> JsStr<'a> {
 
     const fn units(self) -> &'a [u16] {
         self.0
+    }
+
+    fn push_plain(self, out: &mut String, is_plain: impl Fn(u16) -> bool) -> usize {
+        let mut bytes = [0_u8; 64];
+        let count = self.0.iter().zip(&mut bytes).take_while(|(unit, _)| is_plain(**unit)).map(|(unit, byte)| *byte = unit.to_le_bytes()[0]).count();
+        out.push_str(::std::str::from_utf8(&bytes[..count]).unwrap_or_default());
+        count
     }
 
     fn sub(self, start: usize, end: usize) -> Self {
@@ -364,7 +375,15 @@ pub trait SmeltJsText {
             let bytes = text.0.iter().map(|unit| u8::try_from(*unit).unwrap_or(b'?')).collect();
             return String::from_utf8(bytes).unwrap_or_default();
         }
-        text.chars_lossless().map(|decoded| decoded.unwrap_or('\u{FFFD}')).collect()
+        let mut out = String::with_capacity(text.0.len());
+        let mut rest = text;
+        while !rest.0.is_empty() {
+            let plain = rest.push_plain(&mut out, |unit| unit < 0x80);
+            let wide = rest.0[plain..].iter().take_while(|unit| **unit >= 0x80).count();
+            out.extend(JsStr::from_units(&rest.0[plain..plain + wide]).chars_lossless().map(|decoded| decoded.unwrap_or('\u{FFFD}')));
+            rest = JsStr::from_units(&rest.0[plain + wide..]);
+        }
+        out
     }
 
     fn to_str_exact(&self) -> Option<String> { self.as_js_str().chars_lossless().collect::<Result<String, u16>>().ok() }
@@ -434,7 +453,16 @@ impl From<&str> for JsString {
         if text.is_ascii() {
             return Self::from(text.bytes().map(u16::from).collect::<Vec<_>>());
         }
-        Self::from(text.encode_utf16().collect::<Vec<u16>>())
+        let mut units = Vec::with_capacity(text.len());
+        let mut rest = text;
+        while !rest.is_empty() {
+            let (plain, other) = rest.split_at(rest.bytes().position(|byte| !byte.is_ascii()).unwrap_or(rest.len()));
+            units.extend(plain.bytes().map(u16::from));
+            let (wide, next) = other.split_at(other.bytes().position(|byte| byte.is_ascii()).unwrap_or(other.len()));
+            units.extend(wide.encode_utf16());
+            rest = next;
+        }
+        Self::from(units)
     }
 }
 
@@ -760,6 +788,10 @@ impl<T: Clone> From<SmeltList<T>> for Vec<T> { fn from(list: SmeltList<T>) -> Se
 /// How many values a removal still closes up by shifting.
 const SMELT_SLOT_SHIFT_LIMIT: usize = 12;
 
+/// How many entries a `Map` or a `Set` searches from the front, without a hash table.
+#[allow(dead_code)]
+const SMELT_SLOT_SCAN_LIMIT: usize = 8;
+
 /// Values in insertion order, each at a position that never changes.
 #[derive(Clone)]
 pub struct SmeltSlots<T> {
@@ -1001,6 +1033,16 @@ pub struct SmeltPrimSetStore<T> {
     index: ::std::collections::HashMap<T, usize>,
 }
 
+impl<T: Clone + ::std::cmp::Eq + ::std::hash::Hash> SmeltPrimSetStore<T> {
+    fn position(&self, value: &T) -> Option<usize> { if self.index.is_empty() { self.entries.find_slot(|member| member == value) } else { self.index.get(value).copied() } }
+    fn append(&mut self, value: T) {
+        let slot = self.entries.slot_count();
+        if slot >= SMELT_SLOT_SCAN_LIMIT && self.index.is_empty() { self.index.reserve(slot + 1); self.index.extend(self.entries.iter().cloned().zip(0..)); }
+        if !self.index.is_empty() { self.index.insert(value.clone(), slot); }
+        self.entries.push(value);
+    }
+}
+
 pub struct SmeltPrimSet<T> {
     id: usize,
     store: ::std::rc::Rc<::std::cell::RefCell<SmeltPrimSetStore<T>>>,
@@ -1025,9 +1067,9 @@ impl<T> SmeltPrimSet<T> {
 impl<T: Clone + ::std::cmp::Eq + ::std::hash::Hash> SmeltPrimSet<T> {
     fn fresh_copy(&self) -> Self where T: 'static { Self { id: smelt_next_object_id(), store: ::std::rc::Rc::new(::std::cell::RefCell::new(self.store.borrow().clone())) } }
     fn iter(&self) -> ::std::vec::IntoIter<T> { self.store.borrow().entries.to_vec().into_iter() }
-    fn contains(&self, value: &T) -> bool { let store = self.store.borrow(); store.index.contains_key(value) }
-    fn insert(&self, value: T) -> bool { let mut store = self.store.borrow_mut(); if store.index.contains_key(&value) { return false; } let slot = store.entries.slot_count(); store.index.insert(value.clone(), slot); store.entries.push(value); true }
-    fn remove(&self, value: &T) -> bool { let mut store = self.store.borrow_mut(); let Some(slot) = store.index.remove(value) else { return false; }; let (_removed, moves) = store.entries.take(slot); if !moves.is_none() { for slot in store.index.values_mut() { *slot = moves.of(*slot); } } true }
+    fn contains(&self, value: &T) -> bool { let store = self.store.borrow(); store.position(value).is_some() }
+    fn insert(&self, value: T) -> bool { let mut store = self.store.borrow_mut(); if store.position(&value).is_some() { return false; } store.append(value); true }
+    fn remove(&self, value: &T) -> bool { let mut store = self.store.borrow_mut(); let Some(slot) = store.position(value) else { return false; }; store.index.remove(value); let (_removed, moves) = store.entries.take(slot); if !moves.is_none() { for slot in store.index.values_mut() { *slot = moves.of(*slot); } } true }
     fn clear(&self) { let mut store = self.store.borrow_mut(); store.entries.clear(); store.index.clear(); }
     fn extend<I: IntoIterator<Item = T>>(&self, iter: I) { for value in iter { self.insert(value); } }
     fn is_disjoint(&self, other: &Self) -> bool { self.iter().all(|value| !other.contains(&value)) }

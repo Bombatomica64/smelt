@@ -45,8 +45,8 @@ use std::collections::HashMap;
 
 use smelt_hir::{Symbol, Type, TypeId};
 
-use crate::getters::Getters;
 use crate::int_bools::operand_ty;
+use crate::program_code::ProgramCode;
 use crate::{
     BodyOwner, LocalId, Mir, MirBody, Operand, Place, Read, Rvalue, Statement, Terminator,
 };
@@ -68,14 +68,14 @@ impl FieldNames {
     /// Find them in every function and closure of `mir`.
     #[must_use]
     pub fn compute(mir: &Mir) -> Self {
-        let getters = Getters::of_mir(mir);
+        let code = ProgramCode::of(mir);
         let names = mir
             .bodies()
             .filter_map(|body| {
                 let found = Names {
                     mir,
                     body,
-                    getters: &getters,
+                    code: &code,
                 }
                 .collect();
                 (!found.is_empty()).then_some((body.owner, found))
@@ -106,8 +106,8 @@ struct Names<'a> {
     mir: &'a Mir,
     /// The body.
     body: MirBody<'a>,
-    /// The members a read of which runs code.
-    getters: &'a Getters,
+    /// What an operation can run without naming it.
+    code: &'a ProgramCode,
 }
 
 impl Names<'_> {
@@ -300,15 +300,18 @@ impl Names<'_> {
         }
     }
 
-    /// Whether reading `operand` runs no code.
+    /// Whether reading `operand` runs no code, and reads a field where it reads a
+    /// property: what a getter answers has no name of its own.
     fn operand_is_quiet(&self, operand: &Operand) -> bool {
-        !self
-            .getters
-            .operand_may_run(&self.mir.types, self.body.view(), operand)
-            && operand.place().is_none_or(|place| match place {
-                Place::Index { index, .. } => self.is_plain(index),
-                Place::Local(_) | Place::Field { .. } | Place::Global { .. } => true,
-            })
+        let scope = self.body.scope(&self.mir.types);
+        operand.place().is_none_or(|place| {
+            !self.code.key_runs_code(scope, place)
+                && !self.code.getter_may_answer(scope, place)
+                && match place {
+                    Place::Index { index, .. } => self.is_plain(index),
+                    Place::Local(_) | Place::Field { .. } | Place::Global { .. } => true,
+                }
+        })
     }
 
     /// Whether `operand` is read quietly and holds a plain value, which an

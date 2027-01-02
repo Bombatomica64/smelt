@@ -7,6 +7,7 @@ use smelt_hir::{
 
 use super::LowerError;
 use super::context::LoweringCtx;
+use crate::program_code::makes_primitive;
 use crate::{Operand, Rvalue};
 
 /// Whether some object of `krate` may answer `ToPrimitive` itself: a class or
@@ -17,11 +18,7 @@ use crate::{Operand, Rvalue};
 /// A program with none cannot tell the erased conversion from the inherited
 /// one: no object it builds has a member the conversion would call.
 pub(super) fn objects_convert_themselves(krate: &Crate) -> bool {
-    let converts = |name: &str| {
-        matches!(name, "toString" | "valueOf")
-            || name == smelt_stdlib::runtime_symbols::markers::SMELT_SYMBOL_TO_PRIMITIVE
-    };
-    let named = |symbol: Symbol| krate.symbols.source(symbol).is_some_and(converts);
+    let named = |symbol: Symbol| krate.symbols.source(symbol).is_some_and(makes_primitive);
     let declared = krate.items.iter().any(|item| {
         if let Item::Class(class) = item {
             class.fields.iter().any(|field| named(field.name))
@@ -47,7 +44,7 @@ pub(super) fn objects_convert_themselves(krate: &Crate) -> bool {
                     .and_then(|index| body.exprs.get(index))
             };
             body.exprs.iter().any(
-            |held| matches!(&held.kind, ExprKind::Literal(Literal::String(text)) if converts(text)),
+            |held| matches!(&held.kind, ExprKind::Literal(Literal::String(text)) if makes_primitive(text)),
         ) || body.stmts.iter().any(|stmt| {
             matches!(stmt, Stmt::Assign { target, .. }
             if expr(*target).is_some_and(
