@@ -666,6 +666,7 @@ fn tested_entries(uses: &Uses<'_>, blocks: &[BasicBlock], erased: TypeId) -> Vec
 }
 
 /// A lookup of an entry that only answers a scalar.
+#[derive(Clone, Copy)]
 struct ToldEntry {
     /// Where the body has it.
     at: Position,
