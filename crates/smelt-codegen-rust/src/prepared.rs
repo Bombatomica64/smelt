@@ -51,6 +51,7 @@ use crate::emitter::plan::{ProvisionalPlan, RepresentationPlan, references};
 use crate::emitter::typedness::{self, TypednessMeasurement};
 use crate::stray_storage::{PlannedViews, StrayPlan};
 use crate::structural_views::StructuralViews;
+use crate::untyped_names::ForeignMaps;
 use crate::{
     CrateKind, EmitError, class_getter_slots, declared_values, destination_instances,
     function_arguments, implicit_generics, settle_class_getter_slots, settle_declared_values,
@@ -450,10 +451,10 @@ fn asking_kept_properties(
 
 /// Which containers of a JavaScript program may hold an entry their type does not have,
 /// written through another name of them.
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 struct MixedContainers {
-    /// Each `Map`.
-    maps: bool,
+    /// Each `Map` of one of these types.
+    maps: ForeignMaps,
     /// Each dictionary.
     dictionaries: bool,
 }
@@ -464,7 +465,11 @@ impl MixedContainers {
         // Python reads such an entry where it emits the operation (`emitter::wide_operation`).
         let is_python = crate::stdlib::is_python(mir);
         Self {
-            maps: !is_python && views.other_names().sees_containers_wider,
+            maps: if is_python {
+                ForeignMaps::default()
+            } else {
+                views.other_names().foreign_maps.clone()
+            },
             dictionaries: !is_python
                 && (live_view::program_mixes_entries(mir)
                     || live_view::program_sees_objects_as_dictionaries(mir)),
@@ -472,15 +477,15 @@ impl MixedContainers {
     }
 
     /// Whether there are any.
-    const fn any(self) -> bool {
-        self.maps || self.dictionaries
+    fn any(&self) -> bool {
+        self.maps.any() || self.dictionaries
     }
 
     /// Whether one of the type `container` is one of them.
-    fn holds(self, types: &TypeInterner, container: TypeId) -> bool {
+    fn holds(&self, types: &TypeInterner, container: TypeId) -> bool {
         let is_typed = |value: TypeId| types.get(value) != Some(&Type::Unknown);
         match types.get(container) {
-            Some(Type::JsMap(_, value)) => self.maps && is_typed(*value),
+            Some(Type::JsMap(_, value)) => self.maps.holds(container) && is_typed(*value),
             Some(Type::Dict(_, value)) => self.dictionaries && is_typed(*value),
             _ => false,
         }
@@ -523,8 +528,11 @@ impl Kept {
                 Some(planned.strays).filter(|strays| !strays.is_empty() || strays.has_undeclared());
             if is_waiting
                 && strays.is_some()
-                && let Ok(read) =
-                    SettledProgram::with_kept_reads(Cow::Borrowed(mir), strays.clone(), entries)
+                && let Ok(read) = SettledProgram::with_kept_reads(
+                    Cow::Borrowed(mir),
+                    strays.clone(),
+                    entries.clone(),
+                )
             {
                 let views = StructuralViews::plan_at(&read, &erased);
                 let again = PlannedViews::with(&read, views);

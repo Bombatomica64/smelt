@@ -22,11 +22,126 @@
 //! ([`smelt_hir::moves`]): `map.set(key, value)` puts the value beside others of its
 //! type, not beside the map. An operation nobody described may do anything with it.
 
+use std::collections::HashSet;
+
 use smelt_hir::moves::{LIST, Moved, T};
 use smelt_hir::{Type, TypeId};
 use smelt_mir::{Mir, Operand, Rvalue};
 
 use super::{At, Names, Walk, arms, strip_optionals};
+
+/// The containers of a program that may be seen at another type than their own.
+#[derive(Default)]
+pub(super) struct SeenContainers {
+    /// The types of `Map` among them, in groups.
+    groups: Vec<MapGroup>,
+    /// Whether a `Set` is one.
+    set: bool,
+    /// Whether any `Map` may be one: what an unknown operation is given, or one whose
+    /// type names a type parameter, which stands for types that are not here.
+    every_map: bool,
+}
+
+/// The types of `Map` that one map may have.
+#[derive(Default)]
+struct MapGroup {
+    /// The types.
+    maps: HashSet<TypeId>,
+    /// Whether the map may be held without one of them: in a value without a type, or
+    /// under the name of a record it is passed for. Such groups are one.
+    open: bool,
+}
+
+impl MapGroup {
+    /// Whether a map may be in both.
+    fn meets(&self, other: &Self) -> bool {
+        (self.open && other.open) || !self.maps.is_disjoint(&other.maps)
+    }
+}
+
+impl SeenContainers {
+    /// Notes those in the types `seen`, which a container may have together, and with
+    /// `open` a name that is none of them.
+    pub(super) fn note(&mut self, mir: &Mir, seen: &[TypeId], open: bool) {
+        let mut group = MapGroup {
+            maps: HashSet::new(),
+            open,
+        };
+        for ty in seen {
+            mir.types.for_each_part(*ty, |part, kind| match kind {
+                Type::JsMap(..) if mir.types.mentions_type_param(part) => self.every_map = true,
+                Type::JsMap(..) => {
+                    group.maps.insert(part);
+                }
+                _ => self.set |= matches!(kind, Type::Set(_)),
+            });
+        }
+        if group.maps.is_empty() {
+            return;
+        }
+        let (met, mut groups): (Vec<_>, Vec<_>) = std::mem::take(&mut self.groups)
+            .into_iter()
+            .partition(|own| own.meets(&group));
+        for own in met {
+            group.maps.extend(own.maps);
+            group.open |= own.open;
+        }
+        groups.push(group);
+        self.groups = groups;
+    }
+
+    /// Notes that any may be.
+    pub(super) const fn note_any(&mut self) {
+        self.every_map = true;
+    }
+
+    /// Whether there is one.
+    pub(super) fn any(&self) -> bool {
+        self.every_map || self.set || !self.groups.is_empty()
+    }
+
+    /// Those that may hold an entry of another type.
+    ///
+    /// The entry is there since the map was built, or by its `set`, each at a type the map
+    /// has a name of: another `Map` type, which is then in the same group (`one_name` in
+    /// `proofs/src/Names.antt`: a map whose type is alone in its group never gets another),
+    /// or none, which takes an open group.
+    pub(super) fn foreign(self, mir: &Mir) -> ForeignMaps {
+        let sets_untyped = smelt_mir::sets_entries_untyped(mir);
+        let has_other_writer =
+            |group: &MapGroup| group.maps.len() > 1 || (group.open && sets_untyped);
+        ForeignMaps {
+            maps: self
+                .groups
+                .into_iter()
+                .filter(has_other_writer)
+                .flat_map(|group| group.maps)
+                .collect(),
+            every_map: self.every_map,
+        }
+    }
+}
+
+/// The types of `Map` that may hold an entry their type does not allow.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct ForeignMaps {
+    /// Some of them.
+    maps: HashSet<TypeId>,
+    /// Whether every one is.
+    every_map: bool,
+}
+
+impl ForeignMaps {
+    /// Whether there is one.
+    pub(crate) fn any(&self) -> bool {
+        self.every_map || !self.maps.is_empty()
+    }
+
+    /// Whether `map` is one.
+    pub(crate) fn holds(&self, map: TypeId) -> bool {
+        self.every_map || self.maps.contains(&map)
+    }
+}
 
 /// Whether `mir` has a `Map` or a `Set` at all.
 pub(super) fn has_any(mir: &Mir) -> bool {
@@ -209,7 +324,9 @@ impl Walk<'_, '_> {
             }
         } else {
             // Its properties are those of a value without a type.
-            self.names.container_differs |= matches!(value, Rvalue::ClassValue { .. });
+            if matches!(value, Rvalue::ClassValue { .. }) {
+                self.names.seen.note_any();
+            }
             let mut given = Vec::new();
             value.reads(|operand| given.extend(self.operand(operand)));
             for at in given {
