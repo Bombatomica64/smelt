@@ -7,14 +7,15 @@
 //! for one) needs no run and no `llvm-profdata`.
 //!
 //! An old recording does no harm. The compiler looks each function up by name
-//! and by the shape of its code, builds the ones that changed as it always
-//! does, and only warns about a file it cannot read. What the program computes
-//! never depends on it.
+//! and by the shape of its code, and builds the ones that changed as it always
+//! does. A file it cannot read, such as one of another Rust, is left out with a
+//! warning. What the program computes never depends on it.
 
 use std::{
     env,
     ffi::OsString,
-    fs, io,
+    fs,
+    io::{self, Write as _},
     path::{Path, PathBuf, absolute},
     process::{Command, Stdio},
 };
@@ -108,6 +109,14 @@ pub(crate) fn tune(options: &TuneOptions<'_>) -> CliResult<PathBuf> {
     fs::create_dir_all(&work)?;
     let named = work.join(format!("{}.profdata", hex::encode(Sha256::digest(&bytes))));
     fs::write(&named, bytes)?;
+    if let Some(reason) = toolchain.refusal(&crate_dir, &named, &work)? {
+        writeln!(
+            io::stderr().lock(),
+            "warning: the compiler cannot read the recording {}, so the program is built without it; `smelt tune` without `--recorded` makes a new one\n{reason}",
+            recording.display()
+        )?;
+        return toolchain.build(&crate_dir, &[]);
+    }
     toolchain.build(
         &crate_dir,
         &[
@@ -198,6 +207,11 @@ fn merge(profdata: &Path, counts: &Path, recording: &Path) -> CliResult<()> {
     Ok(())
 }
 
+/// The compiler Cargo runs.
+fn compiler() -> OsString {
+    env::var_os("RUSTC").unwrap_or_else(|| "rustc".into())
+}
+
 /// The Rust toolchain that builds one generated crate.
 struct Toolchain {
     /// The target `rustc` builds for by default.
@@ -210,7 +224,7 @@ impl Toolchain {
     /// The toolchain `cargo` uses in `crate_dir`, which decides it.
     fn of(crate_dir: &Path) -> CliResult<Self> {
         let ask = |arguments: &[&str]| -> CliResult<String> {
-            let output = Command::new(env::var_os("RUSTC").unwrap_or_else(|| "rustc".into()))
+            let output = Command::new(compiler())
                 .args(arguments)
                 .current_dir(crate_dir)
                 .output()
@@ -244,6 +258,34 @@ impl Toolchain {
         smelt_specialize::prereq::locate_executable(&name, &[]).ok_or_else(|| {
             "`smelt tune` needs `llvm-profdata`, which comes with Rust's `llvm-tools` component: run `rustup component add llvm-tools`".into()
         })
+    }
+
+    /// What the compiler says of the file `recording` when it cannot read it, or
+    /// `None` if it can.
+    ///
+    /// Up to Rust 1.100 a build goes on without such a file, and from 1.101 it
+    /// fails. So the compiler is asked with an empty program first: it opens the
+    /// file when it makes machine code, whatever the program is.
+    fn refusal(
+        &self,
+        crate_dir: &Path,
+        recording: &Path,
+        work: &Path,
+    ) -> CliResult<Option<String>> {
+        let output = Command::new(compiler())
+            .args(["--crate-name=probe", "--crate-type=lib", "--emit=obj"])
+            .args(["--target", &self.host])
+            .arg(format!("-Cprofile-use={}", recording.display()))
+            .arg("-o")
+            .arg(work.join("probe.o"))
+            .arg("-")
+            .current_dir(crate_dir)
+            .stdin(Stdio::null())
+            .output()
+            .map_err(|error| format!("cannot run `rustc`: {error}"))?;
+        let said = String::from_utf8_lossy(&output.stderr);
+        let names_it = said.contains(&recording.display().to_string());
+        Ok((names_it || !output.status.success()).then(|| said.trim().to_owned()))
     }
 
     /// Builds the release program of the crate in `crate_dir` with `flags`

@@ -92,7 +92,7 @@ Profile-guided optimization with rustc's own tools. Only for a program, not a li
 4. Merge the counts with `llvm-profdata` into `<crate name>.profdata` beside `Smelt.toml` (`--recording <path>` for another place).
 5. Build the crate again from that file and print the program's path on stderr.
 
-`--recorded` skips steps 2 to 4 and builds from the file of an earlier run: commit it, and CI needs neither the run nor `llvm-profdata`. An old recording is safe. The compiler matches functions by name and shape: changed ones are built as usual, and a file it cannot read is a warning.
+`--recorded` skips steps 2 to 4 and builds from the file of an earlier run: commit it, and CI needs neither the run nor `llvm-profdata`. An old recording is safe. The compiler matches functions by name and shape: changed ones are built as usual. A file it cannot read, such as one of another Rust version, is left out with a warning.
 
 `llvm-profdata` comes with `rustup component add llvm-tools`; the command says so when it is missing. Plain `cargo build` does not use the recording.
 

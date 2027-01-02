@@ -169,8 +169,9 @@ fn avx2_changes_no_float_result() -> TestResult {
 }
 
 /// `smelt tune` records a run of the program, keeps the recording beside
-/// `Smelt.toml`, and builds from it again without a run, also when the file is
-/// of no use to the compiler.
+/// `Smelt.toml`, and builds from it again without a run. A file the compiler
+/// cannot read is left out with a warning, also by a compiler that ends a build
+/// on such a file (Rust 1.101).
 #[test]
 fn tune_records_a_run_and_builds_from_the_recording() -> TestResult {
     let temp = TempProject::new()?;
@@ -206,6 +207,7 @@ fn tune_records_a_run_and_builds_from_the_recording() -> TestResult {
         );
     }
     ensure(recorded.status.success(), errors.as_str())?;
+    ensure(!errors.contains("cannot read"), errors.as_str())?;
     ensure_eq(
         &String::from_utf8(recorded.stdout)?,
         &"8\n".to_owned(),
@@ -229,9 +231,11 @@ fn tune_records_a_run_and_builds_from_the_recording() -> TestResult {
     runs()?;
     fs::write(&recording, "of another compiler")?;
     let stale = tune(&["--recorded"])?;
+    let warnings = String::from_utf8_lossy(&stale.stderr);
+    ensure(stale.status.success(), warnings.as_ref())?;
     ensure(
-        stale.status.success(),
-        String::from_utf8_lossy(&stale.stderr),
+        warnings.contains("warning: the compiler cannot read the recording"),
+        warnings.as_ref(),
     )?;
     runs()
 }
