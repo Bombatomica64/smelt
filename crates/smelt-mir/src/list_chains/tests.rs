@@ -511,6 +511,33 @@ fn a_field_with_a_wider_name_may_throw() -> Result<(), String> {
     ])
 }
 
+/// `wide` may be a second name of `xs`, or come to be one when two names with other item
+/// types share one list. A write through it, in an earlier or in a later callback, is a
+/// write in `xs`. No name makes a list of numbers one of strings.
+#[test]
+fn a_wider_name_of_a_list_may_be_the_list() -> Result<(), String> {
+    let earlier = "return xs.map((x) => { wide[2] = W; return x; })\
+        .filter((x) => x < xs.length).length + xs.length;";
+    let later = "const ys = [1, 2, 3]; return ys.filter((y) => y < xs.length)\
+        .map((y) => { wide[2] = W; return y; }).length + xs.length;";
+    for (item, written, lists) in [
+        ("number | string", "9", 1),
+        ("number | null", "9", 1),
+        ("unknown", "9", 1),
+        ("number", "9", 1),
+        ("string", "'a'", 2),
+    ] {
+        for body in [earlier, later] {
+            check(&[(
+                &format!("(xs: number[], wide: ({item})[]): number"),
+                &body.replace('W', written),
+                lists,
+            )])?;
+        }
+    }
+    Ok(())
+}
+
 /// An operation that `Footprints::operation` does not name may do anything, so it keeps
 /// its turn. Each of these may throw, or write what the other callback reads.
 #[test]

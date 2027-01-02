@@ -65,9 +65,11 @@ pub(crate) struct Cells {
     variables: HashSet<Variable>,
 }
 
-/// What sort of items a list has, one bit for each that it may be. A list of one sort
-/// is never a list of another: what gives a list another type copies it. A list of `any`
-/// may be all of them.
+/// What sort of items a list has, one bit for each that it may be. No value has two of
+/// these sorts, so lists of two of them are two lists. A list of a union, such as
+/// `(number | string)[]`, or of `any` may be all of them: whether another type for a list
+/// copies it or is a second name for it, this holds. The test
+/// `a_wider_name_of_a_list_may_be_the_list` fails where it does not.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 struct Items(u8);
 
