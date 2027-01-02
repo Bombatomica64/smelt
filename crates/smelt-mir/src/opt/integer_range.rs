@@ -2934,6 +2934,20 @@ mod tests {
         assert_eq!(binding_type(&output, "f", "index"), "usize", "{output}");
     }
 
+    /// Every constant is a threshold the index is widened to, one each round. With
+    /// too many the rounds run out and no state says anything, but the length is
+    /// still what its definition gives.
+    #[test]
+    fn index_below_a_length_beside_many_constants_is_usize() {
+        let constants: Vec<String> = (1..=24).map(|k| format!("{k}00 + held")).collect();
+        let output = optimized(&format!(
+            "function f(rows: number[], held: number): number[] {{ \
+             for (const row of rows) {{ console.log(row); }} return [{}]; }}",
+            constants.join(", ")
+        ));
+        assert!(output.contains("!inb"), "{output}");
+    }
+
     /// The same walk up to a bound that can be any number: its range has no end to
     /// give.
     #[test]
