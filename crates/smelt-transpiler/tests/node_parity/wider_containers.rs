@@ -1,6 +1,6 @@
 //! A container, or an object holding one, seen at wider types than it was built with.
 
-use crate::common::{TestResult, ensure, generated_fn};
+use crate::common::{TestResult, ensure, generated_fn, generated_method};
 use crate::{verified_program, verify_decided_difference};
 
 /// Behaviour, against Node: a `Map<string, number>` at a `Map<string, unknown>` slot is
@@ -143,8 +143,16 @@ fn a_constant_table_beside_a_foreign_entry() -> TestResult {
 #[test]
 fn only_a_dictionary_that_something_else_is_put_in_looks_for_it() -> TestResult {
     let program = verified_program("dictionary_beside_one_with_a_foreign_entry", &[])?;
-    let looks = |name| generated_fn(&program, name).map(|body| body.contains("elsewhere"));
-    for name in ["join", "has"] {
+    let looks = |name| {
+        let is_method = matches!(name, "leads" | "shows");
+        let find = if is_method {
+            generated_method
+        } else {
+            generated_fn
+        };
+        find(&program, name).map(|body| body.contains("elsewhere"))
+    };
+    for name in ["join", "leads"] {
         ensure(
             !looks(name)?,
             format!("`{name}` looks for a value of another type:\n{program}"),

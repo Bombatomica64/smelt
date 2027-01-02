@@ -71,14 +71,14 @@ const empty = () => Object.create(null);
 class Branch {
   below: Record<string, Branch> = empty();
 
-  has(key: string): boolean {
+  leads(key: string): boolean {
     return !!this.below[key];
   }
 }
 
 const root = new Branch();
 root.below["a"] = new Branch();
-console.log(root.has("a"), root.has("b"));
+console.log(root.leads("a"), root.leads("b"));
 
 // This one is written by its other name after that.
 class Leaf {
@@ -113,11 +113,12 @@ more["z"] = "t";
 const marks: Record<string, boolean | null> = first;
 console.log(through(marks, "a"), through(marks, "z"));
 
-// Made as one dictionary, and cast to another.
+// Made as one dictionary, and cast to another. Its type is no other's here: a type is asked
+// about once for all its objects.
 function other(own: Record<string, bigint | null>, key: string): string {
   return `${key}=${own[key]}`;
 }
 
-const texts: Record<string, string> = { q: "u" };
+const texts: Record<string, string | boolean> = { q: "u" };
 const made: unknown = texts;
 console.log(other(made as Record<string, bigint | null>, "q"));
