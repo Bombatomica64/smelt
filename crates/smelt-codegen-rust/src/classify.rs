@@ -85,6 +85,7 @@ use smelt_mir::{
     Constant, HirOrigin, LocalId, Mir, MirFunction, Operand, Place, Rvalue, Statement,
 };
 
+use crate::new_objects::NewObjects;
 use crate::structural_views::StructuralViews;
 use crate::untyped_names::OtherNames;
 
@@ -1282,7 +1283,7 @@ pub(crate) fn for_each_value_flow(
     mir: &Mir,
     flow: impl FnMut(smelt_hir::TypeId, smelt_hir::TypeId),
 ) {
-    scan_value_flows(mir, false, flow);
+    scan_value_flows(mir, false, &NewObjects::default(), flow);
 }
 
 /// [`for_each_value_flow`], and also the flows into a slot that is part of
@@ -1295,9 +1296,18 @@ pub(crate) fn for_each_value_flow(
 /// sides; the narrower scan keeps deciding what the erased-slot trigger lifts.
 pub(crate) fn for_each_value_flow_into_parts(
     mir: &Mir,
+    flow: impl FnMut(smelt_hir::TypeId, smelt_hir::TypeId),
+) {
+    for_each_value_flow_but(mir, &NewObjects::default(), flow);
+}
+
+/// [`for_each_value_flow_into_parts`], without those of the objects `new` names.
+pub(crate) fn for_each_value_flow_but(
+    mir: &Mir,
+    new: &NewObjects,
     mut flow: impl FnMut(smelt_hir::TypeId, smelt_hir::TypeId),
 ) {
-    scan_value_flows(mir, true, &mut flow);
+    scan_value_flows(mir, true, new, &mut flow);
     crate::protocol_objects::for_each_dynamic_flow(mir, flow);
 }
 
@@ -2087,15 +2097,15 @@ pub(crate) fn for_each_value_flow_in(
 }
 
 /// The scan behind [`for_each_value_flow`] (`parts` off) and
-/// [`for_each_value_flow_into_parts`] (`parts` on).
+/// [`for_each_value_flow_into_parts`] (`parts` on), without the objects `new` names.
 fn scan_value_flows(
     mir: &Mir,
     parts: bool,
+    new: &NewObjects,
     mut flow: impl FnMut(smelt_hir::TypeId, smelt_hir::TypeId),
 ) {
-    let mut scan = |locals: &[smelt_mir::LocalDecl],
-                    blocks: &[smelt_mir::BasicBlock],
-                    return_ty: smelt_hir::TypeId| {
+    let mut scan = |body: smelt_mir::MirBody<'_>, return_ty: smelt_hir::TypeId| {
+        let (locals, blocks) = (body.locals, body.blocks);
         for_each_operand_flow(
             mir,
             (locals, blocks),
@@ -2105,6 +2115,9 @@ fn scan_value_flows(
                 let (Operand::Copy(place) | Operand::Move(place)) = operand else {
                     return;
                 };
+                if new.has(body.owner, operand) {
+                    return;
+                }
                 // A value read out of a record's field or a container's
                 // element, handed on without a local of its own, is a part.
                 if !parts && !matches!(place, Place::Local(_)) {
@@ -2122,10 +2135,10 @@ fn scan_value_flows(
         }
     };
     for function in &mir.functions {
-        scan(&function.locals, &function.blocks, function.return_ty);
+        scan(function.as_mir_body(), function.return_ty);
     }
     for closure in &mir.closures {
-        scan(&closure.locals, &closure.blocks, closure.return_ty);
+        scan(closure.as_mir_body(), closure.return_ty);
     }
 }
 

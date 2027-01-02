@@ -65,10 +65,11 @@
 //!   share and stays a by-value struct; `classify` lifts it when one of its
 //!   values reaches a slot that could observe one.
 
+use crate::new_objects::NewObjects;
 use crate::structural_views::cases;
 use smelt_hir::{Absence, Symbol, Type, TypeId};
 use smelt_mir::int_bools::operand_ty;
-use smelt_mir::{BasicBlock, Mir, MirBody, Operand, Place, Rvalue};
+use smelt_mir::{Mir, MirBody, Operand, Place, Rvalue};
 
 use super::field_entry::FieldEntry;
 use super::keyed_record::NamedArms;
@@ -257,7 +258,7 @@ pub(crate) fn program_erases_dicts(mir: &Mir) -> bool {
         _ => false,
     };
     let mut found = false;
-    for_each_object_flow(mir, |source, slot| {
+    for_each_object_flow(mir, &NewObjects::default(), |source, slot| {
         found |= holds_typed_dict(source) && erased_slot(slot);
     });
     found || hands_to_erased_calls(mir, holds_typed_dict)
@@ -382,7 +383,7 @@ pub(crate) fn program_shares_dictionaries(mir: &Mir) -> bool {
 /// an untyped name of it: one flows into an untyped slot, and an untyped object is written.
 pub(crate) fn program_mixes_entries(mir: &Mir) -> bool {
     let mut lent = false;
-    for_each_object_flow(mir, |from, slot| {
+    for_each_object_flow(mir, &NewObjects::default(), |from, slot| {
         lent |= is_property_dictionary(mir, peeled(mir, from))
             && is_untyped_object(mir, peeled(mir, slot));
     });
@@ -391,38 +392,8 @@ pub(crate) fn program_mixes_entries(mir: &Mir) -> bool {
         .any(|(written, _)| is_untyped_object(mir, written))
 }
 
-/// Whether the program reads an object of another type as a typed dictionary, which then
-/// sees properties the object holds at other types than the dictionary's.
-///
-/// A cast of a value without a type gives such a dictionary where the value is an object
-/// that had a type before (`point as unknown as Record<string, number>`). Of any other
-/// object it makes a converted copy, which holds what its type says.
-pub(crate) fn program_sees_objects_as_dictionaries(mir: &Mir) -> bool {
-    let mut sees = false;
-    let mut loses_types = false;
-    for_each_object_flow(mir, |from, slot| {
-        let held = peeled(mir, from);
-        let to = peeled(mir, slot);
-        let is_typed = matches!(mir.types.get(held), Some(Type::Class { .. }));
-        sees |= is_property_dictionary(mir, to) && (is_typed || is_untyped_object(mir, held));
-        loses_types |= is_typed && is_untyped_object(mir, to);
-    });
-    sees || (loses_types && casts_to_dictionaries(mir))
-}
-
-/// Whether the program casts a value without a type to a typed dictionary.
-fn casts_to_dictionaries(mir: &Mir) -> bool {
-    mir.bodies()
-        .flat_map(|body| body.blocks)
-        .flat_map(BasicBlock::values)
-        .any(|value| {
-            matches!(value, Rvalue::UnknownCast { target, .. }
-                if is_property_dictionary(mir, peeled(mir, *target)))
-        })
-}
-
 /// Whether an object of any type can be seen as `ty`, which says nothing of its values.
-fn is_untyped_object(mir: &Mir, ty: TypeId) -> bool {
+pub(crate) fn is_untyped_object(mir: &Mir, ty: TypeId) -> bool {
     match mir.types.get(ty) {
         Some(Type::Unknown | Type::TypeParam { .. }) => true,
         Some(Type::Dict(_, value)) => mir.types.get(*value) == Some(&Type::Unknown),
@@ -431,7 +402,7 @@ fn is_untyped_object(mir: &Mir, ty: TypeId) -> bool {
 }
 
 /// Whether `ty` is a JavaScript dictionary of typed values, with text or property keys.
-fn is_property_dictionary(mir: &Mir, ty: TypeId) -> bool {
+pub(crate) fn is_property_dictionary(mir: &Mir, ty: TypeId) -> bool {
     matches!(
         mir.types.get(ty),
         Some(Type::Dict(key, value))
@@ -462,15 +433,19 @@ fn handed_on(ty: &Type) -> impl Iterator<Item = TypeId> {
     parts.into_iter().flatten()
 }
 
-/// Call `flow(source, slot)` for every value flow of the program
-/// ([`crate::classify::for_each_value_flow_into_parts`]), and for those a function
+/// Call `flow(source, slot)` for every value flow of the program but those of the objects
+/// `new` names ([`crate::classify::for_each_value_flow_but`]), and for those a function
 /// makes when it flows into a slot of another type: each call through the slot hands
 /// the slot's parameters to the function's, and the function's answer to the slot's.
 /// A function in an untyped slot takes and answers untyped values, and a promise or
 /// a generator in one hands on untyped values.
-fn for_each_object_flow(mir: &Mir, mut flow: impl FnMut(TypeId, TypeId)) {
+pub(crate) fn for_each_object_flow(
+    mir: &Mir,
+    new: &NewObjects,
+    mut flow: impl FnMut(TypeId, TypeId),
+) {
     let mut flows = Vec::new();
-    crate::classify::for_each_value_flow_into_parts(mir, |from, slot| flows.push((from, slot)));
+    crate::classify::for_each_value_flow_but(mir, new, |from, slot| flows.push((from, slot)));
     let mut seen = std::collections::HashSet::new();
     while let Some((from, slot)) = flows.pop() {
         if !seen.insert((from, slot)) {
@@ -515,7 +490,7 @@ fn for_each_object_flow(mir: &Mir, mut flow: impl FnMut(TypeId, TypeId)) {
 /// and that of the slot, without their absences.
 fn typed_dictionary_flows(mir: &Mir) -> Vec<(TypeId, TypeId)> {
     let mut flows = Vec::new();
-    for_each_object_flow(mir, |from, slot| {
+    for_each_object_flow(mir, &NewObjects::default(), |from, slot| {
         let ends = (peeled(mir, from), peeled(mir, slot));
         if is_property_dictionary(mir, ends.1) {
             flows.push(ends);

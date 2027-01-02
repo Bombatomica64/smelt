@@ -45,11 +45,12 @@ use smelt_mir::constant_tables::ConstantTables;
 use smelt_mir::stray_properties::{PropertyKey, StrayProperties, receiver_types};
 use smelt_mir::{KeptValues, Mir};
 
+use crate::added_properties::{self, Writers, Written};
 use crate::emitter::call_attribution::{self, CallAttributions};
 use crate::emitter::erasure_view::{self, ErasureView, Lowered};
-use crate::emitter::live_view;
 use crate::emitter::plan::{ProvisionalPlan, RepresentationPlan, references};
 use crate::emitter::typedness::{self, TypednessMeasurement};
+use crate::foreign_dictionaries::ForeignDictionaries;
 use crate::stray_storage::{PlannedViews, StrayPlan};
 use crate::structural_views::StructuralViews;
 use crate::untyped_names::ForeignMaps;
@@ -357,6 +358,20 @@ pub fn with_facts_of(krate: &smelt_hir::Crate, program: &PlannedMir) -> Option<s
     Some(told)
 }
 
+/// The records of `mir` whose objects may own properties that the type does not declare:
+/// built with them, from a value without a type or a literal, or given them by code
+/// without its type, as `written` says.
+pub(crate) fn records_with_more(mir: &Mir, written: &Written) -> HashSet<Symbol> {
+    let mut open: HashSet<Symbol> = mir.json_extras_records.iter().copied().collect();
+    open.extend(crate::untyped_builds::records(mir));
+    open.extend(smelt_mir::json_extras::records_built_as(
+        mir,
+        &crate::json_extras::literal_targets(mir),
+    ));
+    open.extend(written.records(mir));
+    open
+}
+
 /// The open records of `mir`, by name: those whose objects may own properties that the type
 /// does not declare.
 ///
@@ -375,13 +390,7 @@ pub fn with_facts_of(krate: &smelt_hir::Crate, program: &PlannedMir) -> Option<s
 #[must_use]
 pub fn open_records(mir: &Mir) -> BTreeSet<String> {
     let views = StructuralViews::plan(mir);
-    let mut open: HashSet<Symbol> = mir.json_extras_records.iter().copied().collect();
-    open.extend(crate::untyped_builds::records(mir));
-    open.extend(smelt_mir::json_extras::records_built_as(
-        mir,
-        &crate::json_extras::literal_targets(mir),
-    ));
-    open.extend(crate::added_properties::records(mir));
+    let open = records_with_more(mir, &added_properties::written(mir, Writers::Every));
     let wide = |record: Symbol| {
         views.implementors(record).iter().any(|seen| {
             open.contains(seen)
@@ -458,30 +467,29 @@ fn asking_kept_properties(
 struct MixedContainers {
     /// Each `Map` of one of these types.
     maps: ForeignMaps,
-    /// Each dictionary.
-    dictionaries: bool,
+    /// Each dictionary of one of these types.
+    dictionaries: ForeignDictionaries,
 }
 
 impl MixedContainers {
-    /// Those of `mir`, whose records are seen as `views` says.
-    fn of(mir: &Mir, views: &StructuralViews) -> Self {
+    /// Those of `mir`, whose records are seen and hold what `planned` says.
+    fn of(mir: &Mir, planned: &PlannedViews) -> Self {
         // Python reads such an entry where it emits the operation (`emitter::wide_operation`).
-        let is_python = crate::stdlib::is_python(mir);
+        if crate::stdlib::is_python(mir) {
+            return Self {
+                maps: ForeignMaps::default(),
+                dictionaries: ForeignDictionaries::default(),
+            };
+        }
         Self {
-            maps: if is_python {
-                ForeignMaps::default()
-            } else {
-                views.other_names().foreign_maps.clone()
-            },
-            dictionaries: !is_python
-                && (live_view::program_mixes_entries(mir)
-                    || live_view::program_sees_objects_as_dictionaries(mir)),
+            maps: planned.views.other_names().foreign_maps.clone(),
+            dictionaries: ForeignDictionaries::of(mir, &planned.views, &planned.strays),
         }
     }
 
     /// Whether there are any.
     fn any(&self) -> bool {
-        self.maps.any() || self.dictionaries
+        self.maps.any() || self.dictionaries.any()
     }
 
     /// Whether one of the type `container` is one of them.
@@ -489,7 +497,7 @@ impl MixedContainers {
         let is_typed = |value: TypeId| types.get(value) != Some(&Type::Unknown);
         match types.get(container) {
             Some(Type::JsMap(_, value)) => self.maps.holds(container) && is_typed(*value),
-            Some(Type::Dict(_, value)) => self.dictionaries && is_typed(*value),
+            Some(Type::Dict(_, value)) => self.dictionaries.holds(container) && is_typed(*value),
             _ => false,
         }
     }
@@ -526,7 +534,7 @@ impl Kept {
             if is_waiting && erases_more(mir, &planned, &mut erased).is_ok_and(|more| more) {
                 continue;
             }
-            let entries = MixedContainers::of(mir, &planned.views);
+            let entries = MixedContainers::of(mir, &planned);
             let strays =
                 Some(planned.strays).filter(|strays| !strays.is_empty() || strays.has_undeclared());
             if is_waiting

@@ -37,14 +37,67 @@
 use std::collections::{HashMap, HashSet};
 
 use smelt_hir::{Symbol, Type, TypeId};
+use smelt_mir::stray_properties::receiver_types;
 use smelt_mir::{
     BasicBlock, BodyOwner, Callee, GlobalProjection, LocalId, Mir, MirBody, MirGlobalInit, Operand,
     Place, Rvalue, Statement, Terminator,
 };
 
-/// The records of `mir` that code without their type may add a property to.
-pub(crate) fn records(mir: &Mir) -> HashSet<Symbol> {
-    let mut groups = Groups::of(mir);
+use crate::emitter::live_view::{is_property_dictionary, is_untyped_object};
+use crate::untyped_records::records_within;
+
+/// Which code without the type of a record is asked for.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Writers {
+    /// All of it.
+    Every,
+    /// Not that which knows the record as a typed dictionary, or as one of several types:
+    /// what it writes has the type of the dictionary's entries.
+    Untyped,
+}
+
+/// The types of the values that code without their type may write a property of.
+#[derive(Debug, Default)]
+pub(crate) struct Written {
+    /// Those such an object itself has.
+    own: HashSet<TypeId>,
+    /// Those of a value that holds such an object, at any depth.
+    held: HashSet<TypeId>,
+}
+
+impl Written {
+    /// The records among them.
+    pub(crate) fn records(&self, mir: &Mir) -> HashSet<Symbol> {
+        let own = self.own.iter();
+        own.flat_map(|ty| crate::prepared::object_records(&mir.types, *ty))
+            .chain(records_within(mir, self.held.iter().copied()))
+            .collect()
+    }
+
+    /// The typed dictionaries among them.
+    pub(crate) fn dictionaries(&self, mir: &Mir) -> HashSet<TypeId> {
+        let is_dictionary = |ty: &TypeId| is_property_dictionary(mir, *ty);
+        let own = self.own.iter();
+        let mut found: HashSet<TypeId> = own
+            .flat_map(|ty| receiver_types(&mir.types, *ty))
+            .filter(is_dictionary)
+            .collect();
+        let fields = records_within(mir, self.held.iter().copied())
+            .into_iter()
+            .flat_map(|record| crate::classify::record_fields(mir, record))
+            .map(|field| field.ty);
+        for ty in self.held.iter().copied().chain(fields) {
+            mir.types.for_each_part(ty, |part, _| {
+                found.extend(Some(part).filter(is_dictionary));
+            });
+        }
+        found
+    }
+}
+
+/// What code of `mir` that is one of `writers` writes a property of.
+pub(crate) fn written(mir: &Mir, writers: Writers) -> Written {
+    let mut groups = Groups::of(mir, writers);
     groups.initial_globals();
     groups.join_methods();
     for body in mir.bodies() {
@@ -53,17 +106,16 @@ pub(crate) fn records(mir: &Mir) -> HashSet<Symbol> {
         }
     }
     groups.settle_calls();
-    let mut found = HashSet::new();
+    let mut found = Written::default();
     for body in mir.bodies() {
         let values = groups.bodies.get(&body.owner);
         let locals = values.into_iter().flat_map(|own| &own.locals);
         for (value, decl) in locals.zip(body.locals) {
             if groups.sets.is_written(value.itself) {
-                found.extend(crate::prepared::object_records(&mir.types, decl.ty));
+                found.own.insert(decl.ty);
             }
             if groups.sets.is_written(value.held) {
-                let within = crate::untyped_records::records_within(mir, std::iter::once(decl.ty));
-                found.extend(within);
+                found.held.insert(decl.ty);
             }
         }
     }
@@ -151,6 +203,8 @@ struct BodyValues {
 struct Groups<'mir> {
     /// The program.
     mir: &'mir Mir,
+    /// Whose writes count.
+    writers: Writers,
     /// The groups.
     sets: Sets,
     /// The values of each body.
@@ -174,7 +228,7 @@ struct Call {
 
 impl<'mir> Groups<'mir> {
     /// Each value of `mir` in a group of its own.
-    fn of(mir: &'mir Mir) -> Self {
+    fn of(mir: &'mir Mir, writers: Writers) -> Self {
         let mut sets = Sets::default();
         let bodies = mir.bodies().map(|body| {
             let values = BodyValues {
@@ -185,6 +239,7 @@ impl<'mir> Groups<'mir> {
         });
         Self {
             mir,
+            writers,
             bodies: bodies.collect(),
             globals: mir.globals.iter().map(|_| sets.value()).collect(),
             thrown: sets.value(),
@@ -451,7 +506,7 @@ impl<'mir> Groups<'mir> {
             }
             Statement::AssignPlace { place, value } => {
                 if let Place::Field { base, .. } | Place::Index { base, .. } = place {
-                    self.write(body, *base);
+                    self.write_entry(body, *base);
                 }
                 let root = self.root(body, place);
                 let (Rvalue::Use(stored) | Rvalue::StoreBack(stored)) = value else {
@@ -472,7 +527,7 @@ impl<'mir> Groups<'mir> {
                 value,
                 ..
             } => {
-                self.write(body, *base);
+                self.write_entry(body, *base);
                 let dictionary = self.local(body, *base);
                 if let (Some(holder), Some(entry)) = (dictionary, self.local(body, *current)) {
                     self.holds(holder, entry);
@@ -480,6 +535,18 @@ impl<'mir> Groups<'mir> {
                 self.anything(body, value, dictionary);
             }
             Statement::StorageLive(_) => {}
+        }
+    }
+
+    /// The property of `base` at a key is written, at the type `base` gives it.
+    fn write_entry(&mut self, body: MirBody<'_>, base: LocalId) {
+        let types = &self.mir.types;
+        let is_typed = body.local_decl(base).is_some_and(|decl| {
+            let mut arms = receiver_types(types, decl.ty).into_iter();
+            !arms.any(|arm| is_untyped_object(self.mir, arm))
+        });
+        if self.writers == Writers::Every || !is_typed {
+            self.write(body, base);
         }
     }
 
@@ -552,8 +619,21 @@ impl<'mir> Groups<'mir> {
                     }
                 }
             }
-            Rvalue::DictAssign { target, .. }
-            | Rvalue::ReflectSet { target, .. }
+            Rvalue::DictAssign {
+                target, sources, ..
+            } => {
+                // What one typed dictionary has is what another of its type may have.
+                let of = |own| smelt_mir::int_bools::operand_ty(self.mir, body, own);
+                let is_same = of(target).is_some_and(|ty| is_property_dictionary(self.mir, ty))
+                    && sources.iter().all(|source| of(source) == of(target));
+                if let Some(changed) = target.local()
+                    && !(is_same && self.writers == Writers::Untyped)
+                {
+                    self.write(body, changed);
+                }
+                self.anything(body, value, dest);
+            }
+            Rvalue::ReflectSet { target, .. }
             | Rvalue::ReflectDefine { target, .. }
             | Rvalue::DefineProperties { target, .. } => {
                 if let Some(changed) = target.local() {
