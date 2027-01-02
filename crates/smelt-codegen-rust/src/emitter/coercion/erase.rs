@@ -972,16 +972,12 @@ impl FunctionEmitter<'_> {
     /// its field says so through its type instead (a `T | null` type id,
     /// `TypeInterner::absent_is_null`).
     pub(in crate::emitter) fn field_absent_is_null(&self, owner: Symbol, field: Symbol) -> bool {
-        self.mir
-            .interfaces
-            .iter()
-            .find(|interface| interface.name == owner)
-            .is_some_and(|interface| {
-                interface
-                    .decode_facts
-                    .iter()
-                    .any(|facts| facts.name == field && facts.admits_null && !facts.may_be_absent)
-            })
+        self.mir.interface_named(owner).is_some_and(|interface| {
+            interface
+                .decode_facts
+                .iter()
+                .any(|facts| facts.name == field && facts.admits_null && !facts.may_be_absent)
+        })
     }
 
     /// The effective fields of the class or interface named `name`, at their
@@ -990,13 +986,9 @@ impl FunctionEmitter<'_> {
         crate::classes::find_class(self.mir, name)
             .map(|class| self.class_fields(class))
             .or_else(|| {
-                self.mir
-                    .interfaces
-                    .iter()
-                    .find(|interface| interface.name == name)
-                    .map(|interface| {
-                        crate::classes::effective_interface_fields(self.mir, interface)
-                    })
+                self.mir.interface_named(name).map(|interface| {
+                    crate::classes::effective_interface_fields(self.mir, interface)
+                })
             })
             .unwrap_or_default()
     }

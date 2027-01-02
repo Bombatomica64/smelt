@@ -3,7 +3,9 @@
 //! `<old>` and `<new>` are checkouts, of which only the runtime and the suites are read.
 //!
 //! * `pick <records> <old> <new>` reads the names of all tests from standard input and
-//!   prints those to run, each with a tab and why.
+//!   prints those to run, each with a tab and why, in the order for a run that may have to
+//!   stop early: first the tests edited themselves, last those without a record, each group
+//!   shuffled, always in the same way.
 //! * `checked <old> <new>` prints the functions that may not compile, for
 //!   `scripts/check_runtime_needs.py --covering`.
 //! * `holders <records> <left>` reads such functions and prints a test to build for each;
@@ -18,6 +20,7 @@ use std::{
     path::Path,
 };
 
+use sha2::{Digest as _, Sha256};
 use smelt_parity_tests::{
     edit::{self, Function, Reach, Source},
     records,
@@ -51,12 +54,17 @@ fn input() -> io::Result<String> {
 /// The tests to run of those on standard input.
 fn pick(file: &str, old: &str, new: &str) -> io::Result<String> {
     let reach = reach(old, new)?;
-    let written = edit::tests(&suites(old)?, &suites(new)?, &reach);
+    let (before, after) = (suites(old)?, suites(new)?);
+    let written = edit::tests(&before, &after, &reach);
+    // Not those that only quote what changed: they fail no more often than others.
+    let edited = edit::tests(&before, &after, &Reach::default());
     let text = fs::read_to_string(file)?;
     let recorded = records::tests(&text, &reach);
-    let mut picked = String::new();
-    for test in input()?.lines() {
+    let names = input()?;
+    let mut picked = Vec::new();
+    for test in names.lines() {
         let name = test.rsplit("::").next().unwrap_or(test);
+        let mut turn = u8::from(!edited.contains(name));
         let why = if recorded.concerned.contains(test) {
             "run or contain what changed"
         } else if written.contains(name) {
@@ -64,17 +72,17 @@ fn pick(file: &str, old: &str, new: &str) -> io::Result<String> {
         } else if recorded.known.contains(test) {
             continue;
         } else {
+            // Most of them build no program.
+            turn = turn.saturating_mul(2);
             "have no record that still holds"
         };
-        picked.push_str(test);
-        picked.push('\t');
-        picked.push_str(why);
-        picked.push('\n');
+        picked.push((turn, Sha256::digest(test), [test, "\t", why, "\n"].concat()));
     }
+    picked.sort();
     for why in &reach.everything {
         writeln!(io::stderr(), "every program counts as changed: {why}")?;
     }
-    Ok(picked)
+    Ok(picked.into_iter().map(|(_, _, line)| line).collect())
 }
 
 /// One function on each line.

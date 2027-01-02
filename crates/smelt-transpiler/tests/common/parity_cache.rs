@@ -1171,11 +1171,9 @@ fn normalize_and_check_rust(source: &str, project_root: &str, tz_explicit: bool)
         while mentions.next_if(|(at, _)| *at < end).is_some() {
             names_project = !project_root.is_empty();
         }
-        // Any non-comment reference to the temporary project directory means
-        // the generated program embeds a scratch path and may access disk.
-        if (names_project || rust_line_is_impure(line, tz_explicit))
-            && !line.trim().starts_with("// source: ")
-        {
+        // Only a program that asks for its own path (`__file__`) names the project,
+        // and may read what lies there.
+        if names_project || rust_line_is_impure(line, tz_explicit) {
             is_pure = false;
         }
         if names_project {
@@ -1441,21 +1439,14 @@ mod tests {
     }
 
     #[test]
-    fn crate_key_changes_on_code_feature_env_and_redacts_source_comment() -> TestResult {
+    fn crate_key_changes_on_code_feature_and_env_and_not_on_the_folder() -> TestResult {
         let p1 = TempProject::new()?;
         let p2 = TempProject::new()?;
         let cargo_a = "[package]\nname = \"p\"\n[dependencies]\nserde = \"1\"\n";
         let cargo_b = "[package]\nname = \"p\"\n[dependencies]\nserde = { version = \"1\", features = [\"derive\"] }\n";
-        let rs_a1 = format!(
-            "// source: {}/src/main.ts\nfn main() {{ println!(\"3\"); }}\n",
-            p1.path().display()
-        );
-        let rs_a2 = format!(
-            "// source: {}/src/main.ts\nfn main() {{ println!(\"3\"); }}\n",
-            p2.path().display()
-        );
-        write_pure_fixture(p1.path(), &rs_a1, cargo_a)?;
-        write_pure_fixture(p2.path(), &rs_a2, cargo_a)?;
+        let rs_a = "// source: src/main.ts\nfn main() { println!(\"3\"); }\n";
+        write_pure_fixture(p1.path(), rs_a, cargo_a)?;
+        write_pure_fixture(p2.path(), rs_a, cargo_a)?;
         // What evaluating a class leaves in the crate names the project's folder.
         for project in [&p1, &p2] {
             for folder in ["dist/.smelt/specialization", ".smelt/specialization-cache"] {
@@ -1468,7 +1459,7 @@ mod tests {
         let k1 = test_key(p1.path(), "UTC", "node-parity-zone");
         let k2 = test_key(p2.path(), "UTC", "node-parity-zone");
         ensure(k1.is_some(), "pure fixture must be cacheable")?;
-        ensure_eq(&k1, &k2, "provenance comment redaction must share one key")?;
+        ensure_eq(&k1, &k2, "the same crate in two folders must share one key")?;
         ensure(
             k1 != test_key(p1.path(), "America/New_York", "node-parity-zone"),
             "TZ change must miss",
@@ -1487,7 +1478,7 @@ mod tests {
             "emitted code change must miss",
         )?;
 
-        fs::write(p1.path().join("dist/src/main.rs"), &rs_a1)?;
+        fs::write(p1.path().join("dist/src/main.rs"), rs_a)?;
         fs::write(p1.path().join("dist/Cargo.toml"), cargo_b)?;
         ensure(
             k1 != test_key(p1.path(), "UTC", "node-parity-zone"),

@@ -316,12 +316,7 @@ impl FunctionEmitter<'_> {
                     .base
                     .is_some_and(|base| self.record_has_non_field_members(base));
         }
-        match self
-            .mir
-            .interfaces
-            .iter()
-            .find(|interface| interface.name == name)
-        {
+        match self.mir.interface_named(name) {
             Some(interface) => {
                 !interface.methods.is_empty()
                     || interface

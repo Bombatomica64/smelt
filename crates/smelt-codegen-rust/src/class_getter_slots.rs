@@ -145,10 +145,7 @@ pub(crate) fn for_each_instance_into_interface(mir: &Mir, mut visit: impl FnMut(
         pair(source, slot);
         if let (Some(Type::Dict(_, value)), Some(Type::Class { name: record, .. })) =
             (mir.types.get(strip(source)), mir.types.get(strip(slot)))
-            && let Some(interface) = mir
-                .interfaces
-                .iter()
-                .find(|interface| interface.name == *record)
+            && let Some(interface) = mir.interface_named(*record)
         {
             for field in crate::classes::effective_interface_fields(mir, interface) {
                 pair(*value, field.ty);
@@ -195,11 +192,7 @@ fn getter_answered_properties(mir: &Mir) -> Vec<(Symbol, Symbol)> {
 fn answered_by_getters(mir: &Mir) -> Vec<(Symbol, (Symbol, Symbol))> {
     let mut found = Vec::new();
     for_each_instance_into_interface(mir, |class, record| {
-        let Some(interface) = mir
-            .interfaces
-            .iter()
-            .find(|interface| interface.name == record)
-        else {
+        let Some(interface) = mir.interface_named(record) else {
             return;
         };
         for field in crate::classes::effective_interface_fields(mir, interface) {

@@ -82,12 +82,7 @@ impl FunctionEmitter<'_> {
                     .cloned()
                     .map(|class_field| class_field.ty),
             )
-        } else if let Some(interface) = self
-            .mir
-            .interfaces
-            .iter()
-            .find(|interface| interface.name == *name)
-        {
+        } else if let Some(interface) = self.mir.interface_named(*name) {
             (
                 interface
                     .type_params

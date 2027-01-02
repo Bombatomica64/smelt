@@ -224,9 +224,7 @@ fn record_fields(mir: &Mir, record: Symbol) -> Option<Vec<MirField>> {
     if let Some(class) = crate::classes::find_class(mir, record) {
         return Some(crate::classes::effective_class_fields(mir, class));
     }
-    mir.interfaces
-        .iter()
-        .find(|interface| interface.name == record)
+    mir.interface_named(record)
         .map(|interface| crate::classes::effective_interface_fields(mir, interface))
 }
 
