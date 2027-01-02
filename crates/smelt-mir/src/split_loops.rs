@@ -165,7 +165,7 @@ impl Why {
 
 /// What to say of a value that cannot be used on several threads.
 fn value_text(name: Option<&str>, holds: bool, kept: &Kept) -> String {
-    let subject = name.map_or_else(|| "a value in it".to_owned(), |name| format!("`{name}`"));
+    let subject = name.map_or_else(|| "a value in it".to_owned(), |own| format!("`{own}`"));
     let verb = if holds { "holds" } else { "is" };
     let what = match (kept, holds) {
         (Kept::Text, _) => "text",

@@ -1,5 +1,10 @@
 //! What a turn may do: read plain values, write its own, and call what does the same.
 
+#![expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "what is not named here is refused, or does not concern the question"
+)]
+
 use std::collections::{BTreeSet, HashMap, HashSet};
 
 use smelt_hir::{ListCallbackOp, Span, Symbol, Type, TypeId};
@@ -30,6 +35,9 @@ pub(super) enum Plain {
     /// Something else, or a list or a record with it inside.
     No(Kept, bool),
 }
+
+/// A function, and whether it was given lists of the loop.
+type Called = (FuncId, bool);
 
 /// What a function does, with all that it calls.
 #[derive(Debug, Clone, Copy, Default)]
@@ -69,7 +77,7 @@ pub(super) struct Reading<'mir, 'ask> {
     /// Which arguments a function only reads.
     read_only: &'ask ReadOnlyArguments,
     /// The functions that were read, and whether they were given lists of the loop.
-    known: HashMap<(FuncId, bool), Does>,
+    known: HashMap<Called, Does>,
     /// Those being read.
     open: Vec<BodyOwner>,
     /// What the body being read does.
@@ -321,13 +329,13 @@ impl<'mir, 'ask> Reading<'mir, 'ask> {
         owner: BodyOwner,
         shape: Shape,
         folds: Vec<Fold>,
-        piece: Option<Piece>,
+        made: Option<Piece>,
     ) -> Result<SplitLoop, Stop> {
         let can_stop = self.does.can_stop;
         if let Some((callee, at)) = self.looping.filter(|_| can_stop) {
             return Err(Stop::new(Why::LoopInCall(callee), at));
         }
-        let piece = piece.filter(|_| !can_stop && self.globals.is_empty());
+        let piece = made.filter(|_| !can_stop && self.globals.is_empty());
         Ok(SplitLoop {
             owner,
             shape,
@@ -364,7 +372,8 @@ impl<'mir, 'ask> Reading<'mir, 'ask> {
                     true
                 }
                 Act::Value(Rvalue::Use(Operand::Copy(place) | Operand::Move(place))) => {
-                    place_ty(self.mir, body, place).is_some_and(|ty| self.plain(ty) == Plain::Value)
+                    place_ty(self.mir, body, place)
+                        .is_some_and(|own| self.plain(own) == Plain::Value)
                 }
                 _ => false,
             };
@@ -391,7 +400,7 @@ impl<'mir, 'ask> Reading<'mir, 'ask> {
     /// Whether all that `local` gets is an object or a list that `scope` has from outside.
     fn names_outside(&self, scope: &Scope<'mir>, local: LocalId) -> bool {
         let ty = scope.body.local_decl(local).map(|decl| decl.ty);
-        ty.is_some_and(|ty| self.plain(ty) != Plain::Value)
+        ty.is_some_and(|own| self.plain(own) != Plain::Value)
             && match scope.value_of(local) {
                 Some(Rvalue::Use(
                     Operand::Copy(Place::Local(from) | Place::Field { base: from, .. })
@@ -457,7 +466,7 @@ impl<'mir, 'ask> Reading<'mir, 'ask> {
             } else {
                 self.step(scope, step)
             };
-            answer.map_err(|why| match why {
+            answer.map_err(|found| match found {
                 Found::Here(why) => scope.stop(why, step.at),
                 Found::There(stop) => stop,
             })?;
@@ -541,7 +550,7 @@ impl<'mir, 'ask> Reading<'mir, 'ask> {
             return Ok(());
         }
         let ty = scope.body.local_decl(dest).map(|decl| decl.ty);
-        match ty.map(|ty| self.plain(ty)) {
+        match ty.map(|own| self.plain(own)) {
             Some(Plain::No(kept, holds)) => {
                 let name = self.place_name(scope, &Place::Local(dest));
                 Err(Why::Value { name, holds, kept }.into())
@@ -592,11 +601,8 @@ impl<'mir, 'ask> Reading<'mir, 'ask> {
                     return Err(Why::HandsList(list, op_name(value)).into());
                 }
             }
-            let own = self.scope_of(closure.as_mir_body(), false);
-            let own = Scope {
-                callee: scope.callee.clone(),
-                ..own
-            };
+            let mut own = self.scope_of(closure.as_mir_body(), false);
+            own.callee.clone_from(&scope.callee);
             self.body(&own).map_err(Found::There)?;
         }
         if let Some(list) = value.mutated_receiver().and_then(Operand::local)
@@ -728,7 +734,7 @@ impl<'mir, 'ask> Reading<'mir, 'ask> {
     /// Whether the variable `global` of the module may be read.
     fn global(&mut self, scope: &Scope<'mir>, global: u32) -> Result<(), Why> {
         let ty = self.mir.global(global).map(|own| own.ty);
-        match ty.map(|ty| self.plain(ty)) {
+        match ty.map(|own| self.plain(own)) {
             Some(Plain::Value) => {
                 self.globals.insert(global);
                 Ok(())
@@ -783,7 +789,7 @@ impl<'mir, 'ask> Reading<'mir, 'ask> {
             }
             Place::Field { base, field } => {
                 let ty = scope.body.local_decl(*base).map(|decl| decl.ty);
-                let owner = ty.and_then(|ty| self.mir.types.get(ty));
+                let owner = ty.and_then(|own| self.mir.types.get(own));
                 let Some(Type::Class { name, .. }) = owner else {
                     return self.operand(scope, &Operand::Copy(Place::Local(*base)));
                 };
@@ -797,7 +803,7 @@ impl<'mir, 'ask> Reading<'mir, 'ask> {
                 if !scope.is_outside(*base) {
                     self.operand(scope, &Operand::Copy(Place::Local(*base)))?;
                 }
-                match place_ty(self.mir, scope.body, place).map(|ty| self.plain(ty)) {
+                match place_ty(self.mir, scope.body, place).map(|own| self.plain(own)) {
                     Some(Plain::No(Kept::Object, false)) | None => Ok(()),
                     Some(Plain::No(kept, holds)) => refused(kept, holds),
                     Some(Plain::Value | Plain::List | Plain::Bytes | Plain::Range) => Ok(()),
@@ -809,7 +815,7 @@ impl<'mir, 'ask> Reading<'mir, 'ask> {
             }
             Place::Global { base, .. } => {
                 let ty = self.mir.global(*base).map(|own| own.ty);
-                match ty.map(|ty| self.plain(ty)) {
+                match ty.map(|own| self.plain(own)) {
                     Some(Plain::List | Plain::Bytes) if scope.callee.is_none() => Ok(()),
                     _ => Err(Why::GlobalValue(self.global_name(*base))),
                 }
@@ -829,8 +835,8 @@ impl<'mir, 'ask> Reading<'mir, 'ask> {
             return object();
         };
         let mut all = |parts: &[TypeId]| {
-            let parts = parts.iter().map(|part| self.plain_in(*part, inside));
-            let worst = parts.into_iter().find(|part| *part != Plain::Value);
+            let mut kinds = parts.iter().map(|part| self.plain_in(*part, inside));
+            let worst = kinds.find(|part| *part != Plain::Value);
             match worst {
                 None => Plain::Value,
                 Some(Plain::No(kept, _)) => Plain::No(kept, true),
@@ -968,8 +974,8 @@ impl<'mir, 'ask> Reading<'mir, 'ask> {
                 let mut made = all.filter(|step| step.dest == Some(*local));
                 let from = made.next()?.value();
                 match from.filter(|_| made.next().is_none() && depth > 0)? {
-                    Rvalue::Use(Operand::Copy(from) | Operand::Move(from)) => {
-                        self.place_name_from(body, from, depth.saturating_sub(1))
+                    Rvalue::Use(Operand::Copy(source) | Operand::Move(source)) => {
+                        self.place_name_from(body, source, depth.saturating_sub(1))
                     }
                     Rvalue::GlobalGet { global } => Some(self.global_name(*global)),
                     _ => None,

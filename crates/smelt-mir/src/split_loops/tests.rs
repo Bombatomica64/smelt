@@ -440,8 +440,8 @@ fn only_plain_types_are_read_on_several_threads() {
     ]
     .iter()
     .filter_map(|(name, ty)| {
-        let ty = mir.types.lookup(ty)?;
-        (reading.plain(ty) == super::turn::Plain::Value).then_some(*name)
+        let id = mir.types.lookup(ty)?;
+        (reading.plain(id) == super::turn::Plain::Value).then_some(*name)
     })
     .collect();
     assert_eq!(plain, BTreeSet::from(["boolean", "number"]));

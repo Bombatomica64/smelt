@@ -8,11 +8,13 @@
 /// What a counted loop goes up by one from, and to.
 trait SmeltCounter { fn turns(self, end: Self) -> Option<::std::ops::Range<usize>>; }
 impl SmeltCounter for usize { #[inline] fn turns(self, end: Self) -> Option<::std::ops::Range<usize>> { Some(self..end) } }
+#[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "not below 0")]
 impl SmeltCounter for i64 { #[inline] fn turns(self, end: Self) -> Option<::std::ops::Range<usize>> { (self >= 0).then(|| self as usize..end.max(0) as usize) } }
+#[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "from 0 to 2^53")]
 impl SmeltCounter for f64 {
     //~ A whole number counts exactly up to 2^53.
     #[inline]
-    fn turns(self, end: Self) -> Option<::std::ops::Range<usize>> { (self >= 0.0 && self.fract() == 0.0 && end <= 9007199254740992.0).then(|| self as usize..end.ceil() as usize) }
+    fn turns(self, end: Self) -> Option<::std::ops::Range<usize>> { (self >= 0.0 && self.fract() == 0.0 && end <= 9_007_199_254_740_992.0).then(|| self as usize..end.ceil() as usize) }
 }
 //~ The turns from `from` up to `end`, if there are more than `few`: fewer cannot take the
 //~ time that makes it worth to wake other threads.
@@ -22,7 +24,7 @@ fn smelt_many_turns<T: SmeltCounter>(from: T, end: T, few: usize) -> Option<::st
 trait SmeltCut: Sized + Send { fn cut(self, turns: usize) -> (Self, Self); }
 impl SmeltCut for () { fn cut(self, _: usize) -> (Self, Self) { ((), ()) } }
 impl<T: Send> SmeltCut for &mut [T] { fn cut(self, turns: usize) -> (Self, Self) { self.split_at_mut(turns) } }
-impl<A: SmeltCut, B: SmeltCut> SmeltCut for (A, B) { fn cut(self, turns: usize) -> (Self, Self) { let (a, b) = (self.0.cut(turns), self.1.cut(turns)); ((a.0, b.0), (a.1, b.1)) } }
+impl<A: SmeltCut, B: SmeltCut> SmeltCut for (A, B) { fn cut(self, turns: usize) -> (Self, Self) { let (own, rest) = (self.0.cut(turns), self.1.cut(turns)); ((own.0, rest.0), (own.1, rest.1)) } }
 //~ The threads, made when a loop first needs them: at most 8, or as many as
 //~ `RAYON_NUM_THREADS` says. `None` if there is only one, or none can be started.
 fn smelt_threads() -> Option<&'static ::rayon::ThreadPool> {
@@ -43,6 +45,7 @@ fn smelt_piece<W, S, P>(piece: &impl Fn(::std::ops::Range<usize>, W, Option<S>) 
 //~ `cold` keeps the registers for the loop after the step, which is all that a short list runs.
 #[cold]
 #[inline(never)]
+#[allow(clippy::cast_possible_truncation, clippy::cast_precision_loss, clippy::cast_sign_loss, reason = "how long the turns take is an estimate")]
 fn smelt_split<W: SmeltCut, S: Copy + Send + Sync, Z: Send>(turns: ::std::ops::Range<usize>, few: usize, mut writes: W, mut sums: S, piece: impl Fn(::std::ops::Range<usize>, W, Option<S>) -> (S, Z) + Sync) -> (S, usize, Vec<(S, Z)>) {
     use ::rayon::iter::{IndexedParallelIterator, IntoParallelIterator, ParallelIterator};
     let (mut from, mut size) = (turns.start, (few / 64).max(1));
@@ -79,7 +82,7 @@ fn smelt_split<W: SmeltCut, S: Copy + Send + Sync, Z: Send>(turns: ::std::ops::R
 #[inline(never)]
 fn smelt_whole_sum(start: f64, parts: impl Iterator<Item = (f64, f64)>) -> Option<f64> {
     let (sum, size) = parts.fold((start, start.abs()), |(sum, size), part| (sum + part.0, size + part.1));
-    (start.fract() == 0.0 && size < 9007199254740992.0).then_some(sum)
+    (start.fract() == 0.0 && size < 9_007_199_254_740_992.0).then_some(sum)
 }
 
 // @smelt:item-end
@@ -141,6 +144,6 @@ mod split_tests {
         assert_eq!(whole(0.5, &[(1.0, 1.0)]), None, "a start that is not whole");
         assert_eq!(whole(0.0, &[(f64::NAN, f64::NAN)]), None, "no number");
         assert_eq!(whole(0.0, &[(f64::INFINITY, f64::INFINITY)]), None, "infinite");
-        assert!(whole(-0.0, &[(-0.0, 0.0)]).is_some_and(|sum| sum.is_sign_negative()), "-0 stays");
+        assert!(whole(-0.0, &[(-0.0, 0.0)]).is_some_and(f64::is_sign_negative), "-0 stays");
     }
 }

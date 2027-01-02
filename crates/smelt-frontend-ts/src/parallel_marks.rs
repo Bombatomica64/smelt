@@ -95,8 +95,11 @@ impl Loops {
     /// Adds the loop whose word is at `at` and whose turns run `body`.
     fn add(&mut self, at: Written, body: Written, is_sort: bool) {
         let span = |own: Written| Span::new(self.file, own.start, own.end);
-        let (at, body) = (span(at), span(body));
-        self.found.push(MarkedLoop { at, body, is_sort });
+        self.found.push(MarkedLoop {
+            at: span(at),
+            body: span(body),
+            is_sort,
+        });
     }
 }
 

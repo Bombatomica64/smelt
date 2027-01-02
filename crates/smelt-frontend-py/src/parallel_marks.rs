@@ -71,8 +71,11 @@ struct Loops {
 impl Loops {
     /// Adds the loop that begins at `at` and whose turns are written in `body`.
     fn add(&mut self, at: TextRange, body: TextRange, is_sort: bool) {
-        let (at, body) = (range_to_span(self.file, at), range_to_span(self.file, body));
-        self.found.push(MarkedLoop { at, body, is_sort });
+        self.found.push(MarkedLoop {
+            at: range_to_span(self.file, at),
+            body: range_to_span(self.file, body),
+            is_sort,
+        });
     }
 
     /// Adds the loop `range` whose turns run the statements `body`.

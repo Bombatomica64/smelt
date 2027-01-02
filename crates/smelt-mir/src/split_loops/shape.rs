@@ -1,5 +1,10 @@
 //! The form of a loop: its blocks, what they do, and how it counts to its end.
 
+#![expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "what is not named here is refused, or does not concern the question"
+)]
+
 use std::collections::{BTreeSet, HashMap, HashSet};
 
 use smelt_hir::{BinOp, PrimitiveCastOp, PyCollectionMethod, Span, Type};
@@ -260,20 +265,18 @@ impl<'mir> Region<'mir> {
     /// throws is no such step: whether it can is asked of the function.
     pub(super) fn leaves_early(&self) -> bool {
         self.natural.blocks.iter().any(|block| {
-            let end = self
-                .body
-                .blocks
-                .get(*block)
-                .and_then(|own| own.terminator.as_ref());
+            let here = self.body.blocks.get(*block);
             *block != self.natural.head
-                && end.is_none_or(|end| {
-                    let next = match end {
-                        Terminator::Call { target, .. } => vec![*target],
-                        other => other.successors(),
-                    };
-                    next.iter()
-                        .any(|block| !self.natural.blocks.contains(&block.index()))
-                })
+                && here
+                    .and_then(|own| own.terminator.as_ref())
+                    .is_none_or(|end| {
+                        let next = match end {
+                            Terminator::Call { target, .. } => vec![*target],
+                            other => other.successors(),
+                        };
+                        next.iter()
+                            .any(|to| !self.natural.blocks.contains(&to.index()))
+                    })
         })
     }
 
@@ -316,10 +319,10 @@ impl<'mir> Region<'mir> {
         let mut ahead = vec![from];
         let mut found = HashSet::new();
         while let Some(block) = ahead.pop() {
-            let own = self.body.blocks.get(block);
-            let end = own.and_then(|own| own.terminator.as_ref());
-            for next in end.map_or_default(Terminator::successors) {
-                let next = next.index();
+            let from_here = self.body.blocks.get(block);
+            let end = from_here.and_then(|own| own.terminator.as_ref());
+            for to in end.map_or_default(Terminator::successors) {
+                let next = to.index();
                 if Some(next) != avoided
                     && self.natural.blocks.contains(&next)
                     && found.insert(next)
@@ -343,7 +346,7 @@ impl<'mir> Region<'mir> {
         };
         let asked = cond
             .local()
-            .and_then(|cond| self.only_write(cond))
+            .and_then(|flag| self.only_write(flag))
             .filter(|step| step.block == self.natural.head)
             .and_then(Step::value)
             .filter(|_| self.natural.blocks.contains(&then_block.index()));
@@ -377,11 +380,11 @@ impl<'mir> Region<'mir> {
     fn counts(
         &self,
         mir: &Mir,
-        counter: &Operand,
+        counted: &Operand,
         end: &Operand,
         goes_up: bool,
     ) -> Result<Counting, Endless> {
-        let Some(counter) = counter.local() else {
+        let Some(counter) = counted.local() else {
             return Err(Endless::NoEnd);
         };
         if self.step_of(counter) != Some(goes_up) {
@@ -390,8 +393,8 @@ impl<'mir> Region<'mir> {
                 matches!(step.act, Act::Value(Rvalue::Binary { op: BinOp::Add | BinOp::Sub, lhs, rhs: Operand::Const(_) })
                     if lhs.local() == Some(counter))
             };
-            let counted = self.writes(counter).any(adds) && self.writes(counter).count() > 1;
-            return Err(if counted {
+            let is_counted = self.writes(counter).any(adds) && self.writes(counter).count() > 1;
+            return Err(if is_counted {
                 Endless::Changes(counter)
             } else {
                 self.endless()
@@ -440,8 +443,8 @@ impl<'mir> Region<'mir> {
                     .and_then(Step::value)
                     .filter(|value| value.works_on_any_thread())
                     .ok_or(*local)?;
-                if let Rvalue::Len { operand } = value
-                    && let Some(list) = operand.local()
+                if let Rvalue::Len { operand: measured } = value
+                    && let Some(list) = measured.local()
                     && self.grows(mir, list, counter)
                 {
                     return Err(list);

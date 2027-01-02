@@ -4,6 +4,11 @@
 //! only adds to it in a way that does not ask where the count began: `n++`, a largest value,
 //! a flag, an element at the end of a list. Each of those is a [`Fold`].
 
+#![expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "what is not named here is refused, or does not concern the question"
+)]
+
 use std::collections::{BTreeSet, HashSet};
 
 use smelt_hir::{BinOp, NumericExtremaOp, PrimitiveCastOp, Span, Type};
@@ -63,7 +68,7 @@ pub(super) fn results(reading: &Reading<'_, '_>, scope: &Scope<'_>) -> Result<()
     for step in &scope.steps {
         let given = match step.act {
             Act::Value(Rvalue::ListPush { list, item }) => {
-                let is_result = list.local().is_some_and(|list| scope.is_outside(list));
+                let is_result = list.local().is_some_and(|own| scope.is_outside(own));
                 is_result.then_some(item)
             }
             Act::Store(Place::Index { base, .. }, Rvalue::Use(item)) => {
@@ -110,8 +115,8 @@ fn gives(reading: &Reading<'_, '_>, scope: &Scope<'_>, item: &Operand) -> Result
         return Ok(());
     }
     let is_plain = |operand: &Operand| match operand {
-        Operand::Copy(place) | Operand::Move(place) => place_ty(reading.mir, scope.body, place)
-            .is_none_or(|ty| reading.plain(ty) == Plain::Value),
+        Operand::Copy(part) | Operand::Move(part) => place_ty(reading.mir, scope.body, part)
+            .is_none_or(|own| reading.plain(own) == Plain::Value),
         Operand::Const(constant) => {
             !matches!(constant, Constant::String(_) | Constant::StringUnits(_))
         }
@@ -147,10 +152,9 @@ pub(super) fn of_loop(
         if !live.at_entry(head, local) || region.step_of(local).is_some() {
             continue;
         }
-        let at = region
-            .writes(local)
-            .next()
-            .map_or(body.blocks[region.natural.head].span, |step| step.at);
+        let Some(at) = region.writes(local).next().map(|step| step.at) else {
+            continue;
+        };
         let name = || reading.subject(body, local);
         if is_seen_elsewhere(reading.mir, region, local) {
             return Err(scope.stop(Why::WritesShared(name()), at));
@@ -180,16 +184,18 @@ pub(super) fn of_method(
         return Ok(Vec::new());
     };
     let mut changes = Vec::new();
-    let mut at = None;
+    let mut first = None;
     for step in &scope.steps {
         let Act::End(Terminator::Return(given)) = step.act else {
             continue;
         };
-        at.get_or_insert(step.at);
-        let made = given.local().and_then(|given| scope.value_of(given));
-        changes.push(made.and_then(|made| added(reading, scope, local, made)));
+        first.get_or_insert(step.at);
+        let given_value = given.local().and_then(|own| scope.value_of(own));
+        changes.push(given_value.and_then(|made| added(reading, scope, local, made)));
     }
-    let Some(at) = at else { return Ok(Vec::new()) };
+    let Some(at) = first else {
+        return Ok(Vec::new());
+    };
     let name = || reading.subject(scope.body, local);
     let reads = count_reads(&scope.steps, local);
     let found = fold(local, &changes, reads, name).map_err(|why| scope.stop(why, at))?;
@@ -332,7 +338,7 @@ fn compared(region: &Region<'_>, local: LocalId, block: usize, taken: &Operand) 
         _ => false,
     };
     let is_it = |operand: &Operand| operand.local() == Some(local);
-    let op = if is_taken(lhs) && is_it(rhs) {
+    let compares = if is_taken(lhs) && is_it(rhs) {
         *op
     } else if is_it(lhs) && is_taken(rhs) {
         match op {
@@ -345,7 +351,7 @@ fn compared(region: &Region<'_>, local: LocalId, block: usize, taken: &Operand) 
     } else {
         return None;
     };
-    match op {
+    match compares {
         BinOp::Gt => Some(Better::FirstLargest),
         BinOp::Gte => Some(Better::LastLargest),
         BinOp::Lt => Some(Better::FirstSmallest),
@@ -369,7 +375,7 @@ fn is_whole(
         Operand::Const(_) => return false,
         Operand::Copy(place) | Operand::Move(place) => place,
     };
-    let holds = |ty: Option<smelt_hir::TypeId>| ty.and_then(|ty| reading.mir.types.get(ty));
+    let holds = |ty: Option<smelt_hir::TypeId>| ty.and_then(|own| reading.mir.types.get(own));
     if let Some(Type::Bool | Type::Int | Type::PyInt | Type::FixedInt(_)) =
         holds(place_ty(reading.mir, scope.body, place))
     {
@@ -449,8 +455,8 @@ fn pushes(
 ) -> Result<Vec<Fold>, Stop> {
     let mut lists: Vec<(LocalId, Span)> = Vec::new();
     for step in &region.steps {
-        if let Some(Rvalue::ListPush { list, .. }) = step.value()
-            && let Some(list) = list.local().filter(|list| scope.is_outside(*list))
+        if let Some(Rvalue::ListPush { list: to, .. }) = step.value()
+            && let Some(list) = to.local().filter(|own| scope.is_outside(*own))
             && !lists.iter().any(|(known, _)| *known == list)
         {
             lists.push((list, step.at));
@@ -543,7 +549,7 @@ fn names_no_more(step: &Step<'_>, list: LocalId) -> bool {
 fn storage(scope: &Scope<'_>, local: LocalId) -> Place {
     match scope.value_of(local) {
         Some(Rvalue::Use(Operand::Copy(from) | Operand::Move(from))) => match from {
-            Place::Local(from) if *from != local => storage(scope, *from),
+            Place::Local(other) if *other != local => storage(scope, *other),
             _ => from.clone(),
         },
         _ => Place::Local(local),
@@ -568,8 +574,8 @@ fn stores(
         let name = || reading.subject(region.body, *base);
         let is_at_turn = match counting {
             Counting::Steps(counter) => region.is_counter(index, counter),
-            Counting::Range(range) => index.local().is_some_and(|index| {
-                matches!(scope.value_of(index), Some(Rvalue::PyCollectionOp { receiver, .. })
+            Counting::Range(range) => index.local().is_some_and(|own| {
+                matches!(scope.value_of(own), Some(Rvalue::PyCollectionOp { receiver, .. })
                     if receiver.local() == Some(range))
             }),
         };
@@ -581,7 +587,7 @@ fn stores(
             let mut is_read = false;
             other.reads(|operand| {
                 is_read |= match operand.place() {
-                    Some(Place::Index { base, .. }) => storage(scope, *base) == own,
+                    Some(Place::Index { base: read, .. }) => storage(scope, *read) == own,
                     Some(Place::Local(local)) => {
                         let names_it =
                             matches!(other.value(), Some(Rvalue::Use(_) | Rvalue::Len { .. }));

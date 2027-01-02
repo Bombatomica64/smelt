@@ -167,7 +167,10 @@ impl FunctionEmitter<'_> {
             self.emit_statement(statement, out)?;
         }
         // A first turn has to say how long one takes, where a loop in it can take any time.
-        let few = (200_000_u32 / piece.nanoseconds.max(1)).max(2);
+        let few = 200_000_u32
+            .checked_div(piece.nanoseconds)
+            .unwrap_or(200_000)
+            .max(2);
         let counter = self.local_name(piece.counter)?.into_owned();
         let end = self.operand_expr(&piece.end)?;
         out.push_str(&format!(
@@ -207,12 +210,12 @@ impl FunctionEmitter<'_> {
         ));
         self.emit_piece(piece, slices, &sums, &stores, out)?;
         out.push_str("    })\n    };\n");
-        let counted = |turn: &str, ty: &str| match ty {
+        let as_counter = |turn: &str, ty: &str| match ty {
             "usize" => turn.to_owned(),
             other => format!("{turn} as {other}"),
         };
         let ty = self.counter_type(piece)?;
-        let (next, last) = (counted("smelt_next", &ty), counted("smelt_end", &ty));
+        let (next, last) = (as_counter("smelt_next", &ty), as_counter("smelt_end", &ty));
         if sums.is_empty() {
             out.push_str(&format!("    {counter} = {last};\n    }}\n"));
             return Ok(());
@@ -270,10 +273,10 @@ impl FunctionEmitter<'_> {
         out: &mut String,
     ) -> Result<(), EmitError> {
         let name = self.local_name(list)?;
-        let item = self
+        let ty = self
             .list_item(list)
             .ok_or_else(|| EmitError::new("internal: a slice of no list"))?;
-        let item = self.rendered_type(item)?;
+        let item = self.rendered_type(ty)?;
         let (borrow, by) = if is_written {
             ("borrow_mut", "&mut ")
         } else {
@@ -317,7 +320,7 @@ impl FunctionEmitter<'_> {
             String::new(),
             String::new(),
         );
-        let mut sized = String::new();
+        let mut given_sizes = String::new();
         for sum in sums {
             let name = self.local_name(*sum)?;
             names.push_str(&format!("mut {name}, "));
@@ -341,11 +344,11 @@ impl FunctionEmitter<'_> {
             };
             if how != Adds::Whole {
                 sizes.push_str(&format!("    let mut smelt_size_{name} = 0.0_f64;\n"));
-                sized.push_str(&format!("smelt_size_{name}, "));
+                given_sizes.push_str(&format!("smelt_size_{name}, "));
             }
             adds.insert(*sum, how);
         }
-        if !sized.is_empty() {
+        if !given_sizes.is_empty() {
             out.push_str("    let smelt_apart = smelt_sums.is_none();\n");
         }
         if !sums.is_empty() {
@@ -401,7 +404,9 @@ impl FunctionEmitter<'_> {
         let _ = open.close(out);
         self.piece.replace(None);
         written?;
-        out.push_str(&format!("    }}\n{later}    (({given}), ({sized}))\n"));
+        out.push_str(&format!(
+            "    }}\n{later}    (({given}), ({given_sizes}))\n"
+        ));
         scope.close();
         Ok(())
     }
@@ -412,8 +417,8 @@ impl FunctionEmitter<'_> {
         statement: &Statement,
         out: &mut String,
     ) -> Result<bool, EmitError> {
-        let piece = self.piece.borrow();
-        let Some(piece) = piece.as_ref() else {
+        let written = self.piece.borrow();
+        let Some(piece) = written.as_ref() else {
             return Ok(false);
         };
         match statement {
@@ -430,9 +435,9 @@ impl FunctionEmitter<'_> {
                 place: Place::Local(dest),
                 value: Rvalue::Binary { op, lhs, rhs },
             } if piece.sums.contains_key(dest) => {
-                let term = if lhs.local() == Some(*dest) { rhs } else { lhs };
+                let added = if lhs.local() == Some(*dest) { rhs } else { lhs };
                 let name = self.local_name(*dest)?;
-                let term = self.value_at_type(term, self.local_decl(*dest)?.ty)?;
+                let term = self.value_at_type(added, self.local_decl(*dest)?.ty)?;
                 let is_less = *op == BinOp::Sub;
                 out.push_str(&match piece.sums.get(dest) {
                     Some(Adds::Later) => format!("    smelt_term_{name} = {};\n", term.delimited()),

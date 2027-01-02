@@ -1,5 +1,10 @@
 //! What a piece of a loop is made of, for the back end to write it.
 
+#![expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "what is not named here is refused, or does not concern the question"
+)]
+
 use std::collections::{BTreeMap, BTreeSet};
 
 use smelt_hir::{BinOp, IntWidth, Type, UnaryOp};
@@ -73,8 +78,8 @@ pub(super) fn of(
         return None;
     };
     let is_one = match by {
-        Operand::Const(Constant::Int(by)) => *by == 1,
-        Operand::Const(Constant::Float(by)) => by.to_bits() == 1.0_f64.to_bits(),
+        Operand::Const(Constant::Int(step)) => *step == 1,
+        Operand::Const(Constant::Float(step)) => step.to_bits() == 1.0_f64.to_bits(),
         _ => false,
     };
     let ty = |local: LocalId| mir.types.get(body.local_decl(local)?.ty);
@@ -118,7 +123,7 @@ pub(super) fn of(
             }
         });
     }
-    let is_number = |ty: &Type| matches!(ty, Type::Bool | Type::Float | Type::FixedInt(_));
+    let is_number = |kind: &Type| matches!(kind, Type::Bool | Type::Float | Type::FixedInt(_));
     let is_list = |local: LocalId| matches!(ty(local), Some(Type::List(item)) if mir.types.get(*item).is_some_and(is_number));
     let mut touched = reads.iter().chain(&own).chain(&results);
     let is_captured = touched.any(|local| is_seen_elsewhere(mir, region, *local));
