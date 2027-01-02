@@ -153,8 +153,7 @@ next_size() {
 check() {
   local status=0 batch
   while [ "$#" -gt 0 ] && [ "$status" -eq 0 ]; do
-    size=$#
-    if [ -n "$seconds" ]; then size=$(next_size); fi
+    if [ -n "$seconds" ]; then size=$(next_size); else size=$#; fi
     [ "$size" -gt 0 ] || break
     batch=("${@:1:size}")
     shift "${#batch[@]}"
