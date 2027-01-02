@@ -101,7 +101,7 @@ export SMELT_PARITY_MANIFEST_READ
 log=$(mktemp)
 work=$(mktemp -d)
 trap 'rm -rf "$log" "$log".* "$work"' EXIT
-touch "$log.records" "$log.listed" "$log.run" "$log.asked" "$log.unbuilt"
+touch "$log.due" "$log.before" "$log.records" "$log.listed" "$log.run" "$log.asked" "$log.unbuilt"
 
 # What each program ran, for the checkout it did so in: of the last check here, or of
 # main. The first of them that only the runtime differs from, or else main's.
@@ -111,6 +111,8 @@ other_edits() {
   git diff --name-only "$1" "$tree" -- . ":!$runtime" ':!crates/smelt-transpiler/tests/*.rs' ':!*.md' \
     ':!docs' ':!crates/smelt-parity-tests' ':!scripts' ':!.github' ':!*_tests.rs' ':!crates/*/src/tests' | grep -q .
 }
+# The tests that passed on the very files of now: some leave no record.
+if [ "$(cat "$kept.tree" 2>/dev/null)" = "$tree" ]; then cat "$kept.passed" >"$log.before" 2>/dev/null || true; fi
 main=$(basename "${SMELT_PARITY_MANIFEST_READ:-none}" .txt)
 records='' base=''
 for from in "$(cat "$kept.tree" 2>/dev/null || true) $kept.records" "$main target/parity/$main.records"; do
@@ -183,18 +185,20 @@ finish() {
 }
 keep() {
   [ -n "$base" ] || return 0
-  # One to build for a function that did not run loses its record, so the next run has it.
-  cat "$log.built" >>"$log.asked"
+  # A test that was due and did not run loses its record, so the next run has it.
+  cat "$log.built" "$log.due" >>"$log.asked"
   passed | tool renew "$still" "$log.records" "$log.asked" "$work/old" "$PWD" >"$log.kept"
   mv "$log.kept" "$kept.records"
   cp "$log.unbuilt" "$kept.unbuilt"
+  cat "$log.before" <(passed) >"$kept.passed"
   echo "$tree" >"$kept.tree"
 }
 
 if [ -n "$only_runtime" ]; then
   run_tests --list 2>/dev/null | sed -n 's/: test$//p' | sort -u >"$log.all"
-  tool pick "$records" "$work/old" "$PWD" <"$log.all" >"$log.picked"
-  mapfile -t picked < <(cut -f 1 "$log.picked")
+  tool pick "$records" "$work/old" "$PWD" < <(grep -vxFf "$log.before" "$log.all") >"$log.picked"
+  cut -f 1 "$log.picked" >"$log.due"
+  mapfile -t picked <"$log.due"
   count=${#picked[@]}
   echo "only the runtime changed: $count of $(wc -l <"$log.all") tests to run"
   cut -f 2 "$log.picked" | sort | uniq -c
