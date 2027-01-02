@@ -38,6 +38,13 @@ impl ModuleBuilder<'_> {
         }
     }
 
+    /// Whether any protocol is lowered.
+    fn has_protocols(&self) -> bool {
+        let mut declared = self.declared_types.borrow_mut();
+        declared.update(&self.ctx.krate.items);
+        !declared.protocols.is_empty()
+    }
+
     /// The lowered protocol named by `name`.
     fn protocol_item_named(&self, name: Symbol) -> Option<&smelt_hir::Interface> {
         let items = &self.ctx.krate.items;

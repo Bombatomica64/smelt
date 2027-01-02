@@ -324,6 +324,21 @@ impl ProgramClasses {
         !sketch.bases.iter().all(|base| self.hierarchy().written.contains_key(base) || is_compared_by_identity(base))
     }
 
+    /// Whether the `==` that the class `name` gives itself runs a method.
+    fn runs_equality(&self, name: &str) -> bool {
+        match self.sketches.get(name).and_then(ClassSketch::own_equality) {
+            Some(OwnEquality::Written(_)) => true,
+            Some(OwnEquality::Fields) => self.compared_names(name).iter().any(|field| self.may_be_unset(name, field)),
+            None => false,
+        }
+    }
+
+    /// Whether any class has an [`Self::equality_family`]: without one that runs a method
+    /// none has.
+    fn has_equality_families(&self) -> bool {
+        *self.any_family.get_or_init(|| self.sketches.keys().any(|name| self.runs_equality(name)))
+    }
+
     /// The family of `class`, when its `==` runs a method. One where some class has the
     /// `==` of a base outside the program, a named tuple or an `IntEnum`, has none.
     fn equality_family(&self, class: &str) -> Option<std::rc::Rc<EqualityFamily>> {
@@ -338,12 +353,7 @@ impl ProgramClasses {
     /// [`Self::equality_family`], which every `==` of a value of `class` asks for.
     fn find_equality_family(&self, class: &str) -> Option<EqualityFamily> {
         let related = self.equality_relatives(class);
-        let runs_a_method = |name: &String| match self.sketches.get(name).and_then(ClassSketch::own_equality) {
-            Some(OwnEquality::Written(_)) => true,
-            Some(OwnEquality::Fields) => self.compared_names(name).iter().any(|field| self.may_be_unset(name, field)),
-            None => false,
-        };
-        if !related.iter().any(runs_a_method) || !related.iter().all(|name| self.knows_equality(name)) {
+        if !related.iter().any(|name| self.runs_equality(name)) || !related.iter().all(|name| self.knows_equality(name)) {
             return None;
         }
         let is_top = |name: &&String| self.hierarchy().mro(name).iter().filter(|above| related.contains(*above)).count() == 1;

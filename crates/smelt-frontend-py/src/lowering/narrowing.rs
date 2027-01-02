@@ -1118,15 +1118,8 @@ impl ModuleBuilder<'_> {
     /// ones `record_unlowered_ancestry` read from the definition of a class
     /// of this module not lowered yet.
     fn class_bases(&self, class: Symbol) -> Vec<Symbol> {
-        self.ctx
-            .krate
-            .items
-            .iter()
-            .find_map(|item| match item {
-                Item::Class(candidate) if candidate.name == class => Some(candidate.program_bases()),
-                _ => None,
-            })
-            .unwrap_or_else(|| self.unlowered_class_bases.get(&class).cloned().unwrap_or_default())
+        self.class_item_named(class)
+            .map_or_else(|| self.unlowered_class_bases.get(&class).cloned().unwrap_or_default(), Class::program_bases)
     }
 
     /// Record the ancestry of every class `isinstance` compares (each member
@@ -1480,6 +1473,9 @@ impl ModuleBuilder<'_> {
 
     /// Whether a value of type `ty` is, or holds, one held at a protocol.
     fn holds_protocol_value(&self, ty: TypeId) -> bool {
+        if !self.has_protocols() {
+            return false;
+        }
         self.ctx.krate.types.search(ty, |part, kind| {
             if self.is_protocol_value(part) {
                 return Step::Found;
@@ -1499,6 +1495,9 @@ impl ModuleBuilder<'_> {
     /// Whether what a value of type `ty` equals depends on one held at a protocol:
     /// it is or holds one, or is or holds a dataclass that compares one.
     fn compares_protocol_value(&self, ty: TypeId) -> bool {
+        if !self.has_protocols() {
+            return false;
+        }
         let mut seen = HashSet::new();
         let mut pending = vec![ty];
         while let Some(next) = pending.pop() {
@@ -1875,8 +1874,12 @@ impl ModuleBuilder<'_> {
     /// Whether Python may ask a value of type `ty`, or one it holds, by one of
     /// `methods` that the program writes.
     fn may_answer_by(&self, ty: TypeId, methods: &[&str]) -> bool {
+        // Asked at each use of a value, and a union has many arms: mostly no class does.
+        if !self.is_written(methods) {
+            return false;
+        }
         self.ctx.krate.types.search(ty, |_, kind| match kind {
-            Type::PyValue | Type::TypeParam { .. } => Step::found(self.is_written(methods)),
+            Type::PyValue | Type::TypeParam { .. } => Step::Found,
             Type::Function(_) => Step::Past,
             Type::Class { name, .. } => {
                 let class = self.ctx.krate.symbols.get(*name).unwrap_or_default();
