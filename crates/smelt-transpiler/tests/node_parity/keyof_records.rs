@@ -112,6 +112,27 @@ fn keyof_wrong_keys() -> TestResult {
     verified_program("keyof_wrong_keys", &[]).map(|_| ())
 }
 
+/// Behaviour, against Node: the items of lists written `as const`, and of one with a
+/// declared type, name the fields of an object, in functions and at the top level.
+///
+/// Type preservation, on the same source: an item is an enum, so no field is looked for by
+/// its text.
+#[test]
+fn as_const_keys() -> TestResult {
+    let program = verified_program("as_const_keys", &[])?;
+    for list in [
+        "SmeltList<GetOrPost>",
+        "SmeltList<LargeOrSmall>",
+        "SmeltList<Level>",
+    ] {
+        ensure(program.contains(list), format!("no list is a `{list}`"))?;
+    }
+    ensure(
+        !program.contains("match smelt_key.as_str()"),
+        "a field is looked for by its text",
+    )
+}
+
 /// Behaviour, against Node: generic readers and writers of `T[K]`, each at two record
 /// types and at fields of several types, and a key that names fields of two types.
 ///

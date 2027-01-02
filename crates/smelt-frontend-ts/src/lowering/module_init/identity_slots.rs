@@ -361,9 +361,17 @@ impl ModuleBuilder<'_> {
         key: IdentitySlotKey,
         name: &str,
         ty: Option<TypeId>,
-        span: Span,
+        read: Span,
         build: impl FnOnce(&mut Self, &mut Body) -> Result<ExprId, SmeltError>,
     ) -> Result<MutableGlobalRef, SmeltError> {
+        // The slot is where its declaration is, not where it is first read: what the
+        // declaration states is found by its place.
+        let span = match key {
+            IdentitySlotKey::Site(file, start, end) => Span::new(file, start, end),
+            IdentitySlotKey::Item(_)
+            | IdentitySlotKey::Namespace(_)
+            | IdentitySlotKey::Module(..) => read,
+        };
         let mut init_body = Body::new(None, span);
         // An export read through an import added for `import(..)` keeps its name.
         let name = crate::loaded_modules::export_name(name);

@@ -4,7 +4,8 @@
 //! The checker evaluates each annotation, so an alias, an imported type, `keyof`
 //! and a mapped type are noted as the union they are. A declaration without an
 //! annotation states nothing: `const unit = "day"` is a string that starts as
-//! one text.
+//! one text. A list written `as const` states its items: one of
+//! `const VERBS = ["get", "post"] as const` is `"get" | "post"`.
 //!
 //! `keyof T` of a type parameter has no texts where it is written. The body that a
 //! generic function has for one type (`decls/overload_bodies.rs`) has them, the names of
@@ -16,9 +17,10 @@
 //! ```
 
 use oxc::ast::ast::{
-    ArrowFunctionExpression, BindingPattern, FormalParameter, FormalParameters, Function,
-    MethodDefinition, MethodDefinitionKind, MethodDefinitionType, Program, PropertyDefinition,
-    TSMethodSignature, TSPropertySignature, TSTypeAnnotation, VariableDeclarator,
+    ArrowFunctionExpression, BindingPattern, Expression, FormalParameter, FormalParameters,
+    Function, MethodDefinition, MethodDefinitionKind, MethodDefinitionType, Program,
+    PropertyDefinition, TSMethodSignature, TSPropertySignature, TSTypeAnnotation,
+    VariableDeclarator,
 };
 use oxc::ast_visit::{Visit, walk};
 use oxc::span::{GetSpan, Span};
@@ -51,8 +53,14 @@ impl ModuleBuilder<'_> {
             let parts = annotations.iter().map(|part| part.map_or_default(stated));
             (*declaration, LiteralTexts::around(parts))
         });
+        let constants = declared.constants.iter().map(|(declaration, value)| {
+            let ty = facts.type_id_at(&self.path, value.start, value.end);
+            let items = ty.map_or_default(|ty| Stated::at(facts, &|_, _| None).items(ty));
+            (*declaration, items)
+        });
         let noted: Vec<_> = values
             .chain(methods)
+            .chain(constants)
             .filter(|(_, texts)| !texts.is_empty())
             .map(|(declaration, texts)| LiteralTextNote {
                 span: self.span(declaration.start, declaration.end),
@@ -170,6 +178,9 @@ struct Declared {
     /// The methods without a body, of interfaces and abstract classes, each with the
     /// annotations of its parameters and its result: the parts of a function type.
     methods: Vec<(Span, Vec<Option<Span>>)>,
+    /// The variables without an annotation that start as a list written `as const`, each
+    /// with that list.
+    constants: Vec<(Span, Span)>,
 }
 
 impl Declared {
@@ -212,7 +223,28 @@ impl Declared {
 
 impl<'a> Visit<'a> for Declared {
     fn visit_variable_declarator(&mut self, declarator: &VariableDeclarator<'a>) {
-        self.add_binding(&declarator.id, declarator.type_annotation.as_deref());
+        let annotation = declarator.type_annotation.as_deref();
+        self.add_binding(&declarator.id, annotation);
+        // A list or an object that the program shares is where it is written
+        // (`module_init/identity_slots.rs`), and has what its variable states.
+        if let Some(init) = &declarator.init
+            && let written = init.get_inner_expression()
+            && let Expression::ArrayExpression(_) | Expression::ObjectExpression(_) = written
+        {
+            let shared = [init.span(), written.span()];
+            if annotation.is_some() {
+                for place in shared {
+                    self.add(place, annotation);
+                }
+            } else if let Expression::TSAsExpression(constant) = init
+                && matches!(constant.expression, Expression::ArrayExpression(_))
+                && ModuleBuilder::is_const_type_assertion(&constant.type_annotation)
+            {
+                let places = [declarator.id.span(), init.span()];
+                self.constants
+                    .extend(places.map(|place| (place, written.span())));
+            }
+        }
         walk::walk_variable_declarator(self, declarator);
     }
 
@@ -359,6 +391,24 @@ impl<'facts> Stated<'facts> {
         };
         self.around.pop();
         texts
+    }
+
+    /// The union of the texts of the items of the list type `id`, which the checker has as
+    /// a tuple and HIR as a list.
+    fn items(&mut self, id: TsTypeId) -> LiteralTexts {
+        let Some(TsTypeKind::Tuple { elements, .. }) = self.facts.types.get(id).map(|ty| &ty.kind)
+        else {
+            return LiteralTexts::default();
+        };
+        let texts = elements.iter().map(|element| self.texts_of(element.ty));
+        let own = texts
+            .collect::<Option<Vec<_>>>()
+            .and_then(|texts| TextUnion::new(None, texts.concat()));
+        let item = LiteralTexts {
+            own,
+            inside: Vec::new(),
+        };
+        LiteralTexts::around([item])
     }
 
     /// The unions in the type that is made of `parts`.
