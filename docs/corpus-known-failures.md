@@ -47,6 +47,10 @@ both nullish values), `delay`/`timeout` clearing their timer through a
 | `mount` Basic: should return responses from AnotherApp | outside the subset | the `/undefined` route returns `undefined as unknown as Response`; the declared return type `Response \| Promise<Response>` cannot hold `undefined`. |
 | `mount` used as `app.use()` middleware: should fall through | outside the subset | same `undefined as unknown as Response`. |
 | `mount` with fetch: should handle Env and ExecutionContext | outside the subset | passes strings for `waitUntil`/`passThroughOnException` under `@ts-ignore` where the `ExecutionContext` type declares functions. |
+| `secure-headers` CSP nonce (×6) and combined modes (×3) | outside the subset | `headersToSet.push([.., value as string])` in `secure-headers.ts`, where `value` is a `string[]`: the asserted type `string` cannot hold it. |
+| `secure-headers` Remove X-Powered-By | Smelt gap | the text of the response is not the one the handler gave; the cause is not known yet. |
+| `prepared-router` empty init params, one static path | outside the subset | `(0, eval)(serializeInitParams(params))` evaluates source text. |
+| `prepared-router` paths with params, wildcard, complex path | Smelt gap | `toEqual` on records that hold tuples with a `RegExp`; the cause is not known yet. |
 
 Fixed in this round: pretty-json (×3, `||` over a nullable primitive union or an
 erased value tested presence instead of truthiness), RegExpRouter (×4, a union of

@@ -63,7 +63,7 @@ behind a pin or a baseline.
 | --- | --- | --- | --- |
 | remeda | exactly 1789 passed, 0 failed (pinned) | blocking pin | `.github/workflows/ci.yml` job `remeda-regression` |
 | es-toolkit | 1382 tests; at least 1369 passed; 13 named tests allowed to fail | blocking ratchet | [`blocker-logs/es-toolkit-ci-baseline.json`](blocker-logs/es-toolkit-ci-baseline.json), `.github/workflows/ci.yml` job `es-toolkit-regression` |
-| hono | 454 tests; at least 451 passed; 3 named tests allowed to fail; test target builds with 0 rustc errors | blocking ratchet | [`blocker-logs/hono-ci-baseline.json`](blocker-logs/hono-ci-baseline.json), `.github/workflows/ci.yml` job `hono` |
+| hono | 545 tests; at least 527 passed; 18 named tests allowed to fail; test target builds with 0 rustc errors | blocking ratchet | [`blocker-logs/hono-ci-baseline.json`](blocker-logs/hono-ci-baseline.json), `.github/workflows/ci.yml` job `hono` |
 | radash | exactly 381 passed, 6 failed (pinned) | blocking pin | `.github/workflows/ci.yml` job `radash-regression` |
 | ts-pattern | exactly 437 passed, 1 failed (pinned) | blocking pin | `.github/workflows/ci.yml` job `ts-pattern-build` |
 | date-fns | exactly 330 passed, 0 failed (pinned) | blocking pin | `.github/workflows/ci.yml` job `date-fns-build` |
@@ -74,8 +74,8 @@ Each library is checked out at the commit pinned in
 always run on pushes to `main`; on a pull request they run only with the
 `run-regressions` label. For es-toolkit, CI also requires zero files with probe
 blockers and zero `cargo check` / `cargo test --no-run` errors in the generated
-crate. The hono failures pinned in the baseline are `mount` routing,
-pretty-json's indent argument and RegExpRouter parameter capture; the radash
+crate. The failures of each library, with their causes, are in
+[`docs/corpus-known-failures.md`](docs/corpus-known-failures.md); the radash
 failures are four type-violating test inputs (`as any`, `null as unknown as T[]`)
 and two assertions on V8 stack-trace text, see [`blocker-logs/globals-suite-failures.md`](blocker-logs/globals-suite-failures.md).
 
