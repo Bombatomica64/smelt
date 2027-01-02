@@ -259,6 +259,11 @@ fn smelt_finish_reference_view(id: usize, view: SmeltObject, entries: Vec<(Strin
 // @smelt:item-end
 
 // @smelt:item SmeltFunctionIdentityState when function_identity
+// @smelt:if class_value
+/// Answers the class value that a function is.
+type SmeltClassOfFunction = ::std::rc::Rc<dyn Fn() -> Option<SmeltUnknown>>;
+
+// @smelt:end
 //~ The state of one JavaScript function value, shared by every allocation
 //~ that denotes it (a typed callable, its erasure adapters, the typed
 //~ callbacks recovered from those).
@@ -277,8 +282,9 @@ struct SmeltFunctionIdentityState {
     properties: ::std::cell::RefCell<Option<SmeltObject>>,
 // @smelt:end
 // @smelt:if class_value
-    //~ The class value, where the function is a class at a constructor type.
-    class: ::std::cell::RefCell<Option<SmeltUnknown>>,
+    //~ What answers the class value, where the function is a class at a constructor
+    //~ type.
+    class: ::std::cell::RefCell<Option<SmeltClassOfFunction>>,
 // @smelt:end
 // @smelt:if py_held_call
     //~ How a call of a Python function binds its arguments.
@@ -494,7 +500,7 @@ fn smelt_register_narrowed_callable<F: ?Sized + 'static>(function: &::std::rc::R
 
 /// Recover the callable object a typed callback was narrowed from.
 fn smelt_lookup_callable_object<F: ?Sized>(function: &::std::rc::Rc<F>) -> Option<SmeltUnknown> {
-    smelt_read_callable(function, |meta| meta.callable_object.clone()/*@if class_value*/.or_else(|| meta.class())/*@end*/)
+    smelt_read_callable(function, |meta| meta.callable_object.clone())/*@if class_value*/.or_else(|| smelt_class_of_function(function))/*@end*/
 }
 
 /// The erased value of the typed callable `function`, which `forward` makes a
@@ -517,9 +523,12 @@ fn smelt_erase_function<F: ?Sized + 'static>(function: &::std::rc::Rc<F>, record
 }
 
 // @smelt:if class_value
-impl SmeltCallableMeta {
-    //~ The class this callable is, at a constructor type.
-    fn class(&self) -> Option<SmeltUnknown> { self.identity.as_ref().and_then(|identity| identity.0.class.borrow().clone()) }
+/// The class that `function` is, at a constructor type.
+//~
+//~ It is asked for outside the callable table, which making it may write to.
+fn smelt_class_of_function<F: ?Sized>(function: &::std::rc::Rc<F>) -> Option<SmeltUnknown> {
+    let class = smelt_read_callable(function, |meta| meta.identity.as_ref().and_then(|identity| identity.0.class.borrow().clone()))?;
+    class()
 }
 
 /// The identity of every function that is the class `class` at a constructor
@@ -528,7 +537,20 @@ impl SmeltCallableMeta {
 #[allow(dead_code)]
 fn smelt_class_identity(class: SmeltUnknown) -> SmeltFunctionIdentity {
     let identity = smelt_erased_callable(&class).map_or_else(SmeltFunctionIdentity::constructor, |build| smelt_canonical_function_identity(&build));
-    *identity.0.class.borrow_mut() = Some(class);
+    *identity.0.class.borrow_mut() = Some(::std::rc::Rc::new(move || Some(class.clone())));
+    identity
+}
+
+/// The identity of every function that is the class whose statics `frame` holds, one
+/// made at each evaluation: `class` reads the class as an object.
+//~
+//~ It is the identity of the frame, which it does not hold: each such function does,
+//~ so the class is there while one of them is asked for it, and goes with the last.
+#[allow(dead_code)]
+fn smelt_made_class_identity<T: 'static>(frame: &::std::rc::Rc<T>, class: fn(::std::rc::Rc<T>) -> SmeltUnknown) -> SmeltFunctionIdentity {
+    let identity = smelt_canonical_function_identity(frame);
+    identity.0.constructor.set(true);
+    identity.0.class.borrow_mut().get_or_insert_with(|| { let frame = ::std::rc::Rc::downgrade(frame); ::std::rc::Rc::new(move || frame.upgrade().map(class)) });
     identity
 }
 // @smelt:end
