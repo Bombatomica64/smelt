@@ -10,40 +10,14 @@ can be seen changes.
 
 ## Which loops there are
 
-17 sources in TypeScript (11 applications, es-toolkit, hono, remeda, radash, the samples): 1.14 million lines, 10,190
-loops and calls of `map`, `filter`, `sort` and the like.
-
-| | Loops |
-| --- | --- |
-| Qualify: plain data, independent turns, a result that can be split | 124 |
-| Of these, not inside another one and not over a few constants | 104 |
-| es-toolkit, hono, remeda | 4, 0, 2 |
-| The rest, by the first reason | objects 3,612, no type 2,256, text 1,477, not a list 1,108, others 1,613 |
-
-Most of the 104 sort or filter a few indices, months or layout positions. Reading them, two have a length that grows
-into the millions: `ConnectedComponents.ts:298` and `:318` of OpenFront, once for a map, a few operations for each tile.
-None has a body that is expensive. `median` and `percentile` of es-toolkit sort what the caller gives.
-
-If objects and texts could cross threads (`Arc` and a lock in place of `Rc` and `RefCell`, paid by every program), at
-most 2,907 would qualify. That count is an upper bound: it does not ask whether the objects are written elsewhere.
-
-Few programs have such loops, hence a mark and nothing automatic. The count reads the types of the source and is not the rule below. Python sources were not counted.
+In 17 TypeScript sources with 1.14 million lines, 124 of 10,190 loops and calls of `map`, `filter`, `sort` and the like qualify: plain data,
+independent turns, a result that can be split. The rest have objects (3,612), no type (2,256), text (1,477), no list (1,108) or another reason. Two
+of the 124 have a length that grows into the millions, and none has a body that is expensive. With objects and texts that can cross
+threads (`Arc` and a lock, paid by every program) at most 2,907 would. Hence a mark, and nothing automatic. Python was not counted.
 
 ## What it gives
 
-Generated Rust changed by hand, 4 threads, a server with load 19 to 34 on 16 processors. Elapsed time is the least of
-3 to 60 runs in turns; processor time is the mean. The workers sleep before each run, as they do in a program.
-Microseconds, one core and four:
-
-| | 1,000 | 30,000 | 1,000,000 |
-| --- | --- | --- | --- |
-| `map`, cheap (`x * 1.5 + 2`) | 0.8, 25 | 14, 51 | 530, 862 |
-| Count over records | 2.6, 19 | 163, 83 | 6,180, 1,548 |
-| Count over columns | 3.1, 21 | 116, 44 | 6,382, 428 |
-| `some`, no match | 0.8, 21 | 14, 38 | 419, 214 |
-| Largest | 0.5, 18 | 15, 37 | 544, 234 |
-| `filter` with `%` | 54, 101 | 1,956, 1,129 | 61,977, 19,395 |
-| Sort numbers | 15, 32 | 830, 2,033 | 39,339, 35,326 |
+Generated Rust changed by hand, 4 threads, 16 busy processors, loops of 1,000 to a million turns:
 
 - **Waking the workers costs about 20 to 30 us of waiting and 200 to 300 us of processor time**, each time.
 - Break-even in elapsed time is a loop of about 50 us: 3,000 turns of 16 ns, 1,000 of 50 ns, 100 of 600 ns. For the
@@ -51,9 +25,6 @@ Microseconds, one core and four:
 - To get 2 to 3.5 times the speed for less than 20 % more processor time, a loop has to take about 2 ms.
 - Sorting is not worth it. `rayon`'s stable sort is older than the one in `std`: numbers gain nothing and take 2.3 times
   the processor time, records gain 1.0 to 1.4 times for 1.3 to 1.4 times.
-- The count over columns gains more than four times because the version by hand also has no branch to mispredict. That part needs
-  no threads.
-
 A short program pays for starting the pool, against one that does nothing (0.81 ms, 0.74 ms of processor time):
 2 threads 0.95 and 1.01, 4 threads 1.06 and 1.41, 16 threads 1.57 and 3.48. `rayon` adds 141 KB to the program and 5.6 s
 to a clean build.
@@ -129,10 +100,8 @@ A marked loop is split when all of this holds. Each line is one reason in the wa
    There a turn may not call a function with a loop in it.
 6. **It does only what may be done on another thread**, and so does all it calls.
 
-**New plain objects.** Where `x` is an object literal or a record built in the turn, with only numbers and booleans in its
-fields, the worker gives the fields and the main thread makes the objects, in order, so their ids are its own. Nothing else of the
-turn may name the object. Making a million of them takes about 0.3 s on the main thread ([columns](columns.md): 335 ns for
-a record of 8 fields), so this gains only where the turn itself takes longer than that. Every other result with a handle is refused.
+**New plain objects** are refused today. The plan for an object literal with only numbers and booleans, which nothing else in the turn names: the
+worker gives the fields and the main thread makes the objects, in order, so their ids are its own, at 335 ns for 8 fields.
 
 **What is written is not what is read.** A loop that writes `out[i]` while a turn reads `xs` is split only if the two
 are different storage. For each such pair, of lists or typed arrays alike, there are three answers:
@@ -273,8 +242,8 @@ touch one that is written. Every way to do that, and where it is decided:
 
 ## How a loop is split
 
-**The loop of today stays, and a step stands before it.** The step runs turns in pieces and leaves the variables as the loop
-would have them, and the loop goes on from there, most often with no turn left. A piece is the turn of the source with variables
+**The loop of today stays, for few turns, and a step stands beside it.** For many, the step runs all turns in pieces and leaves the variables
+as the loop would have them. (With the loop after the step, going on from there, `rustc` no longer knew that it starts at 0, and a short loop lost up to 90 %.) A piece is the turn of the source with variables
 of its own by the same names. With `smelt_split` in the runtime:
 
 1. **Few turns: nothing happens** but one comparison of the length. Few are as many as cannot take 200 us: that time divided by the
@@ -287,7 +256,7 @@ of its own by the same names. With `smelt_split` in the runtime:
 
 **A piece on the main thread goes on from the real sum**, so it is the ordinary loop, also where the sum rounds. **One on another
 thread starts from nothing** and also adds up how large its terms are. The main thread puts those sums together only if the start and all
-sizes stay below 2^53; otherwise the loop runs the turns again from where the main thread stopped, in order. Writes of `out[i]` are then done twice
+sizes stay below 2^53; otherwise a piece on the main thread runs the turns again from where it stopped, in order. Writes of `out[i]` are then done twice
 with the same values.
 
 A float sum with one term under a condition (`if (x > 3) n += x`) is added one turn later, without the condition, with -0 where
@@ -311,51 +280,42 @@ processor time:
 Times against the loop without a mark, on generated code, 4 threads: a sum of 100,000 numbers 0.94 to 1.16 times as fast, of 10 million 2.7 to 3.0;
 `Math.sin` 1.9 to 2.9 and 3.5 to 3.7. Filling a list gains more (5 to 10 times), because the step borrows each list once and the loop does at every turn.
 
-Loops that call functions, against the same loop without a mark (two runs for each number of threads, on a busy machine with 16 processors):
-
-| Turn | Turns | 2 threads | 4 threads |
-| --- | --- | --- | --- |
-| `if (score(xs[i], k) > 9) n++`, numbers only | 1,000 | 1.0 | 1.0 |
-| | 100,000 | 3.7 to 4.0 | 3.8 to 4.0 |
-| | 10 million | 7.5 to 7.6 | 13.2 to 13.8 |
-| `out[i] = mean(xs, i, 16)`, a list and a loop | 1,000 | 3.5 to 4.0 | 3.0 to 4.0 |
-| | 100,000 | 4.0 to 7.0 | 9.0 to 11.0 |
-| | 10 million | 4.6 to 6.8 | 9.1 to 9.4 |
-| `out[i] = next(xs, i)`, a list | 1,000 | 0.9 to 1.0 | 1.0 |
-| | 100,000 | 3.6 to 3.8 | 3.8 |
-| | 10 million | 4.1 to 5.8 | 4.8 to 5.4 |
-
-More than the number of threads, since the piece also borrows each list once, which the loop does at each read. With 10 turns, `mean` takes 70 to
-80 ns in place of 40 to 70: nobody knows how long its loop takes, so the clock is read after the first turn.
+Loops that call functions, 4 threads, against the same loop without a mark, 100,000 and 10 million turns: numbers only 3.8 to 4.0 and 13.2 to 13.8 times
+as fast, with a list 3.8 and 4.8 to 5.4, with a list and a loop 9 to 11 and 9.1 to 9.4. More than the number of threads, since the piece also
+borrows each list once, which the loop does at each read.
 
 Python's `int`, microseconds for one loop, the best of 7 runs with a load of 26 on the machine:
 
 | Loop | Turns | No mark | Mark, 1 thread | Mark, 4 threads |
 | --- | --- | --- | --- | --- |
-| `s += x` | 10 | 0.043 | 0.040 | 0.040 |
-| | 1,000 | 3.3 | 2.9 | 2.9 |
-| | 100,000 | 332 | 332 | 170 |
-| | 1 million | 3,348 | 3,322 | 1,011 |
+| `s += x` | 1 million | 3,348 | 3,322 | 1,011 |
 | | 100,000, past 64 bits | 3,341 | 3,574 | 1,112 |
 | `out[i] = xs[i] * 2 + i` | 10 | 0.101 | 0.126 | 0.126 |
 | | 1,000 | 10.5 | 8.0 | 8.0 |
-| | 100,000 | 981 | 729 | 353 |
 | | 1 million | 10,440 | 8,893 | 2,374 |
 | | 100,000, past 64 bits | 11,071 | 11,695 | 5,848 |
 
 On one thread the numbers past 64 bits are 6 to 7 % slower in the program with the mark, which has the `Arc`.
 
-### The inner loop, with and without the mark
+### Short loops, with and without the mark
 
-SWING
+Generated code, cycles for one loop, the least of 9 runs in turns, and that four times, with a load of 22 to 26 on 16 processors:
+
+| Turn | 10 turns | 100 | 1,000 |
+| --- | --- | --- | --- |
+| `if (xs[i] > 10) s += Math.floor(xs[i] * 3)` | 104 to 115, -8 to +4 % | 363 to 481, -5 to +2 % | 3,020 to 4,321, -1 to +2 % |
+| `out[i] = xs[i] * 2 + 1` | 141 to 168, -10 to +3 % | 924 to 1,216, -4 to +1 % | 8,787 to 11,678, -1 to +2 % |
+| `if (xs[i] > s) s = xs[i]` | 90 to 94, -2 to +2 % | 232 to 351, 0 to +31 % | 1,353 to 1,785, -4 to +24 % |
+| `out[i] = mean(xs, i, 16)` | 289 to 339, +25 to +52 % | 3,829 to 5,747, -48 to -55 % | 39,014 to 56,108, -56 to -62 % |
+
+The first number is the loop without a mark, the second what the mark changes. In the first three the marked loop runs 5 or 6
+instructions more, whatever its length, so what swings in the third is the processor. `mean` pays for the
+clock after its first turn, about 100 cycles, and gains since a list is borrowed once.
 
 Found on the way, and the reason for the shape:
 
-- `max` carried its fold twice, once through a slow copy made of masks. With a variable of its own in the piece it is one `maxsd`, as today.
 - A clock in the same function as the loop makes `rustc` keep the fold in memory for the whole function, as no such register outlives a call.
-  So a piece is a function of its own, and so is the clock. That alone did not cure the count, which lost 17 to 36 %: below the
-  limit the loop of today in its own place did. What is left above the limit is not explained; two copies of today's
-  loop also differ by up to 8 % at 10,000 turns, as its branches depend on random data.
+  So a piece is a function of its own, and so is the clock.
 - A list taken out of its variable is copied in a block, after which its pointer is read again at each `push`: 10 to 15 %. So a piece starts a
   list of its own and copies the short front into it.
 - What a piece reads is copied into its locals first.

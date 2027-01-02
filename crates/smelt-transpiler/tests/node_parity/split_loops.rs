@@ -33,16 +33,17 @@ fn a_split_loop_gives_what_the_ordinary_one_gives() -> TestResult {
 
 /// Behaviour, against Node: a marked loop never stops because a list is in use, where that has
 /// another name in an object, a list of lists, a variable of the module, a walk around the loop or
-/// a value of no type, and gives the same.
+/// a value of no type, nor where its head or its counter does more than ask for a turn, and gives the same.
 ///
 /// Rule: of its loops, those are split whose lists are in variables that surely hold one.
 #[test]
 fn a_list_with_other_names_is_never_in_use() -> TestResult {
     let (program, marks) = agrees_on_threads("split_loops_held")?;
-    // Not `late` twice, `direct`, `second`, and both of `rows`: a grid may have no such row.
+    // Not `late` twice, `direct`, `second`, both of `rows`, as a grid may have no such row, and the six
+    // whose head or turn does more than count.
     ensure_eq(
         &program.matches("= smelt_many_turns(").count(),
-        &marks.saturating_sub(6),
+        &marks.saturating_sub(12),
         "the loops that are split",
     )
 }
