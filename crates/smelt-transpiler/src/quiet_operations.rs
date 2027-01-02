@@ -112,11 +112,11 @@ fn holds_object(types: &TypeInterner, ty: TypeId, depth: usize) -> bool {
 }
 
 /// The name of each operation of `program` that is given an object of the program.
-fn reached(program: &str) -> BTreeSet<String> {
+fn reached(program: &str) -> Result<BTreeSet<String>, String> {
     // Cargo runs a unit test in the folder of its crate.
     let path = format!("tests/fixtures/{program}");
     let krate = crate::typedness_report::lower_source(&path)
-        .unwrap_or_else(|error| panic!("{program}: {error}"))
+        .map_err(|error| format!("{program}: {error}"))?
         .krate;
     let given = |body: &Body, id: &ExprId| {
         let read = usize::try_from(id.0).ok().and_then(|at| body.exprs.get(at));
@@ -124,7 +124,7 @@ fn reached(program: &str) -> BTreeSet<String> {
     };
     let takes_object =
         |body: &Body, kind: &ExprKind| kind.child_exprs().iter().any(|id| given(body, id));
-    (krate.bodies.iter())
+    Ok((krate.bodies.iter())
         .flat_map(|body| {
             (body.exprs.iter())
                 .filter(|expr| takes_object(body, &expr.kind))
@@ -134,29 +134,30 @@ fn reached(program: &str) -> BTreeSet<String> {
                     name.unwrap_or_default().to_owned()
                 })
         })
-        .collect()
+        .collect())
 }
 
 #[test]
-fn every_quiet_operation_is_tried_on_an_object_of_the_program() {
+fn every_quiet_operation_is_tried_on_an_object_of_the_program() -> Result<(), String> {
     let quiet: BTreeSet<&str> = OPERATIONS
         .iter()
         .filter_map(|(name, is_quiet)| is_quiet.then_some(*name))
         .collect();
-    let mut tried = reached("node-parity/quiet_operations.ts");
-    tried.extend(reached("python-parity/quiet_operations.py"));
+    let mut tried = reached("node-parity/quiet_operations.ts")?;
+    tried.extend(reached("python-parity/quiet_operations.py")?);
     let explained: BTreeSet<&str> = (UNREACHED.iter())
         .flat_map(|(_, names)| names.iter().copied())
         .collect();
     let left_out: Vec<&str> = (quiet.iter().copied())
         .filter(|name| !tried.contains(*name) && !explained.contains(name))
         .collect();
-    assert!(
-        left_out.is_empty(),
-        "neither tried nor explained: {left_out:?}"
-    );
     let needless: Vec<&str> = (explained.iter().copied())
         .filter(|name| tried.contains(*name) || !quiet.contains(name))
         .collect();
-    assert!(needless.is_empty(), "explained for nothing: {needless:?}");
+    if left_out.is_empty() && needless.is_empty() {
+        return Ok(());
+    }
+    Err(format!(
+        "neither tried nor explained: {left_out:?}; explained for nothing: {needless:?}"
+    ))
 }

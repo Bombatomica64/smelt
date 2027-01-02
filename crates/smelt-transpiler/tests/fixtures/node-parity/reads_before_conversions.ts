@@ -39,4 +39,7 @@ console.log("request", pair(o.n, new Request("http://a.b/", init).method));
 console.log("response", pair(o.n, new Response("x", answer).status));
 console.log("search", pair(o.n, new URLSearchParams(params).toString()));
 console.log("headers", pair(o.n, new Headers(params).get("a")));
+class Local { toLocaleString(): string { o.n++; return "l"; } }
+const local = new Local(); const untyped: any = local; const some: Local | undefined = o.n > 0 ? local : undefined;
+console.log("locale", pair(o.n, local.toLocaleString()), pair(o.n, untyped.toLocaleString()), pair(o.n, some?.toLocaleString()));
 export {};

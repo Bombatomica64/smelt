@@ -56,6 +56,31 @@ pair(box.n, d[y])
 pair(box.items[0], d.get(y))
 pair(box.n, not x)
 pair(box.n, 1 if x else 2)
+# An object of a known class is tested and added by a call of its own method, also where
+# a list, a tuple, a union or an optional holds it.
+class Count:
+    def __init__(self, value: int) -> None:
+        self.value = value
+    def __bool__(self) -> bool:
+        box.n += 1
+        return self.value > 0
+    def __add__(self, other: "Count") -> "Count":
+        box.n += 1
+        return Count(self.value + other.value)
+
+counts = [Count(0), Count(1)]
+maybe: Count | None = counts[1]
+either: Count | int = counts[1]
+pair(box.n, any(counts))
+pair(box.n, all(counts))
+pair(box.n, any(count for count in counts))
+pair(box.n, sum(counts, Count(2)).value)
+pair(box.n, 1 if maybe else 2)
+pair(box.n, bool(either))
+pair(box.n, any([maybe]))
+pair(box.n, all((counts[1], counts[1])))
+pair(box.n, len([count for count in counts if count]))
+pair(box.n, len(list(filter(None, counts))))
 # How often a set or a dict compares is its own affair, so each line starts anew.
 def anew(change: int = 1) -> int:
     box.n = change
