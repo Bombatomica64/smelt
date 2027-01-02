@@ -7005,9 +7005,8 @@ fn types_of_a_block() -> TestResult {
 #[test]
 fn list_methods_in_one_loop() -> TestResult {
     let generated = verified_program("list_methods_in_one_loop", &[])?;
-    assert!(
+    ensure(
         generated.contains("let smelt_step_2 = "),
-        "no chain has two methods in front of its end"
-    );
-    Ok(())
+        "no chain has two methods in front of its end",
+    )
 }

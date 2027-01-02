@@ -6413,7 +6413,6 @@ fn main() {
     let _smelt_tmp_16: None_;
     let _smelt_tmp_19: SmeltUnion8;
     let _smelt_tmp_22: SmeltUnion8;
-    let _smelt_tmp_26: SmeltList<JsString>;
     let _smelt_tmp_27: JsString;
     let _smelt_tmp_3: SmeltUnion8 = SmeltUnion8::M1(12.0);
     let _smelt_tmp_4: Some_<SmeltUnion8> = Some_::new(_smelt_tmp_3);
@@ -6439,11 +6438,10 @@ fn main() {
     _smelt_tmp_22 = SmeltUnion8::M0(smelt_text!("b").clone());
     let _smelt_tmp_23: Some_<SmeltUnion8> = Some_::new(_smelt_tmp_22);
     options = SmeltList::from({ let smelt_list_items: Vec<SmeltUnion10> = vec![SmeltUnion10::M1(_smelt_tmp_20), SmeltUnion10::M0(_smelt_tmp_21), SmeltUnion10::M1(_smelt_tmp_23)]; smelt_list_items });
-    _smelt_tmp_26 = Into::<SmeltList<_>>::into({ let smelt_callback = ::std::rc::Rc::new(|closure_arg_0: SmeltUnion10, _arg0: f64, _arg1: &SmeltList<SmeltUnion10>| {
+    _smelt_tmp_27 = { let smelt_step_1 = ::std::rc::Rc::new(|closure_arg_0: SmeltUnion10| {
     let _smelt_tmp_1: JsString = match closure_arg_0 { SmeltUnion10::M0(value) => value.describe(), SmeltUnion10::M1(value) => value.describe() };
     _smelt_tmp_1
-    }); let smelt_array = &options; let smelt_value = smelt_array.borrow().iter().enumerate().map(|(smelt_index, smelt_item)| { (smelt_callback)(smelt_item.clone(), smelt_index as f64, &smelt_array) }).collect::<Vec<_>>(); smelt_value });
-    _smelt_tmp_27 = JsString::join(_smelt_tmp_26.borrow().iter(), smelt_text!(" "));
+    }); JsString::join(options.borrow().iter().map(|smelt_item| { (smelt_step_1)(smelt_item.clone()) }), smelt_text!(" ")) };
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_27)); };
     return;
 }

@@ -70,7 +70,7 @@ fn main (FuncId(2)) -> None
     %11 temp: List<String>
     %12 temp: fn(String, Float) -> Bool
     %13 temp: List<String>
-    %14 temp: fn(String, Float, List<String>) -> String
+    %14 temp: fn(String) -> String
     %15 temp: List<String>
     %16 temp: String
     %17 temp: None

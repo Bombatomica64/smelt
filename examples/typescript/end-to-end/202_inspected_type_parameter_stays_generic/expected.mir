@@ -132,7 +132,7 @@ fn count_strings (FuncId(7)) -> Float
 fn keep_defined (FuncId(8)) -> List<T>
   locals
     %0 param items: List<T>
-    %1 temp: fn(T, Float, List<T>) -> Bool
+    %1 temp: fn(T) -> Bool
     %2 temp: List<T>
   bb0:
     %1 = closure ClosureId(0) []

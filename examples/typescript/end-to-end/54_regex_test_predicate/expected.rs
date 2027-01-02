@@ -1242,7 +1242,6 @@ fn main() {
     let mut _smelt_tmp_42: bool;
     let mut _smelt_tmp_43: SmeltRegExp;
     let mut _smelt_tmp_44: bool;
-    let mut _smelt_tmp_50: SmeltList<JsString>;
     let mut _smelt_tmp_51: JsString;
     let mut _smelt_tmp_54: bool;
     let mut _smelt_tmp_57: bool;
@@ -1300,24 +1299,23 @@ fn main() {
     _smelt_tmp_59 = matched as f64;
     let _ = { smelt_console_log(format_args!("{}", smelt_console_number(_smelt_tmp_59))); };
     words = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![smelt_text!("alpha").clone(), smelt_text!("beta").clone(), smelt_text!("gamma").clone(), smelt_text!("delta").clone()]; smelt_list_items });
-    _smelt_tmp_50 = Into::<SmeltList<_>>::into({ let smelt_callback = ::std::rc::Rc::new(|closure_arg_0: JsString, _arg0: f64, _arg1: &SmeltList<JsString>| {
+    _smelt_tmp_51 = { let smelt_step_1 = ::std::rc::Rc::new(|closure_arg_0: JsString| {
     let _smelt_tmp_1: SmeltRegExp = SMELT_GLOBAL_SMELT_IDENTITY__REGEXP_4.with(|smelt_value| smelt_value.borrow().clone());
     let _smelt_tmp_2: bool = _smelt_tmp_1.is_match(&closure_arg_0);
     _smelt_tmp_2
-    }); let smelt_array = &words; let smelt_value = smelt_array.borrow().iter().enumerate().filter_map(|(smelt_index, smelt_item)| if (smelt_callback)(smelt_item.clone(), smelt_index as f64, &smelt_array) { Some(smelt_item.clone()) } else { None }).collect::<Vec<_>>(); smelt_value });
-    _smelt_tmp_51 = JsString::join(_smelt_tmp_50.borrow().iter(), smelt_text!(","));
+    }); JsString::join(words.borrow().iter().filter(|&smelt_item| (smelt_step_1)(smelt_item.clone())), smelt_text!(",")) };
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_51)); };
-    _smelt_tmp_54 = { let smelt_callback = ::std::rc::Rc::new(|closure_arg_0: JsString, _arg0: f64, _arg1: &SmeltList<JsString>| {
+    _smelt_tmp_54 = { let smelt_callback = ::std::rc::Rc::new(|closure_arg_0: JsString| {
     let _smelt_tmp_1: SmeltRegExp = SMELT_GLOBAL_SMELT_IDENTITY__REGEXP_5.with(|smelt_value| smelt_value.borrow().clone());
     let _smelt_tmp_2: bool = _smelt_tmp_1.is_match(&closure_arg_0);
     _smelt_tmp_2
-    }); let smelt_array = &words; let smelt_value = smelt_array.borrow().iter().enumerate().all(|(smelt_index, smelt_item)| (smelt_callback)(smelt_item.clone(), smelt_index as f64, &smelt_array)); smelt_value };
+    }); words.borrow().iter().enumerate().all(|(smelt_index, smelt_item)| (smelt_callback)(smelt_item.clone())) };
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_54)); };
-    _smelt_tmp_57 = { let smelt_callback = ::std::rc::Rc::new(|closure_arg_0: JsString, _arg0: f64, _arg1: &SmeltList<JsString>| {
+    _smelt_tmp_57 = { let smelt_callback = ::std::rc::Rc::new(|closure_arg_0: JsString| {
     let _smelt_tmp_1: SmeltRegExp = SMELT_GLOBAL_SMELT_IDENTITY__REGEXP_6.with(|smelt_value| smelt_value.borrow().clone());
     let _smelt_tmp_2: bool = _smelt_tmp_1.is_match(&closure_arg_0);
     _smelt_tmp_2
-    }); let smelt_array = &words; let smelt_value = smelt_array.borrow().iter().enumerate().any(|(smelt_index, smelt_item)| (smelt_callback)(smelt_item.clone(), smelt_index as f64, &smelt_array)); smelt_value };
+    }); words.borrow().iter().enumerate().any(|(smelt_index, smelt_item)| (smelt_callback)(smelt_item.clone())) };
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_57)); };
     return;
 }

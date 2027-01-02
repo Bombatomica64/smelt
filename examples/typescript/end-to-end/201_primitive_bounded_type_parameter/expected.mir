@@ -186,7 +186,7 @@ fn tag_all (FuncId(15)) -> List<String>
   locals
     %0 param items: List<T>
     %1 param tag: String
-    %2 temp: fn(T, Float, List<T>) -> String
+    %2 temp: fn(T, Float) -> String
     %3 temp: List<String>
   bb0:
     %2 = closure ClosureId(0) [move %1]
