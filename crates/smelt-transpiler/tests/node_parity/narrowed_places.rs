@@ -24,6 +24,28 @@ fn a_compound_write_reads_the_narrowed_type() -> TestResult {
     verify_node_parity("narrowed_write_order")
 }
 
+/// A union read whole at one place and narrowed to an arm at another, in either
+/// order, also where functions declare types of the same names and read them
+/// before they are declared.
+///
+/// Type preservation, on the same source: each narrowed read takes its one arm.
+#[test]
+fn a_union_read_whole_still_narrows_elsewhere() -> TestResult {
+    let program = verified_program("whole_then_narrowed_reads", &[])?;
+    for (name, arms) in [
+        ("whole_first", ["Line"].as_slice()),
+        ("narrowed_first", ["Text", "Dot"].as_slice()),
+    ] {
+        let function = generated_fn(&program, name)?;
+        ensure(
+            arms.iter()
+                .all(|arm| function.contains(&format!(": {arm};"))),
+            format!("`{name}` reads {arms:?} as themselves:\n{function}"),
+        )?;
+    }
+    Ok(())
+}
+
 /// After `o.v = "s"` TypeScript reads `o.v` as a string. Another name of the same
 /// object may have stored a number or a list there since: `String()`, a template,
 /// `console.log`, `===` and a slot of the declared type take whatever is there.

@@ -31,7 +31,6 @@
 //! end) or at the lowest (a walk from the start).
 
 use std::cell::RefCell;
-use std::collections::HashMap;
 
 use smelt_hir::{Class, Interface, Item, Span, Symbol, TypeAlias};
 
@@ -83,15 +82,29 @@ enum Which {
     Latest,
 }
 
+/// Where `IndexState::positions` holds the declarations of `kind` named `name`:
+/// symbols count from 0, so a table finds them without hashing.
+fn place(kind: DeclarationKind, name: Symbol) -> usize {
+    let of_name = match kind {
+        DeclarationKind::Class => 0,
+        DeclarationKind::Interface => 1,
+        DeclarationKind::TypeAlias => 2,
+    };
+    usize::try_from(name.0)
+        .unwrap_or(usize::MAX)
+        .saturating_mul(3)
+        .saturating_add(of_name)
+}
+
 /// What [`TypeDeclarationIndex`] has read of `items`.
 #[derive(Debug, Default, Clone)]
 struct IndexState {
     /// How many leading items have been read.
     read: usize,
-    /// Per kind and name, the positions of its declarations, ascending: the
-    /// last is the latest, and the earlier ones are what a truncation falls
-    /// back to.
-    positions: HashMap<(DeclarationKind, Symbol), Vec<usize>>,
+    /// At the [`place`] of a kind and name, the positions of its declarations,
+    /// ascending: the last is the latest, and the earlier ones are what a
+    /// truncation falls back to.
+    positions: Vec<Vec<usize>>,
     /// Every indexed declaration in position order, so a truncation removes
     /// exactly the entries past the cut without scanning every name.
     log: Vec<(usize, DeclarationKind, Symbol)>,
@@ -105,11 +118,8 @@ impl IndexState {
                 break;
             }
             self.log.pop();
-            if let Some(stack) = self.positions.get_mut(&(kind, name)) {
+            if let Some(stack) = self.positions.get_mut(place(kind, name)) {
                 stack.pop();
-                if stack.is_empty() {
-                    self.positions.remove(&(kind, name));
-                }
             }
         }
         self.read = self.read.min(len);
@@ -123,10 +133,14 @@ impl IndexState {
         }
         for (position, item) in items.iter().enumerate().skip(self.read) {
             if let Some((kind, name)) = DeclarationKind::of(item) {
-                self.positions
-                    .entry((kind, name))
-                    .or_default()
-                    .push(position);
+                let place = place(kind, name);
+                if self.positions.len() <= place {
+                    self.positions
+                        .resize_with(place.saturating_add(1), Vec::new);
+                }
+                if let Some(stack) = self.positions.get_mut(place) {
+                    stack.push(position);
+                }
                 self.log.push((position, kind, name));
             }
         }
@@ -135,7 +149,9 @@ impl IndexState {
 
     /// The positions of every declaration of `kind` named `name`, ascending.
     fn declarations(&self, kind: DeclarationKind, name: Symbol) -> &[usize] {
-        self.positions.get(&(kind, name)).map_or(&[], Vec::as_slice)
+        self.positions
+            .get(place(kind, name))
+            .map_or(&[], Vec::as_slice)
     }
 
     /// The position of the `which` declaration of `kind` named `name`.
