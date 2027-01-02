@@ -20,8 +20,9 @@ fn types_walked(n: usize) -> usize {
     to_hir(&source, FileId(0), &mut ctx).expect("the program lowers");
     let mir = smelt_mir::lower_hir(&ctx.krate).expect("the program has a MIR");
     TYPES_WALKED.set(0);
-    let found = crate::added_properties::records(&mir);
-    assert_eq!(found.untyped.len(), n + 1, "every record is written");
+    let found = crate::added_properties::added(&mir);
+    let written = found.untyped.records(&mir);
+    assert_eq!(written.len(), n + 1, "every record is written");
     TYPES_WALKED.get()
 }
 

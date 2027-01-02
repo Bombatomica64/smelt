@@ -1738,7 +1738,7 @@ impl Uses<'_> {
     }
 
     /// The type `operand` is declared with, when it is a local or a property.
-    fn operand_type(&self, operand: &Operand) -> Option<TypeId> {
+    pub(super) fn operand_type(&self, operand: &Operand) -> Option<TypeId> {
         match operand.place()? {
             Place::Local(local) => self.local_type(*local),
             Place::Field { base, field } => {
