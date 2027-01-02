@@ -228,9 +228,7 @@ const iso = result.toISOString();
         "{source}"
     );
     assert!(
-        source.contains(
-            "smelt_date_iso_text(&date.with_timezone(&zone), years, false)"
-        ),
+        source.contains("smelt_date_iso_text(&date.with_timezone(&zone), years, false)"),
         "{source}"
     );
 }
