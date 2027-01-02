@@ -99,19 +99,19 @@ impl<'a> ReflectCalls<'a> {
             }
             ("construct", 2) => {
                 let target = Self::take_first(call)?;
-                let list = Self::take_first(call)?;
+                let given = Self::take_first(call)?;
                 let mut arguments = ArenaVec::new_in(&self.allocator);
-                match list {
+                match given {
                     // A list written there is the arguments.
                     Expression::ArrayExpression(list)
                         if (list.elements.iter()).all(ArrayExpressionElement::is_expression) =>
                     {
-                        let given = list.unbox().elements.into_iter();
-                        arguments.extend(given.map(|one| Argument::from(one.into_expression())));
+                        let elements = list.unbox().elements.into_iter();
+                        arguments.extend(elements.map(|one| Argument::from(one.into_expression())));
                     }
-                    list => arguments.push(Argument::new_spread_element(
-                        list.span(),
-                        list,
+                    other => arguments.push(Argument::new_spread_element(
+                        other.span(),
+                        other,
                         &self.builder,
                     )),
                 }

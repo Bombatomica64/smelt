@@ -37,9 +37,11 @@ pub enum ErrorOptions {
     MaybeGiven,
 }
 
-/// Decides [`ErrorOptions`] for the modules `sources` (path, text). Without checker facts
-/// it is not known which class a `new` makes one of. `is_imported_elsewhere` tells that
-/// code which is not among `sources` can import what they export.
+/// Decides [`ErrorOptions`] for the modules `sources` (path, text).
+///
+/// Without checker facts it is not known which class a `new` makes one of.
+/// `is_imported_elsewhere` tells that code which is not among `sources` can import what they
+/// export.
 #[must_use]
 pub fn analyze_error_options(
     sources: &[(&str, &str)],

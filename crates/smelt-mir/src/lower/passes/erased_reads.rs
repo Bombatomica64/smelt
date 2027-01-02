@@ -244,6 +244,10 @@ impl Names<'_> {
 }
 
 /// One body whose reads are being guarded.
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each is a fact of its own about the program"
+)]
 struct GuardedBody<'a> {
     /// The types held erased.
     erased: &'a ErasedReceivers,
@@ -708,8 +712,8 @@ impl GuardedBody<'_> {
     /// conversion of, or a list of some. The method of a class is called by name where the
     /// type is that class, and found by the program where it is one of several types.
     fn may_hold_object(&self, ty: TypeId) -> bool {
-        let is_class = |ty: &TypeId| {
-            let held = self.types.get(self.types.stored(*ty));
+        let is_class = |part: &TypeId| {
+            let held = self.types.get(self.types.stored(*part));
             matches!(held, Some(Type::Class { .. }))
         };
         match self.types.get(self.types.stored(ty)) {
