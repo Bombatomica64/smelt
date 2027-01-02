@@ -854,19 +854,13 @@ fn early_reads(
                 Some(ExprKind::Index { .. }) => true,
                 _ => false,
             };
-            // A callable read stays a place: the call it feeds decides the ABI and
-            // the throw analysis from it, as for every function-typed local.
-            let is_callable = usize::try_from(child.0)
-                .ok()
-                .and_then(|index| body.exprs.get(index))
-                .is_some_and(|read| matches!(types.get(read.ty), Some(Type::Function(_))));
             let is_erased = is_erased_read(body, types, rules.erased, child);
             let overtaken = if is_erased {
                 later_runs_beyond_reads
             } else {
                 later_runs_code
             };
-            if overtaken && is_lazy_read && !is_callable {
+            if overtaken && is_lazy_read {
                 reads.insert(child);
             }
             // A getter runs where it is read, ahead of what a later sibling does

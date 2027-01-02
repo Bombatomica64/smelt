@@ -80,6 +80,11 @@ fn expression_operands(
     expr: &Expr,
     converting: bool,
 ) -> OperandGroups {
+    // The receiver of a bound method is the object the method was read from, which was
+    // evaluated for that read.
+    if let ExprKind::BindThis { .. } = expr.kind {
+        return Vec::new();
+    }
     let ExprKind::BinOp { op, lhs, rhs } = &expr.kind else {
         return vec![expr.kind.child_exprs()];
     };

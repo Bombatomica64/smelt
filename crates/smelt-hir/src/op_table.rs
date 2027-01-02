@@ -53,7 +53,7 @@
 //!   read of a value of that type observes. Unlike `mutates`, the operand is not
 //!   written in place, so it stays immutable to the MIR's own analyses.
 //! * `fresh(condition)`: the result is a newly allocated list no one else holds.
-//! * `side_effect(true)`: evaluating the op runs source code it is not handed
+//! * `side_effect(condition)`: where it holds, evaluating the op runs source code it is not handed
 //!   as a function-typed operand (a closure call, a constructor, an awaited
 //!   operation), or stores somewhere its `mutates` operand does not name.
 //!   `ExprKind::runs_code_or_stores` answers it, with `mutates`, for the
@@ -211,6 +211,7 @@ macro_rules! op_group_transcribed {
                 // The generator's body may throw, and a `try` around the
                 // `.next()` that resumed it must see the throw. A built-in
                 // iterator runs no program code, so its step cannot.
+                side_effect(!*builtin)
                 fallible(!*builtin)
                 call(format!("@generator_{kind:?}"))
                 => (
@@ -230,6 +231,7 @@ macro_rules! op_group_transcribed {
                 builtin: [bool],
             }
                 moves(Some(Moves::new(&[Moved::Of(&[T, U, V])], LIST)))
+                side_effect(!*builtin)
                 fallible(!*builtin)
                 call("@generator_collect".to_owned())
                 => (format!("generator_collect {generator}{}", if *builtin { " builtin" } else { "" }));
@@ -248,6 +250,7 @@ macro_rules! op_group_transcribed {
                 builtin: [bool],
             }
                 moves(Some(Moves::new(&[Moved::Of(&[T, U, V])], LIST)))
+                side_effect(!*builtin)
                 fallible(!*builtin)
                 call("@generator_take".to_owned())
                 => (format!("generator_take {generator} {count}{}", if *builtin { " builtin" } else { "" }));
@@ -1364,6 +1367,8 @@ macro_rules! op_group_transcribed {
                 // keeps its listeners, its reason and the signals it follows.
                 args: many @STORED,
             }
+                // The listeners of the signal run before it answers.
+                side_effect(matches!(op, $crate::AbortOp::Fire | $crate::AbortOp::Dispatch))
                 fallible(matches!(op, $crate::AbortOp::Check))
                 call(format!("@abort_{op}"))
                 => (format!("abort_{op}{}", tail(" ", ", ", &args)));
