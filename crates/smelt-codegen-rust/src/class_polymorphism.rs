@@ -244,8 +244,7 @@ pub(crate) fn concrete_classes(
     polymorphic: &HashSet<Symbol>,
     class: Symbol,
 ) -> Vec<Symbol> {
-    mir.classes
-        .iter()
+    mir.classes_deriving_from(class)
         .filter(|candidate| is_instance_class(candidate))
         .filter(|candidate| {
             candidate.name == class

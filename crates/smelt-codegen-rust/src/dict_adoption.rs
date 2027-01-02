@@ -445,9 +445,7 @@ fn record_fields(mir: &Mir, name: Symbol) -> Vec<smelt_mir::MirField> {
     if let Some(class) = crate::classes::find_class(mir, name) {
         return crate::classes::effective_class_fields(mir, class);
     }
-    mir.interfaces
-        .iter()
-        .find(|interface| interface.name == name)
+    mir.interface_named(name)
         .map_or_default(|interface| crate::classes::effective_interface_fields(mir, interface))
 }
 

@@ -34,7 +34,7 @@
 mod plan;
 pub(crate) mod reserved;
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 pub(crate) use plan::{RustNames, TypeDecl, type_claim_order};
@@ -172,6 +172,9 @@ pub(crate) struct NameScope {
     /// over it ([`Self::over`]): taken in this scope like `taken`, without a
     /// copy per scope.
     held: Rc<HashSet<String>>,
+    /// The last number given to each name that was claimed again. No name is given back, so
+    /// all up to it stay taken.
+    suffixes: HashMap<String, usize>,
 }
 
 impl NameScope {
@@ -187,6 +190,7 @@ impl NameScope {
             space,
             taken: HashSet::new(),
             held,
+            suffixes: HashMap::new(),
         }
     }
 
@@ -282,13 +286,14 @@ impl NameScope {
                 return RustName(salted);
             }
         }
-        let mut suffix = 1_usize;
+        let mut suffix = self.suffixes.get(&base).copied().unwrap_or(0);
         loop {
+            suffix = suffix.saturating_add(1);
             let candidate = format!("{base}_{suffix}");
             if self.take(self.key(&candidate)) {
+                self.suffixes.insert(base, suffix);
                 return RustName(candidate);
             }
-            suffix = suffix.saturating_add(1);
         }
     }
 }
@@ -438,6 +443,19 @@ mod tests {
         let user = scope.claim(src("Box_"));
         assert_eq!(boxed.as_str(), "Box_");
         assert_eq!(user.as_str(), "Box__1");
+    }
+
+    /// A name claimed again gets the first free number, also where another claim took one of
+    /// the numbers in between.
+    #[test]
+    fn a_name_claimed_again_gets_the_first_free_number() {
+        let mut scope = NameScope::new(NameSpace::Locals);
+        let mut claim = |text| scope.claim(src(text)).as_str().to_owned();
+        assert_eq!(
+            ["e", "e", "e_3", "e"].map(&mut claim),
+            ["e", "e_1", "e_3", "e_2"]
+        );
+        assert_eq!(["e", "e_1", "e"].map(&mut claim), ["e_4", "e_1_1", "e_5"]);
     }
 
     /// A type starts with a capital, past any `_`, and stays apart from the one

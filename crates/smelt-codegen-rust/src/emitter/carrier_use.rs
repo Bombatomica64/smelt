@@ -99,6 +99,17 @@ impl FunctionEmitter<'_> {
     /// Whether a value of type `ty` is or holds one of a type parameter, or an
     /// instance of a class or an interface that has type parameters.
     pub(super) fn is_generic(&self, ty: TypeId) -> bool {
+        // Asked of both sides of every move.
+        let known = self.context.generic_types.borrow().get(&ty).copied();
+        known.unwrap_or_else(|| {
+            let answer = self.find_generic(ty);
+            self.context.generic_types.borrow_mut().insert(ty, answer);
+            answer
+        })
+    }
+
+    /// [`Self::is_generic`], by a walk of all that `ty` holds.
+    fn find_generic(&self, ty: TypeId) -> bool {
         self.find_component(ty, |found| {
             let declares = matches!(found, Type::TypeParam { .. })
                 || matches!(found, Type::Class { name, args } if !args.is_empty()

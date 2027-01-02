@@ -116,9 +116,7 @@ fn shape(mir: &Mir, name: Symbol) -> Option<&MirInterface> {
     if mir.has_class(name) {
         return None;
     }
-    mir.interfaces
-        .iter()
-        .find(|interface| interface.name == name)
+    mir.interface_named(name)
 }
 
 /// Whether `interface` compares through its views: the shapes

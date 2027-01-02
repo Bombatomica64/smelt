@@ -300,6 +300,12 @@ pub(super) struct AnalysisCaches {
         std::cell::OnceCell<HashMap<smelt_mir::LocalId, Vec<smelt_mir::BlockId>>>,
     /// The locals live at the start of each block (see `catch_region`).
     pub(super) live_locals: std::cell::OnceCell<smelt_mir::flow_graph::liveness::Liveness>,
+    /// The locals something in the body reads (`FunctionEmitter::local_has_uses`).
+    pub(super) read_locals: std::cell::OnceCell<std::collections::HashSet<smelt_mir::LocalId>>,
+    /// The locals a closure created in the body writes
+    /// (`FunctionEmitter::is_changed_elsewhere`).
+    pub(super) written_by_closures:
+        std::cell::OnceCell<std::collections::HashSet<smelt_mir::LocalId>>,
     /// The locals that hold the getter of an object literal
     /// (`is_literal_getter`).
     pub(super) literal_getters: std::cell::OnceCell<std::collections::HashSet<smelt_mir::LocalId>>,

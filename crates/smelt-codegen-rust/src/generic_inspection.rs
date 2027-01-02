@@ -137,10 +137,7 @@ fn record_declaration(mir: &Mir, name: Symbol) -> Option<(&[TypeParamDef], Vec<M
         let fields = crate::classes::effective_class_fields(mir, class);
         return Some((&class.type_params, fields));
     }
-    let interface = mir
-        .interfaces
-        .iter()
-        .find(|candidate| candidate.name == name)?;
+    let interface = mir.interface_named(name)?;
     let fields = crate::classes::effective_interface_fields(mir, interface);
     Some((&interface.type_params, fields))
 }
