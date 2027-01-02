@@ -48,6 +48,8 @@ pub(in crate::lowering) enum LiteralValue<'literal> {
     Undefined,
     /// `null`.
     Null,
+    /// Python's `NotImplemented`, which no TypeScript source spells.
+    Declined,
 }
 
 impl<'literal> LiteralValue<'literal> {
@@ -70,6 +72,7 @@ impl<'literal> LiteralValue<'literal> {
             Literal::Symbol(name) => Self::Symbol(name),
             Literal::Undefined => Self::Undefined,
             Literal::None => Self::Null,
+            Literal::Declined => Self::Declined,
         }
     }
 }
