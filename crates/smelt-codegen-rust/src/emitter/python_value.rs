@@ -63,6 +63,8 @@ pub(in crate::emitter) enum PythonValueEquality {
     Contents,
     /// `is`.
     Identity,
+    /// `value is None` of a value of no static type.
+    IsNone,
 }
 
 /// Why the text being rendered may move a value between the two.
@@ -411,6 +413,17 @@ impl FunctionEmitter<'_> {
                 )
         };
         let has_absent = is_absent(lhs, left) || is_absent(rhs, right);
+        if has_absent && matches!(op, BinOp::JsStrictEq | BinOp::JsStrictNotEq) {
+            let asked = if is_absent(rhs, right) { left } else { right };
+            match self.mir.types.get(asked) {
+                Some(Type::PyValue) => return Ok(Some(PythonValueEquality::IsNone)),
+                // The optional itself says whether the value is there.
+                Some(Type::Optional(present, _)) if self.is_never_none(*present) => {
+                    return Ok(None);
+                }
+                _ => {}
+            }
+        }
         let of_argument = !has_absent
             && (self.asks_argument_equality(left) || self.asks_argument_equality(right));
         let is_contents = matches!(op, BinOp::Eq | BinOp::NotEq);
@@ -438,6 +451,24 @@ impl FunctionEmitter<'_> {
         } else {
             None
         })
+    }
+
+    /// Whether no value of type `ty` is Python's `None`.
+    fn is_never_none(&self, ty: TypeId) -> bool {
+        matches!(
+            self.mir.types.get(ty),
+            Some(
+                Type::Bool
+                    | Type::PyInt
+                    | Type::Float
+                    | Type::PyStr
+                    | Type::List(_)
+                    | Type::Dict(_, _)
+                    | Type::Set(_)
+                    | Type::Tuple(_)
+                    | Type::Class { .. }
+            )
+        )
     }
 
     /// Writes the equality `rule` decides, or its negation.
@@ -468,6 +499,19 @@ impl FunctionEmitter<'_> {
                 self.python_operand(lhs)?,
                 self.python_operand(rhs)?,
             ),
+            PythonValueEquality::IsNone => {
+                let is_left = matches!(
+                    self.mir.types.get(self.operand_ty(lhs)?),
+                    Some(Type::PyValue)
+                );
+                let asked = self.operand_borrow_expr(if is_left { lhs } else { rhs })?;
+                let test = format!("matches!({}, SmeltPyValue::None)", asked.delimited());
+                return Ok(if negated {
+                    RustExpr::loose(format!("!{test}"))
+                } else {
+                    RustExpr::atom(test)
+                });
+            }
         };
         let equal = left.postfix(format!(".{method}({})", right.looked_at().delimited()));
         let asks_builtin = matches!(rule, PythonValueEquality::Contents)

@@ -218,35 +218,25 @@ fn smelt_py_is_space(ch: char) -> bool {
 /// (negative is unbounded) from the left (from the right when `reverse`).
 #[allow(dead_code)]
 fn smelt_py_str_split_whitespace(text: &str, maxsplit: i64, reverse: bool) -> Vec<String> {
-    let chars: Vec<char> = if reverse { text.chars().rev().collect() } else { text.chars().collect() };
-    let mut parts = Vec::new();
-    let mut at = 0;
-    let mut splits = 0_i64;
+    let (mut parts, mut rest) = (Vec::new(), text);
     loop {
-        while at < chars.len() && smelt_py_is_space(chars[at]) {
-            at += 1;
-        }
-        if at >= chars.len() {
+        rest = if reverse { rest.trim_end_matches(smelt_py_is_space) } else { rest.trim_start_matches(smelt_py_is_space) };
+        if rest.is_empty() {
             break;
         }
         //~ Past the last split the remainder is kept as it stands, its
         //~ trailing whitespace included (`" a b c ".split(None, 1)` is
         //~ `['a', 'b c ']`).
-        if maxsplit >= 0 && splits >= maxsplit {
-            parts.push(chars[at..].iter().collect::<String>());
+        if usize::try_from(maxsplit).is_ok_and(|most| parts.len() >= most) {
+            parts.push(rest.to_owned());
             break;
         }
-        let begin = at;
-        while at < chars.len() && !smelt_py_is_space(chars[at]) {
-            at += 1;
-        }
-        parts.push(chars[begin..at].iter().collect::<String>());
-        splits += 1;
+        let cut = if reverse { rest.rsplit_once(smelt_py_is_space).map(|(left, part)| (part, left)) } else { rest.split_once(smelt_py_is_space) };
+        let (part, left) = cut.unwrap_or((rest, ""));
+        parts.push(part.to_owned());
+        rest = left;
     }
     if reverse {
-        for part in &mut parts {
-            *part = part.chars().rev().collect();
-        }
         parts.reverse();
     }
     parts

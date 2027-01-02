@@ -681,17 +681,17 @@ fn smelt_py_round_float(value: f64, ndigits: i64) -> f64 {
     if ndigits < -330 {
         return 0.0_f64.copysign(value);
     }
-    //~ Every finite double has an exact decimal expansion with at most 1074
-    //~ digits after the point, which `{:.1074}` writes in full.
+    //~ Rust writes the exact value of a double rounded to these digits, a tie to the even
+    //~ one, as `CPython` does.
+    if let Ok(places) = usize::try_from(ndigits) { return format!("{value:.places$}").parse().unwrap_or(value); }
+    //~ Rounded before the point, the digits after it only say whether a 5 is a tie. An exact
+    //~ decimal expansion has at most 1074 of them.
     let exact = format!("{:.1074}", value.abs());
     let (whole, fraction) = exact.split_once('.').unwrap_or((exact.as_str(), ""));
     let mut digits: Vec<u8> = whole.bytes().chain(fraction.bytes()).map(|byte| byte - b'0').collect();
-    let point = i64::try_from(whole.len()).unwrap_or(i64::MAX);
-    let keep = point.saturating_add(ndigits);
-    if keep < 0 {
+    let Some(keep) = usize::try_from(ndigits.unsigned_abs()).ok().and_then(|dropped| whole.len().checked_sub(dropped)) else {
         return 0.0_f64.copysign(value);
-    }
-    let keep = usize::try_from(keep).unwrap_or(usize::MAX).min(digits.len());
+    };
     let rest = &digits[keep..];
     let round_up = match rest.first() {
         Some(first) if *first > 5 => true,
@@ -718,8 +718,7 @@ fn smelt_py_round_float(value: f64, ndigits: i64) -> f64 {
     //~ The kept digits scale by the position of the last one; a carry into a
     //~ new leading digit does not move it.
     let text: String = digits.iter().map(|digit| char::from(b'0' + digit)).collect();
-    let exponent = point.saturating_sub(i64::try_from(keep).unwrap_or(i64::MAX));
-    let magnitude = format!("{}e{exponent}", if text.is_empty() { "0" } else { &text }).parse::<f64>().unwrap_or(0.0);
+    let magnitude = format!("{}e{}", if text.is_empty() { "0" } else { &text }, ndigits.unsigned_abs()).parse::<f64>().unwrap_or(0.0);
     magnitude.copysign(value)
 }
 
