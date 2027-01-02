@@ -327,7 +327,7 @@ fn expr_kind(body: &Body, id: ExprId) -> Option<&ExprKind> {
     expr_at(body, id).map(|expr| &expr.kind)
 }
 
-/// Whether evaluating `id` can run source code or write in place, given what `memo`
+/// Whether evaluating `id` can run source code or write, given what `memo`
 /// knows: it does so itself, or a child does.
 fn can_run_code(
     body: &Body,
@@ -341,7 +341,7 @@ fn can_run_code(
     let Some(kind) = expr_kind(body, id) else {
         return false;
     };
-    let answer = kind.mutates()
+    let answer = kind.writes()
         || code.may_run(body, id)
         || children(kind)
             .into_iter()

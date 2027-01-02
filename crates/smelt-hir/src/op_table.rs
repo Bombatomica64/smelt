@@ -999,7 +999,9 @@ macro_rules! op_group_transcribed {
                 haystack: one,
                 // Replacement text.
                 replacement: one,
-            } runs(vec![Runs::converts([pattern, haystack, replacement])])
+            }
+                updates_state(pattern)
+                runs(vec![Runs::converts([pattern, haystack, replacement])])
                 => (
                     hir: format!("regex_{op} {pattern}, {haystack}, {replacement}"),
                     mir: format!("regex_{} {pattern}, {haystack}, {replacement}", op.mir_regex_text()),
@@ -1019,7 +1021,9 @@ macro_rules! op_group_transcribed {
                 // Resolved in the frontend, where the pattern's capture-group count is
                 // known, so the emitter only has to render each role.
                 args: [Vec<$crate::RegexReplaceArg>],
-            } runs(vec![Runs::converts([pattern, haystack]), Runs::calls([callback])])
+            }
+                updates_state(pattern)
+                runs(vec![Runs::converts([pattern, haystack]), Runs::calls([callback])])
                 => (
                     hir: format!("regex_{} {pattern}, {haystack}, {callback} [{}]", op.callback_text(), regex_replace_args_text(args)),
                     mir: format!("regex_{} {pattern}, {haystack}, {callback} [{}]", op.mir_callback_text(), regex_replace_args_text(args)),
@@ -1390,7 +1394,9 @@ macro_rules! op_group_transcribed {
                 params: one,
                 // Operation arguments (name, or name and value).
                 args: many,
-            } stores(matches!(op, $crate::UrlSearchParamsOp::Set | $crate::UrlSearchParamsOp::Append | $crate::UrlSearchParamsOp::Delete | $crate::UrlSearchParamsOp::Sort))
+            }
+                updates_state(params)
+                stores(matches!(op, $crate::UrlSearchParamsOp::Set | $crate::UrlSearchParamsOp::Append | $crate::UrlSearchParamsOp::Delete | $crate::UrlSearchParamsOp::Sort))
                 runs(vec![Runs::converts(args)])
                 => (format!("url_search_params_{op} {}{}", params, tail(", ", ", ", &args)));
             // An operation of `AbortController` or `AbortSignal`; see [`AbortOp`].

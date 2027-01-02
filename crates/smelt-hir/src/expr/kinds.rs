@@ -297,7 +297,7 @@ macro_rules! define_expr_is_fallible {
 
 crate::for_each_op!(define_expr_is_fallible);
 
-/// Generates [`ExprKind::runs`] and [`ExprKind::mutates`] from the op table's facts, and
+/// Generates [`ExprKind::runs`] and [`ExprKind::writes`] from the op table's facts, and
 /// refuses an op that does not say what it changes.
 macro_rules! define_expr_changes {
     ($(
@@ -356,18 +356,19 @@ macro_rules! define_expr_changes {
                 }
             }
 
-            /// Whether evaluating this expression itself writes in place.
+            /// Whether evaluating this expression itself writes an object that exists, or
+            /// state of the program: its receiver in place, or what a handle shares.
             #[must_use]
             #[expect(
                 unused_variables,
                 reason = "each arm binds every field; a fact reads the ones it needs"
             )]
-            pub const fn mutates(&self) -> bool {
+            pub const fn writes(&self) -> bool {
                 match self {
                     $(
                         Self::$name $({ $($field,)* })? => {
                             let mutated: Option<&ExprId> = $crate::op_mutates!($($fact $fact_value)*);
-                            mutated.is_some()
+                            mutated.is_some() || $crate::op_stores!($($fact $fact_value)*)
                         }
                     )*
                     Self::GlobalSet { .. } => true,
@@ -381,12 +382,12 @@ macro_rules! define_expr_changes {
 crate::for_each_op!(define_expr_changes);
 
 impl ExprKind {
-    /// Whether evaluating this expression itself (not its children) writes in place,
+    /// Whether evaluating this expression itself (not its children) writes,
     /// calls code or suspends, whatever the types of its operands: a getter, a
     /// conversion or a comparison of the program is not counted.
     #[must_use]
     pub fn runs_code_or_stores(&self) -> bool {
-        self.mutates()
+        self.writes()
             || self
                 .runs()
                 .iter()
@@ -399,7 +400,8 @@ mod tests {
     use super::*;
 
     /// `runs_code_or_stores` reads the op table: every in-place mutator
-    /// (`mutates`) and every op that calls code (`runs`) answers true,
+    /// (`mutates`), every op that calls code (`runs`) or writes what a handle shares
+    /// (`stores`) answers true,
     /// a pure read false. The hand-kept list it replaced missed the `Set` and
     /// most `Dict` mutators, so a field read before `s.add(x)` was not ordered.
     #[test]
@@ -433,6 +435,11 @@ mod tests {
                 kind: crate::GeneratorResumeKind::Next,
                 builtin: false,
             },
+            ExprKind::ByteArrayOp {
+                op: crate::ByteArrayOp::Fill,
+                bytes: id,
+                args: vec![id],
+            },
         ] {
             assert!(effectful.runs_code_or_stores(), "{effectful:?}");
         }
@@ -446,6 +453,11 @@ mod tests {
                 mutate: false,
             },
             ExprKind::Local(LocalId(0)),
+            ExprKind::ByteArrayOp {
+                op: crate::ByteArrayOp::Length,
+                bytes: id,
+                args: Vec::new(),
+            },
         ] {
             assert!(!pure.runs_code_or_stores(), "{pure:?}");
         }
