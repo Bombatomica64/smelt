@@ -952,6 +952,10 @@ impl ModuleBuilder<'_> {
         members: Vec<TypeId>,
         span: Span,
     ) -> Result<TypeId, SmeltError> {
+        if let Some(answers) = self.without_declined(&members) {
+            let answer = self.union_from_types(answers, span)?;
+            return Ok(self.declining_type(answer));
+        }
         let none_ty = self.intern_type(Type::UNDEFINED);
         // A member that can itself be `None` (`A | (B | None)`, as the branches
         // of `a if x else b if y else None` give) puts its `None` beside the

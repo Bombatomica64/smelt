@@ -15,7 +15,8 @@
 struct DefaultedParam {
     /// The declared type, which the body sees.
     declared_ty: TypeId,
-    /// `Optional[declared]`, which callers pass (`None` when they leave it out).
+    /// What callers pass: that, or nothing where they leave it out
+    /// ([`ModuleBuilder::may_leave_out`]).
     optional_ty: TypeId,
     /// The global holding a non-literal default's one value.
     shared: Option<ItemId>,
@@ -24,11 +25,6 @@ struct DefaultedParam {
 impl ModuleBuilder<'_> {
     /// How the parameter `name: declared = default` lowers, or `None` when it
     /// needs nothing (a `None` default of a type that already holds `None`).
-    ///
-    /// # Errors
-    ///
-    /// A type that holds `None` with a default other than `None`: a caller
-    /// passing `None` and a caller leaving the argument out would look alike.
     fn defaulted_param(
         &mut self,
         name: &str,
@@ -36,25 +32,35 @@ impl ModuleBuilder<'_> {
         default: &Expr,
         span: Span,
     ) -> Result<Option<DefaultedParam>, SmeltError> {
-        let admits_none = self.type_admits_none(declared);
-        if admits_none {
-            if matches!(default, Expr::NoneLiteral(_)) {
-                return Ok(None);
-            }
-            return Err(SmeltError::unsupported(
-                self.span(default.range()),
-                format!(
-                    "parameter '{name}' admits None and defaults to something else; Smelt cannot tell an omitted argument from None there"
-                ),
-            ));
+        if matches!(default, Expr::NoneLiteral(_)) && self.type_admits_none(declared) {
+            return Ok(None);
         }
-        let optional_ty = self.intern_type(Type::Optional(declared, smelt_hir::Absence::Undefined));
+        let optional_ty = self.may_leave_out(declared);
         let shared = if Self::default_is_literal(default) {
             None
         } else {
             Some(self.shared_default(name, declared, default, span)?)
         };
         Ok(Some(DefaultedParam { declared_ty: declared, optional_ty, shared }))
+    }
+
+    /// The type of an argument of type `ty` that a call may leave out. Where `None` is
+    /// such an argument itself, one left out is the other absent value Python has
+    /// ([`smelt_hir::Absence::Declined`]).
+    fn may_leave_out(&mut self, ty: TypeId) -> TypeId {
+        let absence = if self.type_admits_none(ty) { smelt_hir::Absence::Declined } else { smelt_hir::Absence::Undefined };
+        self.intern_type(Type::Optional(ty, absence))
+    }
+
+    /// What a call passes for an argument of type `ty` that it leaves out.
+    fn left_out(&self, ty: TypeId, span: Span, body: &mut Body) -> smelt_hir::ExprId {
+        let literal = if self.declined_payload(ty).1 { Literal::Declined } else { Literal::None };
+        body.push_expr(HirExpr { kind: ExprKind::Literal(literal), ty, span })
+    }
+
+    /// Whether a call may leave out an argument of type `ty`.
+    fn is_left_out(&self, ty: TypeId) -> bool {
+        matches!(self.ctx.krate.types.get(ty), Some(Type::Optional(_, smelt_hir::Absence::Undefined | smelt_hir::Absence::Declined)))
     }
 
     /// Whether `ty` holds `None` (an optional, `None` itself, a union with it, a
@@ -234,11 +240,9 @@ impl ModuleBuilder<'_> {
     }
 
     /// The argument `optional`, or `fallback` when the caller left it out, at the
-    /// declared type `ty`. A type parameter's argument may be `None` itself, which
-    /// is not one left out.
+    /// declared type `ty`. An argument that may be `None` itself is not one left out.
     pub(super) fn argument_or_default(&self, optional: smelt_hir::ExprId, fallback: smelt_hir::ExprId, ty: TypeId) -> ExprKind {
-        let (base, ..) = smelt_hir::type_normalize::peel_optional(&self.ctx.krate.types, ty);
-        if matches!(self.ctx.krate.types.get(base), Some(Type::TypeParam { .. })) {
+        if self.type_admits_none(ty) || matches!(self.ctx.krate.types.get(ty), Some(Type::TypeParam { .. })) {
             ExprKind::OptionalDefault { optional, fallback }
         } else {
             ExprKind::OptionalCoalesce { optional, fallback }

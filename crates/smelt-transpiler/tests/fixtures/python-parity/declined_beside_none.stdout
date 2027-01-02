@@ -1,0 +1,8 @@
+True
+unsupported operand type(s) for +: 'Money' and 'str'
+None
+unsupported operand type(s) for +: 'Loose' and 'int'
+None [3]
+unsupported operand type(s) for <<: 'Log' and 'str'
+x None
+unsupported operand type(s) for *: 'Scaled' and 'float'
