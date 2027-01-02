@@ -111,3 +111,10 @@ fn arithmetic_converts_a_value_of_another_type() -> TestResult {
         format!("`count` adds something else than numbers:\n{body}"),
     )
 }
+
+/// A cast that can throw has an edge of its own inside a `try`, and sees the object all
+/// the same.
+#[test]
+fn an_object_is_a_dictionary_in_a_try() -> TestResult {
+    verified_program("object_as_a_dictionary_in_a_try", &[]).map(drop)
+}

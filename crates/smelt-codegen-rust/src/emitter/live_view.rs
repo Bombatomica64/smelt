@@ -68,7 +68,7 @@
 use crate::structural_views::cases;
 use smelt_hir::{Absence, Symbol, Type, TypeId};
 use smelt_mir::int_bools::operand_ty;
-use smelt_mir::{Mir, MirBody, Operand, Place, Rvalue, Statement};
+use smelt_mir::{BasicBlock, Mir, MirBody, Operand, Place, Rvalue};
 
 use super::field_entry::FieldEntry;
 use super::keyed_record::NamedArms;
@@ -414,9 +414,9 @@ pub(crate) fn program_sees_objects_as_dictionaries(mir: &Mir) -> bool {
 fn casts_to_dictionaries(mir: &Mir) -> bool {
     mir.bodies()
         .flat_map(|body| body.blocks)
-        .flat_map(|block| &block.statements)
-        .any(|statement| {
-            matches!(statement, Statement::Assign { value: Rvalue::UnknownCast { target, .. }, .. }
+        .flat_map(BasicBlock::values)
+        .any(|value| {
+            matches!(value, Rvalue::UnknownCast { target, .. }
                 if is_property_dictionary(mir, peeled(mir, *target)))
         })
 }

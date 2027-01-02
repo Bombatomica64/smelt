@@ -146,7 +146,8 @@ impl QuestionAt<'_> {
             },
             ValueQuestion::Computes(op, rhs) => {
                 // An order of two texts is one of texts, and `+` joins one to anything.
-                let is_read = |own: &Self, side| own.body.handed_reads(side).next().is_some();
+                let is_read =
+                    |own: &Self, side: ExprId| own.body.handed_reads(side).next().is_some();
                 let (left, right) = (is_read(self, value), is_read(self, rhs));
                 let takes_text = op == BinOp::Add || (op.is_comparison() && left && right);
                 // The other operand stays as the types made it ready for the operator.
@@ -154,7 +155,7 @@ impl QuestionAt<'_> {
                     Some(ExprKind::BinOp { lhs, rhs, .. }) => (*lhs, *rhs),
                     _ => (value, rhs),
                 };
-                let mut side = |operand, may_be_another, ready| {
+                let mut side = |operand: ExprId, may_be_another: bool, ready: ExprId| {
                     if !may_be_another {
                         ready
                     } else if takes_text {
