@@ -425,7 +425,7 @@ const CONTAINERS: [(&str, &str, bool); 39] = [
     ),
     (
         "one pushed to a list",
-        "const all: unknown[] = []; all.push(new Set<number>()); console.log(all.length);",
+        "const all: unknown[] = []; all.push(new Set<number>()); console.log(all);",
         true,
     ),
     (

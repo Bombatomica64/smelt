@@ -376,16 +376,17 @@ fn a_method_reads_what_it_makes_items_of() -> Result<(), String> {
         ),
         // A list of numbers is none of them.
         (
-            "(xs: string[][], n: number[]): string[]",
-            "return xs.flatMap((l) => l).map((t) => { n[0] = 1; return t; });",
+            "(xs: string[][]): string[]",
+            "const n = [0]; return xs.flatMap((l) => l).map((t) => { n[0] = 1; return t; });",
             1,
         ),
-        // As `any`, a row or a list is a copy of all it holds.
+        // The callback is typed by the item it is given, and nothing is copied.
         (
             "(xs: Row[]): unknown[]",
             "return xs.map((r) => { r.qty = 0; return r; }).map((r: unknown) => r);",
-            0,
+            1,
         ),
+        // As `any`, a row is a copy of all it holds.
         (
             "(xs: Row[]): unknown[]",
             "return xs.map((r): unknown => r).map((v) => { xs[0].qty = 0; return v; });",
