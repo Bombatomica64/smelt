@@ -108,7 +108,7 @@ where a part ends is a promise of the translation:
 - each operation says which program code it may run: a generator's step, the callback of `replace`, a getter that a
   spread or `Object.values` reads, a listener. That is the fact `runs` of the operation table (`smelt-hir/src/op_table.rs`),
   which an operation added later does not compile without. The lowering asks the same fact when it decides which reads
-  cannot wait for a later operand, and `program_code/rules.rs` says for both whether the types let it run;
+  cannot wait for a later operand, and `code_rules.rs` says for both whether the types let it run;
 - two variables may hold one list unless what made each says that they do not. Their types are not asked: a push into
   `row`, an element of `rows`, counts as a write of `rows` too, so `row` is a copy there (of the handle, not of the list).
 

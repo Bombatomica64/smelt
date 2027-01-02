@@ -8,7 +8,7 @@ use smelt_stdlib::runtime_symbols::markers::SMELT_SYMBOL_ITERATOR;
 
 use super::LowerError;
 use super::context::LoweringCtx;
-use crate::program_code::makes_primitive;
+use crate::code_rules::makes_primitive;
 use crate::{ObjectProtocols, Operand, Rvalue};
 
 /// What the runtime may call on an object of `krate`.

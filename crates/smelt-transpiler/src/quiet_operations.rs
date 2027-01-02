@@ -78,7 +78,7 @@ const UNREACHED: &[(&str, &[&str])] = &[
         &["PyStrByteLen", "PyStrCharAt", "PyStrSlice", "UrlField"],
     ),
     (
-        "it takes a text, as a list has `PythonListRead`",
+        "it takes a text; a list is read by `PythonListRead`",
         &["PythonSequenceRead"],
     ),
     (

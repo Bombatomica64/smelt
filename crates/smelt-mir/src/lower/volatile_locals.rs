@@ -81,9 +81,9 @@ use smelt_hir::{
 use super::erased_receivers::ErasedReceivers;
 use super::operand_order::{OperandGroups, Writes, expr_at, locals_read, operand_groups};
 use crate::ObjectProtocols;
+use crate::code_rules::{CodeRules, Given, Values};
 use crate::getter_names::ReadKey;
 use crate::getters::Getters;
-use crate::program_code::{CodeRules, Given, Values};
 
 /// The volatile locals of every HIR body; see the module docs.
 #[derive(Debug, Default)]

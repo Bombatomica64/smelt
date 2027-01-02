@@ -44,7 +44,7 @@ pub(crate) struct CodeRules {
     /// Every member read that can run a getter.
     pub(crate) getters: Getters,
     /// Whether an erased record of the program can hold a getter.
-    pub(super) erased_getters: bool,
+    pub(crate) erased_getters: bool,
     /// Whether an object of the program can store a getter as its own property.
     stored_getters: bool,
     /// What the runtime may call on an object of the program.
@@ -57,7 +57,7 @@ pub(crate) struct CodeRules {
 
 impl CodeRules {
     /// Those of `mir`.
-    pub(super) fn of_mir(mir: &Mir) -> Self {
+    pub(crate) fn of_mir(mir: &Mir) -> Self {
         let members = Members::of_mir(mir);
         Self {
             getters: Getters::of_mir(mir),
@@ -165,7 +165,7 @@ impl CodeRules {
 
     /// Whether `key`, made the name of a property, may run a conversion the source
     /// wrote. TypeScript lets no other object than an untyped one be a key.
-    pub(super) fn is_own_key<V>(&self, at: &impl Values<V>, key: &V) -> bool {
+    pub(crate) fn is_own_key<V>(&self, at: &impl Values<V>, key: &V) -> bool {
         let Given::Typed(ty) = at.given(key) else {
             return false;
         };

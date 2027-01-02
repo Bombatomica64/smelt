@@ -15,15 +15,14 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use smelt_hir::{Language, Runs, Symbol, Type, TypeId, TypeInterner};
 
 mod operations;
-pub(crate) mod rules;
 
+use crate::code_rules::{CodeRules, Given, Values};
 use crate::getter_names::{GetterNames, ReadKey};
 use crate::getters::Getters;
 use crate::{
     Callee, Constant, GlobalProjection, LocalDecl, LocalId, Mir, MirField, Operand, Place, Read,
     Rvalue, Statement, Terminator,
 };
-pub(crate) use rules::{CodeRules, Given, Values, makes_primitive};
 
 /// The types of one body.
 #[derive(Debug, Clone, Copy)]
