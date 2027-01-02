@@ -22,6 +22,7 @@ pub(super) mod null_checks;
 pub(super) mod number_sums;
 pub(super) mod shown_values;
 pub(super) mod spread_reads;
+pub(super) mod tested_keys;
 pub(super) mod throwing;
 pub(super) mod unbound_bindings;
 pub(super) mod unset_fields;

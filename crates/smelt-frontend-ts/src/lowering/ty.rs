@@ -3,6 +3,7 @@
 
 mod annotations;
 mod assignability;
+pub(in crate::lowering) mod bound_access;
 mod callable_members;
 pub(in crate::lowering) mod callable_params;
 pub(in crate::lowering) mod computed_key_symbols;

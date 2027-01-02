@@ -104,14 +104,14 @@ fn smelt_output_written(written: ::std::io::Result<()>, stderr: bool, console: b
 
 // @smelt:prelude-end — generated program below
 fn main() {
-    let mut _smelt_tmp_5: bool;
-    let _smelt_tmp_6: bool;
+    let mut _smelt_tmp_4: bool;
+    let _smelt_tmp_5: bool;
     let ready: bool = true;
     let blocked: bool = false;
     let value: f64 = -3.0;
-    let _smelt_tmp_4: bool = !(blocked);
-    let _smelt_tmp_5: bool = if _smelt_tmp_4 { ready } else { false };
-    _smelt_tmp_6 = _smelt_tmp_5 || false;
-    let _ = { smelt_console_log(format_args!("{} {}", _smelt_tmp_6, smelt_console_number(value))); };
+    let _smelt_tmp_3: bool = !(blocked);
+    let _smelt_tmp_4: bool = if _smelt_tmp_3 { ready } else { false };
+    _smelt_tmp_5 = _smelt_tmp_4 || false;
+    let _ = { smelt_console_log(format_args!("{} {}", _smelt_tmp_5, smelt_console_number(value))); };
     return;
 }

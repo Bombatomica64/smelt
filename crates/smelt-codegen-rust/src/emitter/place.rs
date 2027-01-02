@@ -1497,7 +1497,7 @@ impl<'mir> FunctionEmitter<'mir> {
         // it reads through its storage key like a string key does.
         if matches!(
             self.mir.types.get(index_ty),
-            Some(Type::String | Type::PyStr | Type::Symbol | Type::PropKey)
+            Some(Type::String | Type::PyStr | Type::Symbol | Type::PropKey | Type::Variants(_))
         ) {
             // A string, number or boolean receiver answers through the one
             // property chain too: `s["length"]`, `s["0"]`, and its prototype's
@@ -2345,7 +2345,9 @@ impl FunctionEmitter<'_> {
                     .mir
                     .types
                     .get(self.operand_ty(index)?)
-                    .is_some_and(|key| key.is_text() || matches!(key, Type::Float | Type::Int))
+                    .is_some_and(|key| {
+                        key.is_text() || matches!(key, Type::Variants(_) | Type::Float | Type::Int)
+                    })
                     && self.context.demand().has(Need::Unknown) =>
             {
                 let base_text = self.erase(&Operand::Copy(Place::Local(base)))?;

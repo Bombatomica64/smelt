@@ -18,7 +18,6 @@ fn push (FuncId(0)) -> Float
     %6 temp: Bool
     %7 temp: Float
     %8 temp: Float
-    %9 temp: Float
   bb0:
     %3 = copy %0.field1
     %4 = list_push copy %3, copy %1
