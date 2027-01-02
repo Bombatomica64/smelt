@@ -208,10 +208,10 @@ impl FunctionEmitter<'_> {
             let mut read = std::collections::HashSet::new();
             for block in &self.function.blocks {
                 for statement in &block.statements {
-                    statement.read_locals(|local| _ = read.insert(local));
+                    statement.read_locals(|found| _ = read.insert(found));
                 }
                 if let Some(terminator) = &block.terminator {
-                    terminator.read_locals(|local| _ = read.insert(local));
+                    terminator.read_locals(|found| _ = read.insert(found));
                 }
             }
             read

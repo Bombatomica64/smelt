@@ -318,6 +318,10 @@ fn of_pair(
 /// What two objects have in common when [`of_pair`] does not say they are never equal,
 /// unless one of them has a written `__eq__`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[expect(
+    variant_size_differences,
+    reason = "eight bytes that are a key for a moment"
+)]
 enum Common {
     /// Their class.
     Class(Symbol),

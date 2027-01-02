@@ -1789,7 +1789,7 @@ impl RuntimeDemand {
             // What a union holds is compared already, beside one of its own arms too.
             let holds = |union, arm: &_| {
                 let held = smelt_hir::type_normalize::peel_optional(&mir.types, union).0;
-                matches!(mir.types.get(held), Some(Type::Union(arms)) if arms.contains(arm))
+                matches!(mir.types.get(held), Some(Type::Union(members)) if members.contains(arm))
             };
             let mut asked = std::collections::HashSet::new();
             for mut compared in arms.chain(types_compared(mir)) {
