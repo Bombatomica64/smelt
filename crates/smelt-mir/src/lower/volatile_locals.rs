@@ -871,7 +871,7 @@ fn early_reads(
             }
             // A getter runs where it is read, ahead of what a later sibling does
             // or reads before the operation; so does one that answers a function,
-            // called (`lower_called_value` keeps the receiver) or passed on.
+            // called (`lower_early_member_call` keeps the receiver) or passed on.
             if later_sees_getter && code.is_running_read(body, child) {
                 reads.insert(child);
             }

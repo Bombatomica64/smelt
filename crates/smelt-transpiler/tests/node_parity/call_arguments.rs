@@ -75,6 +75,13 @@ fn functions_read_in_turn_that_throw() -> TestResult {
     verified_program("functions_read_in_turn_that_throw", &[]).map(drop)
 }
 
+/// A method read ahead of the arguments runs on the object it was read from, whether
+/// or not an argument replaces either of them.
+#[test]
+fn methods_read_before_their_arguments() -> TestResult {
+    verified_program("methods_read_before_their_arguments", &[]).map(drop)
+}
+
 /// Behaviour, against Node: a field read before a generator of the program is stepped,
 /// drained or taken from, or before an `abort` runs its listeners, keeps its value.
 #[test]

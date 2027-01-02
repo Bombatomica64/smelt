@@ -605,6 +605,10 @@ impl FunctionEmitter<'_> {
         args: &[Operand],
         dest_ty: TypeId,
     ) -> Result<RustExpr, EmitError> {
+        if let Some(held) = self.function_bound_for(callee) {
+            let call = self.closure_call_rvalue_expr(held, args, dest_ty)?;
+            return self.with_member_call_receiver(callee, call);
+        }
         let callee_ty = self.operand_ty(callee)?;
         if self.has_dynamic_shape(callee_ty) {
             // The dynamic dispatch below matches on the ERASED carrier.

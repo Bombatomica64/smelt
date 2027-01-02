@@ -449,8 +449,9 @@ impl FunctionEmitter<'_> {
                     out.push_str(&snapshot);
                 }
                 // The payload of a `throw` is built at the throw site instead of
-                // being staged in a temporary; see `emitter::throw`.
-                if self.is_folded_throw_payload(*dest) {
+                // being staged in a temporary; see `emitter::throw`. A call installs
+                // the receiver of a function that is bound for it alone.
+                if self.is_folded_throw_payload(*dest) || self.bound_for_one_call(*dest).is_some() {
                     return Ok(());
                 }
                 // The operation that reads it writes the field in its place.

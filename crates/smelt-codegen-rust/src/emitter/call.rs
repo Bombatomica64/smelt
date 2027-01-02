@@ -1428,6 +1428,13 @@ impl FunctionEmitter<'_> {
         indirect_callee: &Operand,
         args: &[Operand],
     ) -> Result<RenderedCall, EmitError> {
+        if let Some(held) = self.function_bound_for(indirect_callee) {
+            let inner = self.indirect_call(held, args)?;
+            return Ok(RenderedCall {
+                call: self.with_member_call_receiver(indirect_callee, inner.call)?,
+                ..inner
+            });
+        }
         // An erased callee (source `unknown`, a union, an erased class)
         // has no static function type, so the concrete callable shape is
         // only known at run time. It is the same boundary `ClosureCall`

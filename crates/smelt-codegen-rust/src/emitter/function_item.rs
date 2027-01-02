@@ -396,6 +396,7 @@ impl FunctionEmitter<'_> {
                 || self.is_local_declared(local)
                 || self.enumeration().is_some_and(|plan| plan.replaces(local))
                 || self.is_discarded_receiver(local)?
+                || self.bound_for_one_call(local).is_some()
                 || (self.holds_one_closure(local) && !self.closure_binding_is_read(local)?)
             {
                 continue;

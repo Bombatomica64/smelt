@@ -437,6 +437,11 @@ impl LoweringCtx<'_> {
             runs_code |= !self.argument_runs_no_code(*arg)?;
         }
         let callee_expr = self.hir_expr(callee)?.clone();
+        if let smelt_hir::ExprKind::Field { receiver, .. } = callee_expr.kind
+            && self.volatile_locals.is_early_read(self.body.id, callee)
+        {
+            return self.lower_early_member_call(callee, receiver, args);
+        }
         if let smelt_hir::ExprKind::PresentValue { value, message } = callee_expr.kind
             && runs_code
         {
@@ -454,35 +459,37 @@ impl LoweringCtx<'_> {
             });
         }
         Ok(CalledValue {
-            callee: self.lower_member_callee(callee)?,
+            callee: self.lower_expr(callee)?,
             args: self.lower_arguments(args)?,
         })
     }
 
-    /// The function `callee` reads. One held ahead of the arguments, the answer of
-    /// a getter (`router.redirect(path, router.asked)`), is bound to the object it
-    /// was read from, which the call no longer names.
-    fn lower_member_callee(&mut self, callee: ExprId) -> Result<Operand, LowerError> {
+    /// A call of the member `callee` of `receiver`, which is read ahead of `args`
+    /// (`router.redirect(path, router.asked)`, where `asked` is a getter). The call no
+    /// longer names the object, so the function is bound to it. That runs nothing, and
+    /// it comes last, so that the emitter can make one call of the two.
+    fn lower_early_member_call(
+        &mut self,
+        callee: ExprId,
+        receiver: ExprId,
+        args: &[ExprId],
+    ) -> Result<CalledValue, LowerError> {
         let expr = self.hir_expr(callee)?;
         let (ty, span) = (expr.ty, expr.span);
-        let smelt_hir::ExprKind::Field { receiver, .. } = expr.kind else {
-            return self.lower_expr(callee);
-        };
-        if !self.volatile_locals.is_early_read(self.body.id, callee) {
-            return self.lower_expr(callee);
-        }
         // The receiver is evaluated once, for the read and for the call.
         let object = self.lower_expr(receiver)?;
         let object_ty = self.hir_expr(receiver)?.ty;
-        let base = Operand::Copy(Place::Local(
-            self.materialize_operand_local(object, object_ty, span)?,
-        ));
+        // An argument may assign the variable that holds it.
+        let base = self.assign_temp(object_ty, span, Rvalue::Use(object))?;
         self.exprs.insert(receiver, base.clone());
+        let held = self.lower_expr(callee)?;
+        let args = self.lower_arguments(args)?;
         let bound = Rvalue::BindThis {
-            callee: self.lower_expr(callee)?,
+            callee: held,
             receiver: base,
         };
-        self.assign_temp(ty, span, bound)
+        let callee = self.assign_temp(ty, span, bound)?;
+        Ok(CalledValue { callee, args })
     }
 
     /// The values of `args`, evaluated in order.
