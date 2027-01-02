@@ -8,8 +8,8 @@ use smelt_hir::{
 };
 use smelt_stdlib::RuleId;
 
-use super::UpdateEntries;
 use super::{ModuleBuilder, SmeltError, stdlib_dispatch};
+use super::{SliceBounds, UpdateEntries};
 
 // Standard-library call lowering helpers.
 include!("stdlib_call.rs");

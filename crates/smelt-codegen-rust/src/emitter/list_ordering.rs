@@ -432,12 +432,13 @@ impl FunctionEmitter<'_> {
         )))
     }
 
-    /// Renders `list.index(item)` as a `Result`: a missing item is `ValueError`.
-    /// Converts a list index operation to Rust text.
+    /// Renders `list.index(item, start, end)` as a `Result`: a missing item is
+    /// `ValueError`, which names a tuple where the list is the items of one.
     pub(super) fn list_index_expr(
         &self,
-        list: &Operand,
-        item: &Operand,
+        (list, item): (&Operand, &Operand),
+        (start, end): (Option<&Operand>, Option<&Operand>),
+        of_tuple: bool,
     ) -> Result<RustExpr, EmitError> {
         let list_ty = self.operand_ty(list)?;
         let Some(Type::List(item_ty)) = self.mir.types.get(list_ty) else {
@@ -449,36 +450,43 @@ impl FunctionEmitter<'_> {
                 "list index item must match the list element type",
             ));
         }
+        let item_text = self.operand_expr(item)?;
+        let (mut binding, is_sought) = if let Some((needle, matches)) = own_search {
+            (format!("let smelt_needle = {needle}; "), matches)
+        } else if self.list_item_uses_same_value_zero(*item_ty) {
+            let is_needle = if self.mir.types.get(*item_ty) == Some(&Type::Float) {
+                "*smelt_item == smelt_needle || (smelt_item.is_nan() && smelt_needle.is_nan())"
+                    .to_owned()
+            } else {
+                self.is_same_item(*item_ty, "smelt_item", "&smelt_needle")?
+            };
+            (
+                format!("let smelt_needle = {}; ", item_text.delimited()),
+                is_needle,
+            )
+        } else {
+            let (binding, needle) = search_needle(&item_text);
+            (binding, format!("smelt_item == {needle}"))
+        };
         // Read by borrow: every use below is an `.iter()` receiver, reading the
         // list's shared backing buffer.
         let list_text = list_read_expr(&self.operand_borrow_expr(list)?);
-        let item_text = self.operand_expr(item)?;
-        if let Some((needle, matches)) = own_search {
-            return Ok(RustExpr::atom(format!(
-                "{{ let smelt_needle = {needle}; {list_text}.iter().position(|smelt_item| {matches}).map(|smelt_found| smelt_found as i64).ok_or_else(|| smelt_py_value_error(\"list.index(x): x not in list\")) }}",
-                list_text = list_text.tight()
-            )));
-        }
-        if self.list_item_uses_same_value_zero(*item_ty) {
-            if self.mir.types.get(*item_ty) == Some(&Type::Float) {
-                return Ok(RustExpr::atom(format!(
-                    "{{ let smelt_needle = {item_text}; {list_text}.iter().position(|smelt_item| *smelt_item == smelt_needle || (smelt_item.is_nan() && smelt_needle.is_nan())).map(|smelt_found| smelt_found as i64).ok_or_else(|| smelt_py_value_error(\"list.index(x): x not in list\")) }}",
-                    item_text = item_text.delimited(),
-                    list_text = list_text.tight()
-                )));
-            }
-            let is_needle = self.is_same_item(*item_ty, "smelt_item", "&smelt_needle")?;
-            return Ok(RustExpr::atom(format!(
-                "{{ let smelt_needle = {item_text}; {list_text}.iter().position(|smelt_item| {is_needle}).map(|smelt_found| smelt_found as i64).ok_or_else(|| smelt_py_value_error(\"list.index(x): x not in list\")) }}",
-                item_text = item_text.delimited(),
-                list_text = list_text.tight()
-            )));
-        }
-        let (binding, needle) = search_needle(&item_text);
+        let (within, found) = if start.is_none() && end.is_none() {
+            (String::new(), "smelt_found as i64")
+        } else {
+            let from = self.slice_start_expr(start, &list_text.postfix(".len()"))?;
+            let count = self.slice_len_expr(&list_text, start, end)?;
+            binding.push_str(&format!("let smelt_from = {}; ", from.delimited()));
+            (
+                format!(".skip(smelt_from).take({})", count.delimited()),
+                "(smelt_from + smelt_found) as i64",
+            )
+        };
+        let sequence = if of_tuple { "tuple" } else { "list" };
         Ok(in_block(
             &binding,
             RustExpr::opaque(format!(
-                "{list_text}.iter().position(|smelt_item| smelt_item == {needle}).map(|smelt_found| smelt_found as i64).ok_or_else(|| smelt_py_value_error(\"list.index(x): x not in list\"))",
+                "{list_text}.iter(){within}.position(|smelt_item| {is_sought}).map(|smelt_found| {found}).ok_or_else(|| smelt_py_value_error(\"{sequence}.index(x): x not in {sequence}\"))",
                 list_text = list_text.tight()
             )),
         ))

@@ -2,7 +2,7 @@
 
 use crate::expr::{Expr, ExprKind};
 use crate::krate::Crate;
-use crate::op_table::{opt, tail};
+use crate::op_table::{opt, opt_after, tail};
 use crate::regex_replace_args_text;
 
 use super::{

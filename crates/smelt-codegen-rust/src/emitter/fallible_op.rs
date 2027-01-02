@@ -949,8 +949,18 @@ impl FunctionEmitter<'_> {
                 type_args,
                 ..
             } => self.static_dispatch_call(*receiver, *class, *member, dispatch_args, type_args)?,
-            Rvalue::ListIndex { list, item } => (
-                RenderedCall::propagating(self.list_index_expr(list, item)?),
+            Rvalue::ListIndex {
+                list,
+                item,
+                start,
+                end,
+                of_tuple,
+            } => (
+                RenderedCall::propagating(self.list_index_expr(
+                    (list, item),
+                    (start.as_ref(), end.as_ref()),
+                    *of_tuple,
+                )?),
                 self.type_id(Type::Int)?,
             ),
             Rvalue::ListRemove { list, item } => (

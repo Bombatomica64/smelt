@@ -377,12 +377,7 @@ impl ModuleBuilder<'_> {
                 "slice assignment (`seq[a:b] = ..`) needs a list (a str or tuple raises TypeError)",
             ));
         }
-        let mut bound = |bound_ast: Option<&Expr>, this: &mut Self| {
-            bound_ast.map(|bound_expr| this.slice_bound(bound_expr, body)).transpose()
-        };
-        let start = bound(slice.lower.as_deref(), self)?;
-        let end = bound(slice.upper.as_deref(), self)?;
-        let step = bound(slice.step.as_deref(), self)?;
+        let SliceBounds { bounds: [start, end, step], held } = self.slice_bounds(slice, body)?;
         let given = body.push_expr(HirExpr { kind: ExprKind::Local(items_local), ty: items_ty, span });
         let items = self
             .read_at_type(given, list_ty, body)?
@@ -393,6 +388,7 @@ impl ModuleBuilder<'_> {
             ty: none_ty,
             span,
         });
+        let assign = Self::block_result(held, assign, body)?;
         body.push_stmt_to_block(block, HirStmt::Expr(assign));
         Ok(())
     }
@@ -431,18 +427,14 @@ impl ModuleBuilder<'_> {
                         "slice deletion (`del seq[a:b]`) needs a list (a str or tuple raises TypeError)",
                     ));
                 }
-                let mut bound = |bound_ast: Option<&Expr>, this: &mut Self| {
-                    bound_ast.map(|bound_expr| this.slice_bound(bound_expr, body)).transpose()
-                };
-                let start = bound(slice.lower.as_deref(), self)?;
-                let end = bound(slice.upper.as_deref(), self)?;
-                let step = bound(slice.step.as_deref(), self)?;
+                let SliceBounds { bounds: [start, end, step], held } = self.slice_bounds(slice, body)?;
                 let none_ty = self.intern_type(Type::UNDEFINED);
                 let delete = body.push_expr(HirExpr {
                     kind: ExprKind::PythonSliceDelete { list, start, end, step },
                     ty: none_ty,
                     span: self.span(sub.range),
                 });
+                let delete = Self::block_result(held, delete, body)?;
                 body.push_stmt_to_block(block, HirStmt::Expr(delete));
                 continue;
             }

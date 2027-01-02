@@ -417,7 +417,7 @@ pub(crate) fn identity_operands(value: &Rvalue) -> Option<[&Operand; 2]> {
         Rvalue::Binary { op, lhs, rhs } if op.is_equality() => Some([lhs, rhs]),
         Rvalue::ListContains { list, item }
         | Rvalue::ListCount { list, item }
-        | Rvalue::ListIndex { list, item }
+        | Rvalue::ListIndex { list, item, .. }
         | Rvalue::ListRemove { list, item }
         | Rvalue::ListSearch { list, item, .. } => Some([list, item]),
         Rvalue::TupleContains { tuple, item } => Some([tuple, item]),
@@ -427,7 +427,7 @@ pub(crate) fn identity_operands(value: &Rvalue) -> Option<[&Operand; 2]> {
         !pair.iter().any(|operand| {
             matches!(
                 operand,
-                Operand::Const(Constant::Undefined | Constant::None)
+                Operand::Const(Constant::Undefined | Constant::None | Constant::Declined)
             )
         })
     })

@@ -2047,11 +2047,17 @@ macro_rules! op_group_transcribed {
                 list: one @RECV,
                 // Item to locate.
                 item: one @READ,
+                // First position to look at, or omitted for zero.
+                start: opt @READ,
+                // Position to stop before, or omitted for the length.
+                end: opt @READ,
+                // Whether the list is the items of a tuple, which the error names.
+                of_tuple: [bool],
             }
-                moves(Some(Moves::new(&[LIST, T], READ)))
+                moves(Some(Moves::new(&[LIST, T, READ, READ], READ)))
                 fallible(true)
                 call("@list_index".to_owned())
-                => (format!("list_index {list}, {item}"));
+                => (format!("{}_index {list}, {item}{}{}", if *of_tuple { "tuple" } else { "list" }, opt_after(&start), opt_after(&end)));
             // Test whether a tuple contains an item.
             TupleContains {
                 // Tuple value to search in.
@@ -4583,6 +4589,14 @@ pub fn tail(lead: &str, separator: &str, items: &[String]) -> String {
     } else {
         format!("{lead}{}", items.join(separator))
     }
+}
+
+/// `, child`, or nothing for an absent optional child.
+#[must_use]
+pub fn opt_after(child: &Option<String>) -> String {
+    child
+        .as_ref()
+        .map_or_else(String::new, |text| format!(", {text}"))
 }
 
 /// An absent optional child's text is `_`.

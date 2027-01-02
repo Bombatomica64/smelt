@@ -125,7 +125,21 @@ fn dynamic_form(value: &Rvalue) -> Option<Rvalue> {
             left,
             right,
         } => (left, "issuperset", vec![right.clone()]),
-        Rvalue::ListIndex { list, item } => (list, "index", vec![item.clone()]),
+        Rvalue::ListIndex {
+            list,
+            item,
+            start,
+            end,
+            ..
+        } => (
+            list,
+            "index",
+            [Some(item), start.as_ref(), end.as_ref()]
+                .into_iter()
+                .flatten()
+                .cloned()
+                .collect(),
+        ),
         Rvalue::ListRemove { list, item } => (list, "remove", vec![item.clone()]),
         Rvalue::ListPop { list, .. } => (list, "pop", vec![]),
         Rvalue::PyListPopAt { list, index } => (list, "pop", vec![index.clone()]),
