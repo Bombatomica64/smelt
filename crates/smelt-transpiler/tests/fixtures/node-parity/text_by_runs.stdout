@@ -1,0 +1,403 @@
+0 0 0 0 [0] 0 0
+0 0 0 0 [0] 0 -0
+1 1 1 1 [1] 1 1
+-1 -1 -1 -1 [-1] -1 -1
+42 42 42 42 [42] 42 42
+1000000000000000 1000000000000000 1000000000000000 1000000000000000 [1000000000000000] 1000000000000000 1000000000000000
+-1000000000000000 -1000000000000000 -1000000000000000 -1000000000000000 [-1000000000000000] -1000000000000000 -1000000000000000
+9007199254740991 9007199254740991 9007199254740991 9007199254740991 [9007199254740991] 9007199254740991 9007199254740991
+9007199254740992 9007199254740992 9007199254740992 9007199254740992 [9007199254740992] 9007199254740992 9007199254740992
+9007199254740994 9007199254740994 9007199254740994 9007199254740994 [9007199254740994] 9007199254740994 9007199254740994
+-9007199254740991 -9007199254740991 -9007199254740991 -9007199254740991 [-9007199254740991] -9007199254740991 -9007199254740991
+-9007199254740992 -9007199254740992 -9007199254740992 -9007199254740992 [-9007199254740992] -9007199254740992 -9007199254740992
+9223372036854776000 9223372036854776000 9223372036854776000 9223372036854776000 [9223372036854776000] 9223372036854776000 9223372036854776000
+-9223372036854776000 -9223372036854776000 -9223372036854776000 -9223372036854776000 [-9223372036854776000] -9223372036854776000 -9223372036854776000
+18446744073709552000 18446744073709552000 18446744073709552000 18446744073709552000 [18446744073709552000] 18446744073709552000 18446744073709552000
+100000000000000000000 100000000000000000000 100000000000000000000 100000000000000000000 [100000000000000000000] 100000000000000000000 100000000000000000000
+1e+21 1e+21 1e+21 1e+21 [1e+21] 1e+21 1e+21
+-1e+21 -1e+21 -1e+21 -1e+21 [-1e+21] -1e+21 -1e+21
+123456789012345680000 123456789012345680000 123456789012345680000 123456789012345680000 [123456789012345680000] 123456789012345680000 123456789012345680000
+1e-7 1e-7 1e-7 1e-7 [1e-7] 1e-7 1e-7
+0.000001 0.000001 0.000001 0.000001 [0.000001] 0.000001 0.000001
+0.1 0.1 0.1 0.1 [0.1] 0.1 0.1
+-1.5 -1.5 -1.5 -1.5 [-1.5] -1.5 -1.5
+5e-324 5e-324 5e-324 5e-324 [5e-324] 5e-324 5e-324
+1.7976931348623157e+308 1.7976931348623157e+308 1.7976931348623157e+308 1.7976931348623157e+308 [1.7976931348623157e+308] 1.7976931348623157e+308 1.7976931348623157e+308
+NaN NaN NaN null [null] NaN NaN
+Infinity Infinity Infinity null [null] Infinity Infinity
+-Infinity -Infinity -Infinity null [null] -Infinity -Infinity
+4294967296 4294967296 4294967296 4294967296 [4294967296] 4294967296 4294967296
+0.5 0.5 0.5 0.5 [0.5] 0.5 0.5
+0 0 1 -1 42 1000000000000000 -1000000000000000 9007199254740991 9007199254740992 9007199254740994 -9007199254740991 -9007199254740992 9223372036854776000 -9223372036854776000 18446744073709552000 100000000000000000000 1e+21 -1e+21 123456789012345680000 1e-7 0.000001 0.1 -1.5 5e-324 1.7976931348623157e+308 NaN Infinity -Infinity 4294967296 0.5
+0 3 5 true 3 "end"
+true 3 3
+1 4 6 true 4 "Tend"
+true 4 4
+62 65 67 true 65 "The quick brown fox jumps over the lazy dog. The quick brown fend"
+true 89 65
+63 66 68 true 66 "The quick brown fox jumps over the lazy dog. The quick brown foend"
+true 90 66
+64 67 69 true 67 "The quick brown fox jumps over the lazy dog. The quick brown foxend"
+true 91 67
+65 68 70 true 68 "The quick brown fox jumps over the lazy dog. The quick brown fox end"
+true 94 68
+127 130 132 true 130 "The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the laend"
+true 180 130
+128 131 133 true 131 "The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazend"
+true 181 131
+129 132 134 true 132 "The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazyend"
+true 182 132
+200 203 205 true 203 "The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox end"
+true 283 203
+0 6 11 true 6 "\"end\"\""
+true 12 6
+1 7 12 true 7 "T\"end\"\""
+true 13 7
+62 68 73 true 68 "The quick brown fox jumps over the lazy dog. The quick brown f\"end\"\""
+true 98 68
+63 69 74 true 69 "The quick brown fox jumps over the lazy dog. The quick brown fo\"end\"\""
+true 99 69
+64 70 75 true 70 "The quick brown fox jumps over the lazy dog. The quick brown fox\"end\"\""
+true 100 70
+65 71 76 true 71 "The quick brown fox jumps over the lazy dog. The quick brown fox \"end\"\""
+true 103 71
+127 133 138 true 133 "The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the la\"end\"\""
+true 189 133
+128 134 139 true 134 "The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the laz\"end\"\""
+true 190 134
+129 135 140 true 135 "The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy\"end\"\""
+true 191 135
+200 206 211 true 206 "The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox \"end\"\""
+true 292 206
+0 6 11 true 6 "\\end\\\\"
+true 12 6
+1 7 12 true 7 "T\\end\\\\"
+true 13 7
+62 68 73 true 68 "The quick brown fox jumps over the lazy dog. The quick brown f\\end\\\\"
+true 98 68
+63 69 74 true 69 "The quick brown fox jumps over the lazy dog. The quick brown fo\\end\\\\"
+true 99 69
+64 70 75 true 70 "The quick brown fox jumps over the lazy dog. The quick brown fox\\end\\\\"
+true 100 70
+65 71 76 true 71 "The quick brown fox jumps over the lazy dog. The quick brown fox \\end\\\\"
+true 103 71
+127 133 138 true 133 "The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the la\\end\\\\"
+true 189 133
+128 134 139 true 134 "The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the laz\\end\\\\"
+true 190 134
+129 135 140 true 135 "The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy\\end\\\\"
+true 191 135
+200 206 211 true 206 "The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox \\end\\\\"
+true 292 206
+0 18 35 true 18 "\b\f\n\r\tend\b\f\n\r\t\b\f\n\r\t"
+true 48 18
+1 19 36 true 19 "T\b\f\n\r\tend\b\f\n\r\t\b\f\n\r\t"
+true 49 19
+62 80 97 true 80 "The quick brown fox jumps over the lazy dog. The quick brown f\b\f\n\r\tend\b\f\n\r\t\b\f\n\r\t"
+true 134 80
+63 81 98 true 81 "The quick brown fox jumps over the lazy dog. The quick brown fo\b\f\n\r\tend\b\f\n\r\t\b\f\n\r\t"
+true 135 81
+64 82 99 true 82 "The quick brown fox jumps over the lazy dog. The quick brown fox\b\f\n\r\tend\b\f\n\r\t\b\f\n\r\t"
+true 136 82
+65 83 100 true 83 "The quick brown fox jumps over the lazy dog. The quick brown fox \b\f\n\r\tend\b\f\n\r\t\b\f\n\r\t"
+true 139 83
+127 145 162 true 145 "The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the la\b\f\n\r\tend\b\f\n\r\t\b\f\n\r\t"
+true 225 145
+128 146 163 true 146 "The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the laz\b\f\n\r\tend\b\f\n\r\t\b\f\n\r\t"
+true 226 146
+129 147 164 true 147 "The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy\b\f\n\r\tend\b\f\n\r\t\b\f\n\r\t"
+true 227 147
+200 218 235 true 218 "The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox \b\f\n\r\tend\b\f\n\r\t\b\f\n\r\t"
+true 328 218
+0 6 23 true 6 "\u0000end\u0000\u0000"
+true 12 6
+1 7 24 true 7 "T\u0000end\u0000\u0000"
+true 13 7
+62 68 85 true 68 "The quick brown fox jumps over the lazy dog. The quick brown f\u0000end\u0000\u0000"
+true 98 68
+63 69 86 true 69 "The quick brown fox jumps over the lazy dog. The quick brown fo\u0000end\u0000\u0000"
+true 99 69
+64 70 87 true 70 "The quick brown fox jumps over the lazy dog. The quick brown fox\u0000end\u0000\u0000"
+true 100 70
+65 71 88 true 71 "The quick brown fox jumps over the lazy dog. The quick brown fox \u0000end\u0000\u0000"
+true 103 71
+127 133 150 true 133 "The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the la\u0000end\u0000\u0000"
+true 189 133
+128 134 151 true 134 "The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the laz\u0000end\u0000\u0000"
+true 190 134
+129 135 152 true 135 "The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy\u0000end\u0000\u0000"
+true 191 135
+200 206 223 true 206 "The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox \u0000end\u0000\u0000"
+true 292 206
+0 6 23 true 6 "\u001fend\u001f\u001f"
+true 12 6
+1 7 24 true 7 "T\u001fend\u001f\u001f"
+true 13 7
+62 68 85 true 68 "The quick brown fox jumps over the lazy dog. The quick brown f\u001fend\u001f\u001f"
+true 98 68
+63 69 86 true 69 "The quick brown fox jumps over the lazy dog. The quick brown fo\u001fend\u001f\u001f"
+true 99 69
+64 70 87 true 70 "The quick brown fox jumps over the lazy dog. The quick brown fox\u001fend\u001f\u001f"
+true 100 70
+65 71 88 true 71 "The quick brown fox jumps over the lazy dog. The quick brown fox \u001fend\u001f\u001f"
+true 103 71
+127 133 150 true 133 "The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the la\u001fend\u001f\u001f"
+true 189 133
+128 134 151 true 134 "The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the laz\u001fend\u001f\u001f"
+true 190 134
+129 135 152 true 135 "The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy\u001fend\u001f\u001f"
+true 191 135
+200 206 223 true 206 "The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox \u001fend\u001f\u001f"
+true 292 206
+0 6 8 true 6 "end"
+true 12 6
+1 7 9 true 7 "Tend"
+true 13 7
+62 68 70 true 68 "The quick brown fox jumps over the lazy dog. The quick brown fend"
+true 98 68
+63 69 71 true 69 "The quick brown fox jumps over the lazy dog. The quick brown foend"
+true 99 69
+64 70 72 true 70 "The quick brown fox jumps over the lazy dog. The quick brown foxend"
+true 100 70
+65 71 73 true 71 "The quick brown fox jumps over the lazy dog. The quick brown fox end"
+true 103 71
+127 133 135 true 133 "The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the laend"
+true 189 133
+128 134 136 true 134 "The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazend"
+true 190 134
+129 135 137 true 135 "The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazyend"
+true 191 135
+200 206 208 true 206 "The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox end"
+true 292 206
+0 6 8 true 6 "end"
+true 21 9
+1 7 9 true 7 "Tend"
+true 22 10
+62 68 70 true 68 "The quick brown fox jumps over the lazy dog. The quick brown fend"
+true 107 71
+63 69 71 true 69 "The quick brown fox jumps over the lazy dog. The quick brown foend"
+true 108 72
+64 70 72 true 70 "The quick brown fox jumps over the lazy dog. The quick brown foxend"
+true 109 73
+65 71 73 true 71 "The quick brown fox jumps over the lazy dog. The quick brown fox end"
+true 112 74
+127 133 135 true 133 "The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the laend"
+true 198 136
+128 134 136 true 134 "The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazend"
+true 199 137
+129 135 137 true 135 "The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazyend"
+true 200 138
+200 206 208 true 206 "The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox end"
+true 301 209
+0 6 8 true 6 "éendéé"
+true 21 9
+1 7 9 true 7 "Téendéé"
+true 22 10
+62 68 70 true 68 "The quick brown fox jumps over the lazy dog. The quick brown féendéé"
+true 107 71
+63 69 71 true 69 "The quick brown fox jumps over the lazy dog. The quick brown foéendéé"
+true 108 72
+64 70 72 true 70 "The quick brown fox jumps over the lazy dog. The quick brown foxéendéé"
+true 109 73
+65 71 73 true 71 "The quick brown fox jumps over the lazy dog. The quick brown fox éendéé"
+true 112 74
+127 133 135 true 133 "The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the laéendéé"
+true 198 136
+128 134 136 true 134 "The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazéendéé"
+true 199 137
+129 135 137 true 135 "The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazyéendéé"
+true 200 138
+200 206 208 true 206 "The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox éendéé"
+true 301 209
+0 6 8 true 6 " end  "
+true 30 12
+1 7 9 true 7 "T end  "
+true 31 13
+62 68 70 true 68 "The quick brown fox jumps over the lazy dog. The quick brown f end  "
+true 116 74
+63 69 71 true 69 "The quick brown fox jumps over the lazy dog. The quick brown fo end  "
+true 117 75
+64 70 72 true 70 "The quick brown fox jumps over the lazy dog. The quick brown fox end  "
+true 118 76
+65 71 73 true 71 "The quick brown fox jumps over the lazy dog. The quick brown fox  end  "
+true 121 77
+127 133 135 true 133 "The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the la end  "
+true 207 139
+128 134 136 true 134 "The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the laz end  "
+true 208 140
+129 135 137 true 135 "The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy end  "
+true 209 141
+200 206 208 true 206 "The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox  end  "
+true 310 212
+0 6 8 true 6 " end  "
+true 30 12
+1 7 9 true 7 "T end  "
+true 31 13
+62 68 70 true 68 "The quick brown fox jumps over the lazy dog. The quick brown f end  "
+true 116 74
+63 69 71 true 69 "The quick brown fox jumps over the lazy dog. The quick brown fo end  "
+true 117 75
+64 70 72 true 70 "The quick brown fox jumps over the lazy dog. The quick brown fox end  "
+true 118 76
+65 71 73 true 71 "The quick brown fox jumps over the lazy dog. The quick brown fox  end  "
+true 121 77
+127 133 135 true 133 "The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the la end  "
+true 207 139
+128 134 136 true 134 "The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the laz end  "
+true 208 140
+129 135 137 true 135 "The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy end  "
+true 209 141
+200 206 208 true 206 "The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox  end  "
+true 310 212
+0 6 23 true 6 "\ud83dend\ud83d\ud83d"
+true 30 12
+1 7 24 true 7 "T\ud83dend\ud83d\ud83d"
+true 31 13
+62 68 85 true 68 "The quick brown fox jumps over the lazy dog. The quick brown f\ud83dend\ud83d\ud83d"
+true 116 74
+63 69 86 true 69 "The quick brown fox jumps over the lazy dog. The quick brown fo\ud83dend\ud83d\ud83d"
+true 117 75
+64 70 87 true 70 "The quick brown fox jumps over the lazy dog. The quick brown fox\ud83dend\ud83d\ud83d"
+true 118 76
+65 71 88 true 71 "The quick brown fox jumps over the lazy dog. The quick brown fox \ud83dend\ud83d\ud83d"
+true 121 77
+127 133 150 true 133 "The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the la\ud83dend\ud83d\ud83d"
+true 207 139
+128 134 151 true 134 "The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the laz\ud83dend\ud83d\ud83d"
+true 208 140
+129 135 152 true 135 "The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy\ud83dend\ud83d\ud83d"
+true 209 141
+200 206 223 true 206 "The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox \ud83dend\ud83d\ud83d"
+true 310 212
+0 6 23 true 6 "\ude00end\ude00\ude00"
+true 30 12
+1 7 24 true 7 "T\ude00end\ude00\ude00"
+true 31 13
+62 68 85 true 68 "The quick brown fox jumps over the lazy dog. The quick brown f\ude00end\ude00\ude00"
+true 116 74
+63 69 86 true 69 "The quick brown fox jumps over the lazy dog. The quick brown fo\ude00end\ude00\ude00"
+true 117 75
+64 70 87 true 70 "The quick brown fox jumps over the lazy dog. The quick brown fox\ude00end\ude00\ude00"
+true 118 76
+65 71 88 true 71 "The quick brown fox jumps over the lazy dog. The quick brown fox \ude00end\ude00\ude00"
+true 121 77
+127 133 150 true 133 "The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the la\ude00end\ude00\ude00"
+true 207 139
+128 134 151 true 134 "The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the laz\ude00end\ude00\ude00"
+true 208 140
+129 135 152 true 135 "The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy\ude00end\ude00\ude00"
+true 209 141
+200 206 223 true 206 "The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox \ude00end\ude00\ude00"
+true 310 212
+0 9 11 true 9 "😀end😀😀"
+true 39 15
+1 10 12 true 10 "T😀end😀😀"
+true 40 16
+62 71 73 true 71 "The quick brown fox jumps over the lazy dog. The quick brown f😀end😀😀"
+true 125 77
+63 72 74 true 72 "The quick brown fox jumps over the lazy dog. The quick brown fo😀end😀😀"
+true 126 78
+64 73 75 true 73 "The quick brown fox jumps over the lazy dog. The quick brown fox😀end😀😀"
+true 127 79
+65 74 76 true 74 "The quick brown fox jumps over the lazy dog. The quick brown fox 😀end😀😀"
+true 130 80
+127 136 138 true 136 "The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the la😀end😀😀"
+true 216 142
+128 137 139 true 137 "The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the laz😀end😀😀"
+true 217 143
+129 138 140 true 138 "The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy😀end😀😀"
+true 218 144
+200 209 211 true 209 "The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox 😀end😀😀"
+true 319 215
+0 9 31 true 9 "\ude00\ud83dend\ude00😀\ud83d"
+true 51 19
+1 10 32 true 10 "T\ude00\ud83dend\ude00😀\ud83d"
+true 52 20
+62 71 93 true 71 "The quick brown fox jumps over the lazy dog. The quick brown f\ude00\ud83dend\ude00😀\ud83d"
+true 137 81
+63 72 94 true 72 "The quick brown fox jumps over the lazy dog. The quick brown fo\ude00\ud83dend\ude00😀\ud83d"
+true 138 82
+64 73 95 true 73 "The quick brown fox jumps over the lazy dog. The quick brown fox\ude00\ud83dend\ude00😀\ud83d"
+true 139 83
+65 74 96 true 74 "The quick brown fox jumps over the lazy dog. The quick brown fox \ude00\ud83dend\ude00😀\ud83d"
+true 142 84
+127 136 158 true 136 "The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the la\ude00\ud83dend\ude00😀\ud83d"
+true 228 146
+128 137 159 true 137 "The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the laz\ude00\ud83dend\ude00😀\ud83d"
+true 229 147
+129 138 160 true 138 "The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy\ude00\ud83dend\ude00😀\ud83d"
+true 230 148
+200 209 231 true 209 "The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox \ude00\ud83dend\ude00😀\ud83d"
+true 331 219
+0 6 8 true 6 "﻿end﻿﻿"
+true 30 12
+1 7 9 true 7 "T﻿end﻿﻿"
+true 31 13
+62 68 70 true 68 "The quick brown fox jumps over the lazy dog. The quick brown f﻿end﻿﻿"
+true 116 74
+63 69 71 true 69 "The quick brown fox jumps over the lazy dog. The quick brown fo﻿end﻿﻿"
+true 117 75
+64 70 72 true 70 "The quick brown fox jumps over the lazy dog. The quick brown fox﻿end﻿﻿"
+true 118 76
+65 71 73 true 71 "The quick brown fox jumps over the lazy dog. The quick brown fox ﻿end﻿﻿"
+true 121 77
+127 133 135 true 133 "The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the la﻿end﻿﻿"
+true 207 139
+128 134 136 true 134 "The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the laz﻿end﻿﻿"
+true 208 140
+129 135 137 true 135 "The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy﻿end﻿﻿"
+true 209 141
+200 206 208 true 206 "The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox ﻿end﻿﻿"
+true 310 212
+0 6 8 true 6 "￿end￿￿"
+true 30 12
+1 7 9 true 7 "T￿end￿￿"
+true 31 13
+62 68 70 true 68 "The quick brown fox jumps over the lazy dog. The quick brown f￿end￿￿"
+true 116 74
+63 69 71 true 69 "The quick brown fox jumps over the lazy dog. The quick brown fo￿end￿￿"
+true 117 75
+64 70 72 true 70 "The quick brown fox jumps over the lazy dog. The quick brown fox￿end￿￿"
+true 118 76
+65 71 73 true 71 "The quick brown fox jumps over the lazy dog. The quick brown fox ￿end￿￿"
+true 121 77
+127 133 135 true 133 "The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the la￿end￿￿"
+true 207 139
+128 134 136 true 134 "The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the laz￿end￿￿"
+true 208 140
+129 135 137 true 135 "The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy￿end￿￿"
+true 209 141
+200 206 208 true 206 "The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox ￿end￿￿"
+true 310 212
+0 12 14 true 12 "日本語end日本語日本語"
+true 84 30
+1 13 15 true 13 "T日本語end日本語日本語"
+true 85 31
+62 74 76 true 74 "The quick brown fox jumps over the lazy dog. The quick brown f日本語end日本語日本語"
+true 170 92
+63 75 77 true 75 "The quick brown fox jumps over the lazy dog. The quick brown fo日本語end日本語日本語"
+true 171 93
+64 76 78 true 76 "The quick brown fox jumps over the lazy dog. The quick brown fox日本語end日本語日本語"
+true 172 94
+65 77 79 true 77 "The quick brown fox jumps over the lazy dog. The quick brown fox 日本語end日本語日本語"
+true 175 95
+127 139 141 true 139 "The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the la日本語end日本語日本語"
+true 261 157
+128 140 142 true 140 "The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the laz日本語end日本語日本語"
+true 262 158
+129 141 143 true 141 "The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy日本語end日本語日本語"
+true 263 159
+200 212 214 true 212 "The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox 日本語end日本語日本語"
+true 364 230
+The quick brown fox jumps over the lazy dog. "The quick brown fox jumps over the lazy dog. \The quick brown fox jumps over the lazy dog. 
+	The quick brown fox jumps over the lazy dog.  The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. éThe quick brown fox jumps over the lazy dog.  The quick brown fox jumps over the lazy dog.  The quick brown fox jumps over the lazy dog. �The quick brown fox jumps over the lazy dog. �The quick brown fox jumps over the lazy dog. 😀The quick brown fox jumps over the lazy dog. ��The quick brown fox jumps over the lazy dog. ﻿The quick brown fox jumps over the lazy dog. ￿The quick brown fox jumps over the lazy dog. 日本語
+"The quick brown fox jumps over the lazy dog. \"The quick brown fox jumps over the lazy dog. \\The quick brown fox jumps over the lazy dog. \b\f\n\r\tThe quick brown fox jumps over the lazy dog. \u0000The quick brown fox jumps over the lazy dog. \u001fThe quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. éThe quick brown fox jumps over the lazy dog.  The quick brown fox jumps over the lazy dog.  The quick brown fox jumps over the lazy dog. \ud83dThe quick brown fox jumps over the lazy dog. \ude00The quick brown fox jumps over the lazy dog. 😀The quick brown fox jumps over the lazy dog. \ude00\ud83dThe quick brown fox jumps over the lazy dog. ﻿The quick brown fox jumps over the lazy dog. ￿The quick brown fox jumps over the lazy dog. 日本語" 790
+{
+  "a": 0,
+  "b": 1e+21,
+  "c": [
+    null,
+    1
+  ],
+  "kéy\n": "ca\"fé"
+}

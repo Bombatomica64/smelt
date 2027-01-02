@@ -156,7 +156,7 @@ impl SmeltUnknown {
             Self::Bool(value) => if *value { 1.0 } else { 0.0 },
             /*@if bigint*/Self::BigInt(value) => smelt_bigint_to_number(value), /*@end*//*@if py_value*/Self::Python(value) => value.to_js_number(), /*@end*/Self::Null | Self::Undefined | Self::Symbol(_) | Self::Array(_) | Self::Function(_) | Self::Promise(_) => f64::NAN,
         };
-        chrono::DateTime::<chrono::Utc>::from_timestamp_millis(timestamp_ms as i64).map(|date| date.to_rfc3339_opts(chrono::SecondsFormat::Millis, true)).unwrap_or_else(|| "Invalid Date".to_owned())
+        smelt_date_iso_string(timestamp_ms)
     }
     //~ Return JavaScript-like `includes` membership for erased strings and arrays.
     pub fn includes<T: IntoSmeltUnknown>(&self, needle: T) -> bool {

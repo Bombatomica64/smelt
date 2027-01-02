@@ -43,13 +43,13 @@
 
 use std::collections::{HashMap, HashSet};
 
-use smelt_hir::{BinOp, Symbol, Type, TypeId, TypeInterner, UnaryOp};
+use smelt_hir::{BinOp, Language, Symbol, Type, TypeId, TypeInterner, UnaryOp};
 
 use crate::definite_assignment::yield_edges;
 use crate::list_escape::{
-    ValueUse, rvalue_mints_fresh_list, rvalue_passed_through_operands, rvalue_runs_source_code,
-    rvalue_value_uses,
+    ValueUse, rvalue_mints_fresh_list, rvalue_passed_through_operands, rvalue_value_uses,
 };
+use crate::program_code::{ProgramCode, Scope};
 use crate::{
     BasicBlock, BlockId, BodyOwner, ExceptionHandler, LocalDecl, LocalId, LocalKind, Mir, Operand,
     Place, Read, Rvalue, Statement, Terminator,
@@ -113,6 +113,7 @@ pub(in crate::lower) fn check_list_reads(
         return Ok(());
     }
     let fields = record_fields(mir);
+    let code = ProgramCode::of(mir);
     let none_ty = mir.types.intern(Type::UNDEFINED);
     let Mir {
         functions,
@@ -128,6 +129,7 @@ pub(in crate::lower) fn check_list_reads(
                 &mut function.locals,
                 &mut function.blocks,
                 function.entry,
+                function.language,
             )
         })
         .chain(closures.iter_mut().map(|closure| {
@@ -136,9 +138,10 @@ pub(in crate::lower) fn check_list_reads(
                 &mut closure.locals,
                 &mut closure.blocks,
                 closure.entry,
+                closure.language,
             )
         }));
-    for (owner, locals, blocks, entry) in bodies {
+    for (owner, locals, blocks, entry, language) in bodies {
         let Some(marks) = facts
             .handler_marks
             .get_mut(&owner)
@@ -149,8 +152,10 @@ pub(in crate::lower) fn check_list_reads(
         let body = ListUses {
             types,
             locals,
+            language,
             private: private_lists(locals, blocks),
             fields: &fields,
+            code: &code,
             foreign,
         };
         let sites = check_sites(&body, blocks, entry, marks);
@@ -358,10 +363,14 @@ struct ListUses<'a> {
     types: &'a TypeInterner,
     /// The body's locals.
     locals: &'a [LocalDecl],
+    /// The language it is written in.
+    language: Language,
     /// The lists no other code can write ([`private_lists`]).
     private: HashSet<LocalId>,
     /// The fields of the program's records.
     fields: &'a RecordFields,
+    /// What an operation can run without naming it.
+    code: &'a ProgramCode,
     /// How a value of another type can get into a container.
     foreign: ForeignValues,
 }
@@ -555,15 +564,20 @@ impl ListUses<'_> {
             place: Place::Index { base, .. },
             ..
         } if self.may_name_erased_list(*base));
+        let scope = Scope {
+            types: self.types,
+            locals: self.locals,
+            language: self.language,
+        };
         erased_target
+            || self.code.statement_may_run(scope, statement)
             || statement.value().is_some_and(|value| {
-                rvalue_runs_source_code(value)
-                    || rvalue_value_uses(value).iter().any(|(operand, usage)| {
-                        *usage == ValueUse::Mutated
-                            && operand
-                                .local()
-                                .is_none_or(|local| self.may_name_erased_list(local))
-                    })
+                rvalue_value_uses(value).iter().any(|(operand, usage)| {
+                    *usage == ValueUse::Mutated
+                        && operand
+                            .local()
+                            .is_none_or(|local| self.may_name_erased_list(local))
+                })
             })
     }
 

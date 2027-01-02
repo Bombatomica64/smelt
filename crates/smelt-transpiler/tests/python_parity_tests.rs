@@ -1072,6 +1072,14 @@ fn itertools_basics() -> TestResult {
     verify_python_parity("itertools_basics")
 }
 
+/// An operand is read before a later operand runs a method that writes it: a truth
+/// value, a length, a comparison, a text, a property, on a value of a class, of a union
+/// and of any type.
+#[test]
+fn operand_before_running_code() -> TestResult {
+    verify_python_parity("operand_before_running_code")
+}
+
 /// Generator expressions are lazy generator objects (eager lists before:
 /// `islice` over a filtered `count` never ended): an infinite source cut by
 /// `islice`, a printing guard interleaved with the consuming loop and

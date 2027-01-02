@@ -36,6 +36,9 @@
 //! (`() => void` for a `(n: number) => void`). Private (`#name`) fields are not reachable by a computed
 //! key and are never candidates.
 //!
+//! A member of a union has no lowered test of its accessors, so its arms call the setter
+//! here, and throw where there is only a getter ([`FunctionEmitter::keyed_accessor_arms`]).
+//!
 //! A key that is an enum (`class_keyed_read`) names fields only, so each of its texts has
 //! an arm, and the write there is the one `row.name = value` makes. A field that can hold
 //! no such value throws, whatever the key is: TypeScript admits none
@@ -71,10 +74,13 @@ impl FunctionEmitter<'_> {
         }
         let key = self.bound_key(index)?;
         let object = self.local_value(base)?;
-        let to_field =
-            self.keyed_field_write_match((base_ty, &object), value_operand, &key, |field| {
-                self.assignment_place_target(&Place::Field { base, field })
-            })?;
+        let to_field = self.keyed_field_write_match(
+            (base_ty, &object),
+            value_operand,
+            &key,
+            Vec::new(),
+            |field| self.assignment_place_target(&Place::Field { base, field }),
+        )?;
         let write = match to_field {
             Some(stored) => stored,
             None => {
@@ -90,12 +96,14 @@ impl FunctionEmitter<'_> {
 
     /// The `match` on `key` that stores `smelt_keyed_value`, the value of
     /// `value_operand`, in the property of `object`, a `record_ty`, the key names. `place`
-    /// spells a property for writing. `None` when no property can hold it.
+    /// spells a property for writing, and `accessors` are the arms of those that are none.
+    /// `None` when no property can hold it.
     pub(super) fn keyed_field_write_match(
         &self,
         (record_ty, object): (TypeId, &RustExpr),
         value_operand: &Operand,
         record_key: &RecordKey,
+        accessors: Vec<String>,
         place: impl Fn(Symbol) -> Result<PlaceTarget, EmitError>,
     ) -> Result<Option<String>, EmitError> {
         let Some(fields) = self.structural_record_fields(record_ty) else {
@@ -103,8 +111,8 @@ impl FunctionEmitter<'_> {
         };
         let value_ty = self.operand_ty(value_operand)?;
         let scope = self.render_scope();
-        let mut arms = Vec::new();
-        let mut takes_value = false;
+        let mut takes_value = !accessors.is_empty();
+        let mut arms = accessors;
         for field in fields {
             let key = self.symbol_source_name(field.name)?;
             if !self.key_can_be(record_key.union, key) {
@@ -154,6 +162,73 @@ impl FunctionEmitter<'_> {
             record_key.matched,
             arms.join(" ")
         )))
+    }
+
+    /// The arms of a `match` on `key` for the properties of `object`, a member `class` of a
+    /// union, that have an accessor: the store of `smelt_keyed_value`, of type `value_ty`,
+    /// runs the setter, and throws where there is none or it takes no such value.
+    pub(super) fn keyed_accessor_arms(
+        &self,
+        (class, object): (TypeId, &RustExpr),
+        value_ty: TypeId,
+        record_key: &RecordKey,
+    ) -> Result<Vec<String>, EmitError> {
+        let scope = self.render_scope();
+        let given = RustExpr::path("smelt_keyed_value").given_up();
+        let mut arms = Vec::new();
+        for name in self.accessor_names_of(class) {
+            let key = self.symbol_source_name(name)?;
+            let Some((owner, descriptor)) = self.descriptor_for_field(class, name) else {
+                continue;
+            };
+            if !self.key_can_be(record_key.union, key) {
+                continue;
+            }
+            let arm = self.key_arm(record_key.union, key)?;
+            let taken = self.setter_ty(class, descriptor);
+            let write = if let Some(slot) = taken.filter(|slot| self.slot_takes(value_ty, *slot)) {
+                let converted = self.rendered_at_type(&given, value_ty, slot, &scope)?;
+                self.descriptor_setter_on(
+                    (object, class),
+                    (owner, descriptor),
+                    &converted,
+                    self.function.can_throw,
+                )?
+            } else {
+                let refused = if taken.is_some() {
+                    format!("`{key}` cannot hold this value")
+                } else {
+                    let made = match self.mir.types.get(class) {
+                        Some(Type::Class { name: of, .. }) => self.symbol_source_name(*of)?,
+                        _ => self.symbol_source_name(owner.name)?,
+                    };
+                    format!("Cannot set property {key} of #<{made}> which has only a getter")
+                };
+                format!("smelt_throw_builtin_error(\"TypeError\", {refused:?}.to_owned())")
+            };
+            arms.push(format!("{arm} => {{ {write} }}"));
+        }
+        Ok(arms)
+    }
+
+    /// The names of the accessors an instance of the class type `ty` has or inherits.
+    fn accessor_names_of(&self, ty: TypeId) -> Vec<Symbol> {
+        let class_named = |name| crate::classes::find_class(self.mir, name);
+        let mut next = match self.mir.types.get(ty) {
+            Some(Type::Class { name, .. }) => class_named(*name),
+            _ => None,
+        };
+        let mut names = Vec::new();
+        while let Some(class) = next {
+            let own = class.descriptors.iter().filter(|it| !it.is_static);
+            for name in own.map(|it| it.name) {
+                if !names.contains(&name) {
+                    names.push(name);
+                }
+            }
+            next = class.base.and_then(class_named);
+        }
+        names
     }
 
     /// The write of `smelt_keyed_value`, of type `value_ty`, at the text `smelt_key`, which

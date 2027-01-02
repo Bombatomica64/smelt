@@ -19,7 +19,9 @@
 //!
 //! A write runs a setter by the same names, or throws where there is only a getter,
 //! so it is asked about the names of both ([`GetterNames::accessors`]). There the
-//! getter that answers a field counts too: the write of its property throws.
+//! getter that answers a field counts too: the write of its property throws. Which
+//! program code a write may run is asked about the setters alone
+//! ([`GetterNames::setters`]): a write that throws runs none.
 
 #![expect(
     clippy::redundant_pub_crate,
@@ -30,7 +32,8 @@ use std::collections::BTreeSet;
 
 use serde::{Deserialize, Serialize};
 use smelt_hir::{
-    Body, ExprId, ExprKind, Item, ItemId, Literal, Stmt, Symbol, Type, TypeId, TypeInterner,
+    Body, Descriptor, ExprId, ExprKind, Item, ItemId, Literal, Stmt, Symbol, Type, TypeId,
+    TypeInterner,
 };
 use smelt_stdlib::runtime_symbols::markers::{SMELT_GET, SMELT_SETTER};
 use smelt_stdlib::symbol_keys::is_symbol_storage_key;
@@ -113,29 +116,39 @@ impl GetterNames {
     /// The names of the getters and the setters a record of `krate` can store, or a
     /// class of it declares.
     pub(crate) fn accessors(krate: &smelt_hir::Crate) -> Self {
-        let mut found = Spelled::stored(krate, &ACCESSOR);
-        for item in &krate.items {
-            if let Item::Class(class) = item {
-                for member in &class.descriptors {
-                    found.add_symbol(krate, member.name);
-                }
-                found.add_static(krate, class, &[STATIC_GETTER, STATIC_SETTER]);
-            }
-        }
-        found.resolve(krate)
+        Self::of_members(krate, &ACCESSOR, &[STATIC_GETTER, STATIC_SETTER], |_| true)
+    }
+
+    /// Those of the setters.
+    pub(crate) fn setters(krate: &smelt_hir::Crate) -> Self {
+        Self::of_members(krate, &SETTER, &[STATIC_SETTER], |member| {
+            member.setter.is_some()
+        })
     }
 
     /// Those a record of `krate` can store, or a class of it or its instance has.
     pub(crate) fn declared(krate: &smelt_hir::Crate) -> Self {
-        let mut found = Spelled::stored(krate, &GETTER);
+        Self::of_members(krate, &GETTER, &[STATIC_GETTER], |member| {
+            member.getter.is_some_and(|it| !answers_field(krate, it))
+        })
+    }
+
+    /// The names of the properties with one of `halves` that a record of `krate` can
+    /// store, and of the members of its classes that `counts` or that a static method
+    /// answers or takes, named with one of `statics`.
+    fn of_members(
+        krate: &smelt_hir::Crate,
+        halves: &[Half],
+        statics: &[&str],
+        counts: impl Fn(&Descriptor) -> bool,
+    ) -> Self {
+        let mut found = Spelled::stored(krate, halves);
         for item in &krate.items {
             if let Item::Class(class) = item {
-                for member in &class.descriptors {
-                    if member.getter.is_some_and(|it| !answers_field(krate, it)) {
-                        found.add_symbol(krate, member.name);
-                    }
+                for member in class.descriptors.iter().filter(|member| counts(member)) {
+                    found.add_symbol(krate, member.name);
                 }
-                found.add_static(krate, class, &[STATIC_GETTER]);
+                found.add_static(krate, class, statics);
             }
         }
         found.resolve(krate)
@@ -171,8 +184,11 @@ type Half = (&'static str, &'static str);
 /// What makes a property one with a getter.
 const GETTER: [Half; 1] = [(SMELT_GET, "get")];
 
+/// What makes a property one with a setter.
+const SETTER: [Half; 1] = [(SMELT_SETTER, "set")];
+
 /// What makes a property one with an accessor.
-const ACCESSOR: [Half; 2] = [(SMELT_GET, "get"), (SMELT_SETTER, "set")];
+const ACCESSOR: [Half; 2] = [GETTER[0], SETTER[0]];
 
 /// What the name of a class's static getter starts with, before the property's.
 pub(crate) const STATIC_GETTER: &str = "__smelt_get_";

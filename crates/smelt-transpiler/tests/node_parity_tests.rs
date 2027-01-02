@@ -1190,6 +1190,19 @@ fn namespace_value_struct() -> TestResult {
     verify_node_parity_with("namespace_value_struct", &["shapes.ts", "ops.ts"])
 }
 
+/// A store under a computed key calls the setter of the property it names.
+#[test]
+fn computed_key_setter() -> TestResult {
+    verify_node_parity("computed_key_setter")
+}
+
+/// An operand, and the object of a spread, are read before a later operand runs code
+/// that writes them: a method of a union, a setter, a getter, a conversion.
+#[test]
+fn operand_before_running_code() -> TestResult {
+    verify_node_parity("operand_before_running_code")
+}
+
 /// A spread fills a rest parameter element by element through a function value.
 #[test]
 fn spread_into_rest() -> TestResult {
@@ -3002,6 +3015,13 @@ fn date_parts_as_numbers() -> TestResult {
         &[],
         &["Europe/Rome", "America/New_York"],
     )
+}
+
+/// The texts `new Date(text)` and `Date.parse(text)` read, in a zone with summer time
+/// and in one without.
+#[test]
+fn date_texts() -> TestResult {
+    verify_node_parity_in_zones("date_texts", &[], &["Europe/Rome", "Asia/Kolkata"])
 }
 
 /// Zoned dates retain their instant and use the explicit zone for local

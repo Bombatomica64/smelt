@@ -146,6 +146,9 @@ pub struct Mir {
     /// The names of the properties of the program with a getter or a setter.
     #[serde(default)]
     pub accessor_names: crate::GetterNames,
+    /// Those with a setter.
+    #[serde(default)]
+    pub setter_names: crate::GetterNames,
     /// [`smelt_hir::Crate::keyed_record_reads`].
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub keyed_record_reads: Vec<(TypeId, TypeId)>,
@@ -293,6 +296,7 @@ impl Mir {
             stored_getters: crate::GetterNames::default(),
             declared_getters: crate::GetterNames::default(),
             accessor_names: crate::GetterNames::default(),
+            setter_names: crate::GetterNames::default(),
             keyed_record_reads: Vec::new(),
             open_keyed_records: Vec::new(),
             objects_convert_themselves: false,
