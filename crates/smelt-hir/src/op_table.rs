@@ -3799,12 +3799,13 @@ macro_rules! op_group_transcribed {
             // A Python exception instance: an instance of the class whose own
             // name and bases up to `BaseException` are `classes`, built from
             // the constructor arguments `BaseException.__init__` keeps.
+            // The runtime keeps the `str` and the `repr` of each.
             PyExceptionNew {
                 // The class's own name first, then each base.
                 classes: [Vec<$crate::Symbol>],
                 // The constructor arguments.
                 args: many,
-            } changes(nothing)
+            } runs(vec![Runs::converts(args)])
                 => (format!("py_exception_new {classes:?} [{}]", args.join(", ")));
             // Python's `str(value)` of a value whose Python text the runtime
             // writes: a container, an exception, `None`.
@@ -3965,7 +3966,7 @@ macro_rules! op_group_transcribed {
                 // Whether `OSError.__init__` takes them, which reads the number,
                 // the text and the files of a failed system call in them.
                 of_os_error: [bool],
-            } changes(nothing)
+            } runs(vec![Runs::converts(args)])
                 => (format!("py_exception_args_new{} [{}]", if *of_os_error { " (OSError)" } else { "" }, args.join(", ")));
             // A new Python `collections` container (`deque`, `Counter`,
             // `defaultdict`, `OrderedDict`): the runtime type's constructor,

@@ -55,8 +55,8 @@ loose: list[Any] = [a, a]
 both = (u, 1, u)
 
 
-def raised(value: object) -> Exception:
-    return ValueError(value)
+def bare() -> Exception:
+    return ValueError()
 
 
 def steps() -> Iterator[Loud]:
@@ -78,10 +78,8 @@ pair(o.n, both[1:])
 pair(o.n, type(a).__name__)
 pair(o.n, isinstance(a, Loud))
 pair(o.n, isinstance(a, str))
-pair(o.n, ValueError(u))
-pair(o.n, ValueError(a).args)
-pair(o.n, raised(a).args)
-pair(o.n, type(raised(a)).__name__)
-pair(o.n, raised(a).__context__)
-pair(o.n, isinstance(raised(a), ValueError))
+print(o.n, bare().args)
+pair(o.n, type(bare()).__name__)
+pair(o.n, bare().__context__)
+pair(o.n, isinstance(bare(), ValueError))
 pair(o.n, steps())

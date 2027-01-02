@@ -475,3 +475,61 @@ impl<'a> Members<'a> {
         found
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use smelt_hir::{
+        BinOp, Conversion, Crate, Language, Runs, Type, TypeId, TypeInterner, UnaryOp,
+    };
+
+    use super::{CodeRules, Given, Values};
+    use crate::getter_names::ReadKey;
+
+    /// A body whose values are their types.
+    struct Typed(TypeInterner, Language);
+
+    impl Values<TypeId> for Typed {
+        fn types(&self) -> &TypeInterner {
+            &self.0
+        }
+
+        fn language(&self) -> Language {
+            self.1
+        }
+
+        fn given(&self, value: &TypeId) -> Given {
+            Given::Typed(*value)
+        }
+
+        fn key(&self, _: &TypeId) -> ReadKey {
+            ReadKey::Computed
+        }
+    }
+
+    /// `Number(x)`, `x + 1`, `-x`, `"a".concat(x)` and every other conversion ask one
+    /// rule: an untyped value runs code as soon as some object of the program converts
+    /// itself. Only a truth test in TypeScript never does.
+    #[test]
+    fn converting_an_untyped_value_runs_code() {
+        for language in [Language::TypeScript, Language::Python] {
+            let mut types = TypeInterner::default();
+            let (any, number) = (types.intern(Type::Unknown), types.intern(Type::Float));
+            let at = Typed(types, language);
+            let rules = |convert| CodeRules::of_hir(&Crate::new(), convert, false);
+            let runs = |convert, code: &[Runs<'_, TypeId>]| {
+                code.iter().any(|one| rules(convert).may_run(&at, one))
+            };
+            let is_python = language == Language::Python;
+            for op in [BinOp::Add, BinOp::Sub, BinOp::Lt, BinOp::JsLooseEq] {
+                assert!(runs(true, &Runs::binary(op, &any, &number)), "{op:?}");
+                assert!(runs(true, &Runs::binary(op, &number, &any)), "{op:?}");
+                assert!(!runs(true, &Runs::binary(op, &number, &number)), "{op:?}");
+            }
+            assert!(runs(true, &Runs::unary(UnaryOp::Neg, &any)));
+            assert!(runs(true, &[Runs::converts([&number, &any])]));
+            assert_eq!(runs(false, &[Runs::converts([&any])]), is_python);
+            assert_eq!(runs(true, &Runs::unary(UnaryOp::Not, &any)), is_python);
+            assert!(runs(false, &[Runs::Converts(Conversion::Json, vec![&any])]));
+        }
+    }
+}

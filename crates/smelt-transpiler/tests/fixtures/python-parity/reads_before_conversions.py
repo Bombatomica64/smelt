@@ -56,3 +56,6 @@ pair(box.n, d[y])
 pair(box.items[0], d.get(y))
 pair(box.n, not x)
 pair(box.n, 1 if x else 2)
+# Last, since an exception converts its arguments when it is made, and CPython when it
+# is printed: only the value read before is the same.
+pair(box.n, type(ValueError(x)).__name__)

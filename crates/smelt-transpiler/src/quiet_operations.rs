@@ -9,20 +9,21 @@ use std::collections::BTreeSet;
 
 use smelt_hir::{Body, ExprId, ExprKind, Type, TypeId, TypeInterner};
 
-/// Hands on the operations that state `changes(nothing)` and take an operand.
+/// Defines [`OPERATIONS`] from the op table.
 macro_rules! quiet_operations {
     ($(
         $name:ident $({ $($field:ident : $kind:tt $(@ $role:tt)?),* $(,)? })?
         $($fact:ident $fact_value:tt)*
         => $display:tt;
     )*) => {
-        [$(
+        /// Each operation, and whether it states `changes(nothing)` and takes an operand.
+        const OPERATIONS: &[(&str, bool)] = &[$(
             (
                 stringify!($name),
                 quiet_operations!(@quiet $($fact $fact_value)*)
-                    && [$($(quiet_operations!(@operand $kind)),*)?].contains(&true),
+                    && (false $($(|| quiet_operations!(@operand $kind))*)?),
             ),
-        )*]
+        )*];
     };
     (@quiet) => { false };
     (@quiet changes (nothing) $($rest:tt)*) => { true };
@@ -35,6 +36,8 @@ macro_rules! quiet_operations {
     (@operand {$key:ty}) => { true };
     (@operand $data:tt) => { false };
 }
+
+smelt_hir::for_each_op!(quiet_operations);
 
 /// Operations that the programs cannot give such an object, and why.
 const UNREACHED: &[(&str, &[&str])] = &[];
@@ -52,7 +55,8 @@ fn holds_object(types: &TypeInterner, ty: TypeId, depth: usize) -> bool {
 
 /// The name of each operation of `program` that is given an object of the program.
 fn reached(program: &str) -> BTreeSet<String> {
-    let path = format!("{}/tests/fixtures/{program}", env!("CARGO_MANIFEST_DIR"));
+    // Cargo runs a unit test in the folder of its crate.
+    let path = format!("tests/fixtures/{program}");
     let krate = crate::typedness_report::lower_source(&path)
         .unwrap_or_else(|error| panic!("{program}: {error}"))
         .krate;
@@ -77,9 +81,9 @@ fn reached(program: &str) -> BTreeSet<String> {
 
 #[test]
 fn every_quiet_operation_is_tried_on_an_object_of_the_program() {
-    let quiet: BTreeSet<&str> = smelt_hir::for_each_op!(quiet_operations)
-        .into_iter()
-        .filter_map(|(name, is_quiet)| is_quiet.then_some(name))
+    let quiet: BTreeSet<&str> = OPERATIONS
+        .iter()
+        .filter_map(|(name, is_quiet)| is_quiet.then_some(*name))
         .collect();
     let mut tried = reached("node-parity/quiet_operations.ts");
     tried.extend(reached("python-parity/quiet_operations.py"));

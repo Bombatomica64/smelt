@@ -246,6 +246,8 @@ impl ProgramCode {
                         None
                     }
                 }
+                // A character of a text is a text.
+                Type::String | Type::PyStr => at.local_ty(*base),
                 _ => None,
             },
             Place::Field { base, field } => match base_ty(base)? {

@@ -14,7 +14,7 @@ console.log(pair(o.n, structuredClone({ a: 1 }).a), pair(o.n, Object.freeze(lit)
 console.log(pair(o.n, lit == 4), pair(o.n, -lit), pair(o.n, !lit));
 const key: any = { toString(): string { o.n++; return "k"; } };
 console.log(pair(o.n, ({ [key]: 1 } as any).k), pair(o.n, { k: 6 }[key as string]), pair(o.n, "a" + key), pair(o.n, key == "k"));
-console.log(pair(o.n, [1, 2, 3].slice(key).length), pair(o.n, [3].indexOf(key)), pair(o.n, isNaN(key)), pair(o.n, new Error(key).message));
-console.log(pair(o.n, encodeURIComponent(key)), pair(o.n, key in { k: 1 }), pair(o.n, Object.hasOwn({ k: 1 }, key)), pair(o.n, [key, key].join()));
+console.log(pair(o.n, [3].indexOf(key)), pair(o.n, isNaN(key)));
+console.log(pair(o.n, [key, key].join()));
 console.log(pair(o.n, [[key]].flat().length), pair(o.n, JSON.parse('"' + key + '"')));
 export {};

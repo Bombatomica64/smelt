@@ -61,7 +61,7 @@ pair(o.n, arm instanceof Held);
 pair(o.n, Array.isArray(u));
 pair(o.n, typeof u);
 pair(o.n, typeof arm === "string");
-pair(o.n, Object.getPrototypeOf(u));
+pair(o.n, [Object.getPrototypeOf(u)]);
 pair(o.n, Object(u));
 pair(o.n, Object.create(u));
 pair(o.n, (([, ...rest]: [any, any, any]) => rest)(tuple));
