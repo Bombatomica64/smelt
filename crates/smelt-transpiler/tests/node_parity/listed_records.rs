@@ -69,11 +69,9 @@ fn a_type_finds_the_members_it_names() -> TestResult {
 ///
 /// Behaviour, against Node: an interface, a class, that class seen as an interface and a
 /// union keep the property; `toString` and `constructor` are listed only where the object
-/// has its own. So does a key that was `any`, or is read in the place it is used. An object
-/// lists no method, accessor or static.
+/// has its own. An object lists no method, accessor or static.
 ///
-/// Planted: a key that can be an enum counted as any text, which asks `plain`; only a key in
-/// a local counted, which leaves out `extra` of `inline`.
+/// Planted: a key that can be an enum counted as any text, which asks `plain`.
 #[test]
 fn a_record_written_at_a_text_key_lists_what_it_kept() -> TestResult {
     let source = verified_program("listed_kept_keys", &[])?;
@@ -81,4 +79,14 @@ fn a_record_written_at_a_text_key_lists_what_it_kept() -> TestResult {
         source.contains(r#"vec![smelt_text!("a").clone(), smelt_text!("b").clone()]"#),
         format!("a record written at its own names lost its types:\n{source}"),
     )
+}
+
+/// Rule (#716): a key may be any text when it is no constant, no enum and no number: one that
+/// was `any`, and one that is read in the place it is used. The record keeps what is written
+/// there, and a read at such a key finds it.
+///
+/// Planted: only a key in a local counted, which leaves out `extra` of `inline`.
+#[test]
+fn a_key_that_was_any_may_be_any_text() -> TestResult {
+    verified_program("listed_any_keys", &[]).map(drop)
 }
