@@ -249,6 +249,19 @@ impl FunctionEmitter<'_> {
             .collect()
     }
 
+    /// [`Self::union_listed_params`] as the enum's declaration spells them: a pointer to a value
+    /// of the enum (`shared_arms`) asks that they borrow nothing.
+    fn union_declared_params(&self, ty: TypeId) -> Result<Vec<String>, EmitError> {
+        let listed = self.union_listed_params(ty)?;
+        if !crate::shared_arms::has_shared(self.mir, ty) {
+            return Ok(listed);
+        }
+        Ok(listed
+            .iter()
+            .map(|param| record_absence::bounded_param(param, "'static"))
+            .collect())
+    }
+
     /// The bounded generics of the impls of the enum that stores the union `ty`
     /// (`<T: Clone + ..>`), empty without any.
     pub(super) fn union_impl_generics(&self, ty: TypeId) -> Result<String, EmitError> {
@@ -471,6 +484,31 @@ impl FunctionEmitter<'_> {
         self.context
             .is_stored_union(self.mir, ty)
             .then(|| self.context.arms_as_stored(self.mir, ty, items))
+    }
+
+    /// `held`, a value of the arm at `index` of the union `ty`, as a value of `ty`.
+    pub(super) fn in_arm(&self, ty: TypeId, index: usize, held: &str) -> String {
+        let member = self
+            .concrete_union_members(ty)
+            .and_then(|members| members.get(index));
+        let stored = member.map_or_else(
+            || held.to_owned(),
+            |arm| crate::shared_arms::stored(self.mir, (ty, *arm), held),
+        );
+        format!("{}::M{index}({stored})", self.union_name(ty))
+    }
+
+    /// The arm of a `match` on a value of the union `ty` that uses up what its variant
+    /// `index` holds, as `bound`, in `read`.
+    pub(super) fn taken_arm(&self, ty: TypeId, index: usize, bound: &str, read: &str) -> String {
+        let member = self
+            .concrete_union_members(ty)
+            .and_then(|members| members.get(index));
+        let taken = member.map_or_else(
+            || read.to_owned(),
+            |arm| crate::shared_arms::taken(self.mir, (ty, *arm), bound, read),
+        );
+        format!("{}::M{index}({bound}) => {taken}", self.union_name(ty))
     }
 
     /// The union arm `member` at the bindings of the call whose result is
@@ -1008,12 +1046,14 @@ impl FunctionEmitter<'_> {
         if minted.borrow().contains_key(&key) {
             return Ok(());
         }
-        let params = self.union_listed_params(union)?;
-        let generics = if params.is_empty() {
-            String::new()
-        } else {
-            format!("<{}>", params.join(", "))
-        };
+        let [declared, listed] = [
+            self.union_declared_params(union)?,
+            self.union_listed_params(union)?,
+        ]
+        .map(|params| match params.as_slice() {
+            [] => String::new(),
+            _ => format!("<{}>", params.join(", ")),
+        });
         let names = members
             .iter()
             .enumerate()
@@ -1026,7 +1066,7 @@ impl FunctionEmitter<'_> {
             .collect::<Vec<_>>()
             .join(", ");
         let method = format!(
-            "impl{generics} {}{generics} {{\n    /// The JavaScript type name of the value held.\n    pub(crate) const fn {UNION_ARM_NAME}(&self) -> &'static str {{ match self {{ {names} }} }}\n}}\n",
+            "impl{declared} {}{listed} {{\n    /// The JavaScript type name of the value held.\n    pub(crate) const fn {UNION_ARM_NAME}(&self) -> &'static str {{ match self {{ {names} }} }}\n}}\n",
             self.union_name(union)
         );
         minted.borrow_mut().insert(key, method);
@@ -1433,10 +1473,9 @@ impl FunctionEmitter<'_> {
                         self.js_type_name(union),
                     ));
                 }
-                body.push_str(&format!(
-                    "        Self::M{index}({extracted})\n",
-                    extracted = extracted.delimited()
-                ));
+                let held =
+                    crate::shared_arms::stored(self.mir, (union, member), extracted.delimited());
+                body.push_str(&format!("        Self::M{index}({held})\n"));
             } else {
                 let pattern = self.union_member_unknown_pattern(member);
                 let guard =
@@ -1444,9 +1483,10 @@ impl FunctionEmitter<'_> {
                         Some(structural) => format!("matches!(value, {pattern}) && {structural}"),
                         None => format!("matches!(value, {pattern})"),
                     };
+                let held =
+                    crate::shared_arms::stored(self.mir, (union, member), extracted.delimited());
                 body.push_str(&format!(
-                    "        if {guard} {{ return Self::M{index}({extracted}); }}\n",
-                    extracted = extracted.delimited()
+                    "        if {guard} {{ return Self::M{index}({held}); }}\n"
                 ));
             }
         }
@@ -2842,7 +2882,7 @@ impl FunctionEmitter<'_> {
                             let Some(arm) = members.iter().position(|member| member == ty) else {
                                 return Ok(None);
                             };
-                            format!("{}::M{arm}({text})", self.union_name(joined))
+                            self.in_arm(joined, arm, text)
                         }
                         _ => text.clone(),
                     };
@@ -2900,7 +2940,7 @@ impl FunctionEmitter<'_> {
                     else {
                         return Ok(None);
                     };
-                    format!("Some({}::M{arm}({text}))", self.union_name(inner))
+                    format!("Some({})", self.in_arm(inner, arm, text))
                 }
             };
             arms.push(format!(
@@ -3541,7 +3581,7 @@ pub(crate) fn emit_union_definitions(
         let declared_params = if params.is_empty() {
             Vec::new()
         } else {
-            emitter.union_listed_params(type_id)?
+            emitter.union_declared_params(type_id)?
         };
         let impl_generics = emitter.union_impl_generics(type_id)?;
         // `Default`'s body constructs the FIRST member's default, and a member
@@ -3578,9 +3618,10 @@ pub(crate) fn emit_union_definitions(
                 .any(|member| member_nests_type_param_in_nominal(mir, *member));
         let mut arms = Vec::with_capacity(members.len());
         for (member_index, member) in members.iter().enumerate() {
-            let ty = emitter
+            let held = emitter
                 .rust_type(*member, false, &member_substitution)?
                 .into_string();
+            let ty = crate::shared_arms::stored_type(mir, (type_id, *member), held);
             arms.push(EnumArm {
                 name: format!("M{member_index}"),
                 value: Some(ArmValue { ty, boxed: false }),
@@ -3631,9 +3672,10 @@ pub(crate) fn emit_union_definitions(
                 // The union is taken, and its arm with it.
                 let held = RustExpr::path("value").given_up();
                 let erased = emitter.erase_rendered(&held, *member)?;
+                let taken =
+                    crate::shared_arms::taken(mir, (type_id, *member), "value", erased.delimited());
                 output.push_str(&format!(
-                    "            Self::M{member_index}(value) => {erased},\n",
-                    erased = erased.delimited()
+                    "            Self::M{member_index}(value) => {taken},\n"
                 ));
             }
             output.push_str("        }\n    }\n");
@@ -3685,9 +3727,10 @@ pub(crate) fn emit_union_definitions(
                 output.push_str(&format!(
                     "    fn {method}(&self) -> String {{\n        match self {{\n"
                 ));
-                for member_index in 0..members.len() {
+                for (member_index, member) in members.iter().enumerate() {
+                    let lent = crate::shared_arms::lent(mir, (type_id, *member), "value");
                     output.push_str(&format!(
-                        "            Self::M{member_index}(value) => SmeltPyRepr::{method}(value),\n"
+                        "            Self::M{member_index}(value) => SmeltPyRepr::{method}({lent}),\n"
                     ));
                 }
                 output.push_str("        }\n    }\n");
@@ -3713,7 +3756,7 @@ pub(crate) fn emit_union_definitions(
                 .collect::<Result<Vec<_>, _>>()?;
             output.push_str(&python_value::python_typed_union_impl_text(
                 mir,
-                members,
+                (type_id, members),
                 &impl_generics,
                 target.as_str(),
                 &params_text,
@@ -3777,7 +3820,7 @@ pub(crate) fn emit_union_definitions(
         // carriers). Emit both by hand: `Debug` reuses the erased `SmeltUnknown`
         // view (always present, since the union already emits `IntoSmeltUnknown`)
         // exactly like the `PartialEq` impl above, and `Default` selects the
-        // first arm, matching how `default_value` builds a concrete-union default.
+        // arm `default_arm` names, matching how `default_value` builds a concrete-union default.
         output.push_str(&format!(
             "impl{impl_generics} ::std::fmt::Debug for {target} {{\n"
         ));
@@ -3793,16 +3836,19 @@ pub(crate) fn emit_union_definitions(
             format!("        formatter.write_str({name:?})\n")
         });
         output.push_str("    }\n}\n");
-        let first_member = *members
-            .first()
-            .ok_or_else(|| EmitError::new("concrete union has no members"))?;
-        let first_default = emitter.default_value(first_member)?;
+        let default_arm = mir.types.default_arm(type_id);
+        let mut numbered = members.iter().copied().enumerate();
+        let made = match numbered.find(|(_, arm)| Some(*arm) == default_arm) {
+            Some((number, filled)) => {
+                let held = emitter.default_value(filled)?;
+                let stored = crate::shared_arms::stored(mir, (type_id, filled), held.delimited());
+                format!("Self::M{number}({stored})")
+            }
+            None => default_value::NO_VALUE.to_owned(),
+        };
         output.push_str(&format!("impl{default_generics} Default for {target} {{\n"));
         output.push_str("    fn default() -> Self {\n");
-        output.push_str(&format!(
-            "        Self::M0({first_default})\n",
-            first_default = first_default.delimited()
-        ));
+        output.push_str(&format!("        {made}\n"));
         output.push_str("    }\n}\n\n");
     }
     Ok(output)

@@ -49,7 +49,8 @@ fn arm_step(mir: &Mir, kind: &Type, is_generic_arm: &dyn Fn(Symbol) -> bool) -> 
         // number[])[]`, the element type of `[1, [2, [3]]]`) is stored as
         // its own generated enum when that union is concrete too. A bare
         // union directly in a union is flattened away by normalization.
-        Type::Union(arms) if arms.len() < 2 => Step::Found,
+        // One with a single arm is a declaration that names itself (`type Nest = Nest[]`).
+        Type::Union(arms) if arms.is_empty() || absence_tells_apart(mir, arms) => Step::Found,
         Type::Union(arms) => concrete_parts(mir, arms.iter().copied(), false),
         Type::Class { name, .. } => {
             Step::found(crate::classes::class_name_renders_erased(mir, *name))
@@ -65,7 +66,11 @@ fn arm_step(mir: &Mir, kind: &Type, is_generic_arm: &dyn Fn(Symbol) -> bool) -> 
             let may_be_absent = crate::stdlib::is_python(mir)
                 || matches!(
                     container,
-                    Type::List(_) | Type::Set(_) | Type::Dict(_, _) | Type::JsMap(_, _)
+                    Type::List(_)
+                        | Type::Set(_)
+                        | Type::Dict(_, _)
+                        | Type::JsMap(_, _)
+                        | Type::Tuple(_)
                 );
             concrete_parts(mir, container.children(), may_be_absent)
         }
@@ -98,6 +103,26 @@ fn arm_step(mir: &Mir, kind: &Type, is_generic_arm: &dyn Fn(Symbol) -> bool) -> 
         // the concrete-union feature targets distinct value-bearing arms.
         Type::None(_) | Type::Optional(..) => Step::Found,
     }
+}
+
+/// Whether only what is absent tells two arrays among `arms` apart, as in
+/// `[Error, undefined] | [undefined, number]`: a value does not say which of the two it is.
+/// Python's tuples are told apart by what they hold.
+fn absence_tells_apart(mir: &Mir, arms: &[TypeId]) -> bool {
+    let is_array = |arm: &&TypeId| {
+        let kind = mir.types.get(**arm);
+        matches!(kind, Some(Type::Tuple(_) | Type::List(_)))
+    };
+    let may_miss = |arm: &TypeId| match mir.types.get(*arm) {
+        Some(Type::Tuple(items)) => items.iter().any(|item| {
+            let kind = mir.types.get(*item);
+            matches!(kind, Some(Type::None(_) | Type::Optional(..)))
+        }),
+        _ => false,
+    };
+    !crate::stdlib::is_python(mir)
+        && arms.iter().filter(is_array).count() > 1
+        && arms.iter().any(may_miss)
 }
 
 /// `parts` as what a walk goes on with: `Found` when one can be absent, unless it

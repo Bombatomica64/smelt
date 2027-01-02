@@ -146,6 +146,7 @@ use oxc::span::{GetSpan, Span};
 pub(crate) use self::exported::ExportedLiterals;
 use self::exported::ImportedUses;
 use crate::context::ModuleKey;
+use crate::lowering::ModuleBuilder;
 
 /// Why a literal binding keeps its map lowering.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -470,6 +471,37 @@ where
     (declarator.type_annotation.is_none() && holds_object_literal(init)).then_some((binding, init))
 }
 
+/// The literal that `expression` asserts `as const`, which hands it on unchanged.
+pub(in crate::lowering) fn const_asserted<'model, 'ast>(
+    expression: &'model Expression<'ast>,
+) -> Option<&'model Expression<'ast>> {
+    match expression {
+        Expression::TSAsExpression(assertion)
+            if ModuleBuilder::is_const_type_assertion(&assertion.type_annotation) =>
+        {
+            Some(&assertion.expression)
+        }
+        _ => None,
+    }
+}
+
+/// Whether an object of `shape` holds an array: under `as const` a tuple, which the field of
+/// a record would hold by value.
+fn is_record_with_array(shape: &Shape) -> bool {
+    fn holds_array(shape: &Shape) -> bool {
+        match shape {
+            Shape::Array(_) => true,
+            Shape::Record(properties) => properties.iter().any(|(_, part)| holds_array(part)),
+            Shape::Primitive | Shape::Function => false,
+        }
+    }
+    match shape {
+        Shape::Array(item) => is_record_with_array(item),
+        Shape::Record(_) => holds_array(shape),
+        Shape::Primitive | Shape::Function => false,
+    }
+}
+
 /// Whether `expression` is an object literal, or an array literal holding one
 /// at any depth. Only these can become records; an array of primitives is
 /// outside this rule.
@@ -481,7 +513,7 @@ fn holds_object_literal(expression: &Expression<'_>) -> bool {
                 .as_expression()
                 .is_some_and(|element| holds_object_literal(element))
         }),
-        _ => false,
+        other => const_asserted(other).is_some_and(holds_object_literal),
     }
 }
 
@@ -570,6 +602,13 @@ fn literal_shape(
             Ok(Shape::Array(Box::new(shared.unwrap_or(Shape::Primitive))))
         }
         Expression::ParenthesizedExpression(inner) => literal_shape(&inner.expression, values),
+        other if let Some(literal) = const_asserted(other) => {
+            let shape = literal_shape(literal, values)?;
+            if is_record_with_array(&shape) {
+                return Err(Disqualifier::Shape);
+            }
+            Ok(shape)
+        }
         // A method or `function` value reading its own `this` is bound to
         // the record it is built in (`expr::bound_methods`); each such `this`
         // is a flow of that record, classified with the binding's
@@ -1045,11 +1084,7 @@ impl<'model, 'ast> Analysis<'model, 'ast> {
             // annotation (`SlotUse::Annotated` on the assertion's own span);
             // `as const` re-reads the literal and is not modelled.
             AstKind::TSAsExpression(assertion) if assertion.expression.span() == span => {
-                if matches!(
-                    &assertion.type_annotation,
-                    oxc::ast::ast::TSType::TSTypeReference(reference)
-                        if matches!(&reference.type_name, oxc::ast::ast::TSTypeName::IdentifierReference(name) if name.name == "const")
-                ) {
+                if ModuleBuilder::is_const_type_assertion(&assertion.type_annotation) {
                     return Err(Disqualifier::Other);
                 }
                 self.slot(
@@ -1417,6 +1452,12 @@ mod tests {
         );
         assert_struct("const x = { a: 1, t: ['p', 'q'] }; for (const t of x.t) { f(t); }");
         assert_struct("const x = { a: 1, s: 'v' }; type T = typeof x; if (x !== undefined) {}");
+        assert_struct("const x = { a: 1, in: { b: 'v' } } as const; x.in.b.length;");
+        assert_struct("const x = [{ a: 1 }, { a: 2 }] as const; for (const e of x) { f(e.a); }");
+        assert_map(
+            "const x = { a: 1, t: ['p'] } as const; x.a;",
+            Disqualifier::Shape,
+        );
     }
 
     /// A flow handed to a call or a `new` is recorded for the checker, with

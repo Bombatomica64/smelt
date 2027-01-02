@@ -1393,7 +1393,7 @@ pub(crate) fn python_union_key_text(
 /// where its arguments (`params`) have it.
 pub(crate) fn python_typed_union_impl_text(
     mir: &Mir,
-    members: &[TypeId],
+    (union, members): (TypeId, &[TypeId]),
     impl_generics: &str,
     target: &str,
     params: &[impl std::fmt::Display],
@@ -1410,21 +1410,27 @@ pub(crate) fn python_typed_union_impl_text(
     let mut into = String::new();
     let mut builtin = String::new();
     let mut classes = String::new();
-    for index in 0..members.len() {
-        into.push_str(&format!(
-            "            Self::M{index}(value) => SmeltPyTyped::into_py_value(value),\n"
-        ));
+    for (index, member) in members.iter().enumerate() {
+        let read = "SmeltPyTyped::into_py_value(value)";
+        let given = crate::shared_arms::taken(mir, (union, *member), "value", read);
+        into.push_str(&format!("            Self::M{index}(value) => {given},\n"));
+        let lent = crate::shared_arms::lent(mir, (union, *member), "value");
         builtin.push_str(&format!(
-            "            Self::M{index}(value) => SmeltPyTyped::is_builtin(value, builtin),\n"
+            "            Self::M{index}(value) => SmeltPyTyped::is_builtin({lent}, builtin),\n"
         ));
         classes.push_str(&format!(
-            "            Self::M{index}(value) => SmeltPyTyped::class_names(value),\n"
+            "            Self::M{index}(value) => SmeltPyTyped::class_names({lent}),\n"
         ));
     }
+    let made = |index: usize, member: TypeId| {
+        crate::shared_arms::constructor(mir, (union, member), &format!("Self::M{index}"))
+    };
     let first_of = |read: &str| {
         ordered
             .iter()
-            .map(|(index, _)| format!("SmeltPyTyped::{read}(value).map(Self::M{index})"))
+            .map(|(index, member)| {
+                format!("SmeltPyTyped::{read}(value).map({})", made(*index, *member))
+            })
             .reduce(|first, next| format!("{first}.or_else(|| {next})"))
             .unwrap_or_else(|| "None".to_owned())
     };
@@ -1432,8 +1438,10 @@ pub(crate) fn python_typed_union_impl_text(
     let from_key = first_of("from_py_key");
     // A dictionary that is almost one of the members tells which key it lacks.
     let misread = if has_typed_dicts {
-        let reasons = (0..members.len())
-            .map(|index| format!("smelt_py_misread_as(Self::M{index}, value)"))
+        let reasons = members
+            .iter()
+            .enumerate()
+            .map(|(index, member)| format!("smelt_py_misread_as({}, value)", made(index, *member)))
             .collect::<Vec<_>>()
             .join(", ");
         format!(

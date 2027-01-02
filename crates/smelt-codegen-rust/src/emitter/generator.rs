@@ -447,12 +447,12 @@ impl FunctionEmitter<'_> {
                 .forwarded_return(held, inner)?
                 .map(|sent| format!("smelt_value.and_then(|smelt_value| {sent})"))),
             Some(Type::Union(arms)) => {
-                let name = self.union_name(outer);
                 let stored = self.context.arms_as_stored(self.mir, outer, arms);
                 let mut sent = String::new();
                 for (index, arm) in stored.iter().enumerate() {
                     if let Some(given) = self.forwarded_return(*arm, inner)? {
-                        sent.push_str(&format!("{name}::M{index}(smelt_value) => {given}, "));
+                        sent.push_str(&self.taken_arm(outer, index, "smelt_value", &given));
+                        sent.push_str(", ");
                     }
                 }
                 Ok((!sent.is_empty()).then(|| format!("match smelt_value {{ {sent}_ => None }}")))

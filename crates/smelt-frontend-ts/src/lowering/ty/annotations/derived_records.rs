@@ -274,6 +274,66 @@ impl ModuleBuilder<'_> {
         (is_record && !self.type_holds_erased_part(record)).then_some(record)
     }
 
+    /// The record that the type at `span` maps one of `args` to, where its own declaration
+    /// lowers to `mapped`, a dictionary or nothing: `{ -readonly [K in keyof T]: T[K] }` has
+    /// no keys of its own, and at `Point` the checker knows them all.
+    ///
+    /// A mapping that changes no property's type or presence names its argument's record.
+    pub(in crate::lowering) fn mapped_record(
+        &mut self,
+        mapped: TypeId,
+        args: &[TypeId],
+        span: oxc::span::Span,
+    ) -> Option<TypeId> {
+        if !matches!(
+            self.ctx.krate.types.get(mapped),
+            Some(Type::Dict(..) | Type::Unknown)
+        ) {
+            return None;
+        }
+        let record = self.alias_reference_record(span)?;
+        let at = self.span(span.start, span.end);
+        let own = self.record_shape(record, at)?;
+        let same = args
+            .iter()
+            .find(|arg| self.record_shape(**arg, at).as_ref() == Some(&own));
+        Some(same.copied().unwrap_or(record))
+    }
+
+    /// Whether `ty` is a record with the properties `fields` and no other: `Pick<User, "id">`
+    /// is one, and an alias of it names that record.
+    pub(in crate::lowering) fn is_record_of(
+        &mut self,
+        ty: TypeId,
+        fields: &[Field],
+        span: smelt_hir::Span,
+    ) -> bool {
+        let Ok(Some(source)) = self.record_source(ty, span) else {
+            return false;
+        };
+        source.fields.len() == fields.len()
+            && fields
+                .iter()
+                .all(|field| source.fields.iter().any(|own| own.name == field.name))
+    }
+
+    /// The properties of the record `ty` by name, with their types and whether each may be
+    /// absent; `None` for what is no record.
+    fn record_shape(
+        &mut self,
+        ty: TypeId,
+        span: smelt_hir::Span,
+    ) -> Option<Vec<(Symbol, TypeId, bool)>> {
+        let source = self.record_source(ty, span).ok()??;
+        let mut shape: Vec<_> = source
+            .fields
+            .iter()
+            .map(|field| (field.name, field.ty, field.optional))
+            .collect();
+        shape.sort_unstable_by_key(|(name, ..)| name.0);
+        Some(shape)
+    }
+
     /// `result` reshaped to checker type `id`, when that is an object type
     /// whose properties are all properties of the record `result` names.
     ///

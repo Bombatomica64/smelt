@@ -156,6 +156,7 @@ mod runtime {
     include!("runtime/record_view.rs");
     include!("runtime/math.rs");
     include!("runtime/number_format.rs");
+    include!("runtime/nested_arm.rs");
     include!("runtime/object.rs");
     include!("runtime/object_model.rs");
     include!("runtime/open_record.rs");

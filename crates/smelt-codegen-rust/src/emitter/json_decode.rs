@@ -251,7 +251,7 @@ impl FunctionEmitter<'_> {
                 true
             }
             Some(Type::Union(items)) => {
-                items.len() >= 2
+                !items.is_empty()
                     && items
                         .iter()
                         .all(|item| self.json_decodable(*item, position, judged))
@@ -470,7 +470,7 @@ impl FunctionEmitter<'_> {
                 for (index, item) in stored.unwrap_or(&items).iter().enumerate() {
                     let item_call = self.json_decode_call(*item, &RustExpr::path("value"), deps);
                     let success = if concrete {
-                        format!("return Ok({}::M{index}(decoded))", self.union_name(ty))
+                        format!("return Ok({})", self.in_arm(ty, index, "decoded"))
                     } else {
                         // The union's storage is already the dynamic value
                         // (a member such as `null` keeps it out of the tagged

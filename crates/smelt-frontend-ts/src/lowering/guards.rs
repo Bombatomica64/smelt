@@ -1301,7 +1301,7 @@ impl ModuleBuilder<'_> {
             return self.expression(expression, body);
         }
         if Self::is_const_type_assertion(annotation) {
-            return self.expression(expression, body);
+            return self.expression_with_hint(expression, body, slot);
         }
         if self.is_bun_int32_annotation(annotation) {
             let value = self.expression(expression, body)?;
@@ -1545,7 +1545,7 @@ impl ModuleBuilder<'_> {
     }
 
     /// Return whether a TypeScript assertion is the runtime-erased `as const` form.
-    pub(super) fn is_const_type_assertion(annotation: &TSType<'_>) -> bool {
+    pub(in crate::lowering) fn is_const_type_assertion(annotation: &TSType<'_>) -> bool {
         matches!(
             annotation,
             TSType::TSTypeReference(reference)

@@ -102,14 +102,11 @@ impl ModuleBuilder<'_> {
     /// Whether `ty` is or holds a mutable, hence invariant, container: a
     /// list, dict or set, at any depth of an optional, union or tuple.
     fn contains_mutable_container(&self, ty: TypeId) -> bool {
-        match self.ctx.krate.types.get(ty) {
-            Some(Type::List(_) | Type::Dict(..) | Type::Set(_)) => true,
-            Some(Type::Optional(inner, _)) => self.contains_mutable_container(*inner),
-            Some(Type::Union(members) | Type::Tuple(members)) => {
-                members.clone().into_iter().any(|member| self.contains_mutable_container(member))
-            }
-            _ => false,
-        }
+        self.ctx.krate.types.search(ty, |_, kind| match kind {
+            Type::List(_) | Type::Dict(..) | Type::Set(_) => Step::Found,
+            Type::Optional(..) | Type::Union(_) | Type::Tuple(_) => Step::Into,
+            _ => Step::Past,
+        })
     }
 
     /// Whether the `value` HIR type is assignable to (a subtype of, or equal to)
@@ -490,18 +487,17 @@ impl ModuleBuilder<'_> {
         };
         self.collect_alias_params(value, &mut param_names);
         let params: Vec<_> = param_names.iter().map(|param| self.intern_name(param)).collect();
-        // The alias's parameters are its own while its right-hand side lowers.
-        let enclosing = std::mem::replace(&mut self.function_type_params, ScopedParams::of(param_names));
-        let aliased = self.annotation_to_hir(value);
-        self.function_type_params = enclosing;
-        if let Ok(mut ty) = aliased {
-            if params.is_empty() {
-                let own = self.intern_name(&name);
-                ty = self.ctx.krate.types.close_recursion(own, ty);
-                if self.ctx.krate.types.recursive_alias(ty) == Some(own) {
-                    self.declare_recursive_alias(own, ty, self.span(stmt.range()));
-                }
+        let aliased = match self.recursive_aliases.get(&name).cloned() {
+            Some(circle) if params.is_empty() => self.recursive_alias_type(&name, &circle, self.span(stmt.range())),
+            _ => {
+                // The alias's parameters are its own while its right-hand side lowers.
+                let enclosing = std::mem::replace(&mut self.function_type_params, ScopedParams::of(param_names));
+                let aliased = self.annotation_to_hir(value);
+                self.function_type_params = enclosing;
+                aliased
             }
+        };
+        if let Ok(ty) = aliased {
             let mut texts = self.stated_texts(value);
             if let Some(union) = &mut texts.own {
                 union.name.get_or_insert_with(|| name.clone());

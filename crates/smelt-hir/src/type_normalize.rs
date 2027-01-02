@@ -259,6 +259,8 @@ fn normalize_optional_type(
     }
     if options.flatten_union_none
         && !options.preserve_observable_absence
+        // Its absences are outside it.
+        && !types.is_part_of_itself(normalized_inner)
         && let Some(Type::Union(items)) = types.get(normalized_inner).cloned()
     {
         let union_ty = types.intern(Type::Union(items));
@@ -329,6 +331,8 @@ fn normalize_union_type(
     // Whether a `null` came from an optional layer (`Optional(_, Null)`)
     // rather than from a bare `null` arm.
     let mut null_layer = false;
+    // A union of one arm: alone here, the arm is still a value of that union.
+    let mut of_one_arm = None;
     for item in items {
         let item = normalize_type(types, item, options);
         match types.get(item) {
@@ -358,6 +362,9 @@ fn normalize_union_type(
         // composes the alias's own union with a list, and codegen reads only a
         // union's top-level arms (its tagged enum, `typeof` routing, arm
         // projection). The nested arms are already normalized.
+        if types.only_arm(item).is_some() {
+            of_one_arm = Some(item);
+        }
         let arms = match types.get(item) {
             Some(Type::Union(nested)) => nested.clone(),
             _ => vec![item],
@@ -370,6 +377,9 @@ fn normalize_union_type(
                 _ => {}
             }
         }
+    }
+    if let ([arm], Some(union)) = (normalized.as_mut_slice(), of_one_arm) {
+        *arm = union;
     }
     // A bare absent arm is its own absent value: `undefined` (Python's
     // `None`) or `null`.

@@ -194,10 +194,10 @@ impl FunctionEmitter<'_> {
             self.union_collection_arm_for_list_literal(dest_ty, items.len())
         {
             let inner = self.rvalue_expr_for_dest(value, arm_ty)?;
-            return Ok(RustExpr::opaque(format!(
-                "{}::M{index}({inner})",
-                self.union_name(dest_ty),
-                inner = inner.delimited()
+            return Ok(RustExpr::opaque(self.in_arm(
+                dest_ty,
+                index,
+                inner.delimited(),
             )));
         }
         // An array at a record type (`count([1, 2])` with `value: { length:

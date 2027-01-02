@@ -739,6 +739,23 @@ impl ModuleBuilder<'_> {
         })
     }
 
+    /// `value` at the one arm its type has, where a declaration that names itself is a union
+    /// of one: a `Tree` of `type Tree = [number, Tree[]]` is that tuple.
+    pub(in crate::lowering) fn at_only_arm(
+        &self,
+        value: smelt_hir::ExprId,
+        body: &mut Body,
+    ) -> smelt_hir::ExprId {
+        let Some((ty, span)) = body.expr_at(value).map(|expr| (expr.ty, expr.span)) else {
+            return value;
+        };
+        self.ctx
+            .krate
+            .types
+            .only_arm(ty)
+            .map_or(value, |arm| body.push_flow_narrowing(value, arm, span))
+    }
+
     /// The value a builtin member or method reads as its receiver: `receiver`,
     /// or the arm a narrowing proved when the local itself is still an
     /// optional union.
@@ -760,6 +777,7 @@ impl ModuleBuilder<'_> {
         body: &mut Body,
     ) -> smelt_hir::ExprId {
         let receiver = Self::arguments_elements(receiver, body);
+        let receiver = self.at_only_arm(receiver, body);
         let Some((local, ty, span)) = body.expr_at(receiver).and_then(|expr| match expr.kind {
             ExprKind::Local(local) => Some((local, expr.ty, expr.span)),
             _ => None,

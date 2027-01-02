@@ -10,7 +10,7 @@ use super::render_scope::RenderScope;
 use super::*;
 use crate::rust::RustExpr;
 use crate::union_arm_fit::{ArmFit, LiteralTest};
-use smelt_hir::{Step, type_normalize::peel_optional};
+use smelt_hir::{Relation, type_normalize::peel_optional};
 
 /// How a value goes into a union, or a union becomes a value of another type.
 #[derive(Clone, Debug, PartialEq)]
@@ -892,32 +892,35 @@ impl FunctionEmitter<'_> {
     /// its place names: the two say the same of the value. So can an empty
     /// array.
     fn as_another_array(&self, held: TypeId, wanted: TypeId) -> Option<(ArmTest, ArmConversion)> {
+        self.as_another_array_within(held, wanted, &mut Relation::default())
+    }
+
+    /// [`Self::as_another_array`], where `known` has the element types already compared.
+    fn as_another_array_within(
+        &self,
+        held: TypeId,
+        wanted: TypeId,
+        known: &mut Relation,
+    ) -> Option<(ArmTest, ArmConversion)> {
         let types = &self.mir.types;
-        let agree = |from: &[TypeId], to: &[TypeId]| {
-            from.iter()
-                .zip(to)
-                .all(|(one, other)| self.elements_may_agree(*one, *other))
-        };
+        let mut agree = |from: TypeId, to: TypeId| self.elements_may_agree(from, to, known);
         let always = (ArmTest::Always, ArmConversion::Converted);
         match (types.get(held)?, types.get(wanted)?) {
-            (Type::List(item), Type::Tuple(items))
-                if items.iter().all(|to| self.elements_may_agree(*item, *to)) =>
-            {
+            (Type::List(item), Type::Tuple(items)) if items.iter().all(|to| agree(*item, *to)) => {
                 Some((ArmTest::Length(items.len()), ArmConversion::Converted))
             }
             (Type::Tuple(items), Type::List(item))
-                if items
-                    .iter()
-                    .all(|from| self.elements_may_agree(*from, *item)) =>
+                if items.iter().all(|from| agree(*from, *item)) =>
             {
                 Some(always)
             }
-            (Type::Tuple(from), Type::Tuple(to)) if from.len() == to.len() && agree(from, to) => {
+            (Type::Tuple(from), Type::Tuple(to))
+                if from.len() == to.len()
+                    && from.iter().zip(to).all(|(one, other)| agree(*one, *other)) =>
+            {
                 Some(always)
             }
-            (Type::List(from), Type::List(to)) if self.elements_may_agree(*from, *to) => {
-                Some(always)
-            }
+            (Type::List(from), Type::List(to)) if agree(*from, *to) => Some(always),
             (Type::List(_), Type::List(_)) => Some((ArmTest::Empty, ArmConversion::EmptyArray)),
             _ => None,
         }
@@ -927,31 +930,29 @@ impl FunctionEmitter<'_> {
     /// class below the other or a number Python takes for it, one of them is a union
     /// with an arm that agrees, or they are two arrays whose elements do. An absent
     /// value is one of any optional.
-    fn elements_may_agree(&self, held: TypeId, wanted: TypeId) -> bool {
+    fn elements_may_agree(&self, held: TypeId, wanted: TypeId, known: &mut Relation) -> bool {
         let types = &self.mir.types;
-        types.search_pairs((held, wanted), |(own, other), _, _| {
-            let (from, to) = (peel_optional(types, own).0, peel_optional(types, other).0);
-            if from == to || to != other && matches!(types.get(from), Some(Type::None(_))) {
-                return Step::Found;
+        known.ask(types, (held, wanted), |open| {
+            let (from, to) = (peel_optional(types, held).0, peel_optional(types, wanted).0);
+            if from == to || to != wanted && matches!(types.get(from), Some(Type::None(_))) {
+                return true;
             }
             match (types.get(from), types.get(to)) {
-                (Some(Type::Union(arms)), _) => {
-                    Step::Each(arms.iter().map(|arm| (*arm, to)).collect())
-                }
-                (_, Some(Type::Union(arms))) => {
-                    Step::Each(arms.iter().map(|arm| (from, *arm)).collect())
-                }
+                (Some(Type::Union(arms)), _) => arms
+                    .iter()
+                    .any(|arm| self.elements_may_agree(*arm, to, open)),
+                (_, Some(Type::Union(arms))) => arms
+                    .iter()
+                    .any(|arm| self.elements_may_agree(from, *arm, open)),
                 (Some(Type::List(from_item)), Some(Type::List(to_item))) => {
-                    Step::Each(vec![(*from_item, *to_item)])
+                    self.elements_may_agree(*from_item, *to_item, open)
                 }
                 (Some(Type::Tuple(_)), Some(Type::Tuple(_))) => {
-                    Step::found(self.as_another_array(from, to).is_some())
+                    self.as_another_array_within(from, to, open).is_some()
                 }
                 (Some(Type::Bool), Some(Type::PyInt | Type::Float))
-                | (Some(Type::PyInt), Some(Type::Float)) => {
-                    Step::found(crate::stdlib::is_python(self.mir))
-                }
-                _ => Step::found(self.is_class_below(from, to)),
+                | (Some(Type::PyInt), Some(Type::Float)) => crate::stdlib::is_python(self.mir),
+                _ => self.is_class_below(from, to),
             }
         })
     }
@@ -1094,9 +1095,10 @@ impl FunctionEmitter<'_> {
             }
             IntoUnion::OfErased => return Ok(routed(value)),
         };
-        Ok(RustExpr::opaque(format!(
-            "{name}::M{index}({})",
-            held.delimited()
+        Ok(RustExpr::opaque(self.in_arm(
+            target,
+            index,
+            held.delimited(),
         )))
     }
 
@@ -1145,17 +1147,13 @@ impl FunctionEmitter<'_> {
         slot: &RenderScope,
     ) -> Result<RustExpr, EmitError> {
         let scope = &self.render_scope().within(slot);
-        let name = self.union_name(source);
         let members = self.concrete_union_members(source).unwrap_or_default();
         let each = |write: &dyn Fn(TypeId) -> Result<RustExpr, EmitError>| {
             let arms = members
                 .iter()
                 .enumerate()
                 .map(|(index, member)| {
-                    Ok(format!(
-                        "{name}::M{index}(value) => {}",
-                        write(*member)?.delimited()
-                    ))
+                    Ok(self.taken_arm(source, index, "value", write(*member)?.delimited()))
                 })
                 .collect::<Result<Vec<_>, EmitError>>()?;
             Ok(RustExpr::atom(format!(
@@ -1196,7 +1194,7 @@ impl FunctionEmitter<'_> {
                 let arms = projected
                     .arms
                     .iter()
-                    .map(|arm| self.write_projected_arm(arm, &name, target, scope))
+                    .map(|arm| self.write_projected_arm(arm, (source, target), scope))
                     .collect::<Result<Vec<_>, _>>()?;
                 let fallback = self.excluded_union_arms(
                     source,
@@ -1213,13 +1211,12 @@ impl FunctionEmitter<'_> {
         }
     }
 
-    /// Write one way out of the union named `name` to a value of `target`, as an
+    /// Write one way out of the union `source` to a value of `target`, as an
     /// arm of a `match`.
     fn write_projected_arm(
         &self,
         arm: &ProjectedArm,
-        name: &str,
-        target: TypeId,
+        (source, target): (TypeId, TypeId),
         scope: &RenderScope,
     ) -> Result<String, EmitError> {
         let value = RustExpr::path("value");
@@ -1282,14 +1279,12 @@ impl FunctionEmitter<'_> {
             }
         };
         let taken = match arm.into {
-            Some(index) => format!(
-                "{}::M{index}({})",
-                self.union_name(target),
-                converted.delimited()
-            ),
+            Some(index) => self.in_arm(target, index, converted.delimited()),
             None => converted.delimited().to_owned(),
         };
-        Ok(format!("{name}::M{}(value){guard} => {taken}", arm.from))
+        let read = crate::shared_arms::taken(self.mir, (source, arm.held), "value", &taken);
+        let name = self.union_name(source);
+        Ok(format!("{name}::M{}(value){guard} => {read}", arm.from))
     }
 
     /// `value`, held at the class `held`, at the one arm of the union `target`

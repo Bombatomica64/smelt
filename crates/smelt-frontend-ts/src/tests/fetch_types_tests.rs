@@ -1820,7 +1820,7 @@ export function signalOf(init: Init): AbortSignal | undefined {
     ensure_signature(
         &ctx,
         "signal_of",
-        "signal_of(init: Init) -> Optional<AbortSignal>",
+        "signal_of(init: OmitRequestInit) -> Optional<AbortSignal>",
     )?;
     ensure!(crate_has_field(&ctx, "signal"), "no read of field `signal`");
     Ok(())
