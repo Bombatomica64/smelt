@@ -56,6 +56,8 @@ fn index_key(at: Scope<'_>, index: &Operand) -> ReadKey {
 pub struct ProgramCode {
     /// Every member read that can run a getter.
     pub(crate) getters: Getters,
+    /// The names of those that do more than answer a field.
+    effects: GetterNames,
     /// Whether an erased record of the program can hold a getter.
     erased_getters: bool,
     /// Whether an object of the program can store a getter as its own property.
@@ -84,7 +86,8 @@ impl ProgramCode {
             erased_getters: makes_erased_getters(mir),
             stored_getters: stores_getters(mir),
             setters: Getters::for_stores(mir),
-            setter_names: mir.accessor_names.clone(),
+            setter_names: mir.setter_names.clone(),
+            effects: mir.declared_getters.clone(),
             field_types: field_types(mir),
             objects_convert: mir.objects_convert_themselves,
             converting_classes: classes_with(mir, converts),
@@ -217,15 +220,7 @@ impl ProgramCode {
     /// Whether a store into `place` may run a setter, or the conversion of a key.
     pub(crate) fn store_may_run(&self, at: Scope<'_>, place: &Place) -> bool {
         self.key_runs_code(at, place)
-            || match place {
-                Place::Field { base, field } => {
-                    self.setter_may_run(at, *base, ReadKey::Named(*field))
-                }
-                Place::Index { base, index, .. } => {
-                    self.setter_may_run(at, *base, index_key(at, index))
-                }
-                Place::Local(_) | Place::Global { .. } => false,
-            }
+            || read_key(at, place).is_some_and(|(base, key)| self.setter_may_run(at, base, key))
     }
 
     /// Whether the object in `base` may have a setter for `key`.
@@ -236,16 +231,21 @@ impl ProgramCode {
                 .is_none_or(|ty| self.setters.read_may_run(at.types, ty, key))
     }
 
-    /// Whether a getter may answer a read of `place`.
+    /// Whether a read of `place` may run a getter that does more than answer a field
+    /// (`return this.#size;`).
     pub(crate) fn getter_may_run(&self, at: Scope<'_>, place: &Place) -> bool {
-        let (base, key) = match place {
-            Place::Field { base, field } => (*base, ReadKey::Named(*field)),
-            Place::Index { base, index, .. } => (*base, index_key(at, index)),
-            Place::Local(_) | Place::Global { .. } => return false,
-        };
-        at.local_ty(base).is_some_and(|ty| {
-            let is_record = matches!(at.types.get(ty), Some(Type::Dict(..)));
-            (!is_record || self.erased_getters) && self.getters.read_may_run(at.types, ty, key)
+        read_key(at, place).is_some_and(|(_, key)| self.effects.may_answer(key))
+            && self.getter_may_answer(at, place)
+    }
+
+    /// Whether a getter of any kind may answer a read of `place`, which then is no
+    /// field of the object.
+    pub(crate) fn getter_may_answer(&self, at: Scope<'_>, place: &Place) -> bool {
+        read_key(at, place).is_some_and(|(base, key)| {
+            at.local_ty(base).is_some_and(|ty| {
+                let is_record = matches!(at.types.get(ty), Some(Type::Dict(..)));
+                (!is_record || self.erased_getters) && self.getters.read_may_run(at.types, ty, key)
+            })
         })
     }
 
@@ -435,6 +435,15 @@ pub(crate) fn may_be_callable(at: Scope<'_>, operand: &Operand) -> bool {
                 | Type::Tuple(_)
         )
     )
+}
+
+/// The local `place` reads a property of, and the property; `None` for another place.
+fn read_key(at: Scope<'_>, place: &Place) -> Option<(LocalId, ReadKey)> {
+    match place {
+        Place::Field { base, field } => Some((*base, ReadKey::Named(*field))),
+        Place::Index { base, index, .. } => Some((*base, index_key(at, index))),
+        Place::Local(_) | Place::Global { .. } => None,
+    }
 }
 
 /// The type of each field, by class or interface and field name.

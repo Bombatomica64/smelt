@@ -300,15 +300,18 @@ impl Names<'_> {
         }
     }
 
-    /// Whether reading `operand` runs no code.
+    /// Whether reading `operand` runs no code, and reads a field where it reads a
+    /// property: what a getter answers has no name of its own.
     fn operand_is_quiet(&self, operand: &Operand) -> bool {
-        !self
-            .code
-            .read_may_run(self.body.scope(&self.mir.types), operand)
-            && operand.place().is_none_or(|place| match place {
-                Place::Index { index, .. } => self.is_plain(index),
-                Place::Local(_) | Place::Field { .. } | Place::Global { .. } => true,
-            })
+        let scope = self.body.scope(&self.mir.types);
+        operand.place().is_none_or(|place| {
+            !self.code.key_runs_code(scope, place)
+                && !self.code.getter_may_answer(scope, place)
+                && match place {
+                    Place::Index { index, .. } => self.is_plain(index),
+                    Place::Local(_) | Place::Field { .. } | Place::Global { .. } => true,
+                }
+        })
     }
 
     /// Whether `operand` is read quietly and holds a plain value, which an
