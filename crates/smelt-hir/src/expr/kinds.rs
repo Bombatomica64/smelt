@@ -337,10 +337,7 @@ macro_rules! define_expr_changes {
                     Self::BinOp { op, lhs, rhs } => Runs::binary(*op, lhs, rhs),
                     Self::UnaryOp { op, operand } => Runs::unary(*op, operand),
                     Self::SetLit(items) => vec![Runs::compares(items)],
-                    Self::DictLit(entries) => {
-                        let keys = || entries.iter().map(|(key, _)| key);
-                        vec![Runs::compares(keys()), Runs::converts(keys())]
-                    }
+                    Self::DictLit(entries) => Runs::entries(entries),
                     Self::GlobalSet { .. }
                     | Self::Literal(_)
                     | Self::Local(_)

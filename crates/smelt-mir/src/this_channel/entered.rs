@@ -338,7 +338,8 @@ impl<'m> BodyReader<'_, 'm> {
             | Runs::Length(_)
             | Runs::Converts(..)
             | Runs::Compares(_)
-            | Runs::Names(..) => false,
+            | Runs::Names(..)
+            | Runs::Keys(..) => false,
         });
         if runs_unknown {
             self.call(UNKNOWN);

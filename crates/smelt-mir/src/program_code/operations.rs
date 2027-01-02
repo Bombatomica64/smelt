@@ -36,10 +36,7 @@ macro_rules! define_rvalue_runs {
                     Self::Unary { op, operand } => Runs::unary(*op, operand),
                     Self::GlobalTextPush { piece, .. } => vec![Runs::converts([piece])],
                     Self::Set(items) => vec![Runs::compares(items)],
-                    Self::Dict(entries) => {
-                        let keys = || entries.iter().map(|(key, _)| key);
-                        vec![Runs::compares(keys()), Runs::converts(keys())]
-                    }
+                    Self::Dict(entries) => Runs::entries(entries),
                     Self::Use(_)
                     | Self::StoreBack(_)
                     | Self::DictEntryPush { .. }

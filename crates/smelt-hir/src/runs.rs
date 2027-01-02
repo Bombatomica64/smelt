@@ -4,7 +4,7 @@
 //! ([`crate::for_each_op!`]), for HIR and MIR alike: the lowering asks before it lets
 //! a read wait for a later operand, and an analysis asks before it keeps a fact past
 //! an operation. Whether a value of the type at hand does bring such code is for
-//! `smelt_mir::program_code` to say.
+//! `smelt_mir`'s `code_rules` to say.
 //!
 //! What an operation writes itself is the fact `mutates`, `updates_state` or `stores`.
 
@@ -42,6 +42,8 @@ pub enum Runs<'v, V> {
     Compares(Vec<&'v V>),
     /// What the second value makes itself a property key of the first with.
     Names(&'v V, &'v V),
+    /// What one of these values makes itself a key of a new object with.
+    Keys(Vec<&'v V>),
     /// Code that cannot be named here.
     Anything,
 }
@@ -81,6 +83,12 @@ impl<'v, V> Runs<'v, V> {
     /// [`Self::Compares`] of `values`.
     pub fn compares(values: impl IntoIterator<Item = &'v V>) -> Self {
         Self::Compares(values.into_iter().collect())
+    }
+
+    /// What an object or a `dict` literal with these entries runs.
+    pub fn entries(entries: &'v [(V, V)]) -> Vec<Self> {
+        let keys = || entries.iter().map(|(key, _)| key);
+        vec![Self::compares(keys()), Self::Keys(keys().collect())]
     }
 
     /// What `lhs op rhs` runs.

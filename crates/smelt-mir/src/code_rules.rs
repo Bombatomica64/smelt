@@ -108,6 +108,7 @@ impl CodeRules {
                 );
                 !is_map && self.is_own_key(at, key)
             }
+            Runs::Keys(keys) => keys.iter().any(|key| self.is_own_key(at, key)),
             Runs::OwnGetters(read) => {
                 self.stored_getters && read.iter().any(|value| is_object(at, value))
             }
