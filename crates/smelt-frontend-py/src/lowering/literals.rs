@@ -2831,9 +2831,17 @@ impl ModuleBuilder<'_> {
         // before it lowered, and the conjunction short-circuits.
         let mut lhs = self.expression(c.first_operand(), body)?;
         let mut chained: Option<smelt_hir::ExprId> = None;
-        for (op, comparator) in c.ops.iter().zip(c.comparators()) {
+        for ((op, before), comparator) in c.ops.iter().zip(&c.operands).zip(c.comparators()) {
             let rhs = self.expression(comparator, body)?;
-            let comparison = self.compare_values(*op, (lhs, rhs), span, body)?;
+            // `in` asks the container first. An item that has to come before it is
+            // bound before it.
+            let block = (matches!(op, CmpOp::In | CmpOp::NotIn) && !self.may_swap(before, comparator)).then(|| body.push_block(span));
+            if let Some(bound) = block {
+                let held = self.bind_temporary(lhs, span, body, bound);
+                lhs = body.push_expr(HirExpr { kind: ExprKind::Local(held), ty: Self::local_ty(body, held), span });
+            }
+            let compared = self.compare_values(*op, (lhs, rhs), span, body)?;
+            let comparison = Self::block_result(block, compared, body)?;
             chained = Some(chained.map_or(comparison, |previous| {
                 self.short_circuit(BinOp::And, previous, comparison, span, body)
             }));

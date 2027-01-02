@@ -13,6 +13,6 @@ mod joins;
 mod logical;
 pub(in crate::lowering) mod member_access;
 pub(in crate::lowering) mod object_literals;
-mod operators;
+pub(in crate::lowering) mod operators;
 mod references;
 mod templates;

@@ -1098,6 +1098,12 @@ fn quiet_operations() -> TestResult {
     verify_python_parity("quiet_operations")
 }
 
+/// `in` evaluates its item before the container it asks.
+#[test]
+fn in_asks_its_item_first() -> TestResult {
+    verify_python_parity("in_asks_its_item_first")
+}
+
 /// A draw keeps its place among the draws and the seeds around it.
 #[test]
 fn draws_in_order() -> TestResult {

@@ -1221,6 +1221,12 @@ fn quiet_operations() -> TestResult {
     verify_node_parity("quiet_operations")
 }
 
+/// `in` evaluates its key before the object it asks.
+#[test]
+fn in_asks_its_key_first() -> TestResult {
+    verify_node_parity("in_asks_its_key_first")
+}
+
 /// A draw keeps its place among the draws and the seeds around it.
 #[test]
 fn draws_in_order() -> TestResult {

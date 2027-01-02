@@ -488,8 +488,10 @@ impl LoweringCtx<'_> {
             callee: held,
             receiver: base,
         };
-        let callee = self.assign_temp(ty, span, bound)?;
-        Ok(CalledValue { callee, args })
+        Ok(CalledValue {
+            callee: self.assign_temp(ty, span, bound)?,
+            args,
+        })
     }
 
     /// The values of `args`, evaluated in order.

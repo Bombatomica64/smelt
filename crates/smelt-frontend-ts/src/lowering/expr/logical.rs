@@ -1013,7 +1013,7 @@ impl ModuleBuilder<'_> {
     /// every module is lowered, so the name decides
     /// (`HirCtx::declared_getter_names`). [`Self::read_may_run_code`] has the
     /// half the receivers' types decide.
-    fn is_plain_read(&self, expression: &Expression<'_>) -> bool {
+    pub(in crate::lowering) fn is_plain_read(&self, expression: &Expression<'_>) -> bool {
         let stored = |name: &str| !self.ctx.declared_getter_names.contains(name);
         let is_plain_member = |member: &MemberExpression<'_>| {
             self.is_plain_read(member.object())
@@ -1048,7 +1048,11 @@ impl ModuleBuilder<'_> {
     /// Whether evaluating the lowered read `value` can run source code: a step
     /// of it calls (a static getter does), or reads a member of a value held
     /// erased, which can carry a getter or be a proxy.
-    fn read_may_run_code(&self, value: smelt_hir::ExprId, body: &Body) -> bool {
+    pub(in crate::lowering) fn read_may_run_code(
+        &self,
+        value: smelt_hir::ExprId,
+        body: &Body,
+    ) -> bool {
         let Some(expr) = body.expr_at(value) else {
             return false;
         };
