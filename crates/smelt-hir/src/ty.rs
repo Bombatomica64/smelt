@@ -1328,13 +1328,13 @@ mod tests {
     /// ones after it follow.
     #[test]
     fn a_child_taken_by_its_position_is_the_one_steps_reach() {
-        let [a, b, c] = [TypeId(0), TypeId(1), TypeId(2)];
-        let function = FunctionType::new(vec![a, b], c);
+        let [first, second, third] = [TypeId(0), TypeId(1), TypeId(2)];
+        let function = FunctionType::new(vec![first, second], third);
         for kind in [
             Type::String,
-            Type::List(a),
-            Type::Dict(a, b),
-            Type::Union(vec![a, b, c]),
+            Type::List(first),
+            Type::Dict(first, second),
+            Type::Union(vec![first, second, third]),
             Type::Function(function),
         ] {
             let all: Vec<TypeId> = kind.children().collect();

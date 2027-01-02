@@ -553,16 +553,16 @@ mod tests {
             .collect();
         let slots: Vec<Held> = kinds.iter().copied().map(holding).collect();
         let rivals = Rivals::of(slots.iter().map(Some));
-        let (mut left_out, mut kept) = (0, 0);
+        let (mut left_out, mut kept) = (0_usize, 0_usize);
         for (one, slot) in kinds.iter().zip(&slots) {
             let like = rivals.like(Some(slot));
             assert!(like.is_sorted(), "{like:?}");
             for (at, other) in kinds.iter().enumerate() {
                 if like.contains(&at) {
-                    kept += 1;
+                    kept += 1_usize;
                     continue;
                 }
-                left_out += 1;
+                left_out += 1_usize;
                 let equality = of_pair(*one, *other);
                 assert_eq!(equality, ObjectEquality::Never, "{one:?} and {other:?}");
             }

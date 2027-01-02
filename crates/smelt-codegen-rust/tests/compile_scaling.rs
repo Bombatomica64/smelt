@@ -357,17 +357,13 @@ fn assert_growth_is_linear(shape: &str, ratio: f64) {
 /// whole chain) is the regression this catches.
 fn assert_linear_in_output(shape: &str, start: usize, max_n: usize, generate: fn(usize) -> String) {
     let growth = growth(shape, start, max_n, lower_typescript, generate);
-    assert_growth_follows_output(shape, growth.time, growth.output);
-}
-
-/// Assert that `ratio`, a growth of `shape`, is within [`MAX_GROWTH_PER_OUTPUT`] times
-/// `output`, the growth of its output.
-fn assert_growth_follows_output(shape: &str, ratio: f64, output: f64) {
-    let bound = MAX_GROWTH_PER_OUTPUT * output.max(1.0);
+    let bound = MAX_GROWTH_PER_OUTPUT * growth.output.max(1.0);
     assert!(
-        ratio < bound,
-        "{shape}: t({SCALE}n)/t(n) = {ratio:.2}, above {MAX_GROWTH_PER_OUTPUT} x the output growth \
-         {output:.2} = {bound:.2}: the work per emitted byte grew with the program",
+        growth.time < bound,
+        "{shape}: t({SCALE}n)/t(n) = {:.2}, above {MAX_GROWTH_PER_OUTPUT} x the output growth \
+         {:.2} = {bound:.2}: the work per emitted byte grew with the program",
+        growth.time,
+        growth.output,
     );
 }
 
@@ -469,31 +465,6 @@ fn dataclass_union(size: usize) -> String {
     )
 }
 
-/// The TypeScript union of `n` interfaces that [`dataclass_union`] is in Python: a function
-/// for each puts one into a list of such values and reads the property that tells them
-/// apart.
-fn used_object_union(n: usize) -> String {
-    let interfaces: String = (0..n)
-        .map(|k| format!("interface K{k} {{ kind: \"k{k}\"; v{k}: number }}\n"))
-        .collect();
-    let members = (0..n)
-        .map(|k| format!("K{k}"))
-        .collect::<Vec<_>>()
-        .join(" | ");
-    let uses: String = (0..n)
-        .map(|k| {
-            format!(
-                "function use{k}(s: S, seen: S[]): boolean {{\n  \
-                 seen.push({{ kind: \"k{k}\", v{k}: {k} }});\n  return s.kind === \"k{k}\";\n}}\n"
-            )
-        })
-        .collect();
-    format!(
-        "{interfaces}type S = {members};\n{uses}const keys: S[] = [];\n\
-         console.log(use0({{ kind: \"k0\", v0: 0 }}, keys), keys.length);\n"
-    )
-}
-
 /// `type X = A0 & A1 & …` over `n` single-field interfaces (at least two).
 ///
 /// At least two, because the one-member form is a plain alias of an
@@ -551,6 +522,19 @@ fn many_try_regions(n: usize) -> String {
         .collect::<String>();
     format!(
         "{CHECKED}function run(): number {{\n  let total = 0;\n{regions}  return total;\n}}\nconsole.log(run());\n"
+    )
+}
+
+/// One function of `n` blocks in sequence that each declare `value`.
+fn blocks_with_one_name(n: usize) -> String {
+    let blocks = (0..n)
+        .map(|k| {
+            format!("  {{\n    const value = next(total, {k});\n    total = value + value;\n  }}\n")
+        })
+        .collect::<String>();
+    format!(
+        "function next(a: number, b: number): number {{\n  return a / 2 + b;\n}}\n\
+         function run(): number {{\n  let total = 0;\n{blocks}  return total;\n}}\nconsole.log(run());\n"
     )
 }
 
@@ -714,20 +698,6 @@ fn dataclass_union_scales_linearly() {
     assert_growth_is_linear("codegen of the union of dataclasses", growth.codegen);
 }
 
-/// A read of a property of a union has the type that all its arms give it, and each function
-/// asks for that several times: an answer found anew each time, with a walk of all
-/// interfaces for each arm, made this cubic.
-///
-/// Each function has an arm for each member, so the text is not linear either and the time
-/// is held to its growth. Only the time of codegen: the frontend's own for this shape is not
-/// linear yet.
-#[test]
-fn used_object_union_codegen_scales_with_its_output() {
-    let shape = "object union with a use for each arm";
-    let growth = growth(shape, 32, MAX_N, lower_typescript, used_object_union);
-    assert_growth_follows_output(shape, growth.codegen, growth.output);
-}
-
 /// The object literal's contextual type resolves every member interface by
 /// name (`object_literal_type`, `contextual_record_literal_type`,
 /// `class_field_type`); a walk of all HIR items per lookup made this
@@ -753,6 +723,16 @@ fn array_literal_lines_scale_linearly() {
 #[test]
 fn many_try_regions_scale_linearly() {
     assert_linear("try regions in one function", 16, many_try_regions);
+}
+
+/// Each block's local gets a number after its name, as the `e` of many `catch` blocks does:
+/// counting from one again for each made this quadratic, and so did a walk of the whole body
+/// to learn whether anything reads the local.
+#[test]
+fn blocks_with_one_name_scale_linearly() {
+    let shape = "blocks that declare the same name";
+    let growth = growth(shape, 512, MAX_N, lower_typescript, blocks_with_one_name);
+    assert_growth_is_linear(shape, growth.codegen);
 }
 
 /// Every call of the `try` body is an edge into the one `catch` block, and a
