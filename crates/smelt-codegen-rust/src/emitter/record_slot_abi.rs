@@ -145,11 +145,7 @@ impl FunctionEmitter<'_> {
                 Some((declared.ty, class.type_params.clone()))
             })
             .or_else(|| {
-                let interface = self
-                    .mir
-                    .interfaces
-                    .iter()
-                    .find(|interface| interface.name == *name)?;
+                let interface = self.mir.interface_named(*name)?;
                 let declared = crate::classes::interface_field(interface, field)?;
                 Some((declared.ty, interface.type_params.clone()))
             })?;

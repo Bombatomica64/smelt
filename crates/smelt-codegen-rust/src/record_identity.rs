@@ -219,9 +219,7 @@ fn type_parameter_bindings(mir: &Mir, held: &HashSet<TypeId>) -> Vec<(Symbol, Ty
         };
         let params = mir.class_named(*name).map_or_else(
             || {
-                mir.interfaces
-                    .iter()
-                    .find(|interface| interface.name == *name)
+                mir.interface_named(*name)
                     .map(|interface| interface.type_params.as_slice())
             },
             |class| Some(class.type_params.as_slice()),

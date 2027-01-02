@@ -389,12 +389,7 @@ impl FunctionEmitter<'_> {
                     .map_or(declared.return_ty, |inherited| inherited.return_ty)
             }));
         }
-        if let Some(interface) = self
-            .mir
-            .interfaces
-            .iter()
-            .find(|interface| interface.name == *name)
-        {
+        if let Some(interface) = self.mir.interface_named(*name) {
             return Ok(interface
                 .methods
                 .iter()

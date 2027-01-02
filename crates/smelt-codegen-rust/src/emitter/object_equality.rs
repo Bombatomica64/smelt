@@ -8,7 +8,7 @@
 //!
 //! `proofs/src/Objects.antt` proves that the answer is that of any two such values.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use smelt_hir::{ClassKind, PyEnumData, Symbol, Type, TypeId};
 use smelt_mir::{HirOrigin, Mir, MirClass, MirClassProtocol, MirField};
@@ -40,7 +40,7 @@ impl ObjectEquality {
 }
 
 /// The kinds of builtin values: only two of one kind can be equal.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 enum ValueKind {
     /// `None`.
     None,
@@ -217,6 +217,28 @@ impl Held {
         ValueKind::of(kind).map(|value| of_no_class(OwnEquality::Value(value)))
     }
 
+    /// What a slot of type `kind` holds, if that is a class of the program.
+    pub(super) fn of_class(mir: &Mir, kind: &Type) -> Option<Self> {
+        let is_own = matches!(kind, Type::Class { name, .. } if mir.class_named(*name).is_some());
+        is_own.then(|| Self::at(mir, |_| false, kind)).flatten()
+    }
+
+    /// What an object equal to one of these has in common with it; `None` where it may
+    /// have nothing, because a written `__eq__` says so.
+    fn commons(&self) -> Option<Vec<Common>> {
+        let mut commons = Vec::new();
+        for (class, own) in &self.kinds {
+            commons.extend(class.map(Common::Class));
+            match own {
+                OwnEquality::Written => return None,
+                OwnEquality::Relatives => commons.push(Common::Relatives),
+                OwnEquality::Value(kind) => commons.push(Common::Kind(*kind)),
+                OwnEquality::Silent | OwnEquality::Fields => {}
+            }
+        }
+        Some(commons)
+    }
+
     /// Whether each value is one of a builtin kind that compares as its number, its
     /// text or its items do. The entries of a `TypedDict` are not read here.
     fn is_plain_value(&self) -> bool {
@@ -290,6 +312,61 @@ fn of_pair(
             ObjectEquality::Asks
         }
         _ => ObjectEquality::Never,
+    }
+}
+
+/// What two objects have in common when [`of_pair`] does not say they are never equal,
+/// unless one of them has a written `__eq__`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum Common {
+    /// Their class.
+    Class(Symbol),
+    /// The kind of builtin value they compare as.
+    Kind(ValueKind),
+    /// An `__eq__` that takes instances of related classes for equal.
+    Relatives,
+}
+
+/// Several slots, by what an object has in common with those they hold: each is compared
+/// with the few that may be equal to it, and not with all.
+#[derive(Default)]
+pub(super) struct Rivals {
+    /// How many slots there are.
+    count: usize,
+    /// The slots that hold an object with each.
+    sharing: HashMap<Common, Vec<usize>>,
+    /// Those that may hold one equal to any object.
+    open: Vec<usize>,
+}
+
+impl Rivals {
+    /// Those of the slots that hold `slots`; `None` is one of which nothing is known.
+    pub(super) fn of<'held>(slots: impl IntoIterator<Item = Option<&'held Held>>) -> Self {
+        let mut made = Self::default();
+        for slot in slots {
+            match slot.and_then(Held::commons) {
+                Some(commons) => {
+                    for common in commons {
+                        made.sharing.entry(common).or_default().push(made.count);
+                    }
+                }
+                None => made.open.push(made.count),
+            }
+            made.count = made.count.saturating_add(1);
+        }
+        made
+    }
+
+    /// The slots that may hold an object equal to one of `held`, in order.
+    pub(super) fn like(&self, held: Option<&Held>) -> Vec<usize> {
+        let Some(commons) = held.and_then(Held::commons) else {
+            return (0..self.count).collect();
+        };
+        let sharing = commons.iter().filter_map(|common| self.sharing.get(common));
+        let mut found: Vec<usize> = sharing.flatten().chain(&self.open).copied().collect();
+        found.sort_unstable();
+        found.dedup();
+        found
     }
 }
 
@@ -402,8 +479,13 @@ pub(crate) fn members_equality(
     if is_dynamic && has_function {
         return MembersEquality::Erased;
     }
+    let rivals = Rivals::of(objects.iter().chain(&values).map(Some));
     let is_typed = objects.iter().enumerate().all(|(at, one)| {
-        let mut others = objects.iter().skip(at.saturating_add(1)).chain(&values);
+        let later = rivals.like(Some(one)).into_iter().filter(|slot| *slot > at);
+        let mut others = later.filter_map(|slot| {
+            let value = || values.get(slot.checked_sub(objects.len())?);
+            objects.get(slot).or_else(value)
+        });
         others.all(|other| {
             one.compared_with(other) != ObjectEquality::Asks
                 || one.is_plain_value() && other.is_plain_value()
@@ -420,4 +502,82 @@ pub(crate) fn members_equality(
 /// the two types.
 pub(super) const fn is_builtin_value(kind: &Type) -> bool {
     ValueKind::of(kind).is_some()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Every `__eq__` an object can have.
+    fn every_equality() -> Vec<OwnEquality> {
+        let kinds = [
+            ValueKind::None,
+            ValueKind::Number,
+            ValueKind::Text,
+            ValueKind::List,
+            ValueKind::Tuple,
+            ValueKind::Set,
+            ValueKind::Dict,
+            ValueKind::Range,
+            ValueKind::Deque,
+            ValueKind::Bytes,
+            ValueKind::Path,
+        ];
+        let others = [
+            OwnEquality::Silent,
+            OwnEquality::Fields,
+            OwnEquality::Relatives,
+            OwnEquality::Written,
+        ];
+        let values = kinds.into_iter().map(OwnEquality::Value);
+        values.chain(others).collect()
+    }
+
+    /// A slot that holds one object.
+    fn holding(kind: (Option<Symbol>, OwnEquality)) -> Held {
+        Held {
+            kinds: vec![kind],
+            is_handle: true,
+            is_of_library: false,
+        }
+    }
+
+    /// The slots [`Rivals`] leaves out are the ones [`of_pair`] says `Never` of, for any
+    /// two objects: of one class, of two, and of none.
+    #[test]
+    fn only_slots_that_are_never_equal_are_left_out() {
+        let classes = [None, Some(Symbol(1)), Some(Symbol(2))];
+        let kinds: Vec<_> = classes
+            .into_iter()
+            .flat_map(|class| every_equality().into_iter().map(move |own| (class, own)))
+            .collect();
+        let slots: Vec<Held> = kinds.iter().copied().map(holding).collect();
+        let rivals = Rivals::of(slots.iter().map(Some));
+        let (mut left_out, mut kept) = (0, 0);
+        for (one, slot) in kinds.iter().zip(&slots) {
+            let like = rivals.like(Some(slot));
+            assert!(like.is_sorted(), "{like:?}");
+            for (at, other) in kinds.iter().enumerate() {
+                if like.contains(&at) {
+                    kept += 1;
+                    continue;
+                }
+                left_out += 1;
+                let equality = of_pair(*one, *other);
+                assert_eq!(equality, ObjectEquality::Never, "{one:?} and {other:?}");
+            }
+        }
+        assert!(left_out > kept, "{left_out} left out, {kept} kept");
+    }
+
+    /// A slot of which nothing is known is compared with every other.
+    #[test]
+    fn a_slot_nobody_knows_is_never_left_out() {
+        let fields = |class| holding((Some(Symbol(class)), OwnEquality::Fields));
+        let (one, other) = (fields(1), fields(2));
+        let rivals = Rivals::of([Some(&one), None, Some(&other)]);
+        assert_eq!(rivals.like(Some(&one)), [0, 1]);
+        assert_eq!(rivals.like(Some(&other)), [1, 2]);
+        assert_eq!(rivals.like(None), [0, 1, 2]);
+    }
 }

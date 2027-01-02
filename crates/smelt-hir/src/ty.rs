@@ -251,6 +251,16 @@ impl Iterator for TypeChildren<'_> {
             .copied()
             .or_else(|| self.slots.by_ref().flatten().next())
     }
+
+    /// In one step for a child held in the list: a union has many.
+    fn nth(&mut self, position: usize) -> Option<TypeId> {
+        let listed = self.list.len();
+        if position < listed {
+            return self.list.nth(position).copied();
+        }
+        self.list = std::slice::Iter::default();
+        self.slots.by_ref().flatten().nth(position - listed)
+    }
 }
 
 impl Type {
@@ -1313,6 +1323,33 @@ impl TypeInterner {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The child at a position is the one that steps of one reach, after any steps, and the
+    /// ones after it follow.
+    #[test]
+    fn a_child_taken_by_its_position_is_the_one_steps_reach() {
+        let [a, b, c] = [TypeId(0), TypeId(1), TypeId(2)];
+        let function = FunctionType::new(vec![a, b], c);
+        for kind in [
+            Type::String,
+            Type::List(a),
+            Type::Dict(a, b),
+            Type::Union(vec![a, b, c]),
+            Type::Function(function),
+        ] {
+            let all: Vec<TypeId> = kind.children().collect();
+            for taken in 0..=all.len() {
+                for position in 0..=all.len() {
+                    let mut children = kind.children();
+                    children.by_ref().take(taken).for_each(drop);
+                    let at = taken + position;
+                    assert_eq!(children.nth(position), all.get(at).copied());
+                    let rest = all.get(at + 1..).unwrap_or_default();
+                    assert_eq!(children.collect::<Vec<_>>(), rest);
+                }
+            }
+        }
+    }
 
     #[test]
     fn a_retired_type_is_found_no_more_and_moves_no_other() {
