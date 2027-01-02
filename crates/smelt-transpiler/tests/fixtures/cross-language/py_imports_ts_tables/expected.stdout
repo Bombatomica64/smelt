@@ -1,0 +1,6 @@
+eur 1.5 1.5 True True
+usd 2.5 2.5 True True
+gbp -2.5 -1.5 False False
+constructor -2.5 -1.5 False False
+b 1.5 1.5
+a 2.5 2.5

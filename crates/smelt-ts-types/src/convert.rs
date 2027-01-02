@@ -71,10 +71,9 @@ const INTRINSICS: [(TypeFlags, TsTypeKind); 12] = [
 ];
 
 /// Deferred generic operators and the model kind each one maps to.
-const DEFERRED: [(TypeFlags, TsDeferredKind); 6] = [
+const DEFERRED: [(TypeFlags, TsDeferredKind); 5] = [
     (TypeFlags::Conditional, TsDeferredKind::Conditional),
     (TypeFlags::IndexedAccess, TsDeferredKind::IndexedAccess),
-    (TypeFlags::Index, TsDeferredKind::Index),
     (TypeFlags::TemplateLiteral, TsDeferredKind::TemplateLiteral),
     (TypeFlags::StringMapping, TsDeferredKind::StringMapping),
     (TypeFlags::Substitution, TsDeferredKind::Substitution),
@@ -358,6 +357,12 @@ impl<'checker> Converter<'checker> {
         }
         if flags.intersects(TypeFlags::Object) {
             return self.object_kind(ty);
+        }
+        if flags.intersects(TypeFlags::Index) {
+            let of = ty.as_index_type().target();
+            return of.map_or(TsTypeKind::Truncated, |own| {
+                TsTypeKind::Deferred(TsDeferredKind::Index(self.convert(own)))
+            });
         }
         DEFERRED
             .iter()

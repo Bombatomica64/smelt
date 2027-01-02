@@ -262,6 +262,55 @@ build = true
     Ok(())
 }
 
+/// An exported table of a library that is a `match`: a Rust caller could name neither the
+/// cell it had nor the type it has now, so the change is not seen outside the crate.
+#[test]
+fn an_exported_table_of_a_library_has_no_public_name() -> TestResult {
+    let project = TempProject::new()?;
+    let root = project.path();
+    fs::create_dir_all(root.join("src"))?;
+    fs::write(
+        root.join("Smelt.toml"),
+        "[project]\nname = \"tables\"\nversion = \"0.1.0\"\n\n\
+         [sources]\nentries = [\"src/main.ts\"]\n\n\
+         [output]\ntarget = \"./dist\"\ncrate-name = \"tables\"\nkind = \"library\"\nbuild = true\n",
+    )?;
+    fs::write(
+        root.join("src/main.ts"),
+        "export const ASKED: Record<string, number> = { a: 1 };\n\
+         export const GIVEN: Record<string, number> = { b: 2 };\n\
+         export function ask(key: string): number { return ASKED[key] ?? 0; }\n\
+         export function given(): Record<string, number> { return GIVEN; }\n",
+    )?;
+    let manifest = utf8_path(&root.join("Smelt.toml"))?;
+    smelt(&["--manifest-path", &manifest, "build"])?;
+    let mut generated = String::new();
+    for entry in fs::read_dir(root.join("dist/src"))? {
+        generated.push_str(&fs::read_to_string(entry?.path())?);
+    }
+    let named = |part: &str, name: &str| {
+        generated
+            .lines()
+            .any(|line| line.contains(part) && line.contains(name))
+    };
+    ensure(
+        named("struct SmeltTable_", "ASKED_"),
+        "the table that is only asked is no `match`",
+    )?;
+    ensure(
+        named("static SMELT_GLOBAL_", "GIVEN_"),
+        "the table that is given away lost its container",
+    )?;
+    for line in generated.lines().map(str::trim_start) {
+        ensure(
+            !line.starts_with("pub ")
+                || !(line.contains("SmeltTable_") || line.contains("SMELT_GLOBAL_")),
+            format!("code outside the crate can name a table: {line}"),
+        )?;
+    }
+    Ok(())
+}
+
 #[test]
 #[expect(
     clippy::too_many_lines,

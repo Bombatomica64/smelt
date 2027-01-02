@@ -1,0 +1,129 @@
+-- When a module's table may be a `match`: `ConstantTables::of` in crates/smelt-mir/src/constant_tables.rs.
+--
+-- The table is object 0. A variable names an object, and a program does to variables what the steps say. `held` is
+-- the variables that are given the table. The rule looks at the text of the program alone: a variable that is given the
+-- table is only asked for a key. Whatever else a program does with a value (an argument, a capture, `any`, `===`) is
+-- a step that lets another variable name the object, or a write.
+--
+-- Trusted: that every use of a variable which is no lookup counts as `shares` or `writes`.
+from Prim.Native.Nat use suc, ℕ
+from native.Bool use eqb, eqb-eq-true_iff
+from std.Bool use Bool, cond, false, not, true, ◌&&◌
+from std.List use List, [], ◌∷◌
+from std.Option use Option, none, some
+from std.Path use refl, sym, ◌∙◌, ◌≡◌
+
+pub data Step : Type 0 where
+  gives : ℕ → Step          -- the variable is given the table
+  makes : ℕ → ℕ → Step      -- the variable is given some other object
+  asks : ℕ → ℕ → Step       -- the object of the variable is asked for a key
+  shares : ℕ → ℕ → Step     -- the second variable is given what the first names
+  writes : ℕ → ℕ → Option ℕ → Step  -- a key is written through the variable, or deleted
+
+abbrev pub Names : Type 0
+Names = ℕ → ℕ
+
+-- what each object has for each key
+abbrev pub Heap : Type 0
+Heap = ℕ → ℕ → Option ℕ
+
+unfoldable pub named : Names → ℕ → ℕ → Names
+named names x o y = cond (eqb y x) o (names y)
+
+unfoldable pub written : Heap → ℕ → ℕ → Option ℕ → Heap
+written heap o k v p j = cond (eqb p o) (cond (eqb j k) v (heap p j)) (heap p j)
+
+unfoldable pub allows : (ℕ → Bool) → Step → Bool
+allows held (gives x) = held x
+allows held (makes x o) = not (held x)
+allows held (asks x k) = true
+allows held (shares x y) = not (held x) && not (held y)
+allows held (writes x k v) = not (held x)
+
+-- the rule
+unfoldable pub only_asked : (ℕ → Bool) → List Step → Bool
+only_asked held [] = true
+only_asked held (s ∷ rest) = allows held s && only_asked held rest
+
+pub data Run : List Step → Names → Heap → Names → Heap → Type 0 where
+  stop : {n : Names} {h : Heap} → Run [] n h n h
+  given : {rest : List Step} {n m : Names} {h g : Heap} {x : ℕ}
+      → Run rest (named n x 0) h m g → Run (gives x ∷ rest) n h m g
+  made : {rest : List Step} {n m : Names} {h g : Heap} {x o : ℕ}
+      → Run rest (named n x (suc o)) h m g → Run (makes x o ∷ rest) n h m g
+  asked : {rest : List Step} {n m : Names} {h g : Heap} {x k : ℕ}
+      → Run rest n h m g → Run (asks x k ∷ rest) n h m g
+  shared : {rest : List Step} {n m : Names} {h g : Heap} {x y : ℕ}
+      → Run rest (named n y (n x)) h m g → Run (shares x y ∷ rest) n h m g
+  wrote : {rest : List Step} {n m : Names} {h g : Heap} {x k : ℕ} {v : Option ℕ}
+      → Run rest n (written h (n x) k v) m g → Run (writes x k v ∷ rest) n h m g
+
+-- only the variables that are given the table name it
+abbrev pub Known : (ℕ → Bool) → Names → Type 0
+Known held names = (x : ℕ) → names x ≡ 0 → held x ≡ true
+
+left : {a b : Bool} → (a && b) ≡ true → a ≡ true
+left {a = true} e = refl
+left {a = false} e = absurd (grind_qf e)
+
+right : {a b : Bool} → (a && b) ≡ true → b ≡ true
+right {a = true} e = e
+right {a = false} e = absurd (grind_qf e)
+
+clash : {P : Type 0} {b : Bool} → b ≡ true → not b ≡ true → P
+clash {b = true} t f = absurd (grind_qf f)
+clash {b = false} t f = absurd (grind_qf t)
+
+-- a variable that may name the table stays one of `held`
+renamed : (held : ℕ → Bool) (names : Names) (x o : ℕ)
+    → Known held names → (o ≡ 0 → held x ≡ true) → Known held (named names x o)
+unfolding named
+renamed held names x o known new y = go (eqb y x) refl
+  where
+    go : (c : Bool) → eqb y x ≡ c → cond c o (names y) ≡ 0 → held y ≡ true
+    go true e z = rw ((eqb-eq-true_iff y x).0 e) (new z)
+    go false e z = known y z
+
+-- a write to another object leaves the table
+spared : (heap : Heap) (o k : ℕ) (v : Option ℕ) → (o ≡ 0 → false ≡ true)
+    → (j : ℕ) → written heap o k v 0 j ≡ heap 0 j
+unfolding written
+spared heap o k v other j = go (eqb 0 o) refl
+  where
+    go : (c : Bool) → eqb 0 o ≡ c → cond c (cond (eqb j k) v (heap 0 j)) (heap 0 j) ≡ heap 0 j
+    go false e = refl
+    go true e = clash (other (sym ((eqb-eq-true_iff 0 o).0 e))) refl
+
+-- Where the rule holds, the table has at every moment what it had at the start: a run up to any lookup is a run.
+pub table_answers : (held : ℕ → Bool) (steps : List Step) (n m : Names) (h g : Heap)
+    → only_asked held steps ≡ true → Known held n → Run steps n h m g
+    → (k : ℕ) → g 0 k ≡ h 0 k
+unfolding only_asked allows
+table_answers held [] n m h g ok known stop k = refl
+table_answers held (gives x ∷ rest) n m h g ok known (given r) k =
+  table_answers held rest (named n x 0) m h g (right ok) (renamed held n x 0 known (λ z. left ok)) r k
+table_answers held (makes x o ∷ rest) n m h g ok known (made r) k =
+  table_answers held rest (named n x (suc o)) m h g (right ok)
+    (renamed held n x (suc o) known (λ z. absurd (grind_qf z))) r k
+table_answers held (asks x q ∷ rest) n m h g ok known (asked r) k =
+  table_answers held rest n m h g (right {a = true} ok) known r k
+table_answers held (shares x y ∷ rest) n m h g ok known (shared r) k =
+  table_answers held rest (named n y (n x)) m h g (right ok)
+    (renamed held n y (n x) known (λ z. clash (known x z) (left (left ok)))) r k
+table_answers held (writes x q v ∷ rest) n m h g ok known (wrote r) k =
+  table_answers held rest n m (written h (n x) q v) g (right ok) known r k
+    ∙ spared h (n x) q v (λ z. clash (known x z) (left ok)) k
+
+-- the entries of a literal, the last one first: a key has the last value written for it
+unfoldable pub listed : List (ℕ × ℕ) → ℕ → Option ℕ
+listed [] k = none
+listed (e ∷ rest) k = cond (eqb k e.0) (some e.1) (listed rest k)
+
+pub last_wins : (k v : ℕ) (rest : List (ℕ × ℕ)) → listed ((k, v) ∷ rest) k ≡ some v
+unfolding listed
+last_wins k v rest = rw ((eqb-eq-true_iff k k).1 refl) refl
+
+-- to unfold this is to unfold the functions that a query runs
+unfoldable pub runs : Unit {0}
+unfolding only_asked allows
+runs = tt

@@ -146,6 +146,11 @@ pub struct OverloadSignature {
     /// uses `return_ty`, where the access is erased. See
     /// `lowering/ty/deferred_index.rs`.
     pub deferred_return: Option<TypeId>,
+    /// The same for each of [`Self::params`].
+    pub deferred_params: Vec<Option<TypeId>>,
+    /// What each `T[K]` is, in a signature instantiated at a call
+    /// (`lowering/ty/bound_access.rs`).
+    pub accesses: Vec<BoundAccess>,
     /// Whether the signature describes an async function.
     pub is_async: bool,
     /// The source names of [`Self::params`], `None` for a destructured one.
@@ -163,6 +168,17 @@ pub struct OverloadSignature {
     /// The parameters whose default such a body leaves out, as every call it is
     /// for gives them.
     pub given: Vec<usize>,
+}
+
+/// What one `T[K]` is, in a signature whose type parameters have types.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BoundAccess {
+    /// The type parameter that is read.
+    pub object: smelt_hir::Symbol,
+    /// The type parameter that is the key.
+    pub key: smelt_hir::Symbol,
+    /// The type of the property.
+    pub ty: TypeId,
 }
 
 impl OverloadSignature {
@@ -1348,11 +1364,7 @@ impl HirCtx {
 
     /// Whether the crate declares a class, interface or type alias named `name` at
     /// another place than `at`.
-    pub(crate) fn declares_type_elsewhere(
-        &self,
-        name: smelt_hir::Symbol,
-        at: smelt_hir::Span,
-    ) -> bool {
+    pub(crate) fn declares_type_elsewhere(&self, name: smelt_hir::Symbol, at: Span) -> bool {
         self.type_declarations
             .declares_type_elsewhere(&self.krate.items, name, at)
     }

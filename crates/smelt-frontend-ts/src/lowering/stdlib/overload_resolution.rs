@@ -162,6 +162,7 @@ impl ModuleBuilder<'_> {
             });
         }
         let return_ty = types.pop()?;
+        let accesses = self.bound_accesses(overload, &types, return_ty);
         if overload.keeps_arity {
             let given = self.params_given(overload, arguments);
             let params = overload.params.iter();
@@ -172,6 +173,7 @@ impl ModuleBuilder<'_> {
                     .collect(),
                 return_ty,
                 deferred_return: None,
+                accesses,
                 bindings: bindings.into_iter().collect(),
                 given,
                 ..overload.clone()
@@ -195,6 +197,7 @@ impl ModuleBuilder<'_> {
             required_params: None,
             return_ty,
             deferred_return: None,
+            accesses,
             bindings: bindings.into_iter().collect(),
             ..overload.clone()
         })
@@ -648,7 +651,7 @@ impl ModuleBuilder<'_> {
     }
 
     /// Whether two types are one constructor over as many parts.
-    fn same_shape(&self, left: TypeId, right: TypeId) -> bool {
+    pub(in crate::lowering) fn same_shape(&self, left: TypeId, right: TypeId) -> bool {
         match (
             self.ctx.krate.types.get(left),
             self.ctx.krate.types.get(right),
