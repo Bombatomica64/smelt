@@ -1,21 +1,20 @@
 //! A loop marked `@parallel`, whose turns run in pieces on several threads.
 //!
 //! The loop itself stays as it is. Before it stands a step that runs its turns in pieces
-//! (`smelt_split`) where there are many, and leaves the variables as the loop would:
+//! (`smelt_split`) where there are many, and leaves the variables as the loop would after them:
 //!
 //! ```text
 //! if let Some(smelt_turns) = smelt_many_turns(i, xs.len(), 80000) {
-//!     let smelt_end = smelt_turns.end;
-//!     let smelt_parts = {
+//!     let (smelt_parts, smelt_next) = {
 //!         let smelt_list_xs = xs.borrow();
 //!         let xs: &[f64] = &smelt_list_xs;
-//!         smelt_split(smelt_turns, 80000, (), |smelt_turns, ()| {
+//!         smelt_split(smelt_turns, 80000, false, (), |smelt_turns, ()| {
 //!             let (mut sum, mut smelt_size_sum) = (-0.0_f64, 0.0_f64);
 //!             for i in smelt_turns { sum = sum + xs[i]; smelt_size_sum += xs[i].abs(); }
 //!             ((sum, smelt_size_sum),)
 //!         })
 //!     };
-//!     if let (Some(smelt_sum_sum),) = (smelt_whole_sum(sum, ..),) { sum = smelt_sum_sum; i = smelt_end; }
+//!     if let (Some(smelt_sum_sum),) = (smelt_whole_sum(sum, ..),) { sum = smelt_sum_sum; i = smelt_next; }
 //! }
 //! while i < xs.len() { .. }
 //! ```
@@ -93,11 +92,11 @@ impl FunctionEmitter<'_> {
         let counter = self.local_name(piece.counter)?.into_owned();
         let end = self.operand_expr(&piece.end)?;
         out.push_str(&format!(
-            "    if let Some(smelt_turns) = smelt_many_turns({counter}, {}, {few}){} {{\n    let smelt_end = smelt_turns.end;\n",
+            "    if let Some(smelt_turns) = smelt_many_turns({counter}, {}, {few}){} {{\n",
             end.delimited(),
             self.stores_apart(piece, &stores)?,
         ));
-        out.push_str("    let smelt_parts = {\n");
+        out.push_str("    let (smelt_parts, smelt_next) = {\n");
         let mut slices = HashSet::new();
         for list in piece
             .reads
@@ -120,15 +119,21 @@ impl FunctionEmitter<'_> {
                 "    let smelt_out_{name} = &mut {name}[smelt_turns.clone()];\n"
             ));
         }
+        // A sum of floats is dearer in a piece, which adds the sizes too. A piece with no such
+        // sum is at least as fast as the loop.
+        let mut to_end = true;
+        for sum in &sums {
+            to_end &= !self.is_float(*sum)?;
+        }
         out.push_str(&format!(
-            "    smelt_split(smelt_turns, {few}, {writes}, |smelt_turns, {parts}| {{\n"
+            "    smelt_split(smelt_turns, {few}, {to_end}, {writes}, |smelt_turns, {parts}| {{\n"
         ));
         self.emit_piece(piece, slices, &sums, &stores, out)?;
         out.push_str("    })\n    };\n");
-        let end_value = if self.counts_whole(piece)? {
-            "smelt_end"
+        let next = if self.counts_whole(piece)? {
+            "smelt_next"
         } else {
-            "smelt_end as f64"
+            "smelt_next as f64"
         };
         let mut wholes = Vec::new();
         let mut names = Vec::new();
@@ -145,11 +150,11 @@ impl FunctionEmitter<'_> {
         }
         if sums.is_empty() {
             out.push_str(&format!(
-                "    drop(smelt_parts);\n    {counter} = {end_value};\n"
+                "    drop(smelt_parts);\n    {counter} = {next};\n"
             ));
         } else {
             out.push_str(&format!(
-                "    if let ({}) = ({}) {{ {}{counter} = {end_value}; }}\n",
+                "    if let ({}) = ({}) {{ {}{counter} = {next}; }}\n",
                 names.join(" "),
                 wholes.join(" "),
                 stored.concat(),
@@ -293,9 +298,17 @@ impl FunctionEmitter<'_> {
             return Ok(false);
         };
         match statement {
-            Statement::Assign { dest, .. } if *dest == piece.counter => Ok(true),
+            Statement::Assign { dest, .. }
+            | Statement::AssignPlace {
+                place: Place::Local(dest),
+                ..
+            } if *dest == piece.counter => Ok(true),
             Statement::Assign {
                 dest,
+                value: Rvalue::Binary { op, lhs, rhs },
+            }
+            | Statement::AssignPlace {
+                place: Place::Local(dest),
                 value: Rvalue::Binary { op, lhs, rhs },
             } if piece.sums.contains(dest) => {
                 let term = if lhs.local() == Some(*dest) { rhs } else { lhs };

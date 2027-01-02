@@ -403,7 +403,10 @@ impl<'mir, 'ask> Reading<'mir, 'ask> {
     /// Whether the loop `inner`, which is in a turn, counts to an end.
     fn ends(&self, scope: &Scope<'mir>, inner: &Region<'mir>) -> Result<(), Stop> {
         let head = inner.steps.first().map(|step| step.at);
-        inner.counting(self.mir).map(|_| ()).map_err(|_| Stop {
+        if inner.counting(self.mir).is_ok() {
+            return Ok(());
+        }
+        Err(Stop {
             why: Why::MayNotEnd,
             at: head,
             callee: scope.callee.clone(),
@@ -485,7 +488,7 @@ impl<'mir, 'ask> Reading<'mir, 'ask> {
                 match callee {
                     Callee::Op(value, _) => self.value(scope, value)?,
                     Callee::Static(id, _) => {
-                        self.call(scope, BodyOwner::Function(*id), args, step)?
+                        self.call(scope, BodyOwner::Function(*id), args, step)?;
                     }
                     Callee::Builtin(BuiltinFn::ConsoleLog { .. }) => {
                         return Err(Why::Operation("console.log".to_owned()).into());

@@ -218,7 +218,7 @@ pub const GENAWAITER: CrateRequirement = CrateRequirement::plain("genawaiter", "
 
 impl BackendDependency {
     /// Every backend dependency, in the order a generated manifest lists them.
-    pub const ALL: [Self; 23] = [
+    pub const ALL: [Self; 24] = [
         Self::Reqwest,
         Self::SerdeJson,
         Self::Regex,

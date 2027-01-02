@@ -13,7 +13,7 @@ use super::turn::{Plain, Reading, Scope};
 use super::{Kept, Stop, Why};
 use crate::flow_graph::liveness::Liveness;
 use crate::int_bools::place_ty;
-use crate::{Constant, LocalId, Operand, Place, Rvalue, Terminator};
+use crate::{Constant, LocalId, Mir, Operand, Place, Rvalue, Terminator};
 
 /// Which value a variable keeps.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -152,7 +152,7 @@ pub(super) fn of_loop(
             .next()
             .map_or(body.blocks[region.natural.head].span, |step| step.at);
         let name = || reading.subject(body, local);
-        if is_seen_elsewhere(reading, region, local) {
+        if is_seen_elsewhere(reading.mir, region, local) {
             return Err(scope.stop(Why::WritesShared(name()), at));
         }
         let changes: Vec<Option<Change>> = region
@@ -240,11 +240,10 @@ fn count_reads(steps: &[Step<'_>], local: LocalId) -> usize {
 }
 
 /// Whether a closure, this one or one made here, has `local` too.
-fn is_seen_elsewhere(reading: &Reading<'_, '_>, region: &Region<'_>, local: LocalId) -> bool {
+pub(super) fn is_seen_elsewhere(mir: &Mir, region: &Region<'_>, local: LocalId) -> bool {
     let body = region.body;
     let is_captured = |step: Step<'_>| match step.act {
-        Act::Value(Rvalue::Closure { id, .. }) => reading
-            .mir
+        Act::Value(Rvalue::Closure { id, .. }) => mir
             .closure(*id)
             .is_some_and(|made| made.captures.iter().any(|own| own.source_local == local)),
         _ => false,
@@ -459,7 +458,7 @@ fn pushes(
     }
     for (list, at) in &lists {
         let name = || reading.subject(region.body, *list);
-        if !is_only_name(region, *list, is_seen_elsewhere(reading, region, *list)) {
+        if !is_only_name(region, *list, is_seen_elsewhere(reading.mir, region, *list)) {
             return Err(scope.stop(Why::Aliased(name()), *at));
         }
         let adds = |step: &&Step<'_>| matches!(step.value(), Some(Rvalue::ListPush { list: to, .. }) if to.local() == Some(*list));

@@ -31,17 +31,24 @@ fn smelt_threads() -> Option<&'static ::rayon::ThreadPool> {
         ::rayon::ThreadPoolBuilder::new().num_threads(count).build().ok().filter(|threads| threads.current_num_threads() > 1)
     }).as_ref()
 }
-//~ Runs all `turns`, and gives what `piece` gives for each part of them, in order. They go to
-//~ other threads once those that ran say that the rest takes 2 ms or more.
+//~ One piece, in a function of its own: written into `smelt_split` at each call, the sums of a
+//~ tight turn went through the stack.
 #[inline(never)]
-fn smelt_split<W: SmeltCut, P: Send>(turns: ::std::ops::Range<usize>, few: usize, writes: W, piece: impl Fn(::std::ops::Range<usize>, W) -> P + Sync) -> Vec<P> {
-    use ::rayon::iter::{IntoParallelIterator, ParallelIterator};
+fn smelt_piece<W, P>(piece: &impl Fn(::std::ops::Range<usize>, W) -> P, turns: ::std::ops::Range<usize>, writes: W) -> P { piece(turns, writes) }
+//~ Runs `turns`, and gives what `piece` gives for each part of them, in order, and the turn
+//~ after them. They go to other threads once those that ran say that the rest takes 2 ms or
+//~ more. If it does not, the last part runs here if `to_end`, and else is left to the loop.
+//~ `cold` keeps the registers for the loop after the step, which is all that a short list runs.
+#[cold]
+#[inline(never)]
+fn smelt_split<W: SmeltCut, P: Send>(turns: ::std::ops::Range<usize>, few: usize, to_end: bool, writes: W, piece: impl Fn(::std::ops::Range<usize>, W) -> P + Sync) -> (Vec<P>, usize) {
+    use ::rayon::iter::{IndexedParallelIterator, IntoParallelIterator, ParallelIterator};
     let clock = ::std::time::Instant::now();
     let (first, mut from, mut writes, mut size) = (turns.start, turns.start, writes, (few / 64).max(1));
     let mut parts = Vec::new();
     while size < turns.end - from {
         let (own, later) = writes.cut(size);
-        parts.push(piece(from..from + size, own));
+        parts.push(smelt_piece(&piece, from..from + size, own));
         from += size;
         writes = later;
         let (left, turn) = (turns.end - from, clock.elapsed().as_secs_f64() / (from - first) as f64);
@@ -56,19 +63,81 @@ fn smelt_split<W: SmeltCut, P: Send>(turns: ::std::ops::Range<usize>, few: usize
                 writes = later;
             }
             pieces.push((from..turns.end, writes));
-            parts.extend(threads.install(|| pieces.into_par_iter().with_max_len(1).map(|(turns, writes)| piece(turns, writes)).collect::<Vec<P>>()));
-            return parts;
+            parts.extend(threads.install(|| pieces.into_par_iter().with_max_len(1).map(|(turns, writes)| smelt_piece(&piece, turns, writes)).collect::<Vec<P>>()));
+            return (parts, turns.end);
         }
         size = size.saturating_mul(64);
     }
-    parts.push(piece(from..turns.end, writes));
-    parts
+    if !to_end { return (parts, from); }
+    parts.push(smelt_piece(&piece, from..turns.end, writes));
+    (parts, turns.end)
 }
 //~ The sum that the ordinary loop has after all pieces, each with the sum of its terms and
 //~ of their sizes. `None` where it could have rounded: below 2^53 a whole number is exact.
+#[cold]
+#[inline(never)]
 fn smelt_whole_sum(start: f64, parts: impl Iterator<Item = (f64, f64)>) -> Option<f64> {
     let (sum, size) = parts.fold((start, start.abs()), |(sum, size), part| (sum + part.0, size + part.1));
     (start.fract() == 0.0 && size < 9007199254740992.0).then_some(sum)
 }
 
 // @smelt:item-end
+
+#[cfg(test)]
+mod split_tests {
+    use super::*;
+
+    /// Each part comes back in its place, and every turn runs once, also on other threads.
+    #[test]
+    fn pieces_keep_the_order_and_write_their_own_elements() {
+        for turns in [1_usize, 63, 64, 5_000] {
+            let mut out = vec![0_usize; turns];
+            let (parts, next) = smelt_split(3..turns + 3, 64, true, ((), &mut out[..]), |turns, ((), out)| {
+                let mut seen = Vec::new();
+                for (turn, slot) in turns.zip(out) {
+                    // Slow enough to be worth other threads.
+                    ::std::thread::sleep(::std::time::Duration::from_micros(2));
+                    *slot = turn;
+                    seen.push(turn);
+                }
+                seen
+            });
+            let all: Vec<usize> = (3..turns + 3).collect();
+            assert_eq!((parts.concat(), next), (all.clone(), turns + 3), "{turns} turns in order");
+            assert_eq!(out, all, "each element by its own turn");
+        }
+    }
+
+    /// What is not worth other threads is left to the loop, from the next turn on.
+    #[test]
+    fn a_short_rest_is_left_to_the_loop() {
+        let (parts, next) = smelt_split(3..1_003, 64, false, (), |turns, ()| turns.collect::<Vec<usize>>());
+        assert!(next < 1_003, "these turns take no 2 ms");
+        assert_eq!(parts.concat(), (3..next).collect::<Vec<usize>>(), "none is missing");
+    }
+
+    /// A float counts turns as an integer does, from a whole number on.
+    #[test]
+    fn a_float_counts_its_turns() {
+        assert_eq!(smelt_many_turns(2.0, 9.5, 7), Some(2..10), "8 turns are more than 7");
+        assert_eq!(smelt_many_turns(2.0, 9.5, 8), None, "and not more than 8");
+        for (from, end) in [(0.5, 9.0), (-1.0, 9.0), (f64::NAN, 9.0), (0.0, f64::NAN), (0.0, f64::INFINITY)] {
+            assert_eq!(smelt_many_turns(from, end, 0), None, "{from} to {end}");
+        }
+        assert_eq!(smelt_many_turns(9_usize, 3, 0), None, "no turn left");
+    }
+
+    /// The sum is given only where no step of the loop could round.
+    #[test]
+    fn a_sum_that_could_round_is_refused() {
+        let limit = 9_007_199_254_740_992.0;
+        let whole = |start: f64, parts: &[(f64, f64)]| smelt_whole_sum(start, parts.iter().copied());
+        assert_eq!(whole(5.0, &[(3.0, 3.0), (-2.0, 8.0)]), Some(6.0), "small");
+        assert_eq!(whole(limit - 2.0, &[(1.0, 1.0)]), Some(limit - 1.0), "just below the limit");
+        assert_eq!(whole(limit - 1.0, &[(1.0, 1.0)]), None, "at the limit");
+        assert_eq!(whole(0.5, &[(1.0, 1.0)]), None, "a start that is not whole");
+        assert_eq!(whole(0.0, &[(f64::NAN, f64::NAN)]), None, "no number");
+        assert_eq!(whole(0.0, &[(f64::INFINITY, f64::INFINITY)]), None, "infinite");
+        assert!(whole(-0.0, &[(-0.0, 0.0)]).is_some_and(|sum| sum.is_sign_negative()), "-0 stays");
+    }
+}

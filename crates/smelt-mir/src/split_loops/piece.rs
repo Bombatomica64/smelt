@@ -4,7 +4,7 @@ use std::collections::BTreeSet;
 
 use smelt_hir::{BinOp, IntWidth, Type, UnaryOp};
 
-use super::folds::Fold;
+use super::folds::{Fold, is_seen_elsewhere};
 use super::shape::{Act, Counting, Region};
 use crate::{BlockId, BodyOwner, Constant, LocalId, Mir, Operand, Rvalue, Terminator};
 
@@ -115,10 +115,8 @@ pub(super) fn of(
     }
     let is_number = |ty: &Type| matches!(ty, Type::Bool | Type::Float | Type::FixedInt(_));
     let is_list = |local: LocalId| matches!(ty(local), Some(Type::List(item)) if mir.types.get(*item).is_some_and(is_number));
-    let is_captured = mir.closures.iter().any(|closure| {
-        let mut all = closure.captures.iter().map(|own| own.source_local);
-        all.any(|local| reads.contains(&local) || own.contains(&local) || results.contains(&local))
-    });
+    let mut touched = reads.iter().chain(&own).chain(&results);
+    let is_captured = touched.any(|local| is_seen_elsewhere(mir, region, *local));
     let fits = folds.iter().all(|fold| match fold {
         Fold::Store(local) => is_list(*local),
         _ => true,

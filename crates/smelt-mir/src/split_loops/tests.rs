@@ -17,7 +17,7 @@ interface Named { a: number; name: string }
 class Cart { total = 0; items: number[] = []; get half(): number { return this.total / 2; } }
 let scale = 2;
 let calls = 0;
-const config = { limit: 3 };
+const config = { limit: 3, name: 'c' };
 function score(x: number, limit: number): number { return x * 0.5 > limit ? x : limit; }
 function slow(x: number): number { let y = x; for (let k = 0; k < 20; k++) y = y * 0.5 + k; return y; }
 function walk(x: number): number { return x < 1 ? 0 : walk(x - 1) + 1; }
@@ -25,6 +25,7 @@ function count(x: number): number { calls++; return x; }
 function sumOf(xs: number[], i: number): number { return xs[i] + 1; }
 function checked(x: number): number { if (x < 0) throw new Error('below'); return x; }
 scale = 3;
+config.limit = 4;
 ";
 
 /// `body` after [`SHARED`], lowered with the checker's facts and optimized.
@@ -74,8 +75,11 @@ fn reason_with(body: &str, handles: &[&str]) -> String {
     let Some(stays) = &refused.stays else {
         return "no loop".to_owned();
     };
-    let inside = stays.callee.as_ref().map(|name| format!("{name}: "));
-    inside.unwrap_or_default() + &stays.why.text()
+    let text = stays.why.text();
+    match &stays.callee {
+        Some(name) => format!("{name}: {text}"),
+        None => text,
+    }
 }
 
 /// [`reason_with`], with every record stored directly.
@@ -132,7 +136,7 @@ fn lists_that_are_filled_are_folds() {
     let stored = function(
         "ids: Uint8Array, n: number",
         "const wide = new Uint16Array(n);",
-        "for (let i = 0; i < n; i++) wide[i] = ids[i] === 255 ? 65535 : ids[i];",
+        "for (let i = 0; i < n; i++) wide[i] = ids[i] * 2 + 1;",
         "return wide;",
     );
     assert!(matches!(split(&stored).folds.as_slice(), [Fold::Store(_)]));
@@ -262,7 +266,7 @@ fn a_loop_that_stays_on_one_core_says_why() {
         (
             "xs: number[]",
             "let last = 0;",
-            "for (const x of xs) last = x;",
+            "for (const x of xs) last = x;\nreturn last;",
             "`last` goes from one turn to the next",
         ),
         (
@@ -435,4 +439,31 @@ fn only_plain_types_are_read_on_several_threads() {
     })
     .collect();
     assert_eq!(plain, BTreeSet::from(["boolean", "number"]));
+}
+
+#[test]
+fn a_counted_loop_with_a_sum_or_a_filled_list_has_a_piece() {
+    // The closure has a local of its own with the number of `xs`.
+    let other = "export function g(a: number[]) { return () => a; }\n";
+    let sum = function(
+        "xs: number[]",
+        "let n = 0;",
+        "for (let i = 0; i < xs.length; i++) n += Math.floor(xs[i]);",
+        "return n;",
+    );
+    assert!(split(&format!("{other}{sum}")).piece.is_some());
+    let filled = function(
+        "xs: number[], out: number[]",
+        "",
+        "for (let i = 0; i < xs.length; i++) out[i] = xs[i] * 2;",
+        "",
+    );
+    assert!(split(&filled).piece.is_some());
+    let captured = function(
+        "xs: number[], out: number[]",
+        "const own = () => xs.length;",
+        "for (let i = 0; i < xs.length; i++) out[i] = xs[i] * 2;",
+        "return own;",
+    );
+    assert!(split(&captured).piece.is_none());
 }

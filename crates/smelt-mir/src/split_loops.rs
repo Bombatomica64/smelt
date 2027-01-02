@@ -371,7 +371,7 @@ fn outermost(mir: &Mir, turn: Span) -> Vec<Candidate<'_>> {
                 let first = body.blocks.get(natural.head).into_iter();
                 let next = first.clone().filter_map(|head| head.terminator.as_ref());
                 let entered = next
-                    .flat_map(|end| end.successors())
+                    .flat_map(crate::Terminator::successors)
                     .map(crate::BlockId::index)
                     .filter(|block| natural.blocks.contains(block));
                 let starts = entered

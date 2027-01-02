@@ -135,6 +135,10 @@ pub(super) fn steps(body: MirBody<'_>, block: usize) -> Vec<Step<'_>> {
         .iter()
         .filter_map(|statement| match statement {
             Statement::Assign { dest, value } => Some(step(Some(*dest), Act::Value(value))),
+            Statement::AssignPlace {
+                place: Place::Local(dest),
+                value,
+            } => Some(step(Some(*dest), Act::Value(value))),
             Statement::AssignPlace { place, value } => Some(step(None, Act::Store(place, value))),
             Statement::DictEntryUpdate { base, current, .. } => {
                 Some(step(Some(*current), Act::Entry(*base)))
@@ -310,7 +314,7 @@ impl<'mir> Region<'mir> {
         while let Some(block) = ahead.pop() {
             let own = self.body.blocks.get(block);
             let end = own.and_then(|own| own.terminator.as_ref());
-            for next in end.map(Terminator::successors).unwrap_or_default() {
+            for next in end.map_or_default(Terminator::successors) {
                 let next = next.index();
                 if Some(next) != avoided
                     && self.natural.blocks.contains(&next)
@@ -355,8 +359,11 @@ impl<'mir> Region<'mir> {
                     BinOp::Gt | BinOp::Gte => (lhs, rhs, false),
                     _ => return Err(self.endless()),
                 };
-                self.counts(mir, counter, end, goes_up)
-                    .or_else(|first| self.counts(mir, end, counter, !goes_up).map_err(|_| first))
+                let first = self.counts(mir, counter, end, goes_up);
+                match self.counts(mir, end, counter, !goes_up) {
+                    Ok(other) if first.is_err() => Ok(other),
+                    _ => first,
+                }
             }
             _ => Err(self.endless()),
         }

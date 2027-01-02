@@ -111,7 +111,7 @@ fn a_mark_without_effect_changes_no_code() -> TestResult {
     let unmarked = REFUSED.replace("@parallel", "_parallel");
     let (without, _, silent) = run("main.ts", &unmarked, &["build"])?;
     ensure(warnings(&silent).is_empty(), silent)?;
-    for file in ["src/main.rs", "Cargo.toml"] {
+    for file in ["src/main.rs", "src/source_main.rs", "Cargo.toml"] {
         let read =
             |project: &TempProject| fs::read_to_string(project.path().join("out").join(file));
         let (with, without) = (read(&with)?, read(&without)?);
@@ -148,7 +148,9 @@ print(f([1.0, 2.0], [\"abc\"]))
     let (_project, _, said) = run("main.py", main, &["build"])?;
     let found = warnings(&said);
     let reasons = [
+        "main.py:3:7: the loop at 4:5 stays on one core: such a loop cannot be split yet",
         "main.py:7:7: the loop at 8:12 stays on one core: ",
+        "main.py:9:7: the loop at 10:11 stays on one core: such a loop cannot be split yet",
         "main.py:11:7: the loop at 12:11 stays on one core: a sort gains nothing on several cores",
     ];
     ensure(
@@ -158,5 +160,27 @@ print(f([1.0, 2.0], [\"abc\"]))
                 .zip(reasons)
                 .all(|(line, reason)| line.contains(reason)),
         format!("the warnings are {found:#?}"),
+    )
+}
+
+/// A loop that is split says nothing, and the program has the step and the crate for it.
+#[test]
+fn a_loop_that_is_split_gets_a_step_before_it() -> TestResult {
+    const MAIN: &str = "\
+export function twice(xs: number[], out: number[]): void {
+  // @parallel
+  for (let i = 0; i < xs.length; i++) out[i] = xs[i] * 2;
+}
+const out = [0, 0];
+twice([1, 2], out);
+console.log(out.length);
+";
+    let (project, _, said) = run("main.ts", MAIN, &["build"])?;
+    ensure(warnings(&said).is_empty(), said)?;
+    let read = |file: &str| fs::read_to_string(project.path().join("out").join(file));
+    ensure(
+        read("src/source_main.rs")?.contains("smelt_split(")
+            && read("Cargo.toml")?.contains("rayon"),
+        "the loop is not split",
     )
 }
