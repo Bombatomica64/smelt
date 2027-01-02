@@ -2167,53 +2167,32 @@ fn statement_erases_callback_param(
         .and_then(|dest_index| function.locals.get(dest_index))
         .map(|decl| decl.ty);
     let function_erases_return = type_erases_values(mir, function.return_ty);
+    let holds = |operand: &Operand| {
+        operand_refs_callback_param_or_capturing_closure(
+            mir,
+            function,
+            operand,
+            local,
+            Some(closure_defs),
+        )
+    };
     match statement_value {
         Rvalue::Dict(entries) => {
             (function_erases_return || dest_ty.is_some_and(|ty| type_erases_values(mir, ty)))
-                && entries.iter().any(|(_, entry_value)| {
-                    operand_refs_callback_param_or_capturing_closure(
-                        mir,
-                        function,
-                        entry_value,
-                        local,
-                        Some(closure_defs),
-                    )
-                })
+                && entries.iter().any(|(_, entry_value)| holds(entry_value))
         }
         Rvalue::List(items) | Rvalue::Set(items) | Rvalue::Tuple(items) => {
             (function_erases_return || dest_ty.is_some_and(|ty| type_erases_values(mir, ty)))
-                && items.iter().any(|item| {
-                    operand_refs_callback_param_or_capturing_closure(
-                        mir,
-                        function,
-                        item,
-                        local,
-                        Some(closure_defs),
-                    )
-                })
+                && items.iter().any(holds)
         }
-        // `smelt_construct_like` retains its erased arguments: a Proxy keeps its
-        // target and traps, so what they capture must be owned.
-        Rvalue::ConstructLike { args, .. } => args.iter().any(|arg| {
-            operand_refs_callback_param_or_capturing_closure(
-                mir,
-                function,
-                arg,
-                local,
-                Some(closure_defs),
-            )
-        }),
+        // The runtime retains what it constructs through and with: a Proxy keeps its
+        // target and traps, an instance its constructor. What they capture is owned.
+        Rvalue::Construct { callee: made, args } | Rvalue::ConstructLike { value: made, args } => {
+            holds(made) || args.iter().any(holds)
+        }
+        Rvalue::ConstructSpread { callee, args } => holds(callee) || holds(args),
         Rvalue::ClosureCall { args, .. } => {
-            dest_ty.is_some_and(|ty| type_erases_values(mir, ty))
-                && args.iter().any(|arg| {
-                    operand_refs_callback_param_or_capturing_closure(
-                        mir,
-                        function,
-                        arg,
-                        local,
-                        Some(closure_defs),
-                    )
-                })
+            dest_ty.is_some_and(|ty| type_erases_values(mir, ty)) && args.iter().any(holds)
         }
         Rvalue::CallableObjectAssign {
             callable,

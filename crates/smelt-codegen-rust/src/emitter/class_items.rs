@@ -119,7 +119,13 @@ impl FunctionEmitter<'_> {
         if accessors.borrow().contains_key(&key) {
             return Ok(());
         }
+        if !(self.context).is_class_value(self.mir, self.mir_closure(id)?) {
+            return Ok(());
+        }
         let _module_level = super::HoistedModuleItemScope::enter(self);
+        // Taken before the value is made: a constructor that is an erased callable
+        // itself asks for the class value again.
+        accessors.borrow_mut().insert(key, String::new());
         if let Some(value) = self.class_item_value(id, ty)? {
             accessors.borrow_mut().insert(key, value);
         }
