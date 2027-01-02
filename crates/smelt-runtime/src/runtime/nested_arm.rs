@@ -10,7 +10,7 @@
 /// A value of a union that other values of the union hold; empty once it is taken. Its field has
 /// a name: `value.0` is the first position of the tuple behind it.
 #[allow(dead_code)]
-#[derive(Debug)]
+#[derive(Debug, PartialEq)]
 pub struct SmeltNested<T: 'static> { held: Option<::std::rc::Rc<T>> }
 
 //~ Whether a pointer is being freed, and what waits for it. Never dropped, so a
