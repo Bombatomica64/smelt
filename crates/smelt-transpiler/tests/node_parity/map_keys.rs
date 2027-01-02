@@ -1,4 +1,4 @@
-//! The keys a `Map` finds an entry by.
+//! The entries a `Map` is made of, and the keys it finds one by.
 
 use crate::common::TestResult;
 use crate::verified_program;
@@ -10,4 +10,12 @@ use crate::verified_program;
 #[test]
 fn map_keys_of_a_union() -> TestResult {
     verified_program("map_keys_of_a_union", &[]).map(|_| ())
+}
+
+/// Behaviour, against Node: `new Map([..])` takes an array that is not written as pairs
+/// alone, as any other list of entries: spreads, variables and calls that hold a pair,
+/// and a mix of them, with a declared entry type or without.
+#[test]
+fn map_entries_of_a_mixed_array() -> TestResult {
+    verified_program("map_entries_of_a_mixed_array", &[]).map(drop)
 }
